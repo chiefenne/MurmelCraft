@@ -125,6 +125,10 @@ pub struct KraxnApp {
     pub ffmpeg: bool,
     /// KoflCraft's and FoehnCraft's examples.
     pub examples: bool,
+    /// Set up the build environment (Rust, compilers, CMake) for you.
+    pub build_env: bool,
+    /// With it, Open MPI and libclang for FoehnCraft's mpi feature.
+    pub build_env_mpi: bool,
     /// The AI assistants on this computer (`assistants.detect`), once
     /// looked for, and those that get the MCP servers.
     hosts: Option<Vec<(kraxn_core::assist::HostId, String, bool)>>,
@@ -177,6 +181,8 @@ impl KraxnApp {
             rows,
             path: true,
             native: false,
+            build_env: false,
+            build_env_mpi: false,
             menu: true,
             file_types: true,
             python: PyMode::Venv,
@@ -225,6 +231,8 @@ impl KraxnApp {
             python: self.python,
             ffmpeg: self.ffmpeg,
             examples: self.examples,
+            build_env: self.build_env && !self.offline,
+            build_env_mpi: self.build_env && !self.offline && self.build_env_mpi,
             assistants: if self.any_mcp() {
                 self.assistants.clone()
             } else {
@@ -385,7 +393,10 @@ impl KraxnApp {
     fn can_next(&self) -> bool {
         match self.page {
             Page::Source => !self.offline || PathBuf::from(self.offline_dir.trim()).is_dir(),
-            Page::Products => !self.loading() && self.rows.iter().any(|r| r.chosen),
+            Page::Products => {
+                !self.loading()
+                    && ((self.build_env && !self.offline) || self.rows.iter().any(|r| r.chosen))
+            }
             Page::Scope => self.prefix().is_none_or(|p| p.is_absolute()),
             _ => true,
         }
@@ -814,6 +825,30 @@ impl KraxnApp {
             });
             ui.add_space(10.0);
         }
+        // the build environment: Rust, the compilers and CMake for your
+        // own builds, with or without a program (online only)
+        if self.offline {
+            return;
+        }
+        let windows = self.lock().platform.os == kraxn_core::platform::Os::Windows;
+        let title = self.t.tr("win-build-env");
+        let about = self.t.tr("win-build-env-text");
+        let mpi = self.t.tr("win-build-env-mpi");
+        let kraxn_logo = self.logos.as_ref().map(|l| &l.kraxn);
+        kit::card(ui, self.build_env, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                kit::logo(ui, kraxn_logo, 56.0, "Kraxn");
+                ui.add_space(8.0);
+                ui.vertical(|ui| {
+                    ui.checkbox(&mut self.build_env, kit::bold(&title).size(16.0));
+                    ui.label(RichText::new(about).color(kit::secondary_text(ui)));
+                    if self.build_env && !windows {
+                        ui.checkbox(&mut self.build_env_mpi, mpi);
+                    }
+                });
+            });
+        });
     }
 
     fn options_page(&mut self, ui: &mut egui::Ui) {

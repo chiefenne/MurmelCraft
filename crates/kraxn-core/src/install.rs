@@ -98,11 +98,26 @@ pub fn build_wants<'c>(ctx: &'c Ctx, plan: &Plan) -> Res<Vec<BuildWant<'c>>> {
 /// The tools the plan's source builds need, as found now (empty without
 /// a source build). `work` is where installers are downloaded to.
 pub fn tools(ctx: &Ctx, plan: &Plan, source: &Source, work: &Path) -> Res<Vec<ToolState>> {
-    let mut v = build::check_tools(
+    let mut wants = build_wants(ctx, plan)?;
+    if plan.build_env {
+        // the build environment: what building each of the three needs
+        for p in &ctx.catalogue.products {
+            if p.build_paths.is_empty() {
+                continue;
+            }
+            let mpi = plan.build_env_mpi && p.features.iter().any(|f| f == "mpi");
+            wants.push(BuildWant {
+                product: p,
+                features: if mpi { vec!["mpi".into()] } else { Vec::new() },
+            });
+        }
+    }
+    let mut v = build::check_tools_for(
         &ctx.platform,
         ctx.env,
-        &build_wants(ctx, plan)?,
+        &wants,
         &work.join("tools"),
+        plan.build_env,
     )?;
     let products = plan
         .installs
@@ -138,6 +153,62 @@ pub fn tool_steps(tools: &[ToolState]) -> Res<Vec<Step>> {
         .filter(|t| !t.ok)
         .filter_map(|t| t.fix.clone())
         .collect())
+}
+
+/// The build environment's last steps: a CMake that Kraxn put into its
+/// tools folder goes on your PATH (links in `~/.local/bin` and that
+/// folder on the PATH of new terminals; the user's Path on Windows).
+/// Rust needs none: rustup puts it there itself.
+pub fn build_env_steps(ctx: &Ctx, plan: &Plan, tools: &[ToolState]) -> Res<Vec<Step>> {
+    let Some(kt) = build::kraxn_tools(ctx.env).filter(|_| plan.build_env) else {
+        return Ok(Vec::new());
+    };
+    let bin = build::kraxn_cmake_bin(&ctx.platform, &kt);
+    let fetched = tools.iter().any(|t| {
+        t.id == "cmake"
+            && !t.ok
+            && t.fix.as_ref().is_some_and(|f| {
+                f.actions
+                    .iter()
+                    .any(|a| matches!(a, Action::UnpackTool { .. }))
+            })
+    });
+    let cmake = ctx.platform.exe("cmake");
+    let on_path = ctx.env.path.iter().any(|d| d.join(&cmake).is_file());
+    if !(fetched || bin.join(&cmake).is_file()) || ctx.env.path.contains(&bin) {
+        return Ok(Vec::new());
+    }
+    if ctx.platform.os == Os::Windows {
+        return Ok(vec![Step {
+            title: format!("Put CMake ({}) on your PATH", bin.display()),
+            admin: false,
+            actions: vec![Action::WindowsPath {
+                dir: bin,
+                machine: false,
+                add: true,
+            }],
+        }]);
+    }
+    if on_path && !fetched {
+        return Ok(Vec::new());
+    }
+    let layout = Layout::new(Scope::User, ctx.platform, ctx.env, None)?;
+    let mut a = vec![Action::MakeDir {
+        path: layout.bin.clone(),
+    }];
+    for prog in ["cmake", "ctest", "cpack"] {
+        a.push(Action::Link {
+            target: bin.join(prog),
+            link: layout.bin.join(prog),
+        });
+    }
+    let mut steps = vec![Step {
+        title: format!("Link CMake into {}", layout.bin.display()),
+        admin: false,
+        actions: a,
+    }];
+    steps.extend(path_env_steps(&layout, ctx.env));
+    Ok(steps)
 }
 
 /// What a source build's preview shows before it runs: the download of
@@ -197,8 +268,18 @@ pub fn notes(
     source: &Source,
     resolved: &[(&Product, Release)],
 ) -> Vec<String> {
-    let _ = ctx;
     let mut v = Vec::new();
+    if plan.build_env
+        && let Some(h) = &ctx.env.home
+    {
+        let cargo_bin = h.join(".cargo").join("bin");
+        if cargo_bin.join(ctx.platform.exe("cargo")).is_file() && !ctx.env.on_path(&cargo_bin) {
+            v.push(format!(
+                "Rust is in {} but not on your PATH: run `source ~/.cargo/env` (Windows: add that folder to your Path) or open a new terminal",
+                cargo_bin.display()
+            ));
+        }
+    }
     for (p, r) in resolved {
         if let PyPlan::Skip(why) = extras::py_plan(plan, p, source) {
             v.push(why);
@@ -517,6 +598,7 @@ pub fn preview(
         .filter(|t| !t.ok)
         .filter_map(|t| t.fix.clone())
         .collect();
+    steps.extend(build_env_steps(ctx, plan, tools)?);
     // the Python found now, or the one the tool steps put in place
     let python = extras::python(&ctx.platform, &build::tool_dirs(ctx.env)).unwrap_or_else(|| {
         PathBuf::from(if ctx.platform.os == Os::Windows {
@@ -848,6 +930,27 @@ pub fn apply(
                         .unwrap_or_default()
                 ),
             ));
+        }
+    }
+    let env_steps = build_env_steps(ctx, plan, &tools)?;
+    if !env_steps.is_empty() {
+        let o = run_all(&env_steps, elevator);
+        for x in &o {
+            progress(Event::Step {
+                title: x.title.clone(),
+                ok: x.ok,
+            });
+        }
+        let failed = o.len() < env_steps.len() || o.iter().any(|x| !x.ok);
+        outcomes.extend(o);
+        if failed {
+            return Ok(Report {
+                ok: false,
+                outcomes,
+                products,
+                notes,
+                assistants: Vec::new(),
+            });
         }
     }
     for t in tools
