@@ -254,20 +254,32 @@ impl<R: BufRead, W: Write> Text<'_, R, W> {
         for (i, r) in rows.iter().enumerate() {
             self.say(&format!("  {}) {r}", i + 1))?;
         }
+        // the build environment as the last number (only online: rustup
+        // and the tools come from the internet)
+        let env_n = (offline.is_none()).then_some(products.len() + 1);
+        if let Some(n) = env_n {
+            let b = self.t.tr("products-build-env");
+            self.say(&format!("  {n}) {b}"))?;
+        }
         let p = self.t.tr("products-ask");
         let a = self.line(&p)?;
+        let numbers: Vec<usize> = a
+            .split([',', ' '])
+            .filter_map(|n| n.trim().parse::<usize>().ok())
+            .collect();
+        let build_env = env_n.is_some_and(|n| numbers.contains(&n));
         let chosen: Vec<usize> = if a.is_empty() {
             (0..products.len())
                 .filter(|&i| latest[i].is_some())
                 .collect()
         } else {
-            a.split([',', ' '])
-                .filter_map(|n| n.trim().parse::<usize>().ok())
-                .filter(|n| *n >= 1 && *n <= products.len())
+            numbers
+                .iter()
+                .filter(|n| **n >= 1 && **n <= products.len())
                 .map(|n| n - 1)
                 .collect()
         };
-        if chosen.is_empty() {
+        if chosen.is_empty() && !build_env {
             let m = self.t.tr("products-none");
             return self.say(&m);
         }
@@ -275,8 +287,13 @@ impl<R: BufRead, W: Write> Text<'_, R, W> {
             scope,
             prefix: prefix.clone(),
             offline_dir: offline,
+            build_env,
             ..Plan::default()
         };
+        if build_env && self.runner.platform.os != kraxn_core::platform::Os::Windows {
+            let q = self.t.tr("build-env-mpi-ask");
+            plan.build_env_mpi = self.yes(&q, false)?;
+        }
         let mut any_source = false;
         for i in chosen {
             let p = &products[i];
@@ -356,7 +373,7 @@ impl<R: BufRead, W: Write> Text<'_, R, W> {
             }
             plan.installs.push(w);
         }
-        if plan.installs.is_empty() {
+        if plan.installs.is_empty() && !plan.build_env {
             let m = self.t.tr("products-none");
             return self.say(&m);
         }

@@ -102,6 +102,10 @@ fn wizard_installs_from_a_folder() {
     });
     assert_eq!(h.state().plan().installs[0].product, "koflcraft");
     assert!(shows(&h, "(no release for this computer)"));
+    assert!(
+        !shows(&h, "Set up the build environment"),
+        "offline: no build environment"
+    );
     assert_eq!(problems(&h), Vec::<String>::new(), "products");
     click(&mut h, "Next");
     assert_eq!(h.state().page, Page::Options);
@@ -136,7 +140,8 @@ fn wizard_installs_from_a_folder() {
 /// tools, Install builds it with cargo (the output under "Build output")
 /// and the result says it was built here. Breaks if such a program
 /// stays disabled, the plan loses `from = "source"`, or the build's
-/// output or result is not shown.
+/// output or result is not shown; also the build environment card fills
+/// `build_env` (and is not there offline).
 #[cfg(unix)]
 #[test]
 fn wizard_builds_from_source() {
@@ -151,6 +156,12 @@ fn wizard_builds_from_source() {
         a.page == Page::Products && !a.products_loading()
     });
     assert!(shows(&h, "Kraxn can build 0.3.1 from the source"));
+    // the build environment is its own choice, off until ticked
+    assert!(!h.state().plan().build_env);
+    click(&mut h, "Set up the build environment");
+    assert!(h.state().plan().build_env);
+    click(&mut h, "Set up the build environment");
+    assert!(!h.state().plan().build_env);
     click(&mut h, "KoflCraft");
     assert_eq!(
         h.state().plan().installs[0].from,

@@ -683,3 +683,97 @@ fn assistants_get_the_servers() {
     let cfg = std::fs::read_to_string(home.join(".codex/config.toml")).unwrap();
     assert!(!cfg.contains("mcp_servers.foehn"), "{cfg}");
 }
+
+/// Invariant: a plan with only `build_env = true` is valid and asks for
+/// every tool the three programs' builds need (Rust at the highest
+/// minimum, a C and C++ compiler, CMake; MPI only with build_env_mpi),
+/// with rustup allowed to put Rust on your PATH; a CMake Kraxn fetches is
+/// linked into ~/.local/bin and that folder goes on the PATH of new
+/// terminals. Breaks if "Set up the build environment" installed
+/// nothing, installed tools a terminal then cannot find, or MPI came
+/// without being asked for.
+#[cfg(unix)]
+#[test]
+fn build_environment_on_its_own() {
+    let t = Tmp::new("build-env");
+    let home = t.0.join("home");
+    let bin = t.0.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for n in ["cc", "c++"] {
+        let f = bin.join(n);
+        std::fs::write(&f, "#!/bin/sh\nexit 0\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let c = Catalogue::builtin().unwrap();
+    let e = Env {
+        home: Some(home.clone()),
+        path: vec![bin.clone()],
+        ..Env::default()
+    };
+    let ctx = Ctx {
+        catalogue: &c,
+        platform: linux(),
+        env: &e,
+    };
+    let mut plan = Plan {
+        build_env: true,
+        ..Plan::default()
+    };
+    plan.check(&c).unwrap();
+    assert_eq!(
+        Plan::default().check(&c).unwrap_err().code,
+        "KRX010",
+        "an empty plan without build_env stays refused"
+    );
+    let source = ctx.source(&plan);
+    let tools = tools(&ctx, &plan, &source, &t.0.join("work")).unwrap();
+    let ids: Vec<&str> = tools.iter().map(|t| t.id.as_str()).collect();
+    assert!(ids.starts_with(&["c-compiler", "rust", "cmake"]), "{ids:?}");
+    assert!(!ids.contains(&"mpi"));
+    let max_rust = c
+        .products
+        .iter()
+        .map(|p| p.min_rust.clone())
+        .max_by(|a, b| crate::release::compare_versions(a, b))
+        .unwrap();
+    assert_eq!(tools[1].need, format!("Rust {max_rust} or newer"));
+    let rust_fix = tools[1].fix.as_ref().unwrap();
+    assert!(rust_fix.actions.iter().all(|a| match a {
+        Action::Run { args, .. } => !args.iter().any(|x| x == "--no-modify-path"),
+        _ => true,
+    }));
+
+    let steps = preview(&ctx, &plan, &source, &[], &tools).unwrap();
+    let kt = home.join(".local/share/kraxn/tools/cmake/bin");
+    let link = steps
+        .iter()
+        .find(|s| s.title.starts_with("Link CMake"))
+        .unwrap();
+    assert!(!link.admin);
+    assert!(link.actions.iter().any(|a| matches!(a,
+        Action::Link { target, link } if *target == kt.join("cmake") && *link == home.join(".local/bin/cmake"))));
+    assert!(steps.iter().any(|s| s.actions.iter().any(
+        |a| matches!(a, Action::ShellBlock { file, text: Some(_) } if *file == home.join(".profile"))
+    )));
+
+    // the links work once CMake is there
+    std::fs::create_dir_all(&kt).unwrap();
+    std::fs::write(kt.join("cmake"), "#!/bin/sh\n").unwrap();
+    let env_steps = build_env_steps(&ctx, &plan, &tools).unwrap();
+    assert!(crate::actions::run_steps(&env_steps).iter().all(|o| o.ok));
+    assert_eq!(
+        std::fs::read_link(home.join(".local/bin/cmake")).unwrap(),
+        kt.join("cmake")
+    );
+
+    // MPI only when asked for
+    plan.build_env_mpi = true;
+    let tools = super::tools(&ctx, &plan, &source, &t.0.join("work")).unwrap();
+    assert!(tools.iter().any(|t| t.id == "mpi"));
+    let bad = Plan {
+        build_env_mpi: true,
+        ..Plan::default()
+    };
+    assert_eq!(bad.check(&c).unwrap_err().code, "KRX010");
+}

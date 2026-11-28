@@ -225,6 +225,26 @@ internet (cargo downloads the crates), so it does not combine with a
 folder of downloads. The build folder (several GB for FoehnCraft) is in
 Kraxn's temporary work folder and is removed when Kraxn ends.
 
+## The build environment
+
+To build MurmelCraft, KoflCraft and FoehnCraft from their source
+yourself (a clone of the repository, your own changes), tick "Set up the
+build environment" on the programs page (with or without a program),
+choose its number in the text mode, or write `build_env = true` in a plan.
+Kraxn then checks and installs, for you, what building all three needs:
+Rust (the highest `min_rust` of the three), a C and C++ compiler and
+linker, and CMake, as in the table above; "Also Open MPI and libclang"
+(`build_env_mpi = true`, not on Windows) adds FoehnCraft's `mpi` feature.
+
+The tools stay on your PATH: rustup is run without `--no-modify-path`, so
+it puts `~/.cargo/bin` into your shell start files (the user's Path on
+Windows); a CMake Kraxn fetched from Kitware is linked into `~/.local/bin`
+(`cmake`, `ctest`, `cpack`), which Kraxn puts on the PATH of new terminals
+as for the programs, and on Windows its `bin` folder goes on the user's
+Path. Open a new terminal afterwards. A Rust that is already in
+`~/.cargo/bin` but not on the PATH (an earlier source build by Kraxn) gets
+a note: `source ~/.cargo/env`. The build environment needs the internet.
+
 ## Without internet
 
 Put the release archives of your system and their `SHA256SUMS.txt` in a
@@ -252,6 +272,9 @@ examples = true             # KoflCraft's and FoehnCraft's examples (default)
 assistants = ["claude-code"]  # register the MCP servers: claude-code,
                             # claude-desktop, codex, gemini (default: none)
 # assistant_dir = "/home/me/cfd"  # their folder (default: ~/<program>-work)
+# build_env = true          # Rust, C/C++ compiler, CMake for your own builds
+#                           # (a plan may then have no [[install]])
+# build_env_mpi = true      # with build_env: Open MPI and libclang too
 require_checksums = true    # default
 
 [[install]]

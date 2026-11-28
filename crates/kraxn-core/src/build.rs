@@ -97,6 +97,16 @@ pub fn kraxn_tools(env: &Env) -> Option<PathBuf> {
         })
 }
 
+/// The folder with the programs of the CMake in Kraxn's tools folder.
+pub fn kraxn_cmake_bin(platform: &Platform, tools: &Path) -> PathBuf {
+    let c = tools.join("cmake");
+    if platform.os == Os::Macos {
+        c.join("CMake.app").join("Contents").join("bin")
+    } else {
+        c.join("bin")
+    }
+}
+
 /// The CMake Kraxn fetches when no package manager can install one:
 /// Kitware's own build from its GitHub release, checked against the
 /// release's `SHA-256.txt`. 3.31 still builds projects that ask for an
@@ -307,6 +317,18 @@ pub fn check_tools(
     wants: &[BuildWant],
     work: &Path,
 ) -> Res<Vec<ToolState>> {
+    check_tools_for(platform, env, wants, work, false)
+}
+
+/// [`check_tools`]; `yours`: the tools stay for your own builds (the
+/// build environment), so rustup puts Rust on your PATH.
+pub fn check_tools_for(
+    platform: &Platform,
+    env: &Env,
+    wants: &[BuildWant],
+    work: &Path,
+    yours: bool,
+) -> Res<Vec<ToolState>> {
     if wants.is_empty() {
         return Ok(Vec::new());
     }
@@ -326,7 +348,7 @@ pub fn check_tools(
         .unwrap_or("1.0")
         .to_string();
     let mut out = vec![c_compiler(platform, env, &dirs, cpp)];
-    out.push(rust(platform, &dirs, &min_rust, work));
+    out.push(rust(platform, &dirs, &min_rust, work, yours));
     if cpp {
         out.push(cmake(platform, env, &dirs, work));
     }
@@ -441,7 +463,7 @@ fn c_compiler(platform: &Platform, env: &Env, dirs: &[PathBuf], cpp: bool) -> To
     t
 }
 
-fn rust(platform: &Platform, dirs: &[PathBuf], min: &str, work: &Path) -> ToolState {
+fn rust(platform: &Platform, dirs: &[PathBuf], min: &str, work: &Path, yours: bool) -> ToolState {
     let mut t = ToolState {
         id: "rust".into(),
         need: format!("Rust {min} or newer"),
@@ -481,8 +503,28 @@ fn rust(platform: &Platform, dirs: &[PathBuf], min: &str, work: &Path) -> ToolSt
     let exe = platform.exe("rustup-init");
     let url = format!("{}/{}/{exe}", rustup_dist(), rust_triple(platform));
     let to = work.join("rustup").join(&exe);
+    // for the build environment rustup puts ~/.cargo/bin on your PATH
+    // (shell start files, the user's Path on Windows); for Kraxn's own
+    // builds it leaves them alone
+    let mut args: Vec<String> = [
+        "-y",
+        "--profile",
+        "minimal",
+        "--default-toolchain",
+        "stable",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    if !yours {
+        args.insert(1, "--no-modify-path".into());
+    }
     t.fix = Some(Step {
-        title: "Install Rust with rustup into your home folder (~/.cargo)".into(),
+        title: if yours {
+            "Install Rust with rustup into your home folder (~/.cargo, on your PATH)".into()
+        } else {
+            "Install Rust with rustup into your home folder (~/.cargo)".into()
+        },
         admin: false,
         actions: vec![
             Action::Download {
@@ -492,17 +534,7 @@ fn rust(platform: &Platform, dirs: &[PathBuf], min: &str, work: &Path) -> ToolSt
             },
             Action::Run {
                 program: to,
-                args: [
-                    "-y",
-                    "--no-modify-path",
-                    "--profile",
-                    "minimal",
-                    "--default-toolchain",
-                    "stable",
-                ]
-                .iter()
-                .map(|s| s.to_string())
-                .collect(),
+                args,
                 env: Vec::new(),
                 optional: false,
             },

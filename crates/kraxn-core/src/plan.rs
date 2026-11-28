@@ -163,6 +163,15 @@ pub struct Plan {
     /// program in the home folder).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assistant_dir: Option<PathBuf>,
+    /// Set up the build environment for building the three programs
+    /// from their source yourself: Rust, a C and C++ compiler, CMake
+    /// (default: no). It stays for you, on your PATH.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub build_env: bool,
+    /// With `build_env`: Open MPI and libclang too, for FoehnCraft's
+    /// `mpi` feature (not on Windows).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub build_env_mpi: bool,
     #[serde(default, rename = "install")]
     pub installs: Vec<Want>,
 }
@@ -184,6 +193,8 @@ impl Default for Plan {
             examples: true,
             assistants: Vec::new(),
             assistant_dir: None,
+            build_env: false,
+            build_env_mpi: false,
             installs: Vec::new(),
         }
     }
@@ -216,11 +227,14 @@ impl Plan {
                 ),
             ));
         }
-        if self.installs.is_empty() {
+        if self.installs.is_empty() && !self.build_env {
             return Err(diag(
                 "KRX010",
-                "the plan installs nothing; add an [[install]]",
+                "the plan installs nothing; add an [[install]] or build_env = true",
             ));
+        }
+        if self.build_env_mpi && !self.build_env {
+            return Err(diag("KRX010", "build_env_mpi needs build_env = true"));
         }
         for (i, w) in self.installs.iter().enumerate() {
             let p = c.get(&w.product)?;

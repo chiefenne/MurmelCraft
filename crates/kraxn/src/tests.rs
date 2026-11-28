@@ -269,3 +269,25 @@ fn text_mode_builds_from_source() {
     assert!(home.join(".local/opt/KoflCraft/0.3.1/bin/kofl").is_file());
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// Invariant: the text mode offers the build environment as the number
+/// after the programs; choosing only it gives a plan without programs
+/// whose steps install the tools for building all three (FoehnCraft's
+/// CMake too). Breaks if the extra number shifted the programs' numbers,
+/// a plan without programs were refused, or its tools left out CMake.
+#[cfg(unix)]
+#[test]
+fn text_mode_sets_up_the_build_environment() {
+    let d = tmp("text-build-env");
+    let home = d.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut r = source_runner(&d, &home);
+    // install, for you, default folder, GitHub, the build environment
+    // (4), MPI: no, PATH: yes, no plan file, start: no; quit
+    let out = session(&mut r, "1\n1\n\n1\n4\n\n\n\nn\n5\n");
+    assert!(out.contains("4) The build environment"), "{out}");
+    assert!(out.contains("Tools this install needs:"), "{out}");
+    assert!(out.contains("CMake 3.10 or newer"), "{out}");
+    assert!(!out.contains("Nothing chosen."), "{out}");
+    let _ = std::fs::remove_dir_all(&d);
+}
