@@ -58,7 +58,7 @@ fn command(os: Os, gui: bool, exe: &Path, input: &Path, output: &Path) -> Comman
     );
     match os {
         Os::Windows => {
-            let mut c = Command::new("powershell");
+            let mut c = kraxn_core::proc::command("powershell");
             c.args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -76,17 +76,17 @@ fn command(os: Os, gui: bool, exe: &Path, input: &Path, output: &Path) -> Comman
                 applescript(&i),
                 applescript(&o)
             );
-            let mut c = Command::new("osascript");
+            let mut c = kraxn_core::proc::command("osascript");
             c.args(["-e", &script]);
             c
         }
         Os::Linux if gui && which("pkexec") => {
-            let mut c = Command::new("pkexec");
+            let mut c = kraxn_core::proc::command("pkexec");
             c.args([&e, "admin-run", &i, &o]);
             c
         }
         _ => {
-            let mut c = Command::new("sudo");
+            let mut c = kraxn_core::proc::command("sudo");
             c.args([&e, "admin-run", &i, &o]);
             c
         }

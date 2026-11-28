@@ -36,6 +36,25 @@ kraxn: installs MurmelCraft, KoflCraft and FoehnCraft
 
 Plan files, scopes and folders: docs/kraxn.md";
 
+/// On Windows, Kraxn started by a double click gets a console window of
+/// its own beside the window: let it go. Started from a terminal (which
+/// the console is shared with) it stays, for the text mode and messages.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn hide_own_console() {
+    use windows_sys::Win32::System::Console::{FreeConsole, GetConsoleProcessList};
+    let mut ids = [0u32; 2];
+    // SAFETY: the buffer holds 2 ids and its length is passed with it
+    let n = unsafe { GetConsoleProcessList(ids.as_mut_ptr(), ids.len() as u32) };
+    if n == 1 {
+        // SAFETY: no arguments; Kraxn writes to no console handle afterwards
+        unsafe { FreeConsole() };
+    }
+}
+
+#[cfg(not(windows))]
+fn hide_own_console() {}
+
 fn work_dir() -> PathBuf {
     std::env::temp_dir().join(format!("kraxn-work-{}", std::process::id()))
 }
@@ -102,8 +121,18 @@ fn main() -> ExitCode {
         [] | ["window"]
             if a == ["window"] || Platform::this().is_ok_and(|p| tools::has_desktop(&p)) =>
         {
+            hide_own_console();
             match runner(true).and_then(window::run) {
                 Ok(()) => ExitCode::SUCCESS,
+                // no window (no graphics driver, a remote session): the
+                // same questions in the terminal Kraxn was started from
+                Err(e) if a.is_empty() && std::io::stdin().is_terminal() => {
+                    eprintln!("kraxn: the window did not open ({e}); the questions follow here\n");
+                    match runner(false).and_then(|mut r| text_mode(&mut r)) {
+                        Ok(()) => ExitCode::SUCCESS,
+                        Err(e) => fail(e),
+                    }
+                }
                 Err(e) => fail(e),
             }
         }

@@ -21,8 +21,19 @@ kraxn-core = { path = "../kraxn-core" }
 serde_json.workspace = true
 unic-langid.workspace = true
 
-[lints]
-workspace = true
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+
+# The workspace's lints, except that unsafe code is denied instead of
+# forbidden: the one exception is hide_own_console in main.rs (two
+# Windows console calls, #[allow(unsafe_code)] on that function only).
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
 
 [dev-dependencies]
 egui_kittest = { version = "0.37", features = ["eframe", "wgpu"] }

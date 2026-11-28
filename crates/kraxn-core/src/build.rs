@@ -10,7 +10,7 @@
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use serde::{Deserialize, Serialize};
 
@@ -67,6 +67,11 @@ pub fn tool_dirs(env: &Env) -> Vec<PathBuf> {
     if let Some(h) = &env.home {
         v.push(h.join(".cargo").join("bin"));
     }
+    if let Some(t) = kraxn_tools(env) {
+        let c = t.join("cmake");
+        v.push(c.join("bin"));
+        v.push(c.join("CMake.app").join("Contents").join("bin"));
+    }
     v.extend(env.path.iter().cloned());
     v.extend(env.tool_dirs.iter().cloned());
     let mut seen = Vec::new();
@@ -78,6 +83,70 @@ pub fn tool_dirs(env: &Env) -> Vec<PathBuf> {
     v
 }
 
+/// Kraxn's own folder for build tools it fetches itself (CMake when no
+/// package manager has it): `%LOCALAPPDATA%\Kraxn\tools` on Windows,
+/// `~/.local/share/kraxn/tools` on macOS and Linux.
+pub fn kraxn_tools(env: &Env) -> Option<PathBuf> {
+    env.local_app_data
+        .as_ref()
+        .map(|d| d.join("Kraxn").join("tools"))
+        .or_else(|| {
+            env.home
+                .as_ref()
+                .map(|h| h.join(".local").join("share").join("kraxn").join("tools"))
+        })
+}
+
+/// The CMake Kraxn fetches when no package manager can install one:
+/// Kitware's own build from its GitHub release, checked against the
+/// release's `SHA-256.txt`. 3.31 still builds projects that ask for an
+/// old `cmake_minimum_required` (CMake 4 refuses those below 3.5).
+pub const CMAKE_VERSION: &str = "3.31.6";
+
+/// Where Kitware's CMake releases are (`KRAXN_CMAKE_DIST` for tests).
+fn cmake_dist() -> String {
+    std::env::var("KRAXN_CMAKE_DIST")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "https://github.com/Kitware/CMake/releases/download".into())
+}
+
+/// Kitware's file name of CMake for this system.
+pub fn cmake_file(platform: &Platform) -> String {
+    let v = CMAKE_VERSION;
+    match (platform.os, platform.arch) {
+        (Os::Macos, _) => format!("cmake-{v}-macos-universal.tar.gz"),
+        (Os::Linux, Arch::X86_64) => format!("cmake-{v}-linux-x86_64.tar.gz"),
+        (Os::Linux, Arch::Aarch64) => format!("cmake-{v}-linux-aarch64.tar.gz"),
+        (Os::Windows, Arch::X86_64) => format!("cmake-{v}-windows-x86_64.zip"),
+        (Os::Windows, Arch::Aarch64) => format!("cmake-{v}-windows-arm64.zip"),
+    }
+}
+
+/// The step that puts Kitware's CMake into Kraxn's tools folder (as you,
+/// no administrator rights).
+fn cmake_kitware_step(platform: &Platform, tools: &Path, work: &Path) -> Step {
+    let v = CMAKE_VERSION;
+    let file = cmake_file(platform);
+    let url = format!("{}/v{v}/{file}", cmake_dist());
+    let to = work.join("cmake").join(&file);
+    Step {
+        title: format!("Install CMake {v} from Kitware into {}", tools.display()),
+        admin: false,
+        actions: vec![
+            Action::Download {
+                sha256_url: Some(format!("{}/v{v}/cmake-{v}-SHA-256.txt", cmake_dist())),
+                url,
+                to: to.clone(),
+            },
+            Action::UnpackTool {
+                archive: to,
+                to: tools.join("cmake"),
+            },
+        ],
+    }
+}
+
 /// The first `name` in `dirs`.
 pub fn find(platform: &Platform, dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
     let file = platform.exe(name);
@@ -86,7 +155,7 @@ pub fn find(platform: &Platform, dirs: &[PathBuf], name: &str) -> Option<PathBuf
 
 /// The first line a program prints for `args`, if it ends well.
 pub(crate) fn first_line(program: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(program)
+    let o = crate::proc::command(program)
         .args(args)
         .stdin(Stdio::null())
         .output()
@@ -259,7 +328,7 @@ pub fn check_tools(
     let mut out = vec![c_compiler(platform, env, &dirs, cpp)];
     out.push(rust(platform, &dirs, &min_rust, work));
     if cpp {
-        out.push(cmake(platform, &dirs));
+        out.push(cmake(platform, env, &dirs, work));
     }
     if mpi {
         out.push(mpi_tool(platform, &dirs));
@@ -309,13 +378,16 @@ fn c_compiler(platform: &Platform, env: &Env, dirs: &[PathBuf], cpp: bool) -> To
             }
         }
         Os::Macos => {
-            let path = first_line(Path::new("/usr/bin/xcode-select"), &["-p"]);
+            let path = crate::actions::apple_tools_path();
             t.ok = path.is_some();
             t.found = path;
             if !t.ok {
-                t.manual = Some(
-                    "install Apple's Command Line Tools: run `xcode-select --install` in Terminal, finish Apple's installer, then check again".into(),
-                );
+                // Apple's installer asks for the rights itself
+                t.fix = Some(Step {
+                    title: "Install Apple's Command Line Tools (Apple's installer opens; Kraxn waits for it)".into(),
+                    admin: false,
+                    actions: vec![Action::AppleTools { minutes: 60 }],
+                });
             }
         }
         Os::Windows => {
@@ -439,7 +511,7 @@ fn rust(platform: &Platform, dirs: &[PathBuf], min: &str, work: &Path) -> ToolSt
     t
 }
 
-fn cmake(platform: &Platform, dirs: &[PathBuf]) -> ToolState {
+fn cmake(platform: &Platform, env: &Env, dirs: &[PathBuf], work: &Path) -> ToolState {
     let min = "3.10";
     let mut t = ToolState {
         id: "cmake".into(),
@@ -458,32 +530,25 @@ fn cmake(platform: &Platform, dirs: &[PathBuf]) -> ToolState {
     if t.ok {
         return t;
     }
-    match platform.os {
-        Os::Linux => match linux_pkg(platform, dirs) {
-            Some((pkg, exe)) => t.fix = Some(pkg_step(pkg, &exe, "CMake", &["cmake"])),
+    // a package manager first (it also updates CMake later), else
+    // Kitware's own build into Kraxn's tools folder
+    t.fix = match platform.os {
+        Os::Linux => {
+            linux_pkg(platform, dirs).map(|(pkg, exe)| pkg_step(pkg, &exe, "CMake", &["cmake"]))
+        }
+        Os::Macos => find(platform, dirs, "brew").map(|b| brew_step(&b, "CMake", "cmake")),
+        Os::Windows => {
+            find(platform, dirs, "winget").map(|w| winget_step(&w, "CMake", "Kitware.CMake", &[]))
+        }
+    };
+    if t.fix.is_none() {
+        match kraxn_tools(env) {
+            Some(tools) => t.fix = Some(cmake_kitware_step(platform, &tools, work)),
             None => {
-                t.manual = Some(
-                    "install CMake with your distribution's package manager, then check again"
-                        .into(),
-                )
+                t.manual =
+                    Some("install CMake (https://cmake.org/download/), then check again".into())
             }
-        },
-        Os::Macos => match find(platform, dirs, "brew") {
-            Some(b) => t.fix = Some(brew_step(&b, "CMake", "cmake")),
-            None => {
-                t.manual = Some(
-                    "install CMake (https://cmake.org/download/, or Homebrew from https://brew.sh and then `brew install cmake`), then check again".into(),
-                )
-            }
-        },
-        Os::Windows => match find(platform, dirs, "winget") {
-            Some(w) => t.fix = Some(winget_step(&w, "CMake", "Kitware.CMake", &[])),
-            None => {
-                t.manual = Some(
-                    "install CMake (https://cmake.org/download/), then check again".into(),
-                )
-            }
-        },
+        }
     }
     t
 }
@@ -661,7 +726,7 @@ pub fn cargo_build(
     let path = std::env::join_paths(&tb.path)
         .map_err(|e| diag("KRX016", format!("PATH for cargo: {e}")))?;
     for bp in &p.build_paths {
-        let mut c = Command::new(&tb.cargo);
+        let mut c = crate::proc::command(&tb.cargo);
         c.current_dir(src)
             .args(["install", "--locked", "--force", "--root"])
             .arg(&stage)
@@ -865,6 +930,73 @@ mod tests {
             check_tools(&win, &env, &[foehn], &d).unwrap_err().code,
             "KRX010"
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Invariant: on a computer with nothing installed the build tools
+    /// still have a step each: CMake without a package manager comes from
+    /// Kitware's release (checked against its SHA-256.txt) into Kraxn's
+    /// own tools folder, which every later tool search and the build's
+    /// PATH include; on a Mac Apple's Command Line Tools are started by
+    /// Kraxn and waited for. Breaks if a bare Mac or a Linux without
+    /// apt/dnf stopped at a "do it yourself" note again, or the fetched
+    /// CMake were not found by the build.
+    #[cfg(unix)]
+    #[test]
+    fn bare_computers_get_every_tool() {
+        let d = std::env::temp_dir().join(format!("kraxn-bare-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let c = Catalogue::builtin().unwrap();
+        let foehn = BuildWant {
+            product: c.get("foehncraft").unwrap(),
+            features: Vec::new(),
+        };
+        let home = d.join("home");
+        let env = Env {
+            home: Some(home.clone()),
+            path: vec![d.join("empty")],
+            ..Env::default()
+        };
+        let tools = home.join(".local/share/kraxn/tools");
+        assert_eq!(kraxn_tools(&env).as_deref(), Some(tools.as_path()));
+        assert!(tool_dirs(&env).contains(&tools.join("cmake/bin")));
+        assert!(tool_dirs(&env).contains(&tools.join("cmake/CMake.app/Contents/bin")));
+        for (os, arch, file) in [
+            ("linux", "x86_64", "cmake-3.31.6-linux-x86_64.tar.gz"),
+            ("linux", "aarch64", "cmake-3.31.6-linux-aarch64.tar.gz"),
+            ("macos", "aarch64", "cmake-3.31.6-macos-universal.tar.gz"),
+        ] {
+            let p = Platform::parse(os, arch).unwrap();
+            let t = check_tools(&p, &env, std::slice::from_ref(&foehn), &d).unwrap();
+            let cm = t.iter().find(|t| t.id == "cmake").unwrap();
+            let fix = cm.fix.as_ref().unwrap_or_else(|| panic!("{os}: {cm:?}"));
+            assert!(!fix.admin && !cm.blocks());
+            match fix.actions.as_slice() {
+                [
+                    Action::Download {
+                        url,
+                        sha256_url: Some(su),
+                        to,
+                    },
+                    Action::UnpackTool { archive, to: dest },
+                ] => {
+                    assert!(url.ends_with(&format!("/v3.31.6/{file}")), "{url}");
+                    assert!(su.ends_with("/v3.31.6/cmake-3.31.6-SHA-256.txt"), "{su}");
+                    assert_eq!(archive, to);
+                    assert_eq!(dest, &tools.join("cmake"));
+                }
+                a => panic!("{a:?}"),
+            }
+            if os == "macos" {
+                // this test runs where xcode-select is not, as on a bare Mac
+                let cc = &t[0];
+                if !cc.ok {
+                    let fix = cc.fix.as_ref().unwrap();
+                    assert!(!fix.admin);
+                    assert!(matches!(fix.actions[..], [Action::AppleTools { .. }]));
+                }
+            }
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 }

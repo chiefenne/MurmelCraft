@@ -276,7 +276,7 @@ fn plan_of(v: &Value) -> Res<Plan> {
 pub fn is_admin() -> bool {
     #[cfg(unix)]
     {
-        std::process::Command::new("id")
+        crate::proc::command("id")
             .arg("-u")
             .output()
             .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
@@ -285,7 +285,7 @@ pub fn is_admin() -> bool {
     #[cfg(not(unix))]
     {
         // `net session` succeeds only in an elevated process
-        std::process::Command::new("net")
+        crate::proc::command("net")
             .arg("session")
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

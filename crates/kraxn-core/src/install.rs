@@ -704,7 +704,7 @@ pub fn smoke_check(layout: &Layout, p: &Product, version: &str) -> CheckResult {
     };
     let exe = dir.join(layout.platform.exe(&prog));
     let command = format!("{} {}", exe.display(), args.join(" "));
-    match std::process::Command::new(&exe)
+    match crate::proc::command(&exe)
         .args(&args)
         .stdin(std::process::Stdio::null())
         .output()

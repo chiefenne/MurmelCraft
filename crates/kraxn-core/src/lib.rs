@@ -22,6 +22,7 @@ pub mod installed;
 pub mod layout;
 pub mod plan;
 pub mod platform;
+pub mod proc;
 pub mod release;
 pub mod tools;
 
