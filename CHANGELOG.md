@@ -8,9 +8,104 @@ Nothing yet.
 
 | Version | Milestone | Highlights |
 |---|---|---|
+| 0.7.2 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | Kraxn, the installer of MurmelCraft, KoflCraft and FoehnCraft, on the release: one file per system that needs nothing else, with a window and a text mode, versions side by side, PATH, menu entry, Python and Gmsh, ffmpeg, examples, the AI assistants' MCP servers, source builds and the build environment; "Quick install with Kraxn" in the README; Linux ARM downloads. No change to the viewer or its file formats. |
 | 0.7.1 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | A patch on 0.7.0: the README shows how to connect an AI assistant (Claude Code, Claude Desktop, ChatGPT through Codex, Gemini CLI and other MCP hosts) to `murmel mcp`, with two example prompts and troubleshooting. No change to the programs or the file formats. |
 | 0.7.0 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | Foehncraft's injector devices drawn with the spray at every step; statistics, helicity, swirling strength, turbulence intensities, mean-flow and wall heat quantities of Foehncraft; exploded view and colour by block of KoflCraft's block meshes; ready-to-run programs for macOS (.app in a .dmg), Linux (glibc 2.28 or newer) and Windows; shared install on Linux; example chats of an assistant driving MurmelCraft; **slices through a 10 M cell file on a NAS in 48 s instead of 56 s.** Released with Foehncraft 1.3.0 and KoflCraft 0.3.0 at 10:00 Vienna. |
 | 0.6.0 (2026-11-26) | V0.1 to V0.6 of the UI spec done, V1.0 in progress | First release. The desktop viewer of KoflCraft meshes and FoehnCraft results: model tree, picking, properties, view cube, clip planes with handles, regions of interest, cell quality, measurements and probes; fields with slices, smooth iso-surfaces, vector arrows, streamlines, derived fields and a field calculator; spray parcels, time series and run charts; OpenFOAM and VTK import, an own HDF5 reader for VTKHDF, blocked files and overviews of meshes larger than memory; sessions, undo, pictures, movies, print and PDF; one tool registry for the window, the command line and an MCP server that can also drive the open window. **A 1 million cell ascii `.vtu` opens in 3.3 s instead of 12.8 s; at 4 million cells a flat clip cut builds in 0.66 s and the cell quality in 2.1 s on 4 threads.** |
+
+## 0.7.2 (2026-11-28) – Kraxn, the installer
+
+**In one paragraph.** MurmelCraft 0.7.2 is a patch on 0.7.1 of the same
+day. Its release carries Kraxn, the installer of MurmelCraft, KoflCraft
+and FoehnCraft: one file per system that needs nothing else on the
+computer, with a window and a text mode. Kraxn installs the programs for
+you or for every user with versions side by side, the PATH, a menu entry
+and file types, FoehnCraft's Python with Gmsh, ffmpeg, the examples and
+the AI assistants' MCP servers, builds a release from its source when
+there is no file for the computer, and sets up the build environment on
+its own if you want. The README's Install section starts with "Quick
+install with Kraxn". Releases now also carry MurmelCraft for 64-bit ARM
+Linux. The viewer, its tools and its file formats are those of 0.7.1.
+
+### Highlights
+
+- **Quick install with Kraxn**: download `Kraxn.app` (macOS), one `.exe`
+  (Windows) or one `kraxn` (Linux x86-64 and ARM), start it, choose.
+- **Nothing preinstalled**: no Rust, no Python, no package manager; on a
+  bare Mac Kraxn starts Apple's Command Line Tools installer itself and
+  fetches CMake from Kitware when a build needs it.
+- **Linux ARM** downloads (`murmelcraft-0.7.2-linux-aarch64.tar.gz`).
+
+### Known limits
+
+- Kraxn and the programs are not signed: macOS asks once before the first
+  start (System Settings ▸ Privacy & Security ▸ Open Anyway), Windows
+  SmartScreen under More info ▸ Run anyway.
+- On macOS a double-clicked `.murmel` file does not open in MurmelCraft
+  yet (MurmelCraft does not read Apple Events).
+
+### All changes
+
+### Kraxn, the installer
+
+- **Kraxn, the installer (core and text mode).** `kraxn` installs
+  MurmelCraft, KoflCraft and FoehnCraft for you or for every user, from the
+  GitHub releases or a folder of downloads, checks every file against
+  `SHA256SUMS.txt`, keeps several versions side by side with a default,
+  puts the programs on the PATH and removes them again. The text mode asks
+  in a terminal, `kraxn apply plan.toml` repeats an install, and only the
+  steps that write into system folders ask for administrator rights
+  ([docs/kraxn.md](docs/kraxn.md)). (#137)
+- **Kraxn window.** `kraxn` now opens a window that walks through the
+  install one page at a time (for whom, where from, which programs and
+  versions, PATH, every step with the administrator steps marked), shows
+  each step's result and the checks, saves the answers as a plan file, and
+  manages installed versions (default, remove). Dark and light theme from
+  MurmelCraft's design tokens, every control named for screen readers
+  ([docs/kraxn.md](docs/kraxn.md)). (#138)
+- **Kraxn builds from the source.** When a release has no file for your
+  computer, or for FoehnCraft's MPI and GPU backends, Kraxn builds the
+  release from its source: it checks Rust, the compilers, CMake and MPI,
+  installs the missing ones (rustup, apt or dnf, Homebrew, winget) as
+  steps you see first, downloads the tag's source, runs cargo with its
+  output shown and installs the programs like a release's
+  ([docs/kraxn.md](docs/kraxn.md), "Build from the source"). (#139)
+- **Kraxn adds MurmelCraft to the menu.** An install of MurmelCraft gets a
+  menu entry (Linux desktop file, `MurmelCraft.app` in Applications, a
+  Start menu shortcut) and, on Linux and Windows, opens `.murmel` files
+  by default and offers itself for `.vtu` and `.vtkhdf` under "Open
+  with"; removing MurmelCraft takes them away
+  ([docs/kraxn.md](docs/kraxn.md)). (#140)
+- **Kraxn's window, redesigned.** A side bar with Kraxn's logo and the
+  install's steps, a first page with MurmelCraft, KoflCraft and FoehnCraft
+  side by side (their logos and what each does), choices as cards, the
+  programs with their logos, the main button in the accent, and Kraxn's
+  logo as the window's icon ([docs/kraxn.md](docs/kraxn.md)). (#141)
+- **Kraxn: Python, ffmpeg and examples.** FoehnCraft gets its own Python
+  venv with Gmsh, NumPy, Matplotlib and h5py (or the distribution's
+  packages, or none), with Python and the libraries Gmsh loads installed
+  first when missing, and a Gmsh start check at the end. MurmelCraft gets
+  ffmpeg for MP4 movies when it is missing. KoflCraft and FoehnCraft get
+  their examples from the release's source. Offline, a `wheels` folder
+  and the release's "Source code" archive take the internet's place
+  ([docs/kraxn.md](docs/kraxn.md)). (#142)
+- **Kraxn sets up the AI assistants.** It finds Claude Code, Claude
+  Desktop, ChatGPT's Codex and Gemini CLI, registers each installed
+  program's MCP server under its README name (`murmelcraft-live`,
+  `koflcraft`, `foehn`) with the ones you choose, copies every settings
+  file first, starts each server once at the end, and takes the servers
+  out again when a program is removed ([docs/kraxn.md](docs/kraxn.md)). (#143)
+- **Kraxn and Linux ARM in the release downloads.** Every release now
+  carries Kraxn (`Kraxn.app` in a `.dmg`, a `.exe`, and a `.tar.gz` for
+  each Linux) and MurmelCraft for 64-bit ARM Linux
+  (`murmelcraft-<v>-linux-aarch64.tar.gz`) ([docs/release.md](docs/release.md)). (#144)
+- **Kraxn's logo.** The logo is an engraved K on the family's green square, in the same engraved ink-and-cream style as the marmot, the deer and the falcon. Three tiles in the programs' colours step down its leg. It appears in the window, on the window's icon and on the Mac app. (#146)
+- **Kraxn on a computer with nothing installed.** On a Mac, Kraxn now starts Apple's installer of the Command Line Tools itself and waits for it, instead of asking you to run `xcode-select --install`. When no package manager can install CMake (a Mac without Homebrew, Windows without winget, a Linux without apt or dnf), Kraxn fetches Kitware's CMake 3.31.6, checked against its SHA-256, into its own tools folder. On Windows a double click opens only Kraxn's window (no console window beside it, none for the package managers or cargo), and when the window cannot open in a terminal Kraxn asks its questions there. (#147)
+- **Quick install.** The README's Install section starts with "Quick install with Kraxn": download, start (with the macOS and Windows first-start steps for unsigned programs), install. (#147)
+- **Kraxn sets up the build environment.** A new choice "Set up the build environment" (the window's programs page, the last number in the text mode, `build_env = true` in a plan) installs, for you, what building MurmelCraft, KoflCraft and FoehnCraft from their source needs: Rust, a C and C++ compiler and CMake (on a Mac Apple's Command Line Tools), with or without installing a program; `build_env_mpi = true` adds Open MPI and libclang. rustup puts Rust on your PATH, and a CMake Kraxn fetched is linked into `~/.local/bin` (on Windows its folder goes on your Path). (#148)
+### Install and documents
+
+- **Shared Linux install: ARM archives and a safer PATH switch.** `tools/install-shared.sh` now downloads the archive for the machine it runs on: `linux-x86_64`, or `linux-aarch64` on 64-bit ARM. The `env.sh` it writes takes the other versions off PATH with a loop over PATH's parts, as Kraxn's does. Before, it used a glob, which zsh stopped at when a version had no venv. It also read a PATH folder with `*`, `?` or `[` in its name as a pattern. (#145)
 
 ## 0.7.1 (2026-11-28) – connect an AI assistant
 
