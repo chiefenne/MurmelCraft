@@ -14,7 +14,7 @@
 
 use std::io::{BufRead, BufReader, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -528,7 +528,7 @@ pub fn start_check(s: &Server, wait: Duration) -> ServerCheck {
         ok,
         message,
     };
-    let child = Command::new(&s.command)
+    let child = crate::proc::command(&s.command)
         .args(&s.args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

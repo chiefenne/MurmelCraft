@@ -15,9 +15,24 @@ fn safe(p: &Path) -> bool {
     !p.as_os_str().is_empty() && p.components().all(|c| matches!(c, Component::Normal(_)))
 }
 
+/// What happens to a link in an archive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Links {
+    /// The archive is refused (release archives hold only plain files).
+    Refuse,
+    /// The link is left out (a tool's archive, CMake's, whose links are
+    /// only in parts Kraxn does not use). Nothing is ever linked.
+    Skip,
+}
+
 /// Unpacks `archive` into the empty folder `dest` and returns the one
 /// folder at its top (e.g. `foehncraft-1.3.0-linux-x86_64`).
 pub fn unpack(archive: &Path, dest: &Path) -> Res<PathBuf> {
+    unpack_with(archive, dest, Links::Refuse)
+}
+
+/// [`unpack`], with a choice for links.
+pub fn unpack_with(archive: &Path, dest: &Path, links: Links) -> Res<PathBuf> {
     std::fs::create_dir_all(dest).map_err(|e| bad(dest, e))?;
     let name = archive.to_string_lossy();
     if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
@@ -32,6 +47,12 @@ pub fn unpack(archive: &Path, dest: &Path) -> Res<PathBuf> {
             // GitHub's source archives start with the commit in a pax
             // global header: not a file
             if kind == tar::EntryType::XGlobalHeader {
+                continue;
+            }
+            if links == Links::Skip
+                && safe(&path)
+                && matches!(kind, tar::EntryType::Symlink | tar::EntryType::Link)
+            {
                 continue;
             }
             if !safe(&path) || !(kind.is_file() || kind.is_dir()) {
@@ -60,6 +81,9 @@ pub fn unpack(archive: &Path, dest: &Path) -> Res<PathBuf> {
                     format!("refuses the entry {:?}", entry.name_raw()),
                 ));
             };
+            if entry.is_symlink() && links == Links::Skip {
+                continue;
+            }
             if entry.is_symlink() {
                 return Err(bad(archive, format!("refuses the link {}", path.display())));
             }

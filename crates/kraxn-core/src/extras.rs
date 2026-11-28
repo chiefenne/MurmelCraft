@@ -11,7 +11,7 @@
 //! the version removes them too.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use crate::actions::{Action, Step};
 use crate::build::{self, Pkg, ToolState};
@@ -39,7 +39,7 @@ pub fn python(platform: &Platform, dirs: &[PathBuf]) -> Option<PathBuf> {
 
 /// Whether `python -c code` ends well.
 pub fn runs(python: &Path, code: &str) -> bool {
-    Command::new(python)
+    crate::proc::command(python)
         .args(["-c", code])
         .stdin(Stdio::null())
         .stdout(Stdio::null())

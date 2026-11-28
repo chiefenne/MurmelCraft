@@ -79,6 +79,20 @@ pub enum Action {
         sha256_url: Option<String>,
         to: PathBuf,
     },
+    /// Unpacks a tool's archive (CMake from Kitware's releases) so that
+    /// its one top folder becomes `to`, replacing an older one. Links in
+    /// the archive are left out (CMake's are only in cmake-gui's Qt
+    /// frameworks); every other rule of release archives holds.
+    UnpackTool {
+        archive: PathBuf,
+        to: PathBuf,
+    },
+    /// Starts Apple's installer of the Command Line Tools
+    /// (`xcode-select --install`, which asks you in its own window) and
+    /// waits until `xcode-select -p` finds them, at most `minutes`.
+    AppleTools {
+        minutes: u32,
+    },
     /// Runs a program (a package manager, rustup) and waits for it; a
     /// non-zero exit fails the step with the end of its output.
     Run {
@@ -269,7 +283,7 @@ pub fn with_block(text: &str, block: Option<&str>) -> String {
 fn windows_path(dir: &Path, machine: bool, add: bool) -> Res<()> {
     let target = if machine { "Machine" } else { "User" };
     let ps = |script: &str, env: Option<&str>| -> Res<String> {
-        let mut c = std::process::Command::new("powershell");
+        let mut c = crate::proc::command("powershell");
         c.args(["-NoProfile", "-NonInteractive", "-Command", script]);
         if let Some(v) = env {
             c.env("KRAXN_PATH", v);
@@ -392,6 +406,8 @@ pub fn run(a: &Action) -> Res<()> {
             sha256_url,
             to,
         } => download(url, sha256_url.as_deref(), to),
+        Action::UnpackTool { archive, to } => unpack_tool(archive, to),
+        Action::AppleTools { minutes } => apple_tools(*minutes),
         Action::Run {
             program,
             args,
@@ -416,7 +432,7 @@ fn download(url: &str, sha256_url: Option<&str>, to: &Path) -> Res<()> {
         let sums = to.with_extension("sha256");
         crate::fetch::fetch(&file(su), &sums, &mut |_, _| {})?;
         let text = std::fs::read_to_string(&sums).map_err(|e| io(&sums, e))?;
-        let want = text.split_whitespace().next().unwrap_or("").to_lowercase();
+        let want = sum_for(&text, url);
         let have = crate::fetch::sha256_file(to)?;
         if want != have {
             let _ = std::fs::remove_file(to);
@@ -427,6 +443,84 @@ fn download(url: &str, sha256_url: Option<&str>, to: &Path) -> Res<()> {
         }
     }
     set_mode(to, 0o755)
+}
+
+/// The SHA-256 a sums file gives for `url`'s file: the line naming it
+/// (Kitware's `cmake-<v>-SHA-256.txt` lists every file of a release), or
+/// the first word (rustup's `.sha256` holds one sum).
+fn sum_for(text: &str, url: &str) -> String {
+    let name = url.rsplit('/').next().unwrap_or(url);
+    text.lines()
+        .find_map(|l| {
+            let mut w = l.split_whitespace();
+            let (sum, file) = (w.next()?, w.next()?);
+            (file.trim_start_matches('*') == name).then(|| sum.to_lowercase())
+        })
+        .unwrap_or_else(|| text.split_whitespace().next().unwrap_or("").to_lowercase())
+}
+
+fn unpack_tool(archive: &Path, to: &Path) -> Res<()> {
+    let parent = to.parent().unwrap_or(to);
+    let tmp = parent.join(format!(
+        ".unpack-{}",
+        to.file_name().and_then(|n| n.to_str()).unwrap_or("tool")
+    ));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let top = crate::archive::unpack_with(archive, &tmp, crate::archive::Links::Skip)?;
+    remove_existing_dir(to)?;
+    std::fs::rename(&top, to).map_err(|e| io(to, e))?;
+    let _ = std::fs::remove_dir_all(&tmp);
+    Ok(())
+}
+
+fn remove_existing_dir(p: &Path) -> Res<()> {
+    match std::fs::remove_dir_all(p) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(io(p, e)),
+    }
+}
+
+/// Apple's Command Line Tools, found by `xcode-select -p`.
+pub(crate) fn apple_tools_path() -> Option<String> {
+    let o = crate::proc::command("/usr/bin/xcode-select")
+        .arg("-p")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let p = String::from_utf8_lossy(&o.stdout).trim().to_string();
+    (o.status.success() && !p.is_empty() && Path::new(&p).is_dir()).then_some(p)
+}
+
+fn apple_tools(minutes: u32) -> Res<()> {
+    if apple_tools_path().is_some() {
+        return Ok(());
+    }
+    // ends at once; Apple's own window asks and installs (it exits with 1
+    // when the tools are there or an install is already running)
+    let started = crate::proc::command("/usr/bin/xcode-select")
+        .arg("--install")
+        .stdin(std::process::Stdio::null())
+        .output();
+    if let Err(e) = started {
+        return Err(diag(
+            "KRX016",
+            format!("xcode-select --install did not start: {e}"),
+        ));
+    }
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60 * u64::from(minutes));
+    while std::time::Instant::now() < end {
+        if apple_tools_path().is_some() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(5));
+    }
+    Err(diag(
+        "KRX016",
+        format!(
+            "Apple's Command Line Tools are not there after {minutes} minutes: finish Apple's installer (or run `xcode-select --install` in Terminal), then check again"
+        ),
+    ))
 }
 
 /// The last `n` lines of `text`.
@@ -441,7 +535,7 @@ fn run_program(
     env: &[(String, String)],
     optional: bool,
 ) -> Res<()> {
-    let o = match std::process::Command::new(program)
+    let o = match crate::proc::command(program)
         .args(args)
         .envs(env.iter().map(|(k, v)| (k, v)))
         .stdin(std::process::Stdio::null())
@@ -532,6 +626,10 @@ pub fn describe(a: &Action) -> String {
             format!("remove the Kraxn block from {}", q(file))
         }
         Action::Download { url, to, .. } => format!("download {url} to {}", q(to)),
+        Action::UnpackTool { archive, to } => format!("unpack {} to {}", q(archive), q(to)),
+        Action::AppleTools { .. } => {
+            "xcode-select --install (Apple's installer), then wait for xcode-select -p".into()
+        }
         Action::Run {
             program, args, env, ..
         } => {
@@ -564,6 +662,71 @@ pub fn describe(a: &Action) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Invariant: a sums file with every file of a release (Kitware's)
+    /// gives the line of the downloaded file, a one-sum file (rustup's)
+    /// its first word. Breaks if Kraxn checked CMake against another
+    /// file's sum (every CMake download would fail with KRX004).
+    #[test]
+    fn sums_files_name_the_file() {
+        let kitware = "aaa  cmake-1-linux-aarch64.tar.gz\nBBB  cmake-1-linux-x86_64.tar.gz\n";
+        assert_eq!(
+            sum_for(kitware, "https://x/v1/cmake-1-linux-x86_64.tar.gz"),
+            "bbb"
+        );
+        assert_eq!(
+            sum_for("ccc  rustup-init\n", "https://x/rustup-init"),
+            "ccc"
+        );
+        assert_eq!(sum_for("ddd\n", "https://x/rustup-init"), "ddd");
+    }
+
+    /// Invariant: a tool's archive replaces the tool's folder with its
+    /// top folder, links left out and nothing linked. Breaks if a second
+    /// CMake install stacked into the old folder or CMake's Qt framework
+    /// links stopped the unpack.
+    #[cfg(unix)]
+    #[test]
+    fn tool_archives_replace_the_folder_and_skip_links() {
+        let d = std::env::temp_dir().join(format!("kraxn-tool-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let a = d.join("cmake-1.tar.gz");
+        {
+            let f = std::fs::File::create(&a).unwrap();
+            let gz = flate2::write::GzEncoder::new(f, flate2::Compression::fast());
+            let mut b = tar::Builder::new(gz);
+            let mut h = tar::Header::new_gnu();
+            h.set_size(3);
+            h.set_mode(0o755);
+            h.set_cksum();
+            b.append_data(&mut h, "cmake-1/bin/cmake", &b"x\n\n"[..])
+                .unwrap();
+            let mut l = tar::Header::new_gnu();
+            l.set_entry_type(tar::EntryType::Symlink);
+            l.set_size(0);
+            b.append_link(&mut l, "cmake-1/Frameworks/Qt", "Versions/Current/Qt")
+                .unwrap();
+            b.into_inner().unwrap().finish().unwrap();
+        }
+        let to = d.join("tools").join("cmake");
+        std::fs::create_dir_all(to.join("old")).unwrap();
+        run(&Action::UnpackTool {
+            archive: a.clone(),
+            to: to.clone(),
+        })
+        .unwrap();
+        assert!(to.join("bin/cmake").is_file());
+        assert!(!to.join("old").exists());
+        assert!(std::fs::symlink_metadata(to.join("Frameworks/Qt")).is_err());
+        assert!(!d.join("tools/.unpack-cmake").exists());
+        // release archives still refuse links
+        assert_eq!(
+            crate::archive::unpack(&a, &d.join("x")).unwrap_err().code,
+            "KRX006"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     /// Invariant: Kraxn's block in a shell start file is added once,
     /// replaced in place and removed without touching the lines around

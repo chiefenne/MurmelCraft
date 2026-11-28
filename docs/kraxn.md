@@ -15,10 +15,23 @@ AI assistant set-up follow in the next pull requests.
 Every release of MurmelCraft, KoflCraft and FoehnCraft carries Kraxn, one
 file per system: `Kraxn.app` in `kraxn-<v>-macos-universal.dmg`,
 `kraxn-<v>-windows-x86_64.exe`, and `kraxn` in
-`kraxn-<v>-linux-x86_64.tar.gz` or `…-linux-aarch64.tar.gz`. Like the
-programs it is not signed: macOS asks once before the first start
-(right-click ▸ Open), Windows SmartScreen under "More info". From the
-source:
+`kraxn-<v>-linux-x86_64.tar.gz` or `…-linux-aarch64.tar.gz`. It needs
+nothing else on the computer: no Rust, no Python, no package manager
+(downloads, SHA-256 checks and unpacking are built in; on Windows the C
+runtime is linked in). Like the programs it is not signed: macOS asks once
+before the first start (System Settings ▸ Privacy & Security ▸ **Open
+Anyway**, or `xattr -dr com.apple.quarantine /Applications/Kraxn.app`),
+Windows SmartScreen under **More info** ▸ **Run anyway**. The programs
+Kraxn installs are downloaded by Kraxn itself, not by a browser, so macOS
+does not ask again for them.
+
+On Windows a double click starts only the window (Kraxn lets go of the
+console window Windows opens for it); started from a terminal, Kraxn keeps
+it for the text mode. When the window cannot open (no graphics driver, a
+remote session without a desktop) and Kraxn was started from a terminal,
+it asks the same questions there.
+
+From the source:
 
 ```sh
 cargo run --release -p kraxn            # the window (the text mode without a desktop)
@@ -192,14 +205,15 @@ page:
 | Tool | Needed by | When it is missing, Kraxn… |
 |---|---|---|
 | Rust (at least the product's `min_rust`) | all three | updates it with `rustup`, or downloads `rustup-init` (checked against its `.sha256`) and installs Rust into your `~/.cargo` |
-| C compiler and linker (and C++ for FoehnCraft) | all three | Linux: `apt-get install build-essential` or `dnf install gcc gcc-c++ make` (administrator); Windows: the Visual Studio C++ Build Tools with `winget`; macOS: asks you to run `xcode-select --install` |
-| CMake 3.10 or newer | FoehnCraft (HDF5 and METIS) | `apt`/`dnf`, `brew install cmake`, `winget install Kitware.CMake` |
+| C compiler and linker (and C++ for FoehnCraft) | all three | Linux: `apt-get install build-essential` or `dnf install gcc gcc-c++ make` (administrator); Windows: the Visual Studio C++ Build Tools with `winget`; macOS: starts Apple's installer of the Command Line Tools (`xcode-select --install`, it asks in its own window) and waits up to an hour until `xcode-select -p` finds them |
+| CMake 3.10 or newer | FoehnCraft (HDF5 and METIS) | `apt`/`dnf`, `brew install cmake`, `winget install Kitware.CMake`; without those (a Mac without Homebrew, Windows without winget, another Linux) Kitware's own CMake 3.31.6 from its GitHub release, checked against the release's `SHA-256.txt`, into Kraxn's tools folder (`~/.local/share/kraxn/tools/cmake`, Windows `%LOCALAPPDATA%\Kraxn\tools\cmake`), as you |
 | Open MPI and libclang | FoehnCraft with `mpi` | `apt`/`dnf` (`libopenmpi-dev openmpi-bin libclang-dev` or `openmpi-devel clang-devel`), `brew install open-mpi`; not on Windows |
 
 The steps that install tools show before anything runs, like every other
-step; a tool only you can install (Apple's Command Line Tools, or a Linux
-without `apt` or `dnf`) stops the plan with `KRX015` and a note what to
-do, and "Check again" looks once more. Then Kraxn downloads GitHub's
+step; a tool only you can install (a C compiler on a Linux without `apt`
+or `dnf`, Open MPI on a Mac without Homebrew) stops the plan with
+`KRX015` and a note what to do, and "Check again" looks once more. Kraxn
+searches its own tools folder too, and the build's PATH includes it. Then Kraxn downloads GitHub's
 archive of the release's tag, runs `cargo install --locked` for each of
 the product's programs (with `--features`, and `-C target-cpu=native`
 when you ask for a build tuned for this computer), shows cargo's output
