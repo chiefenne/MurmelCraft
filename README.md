@@ -285,7 +285,8 @@ Command Line Tools).
      questions in the terminal.
 
 3. Choose the programs, for you or for every user, and the extras, then
-   **Install**. Kraxn asks for administrator rights only for the steps
+   **Install**. To build from source yourself, tick **Set up the build
+   environment** too (or only that). Kraxn asks for administrator rights only for the steps
    that need them, checks every download and starts each program once at
    the end. The programs it installs start without the macOS question
    above, because Kraxn downloads them itself.
