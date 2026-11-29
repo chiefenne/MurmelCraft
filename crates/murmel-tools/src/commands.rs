@@ -112,6 +112,13 @@ fn selected(s: &Session) -> Option<Vec<String>> {
     (!ids.is_empty()).then_some(ids)
 }
 
+/// Whether the open mesh is a surface model the patch tools edit.
+fn surface_open(s: &Session) -> bool {
+    s.mesh
+        .as_ref()
+        .is_some_and(murmel_engine::patches::editable)
+}
+
 /// The value of the current quality metric at or above which `share` of
 /// the cells lie (the worst ones); `None` without a mesh.
 fn worst_share(s: &Session, share: f64) -> Option<f64> {
@@ -1720,14 +1727,18 @@ pub fn commands() -> Vec<Command> {
         "cmd-patch-rest-walls",
         "patch",
         &[],
-        Tool("patch.rest", json!({"name": "walls", "role": "wall"})),
+        Dynamic("patch.rest", |s| {
+            surface_open(s).then(|| json!({"name": "walls", "role": "wall"}))
+        }),
     ));
     v.push(cmd(
         "patch.clear:all",
         "cmd-patch-clear-all",
         "patch",
         &[],
-        Tool("patch.clear", json!({"all": true})),
+        Dynamic("patch.clear", |s| {
+            surface_open(s).then(|| json!({"all": true}))
+        }),
     ));
     // The steps to undo and redo; a click on one walks there.
     v.push(cmd(
@@ -2398,11 +2409,13 @@ mod tests {
                     assert!(e.ok(), "{}: {:?}", c.id, e.diagnostics);
                 }
                 // Undo and redo apply only with a step to walk; the
-                // journal tests run them.
+                // journal tests run them. The patch commands need a
+                // surface model; the patch tools' tests run them.
                 None => assert!(
                     matches!(c.run, Run::Window(_))
                         || c.id == "select.clear"
-                        || c.id.starts_with("journal."),
+                        || c.id.starts_with("journal.")
+                        || c.id.starts_with("patch."),
                     "{} has no input with a selection",
                     c.id
                 ),
