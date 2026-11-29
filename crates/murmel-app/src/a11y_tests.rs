@@ -3275,6 +3275,20 @@ fn patch_pick_mode_needs_a_surface() {
     h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::B);
     h.run_steps(2);
     assert!(h.state().patching.is_none());
+    // It says why, in the status bar, and the menu item tells it too.
+    let notice = h.state().notice.clone().unwrap_or_default();
+    assert!(
+        notice.starts_with("Picking patches needs a surface model"),
+        "{notice}"
+    );
+    let c = h
+        .state()
+        .commands
+        .iter()
+        .find(|c| c.id == "window.define_patches")
+        .cloned()
+        .unwrap();
+    assert!(h.state().applies(&c).is_err());
 }
 
 /// Invariant (non-flat pick tools, the maintainer's cards of

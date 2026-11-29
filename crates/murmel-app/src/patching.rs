@@ -193,8 +193,13 @@ impl MurmelApp {
     /// Starting it opens the patch panel and colours the model by patch,
     /// so each patch named shows in its own colour.
     pub(crate) fn toggle_patching(&mut self) {
-        if self.patching.is_some() || !self.patch_surface() {
+        if self.patching.is_some() {
             self.patching = None;
+            return;
+        }
+        // Say why nothing starts, rather than nothing at all.
+        if !self.patch_surface() {
+            self.notice = Some(self.i18n.tr("menu-needs-surface"));
             return;
         }
         self.measuring = None;

@@ -46,6 +46,12 @@ impl MurmelApp {
         if needs_mesh(c) && self.session.mesh.is_none() {
             return Err("menu-needs-mesh");
         }
+        // The pick mode needs a surface model: an STL or a surface file.
+        if (c.id == "window.define_patches" || c.id.starts_with("window.patch_tool:"))
+            && !self.patch_surface()
+        {
+            return Err("menu-needs-surface");
+        }
         // Undo steps back the patch edits while the patch editor is open.
         if c.id == "journal.undo" && self.patch_editing() {
             let steps = self
