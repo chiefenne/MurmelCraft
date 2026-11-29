@@ -114,6 +114,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `probe.history` | 1 | read | Every probe's field values over the time steps of the open series (just the step shown without one): each step's fields file is read (the step shown is not read again), the derived and calculated fields are made again of its values, and each probe reads its cell as probe.add does (the cell's value plus its least-squares gradient to the point). probes (probe:<n> ids) and fields (names) narrow it; left out, every probe inside the mesh and every cell and node field. The result gives the probes (id, name), the columns (name, unit, components) and a row per step (index, step, time, values by probe then column, null where the step has none, and a note when a step has no fields file or another mesh). The history read last is kept until the probes, the series or the derived fields change, so probe.export after it reads nothing again. Changes nothing. |
 | `probe.export` | 1 | write-files | Write the probe history (probe.history, the same probes and fields filters) as CSV at path: a line per step with step and time, then a column per probe, field and component (velocity_x, velocity_y, velocity_z), named "<probe>: <field> [unit]"; values in full precision, an empty cell where a step has none. |
 | `patch.list` | 1 | read | The boundary patches of the open model (a surface model's editor, else the mesh's own): each with its name, role, FoehnCraft boundary type, facets, area, area-weighted mean normal and largest deviation from it, whether it is planar, bounds, pieces connected across edges and neighbouring patches; the facet count, the facets left without a role, the source STL's SHA-256 and the undo steps of the patch editor. Every facet is in exactly one patch. Changes nothing. |
+| `patch.at` | 1 | read | The facet a seed names ({"facet": n}, {"point": [x, y, z]} for the nearest facet, {"ndc": [x, y]} for the facet under a screen point): its index in the file, its corners, unit normal and area, and the patch and role it is in now (the window's hover outline). Works on any open mesh. Changes nothing. |
 | `patch.preview` | 1 | read | Which facets a plane pick would take, without taking them (the window's hover): from a seed ({"facet": n}, {"point": [x, y, z]} for the nearest facet, {"ndc": [x, y]} for the facet under a screen point), the facets connected across shared edges whose normal is within angle_deg (default 1) of the seed's and whose corners lie within tolerance (default 1e-5 of the model's longest side) of the seed's plane, as KoflCraft's detect_ports (connected false: every such facet of the plane); or with plane {point, normal} every facet on that plane (KoflCraft's patch.select_plane). within names the patches the pick may take from. Gives the count, area, seed normal, the patches the facets are in now and the facet indices (up to limit, default 100000). Works on any open mesh. Changes nothing. |
 | `patch.select_plane` | 1 | read | Move the facets of a plane pick (as patch.preview: a seed or a plane given, angle_deg, tolerance, connected, within) into the patch name, made when new with role (else the role its name suggests: inlet, outlet, wall, symmetry or interface in the name); left out, the name is the next free one of the role (inlet, inlet_2, outlet, symmetry, walls, patch). Patches left without facets are removed. A pick that takes nothing or changes nothing is refused (PATCH004) and changes nothing. Needs a surface model (an STL or a surface file); an undo step of patch.undo. |
 | `patch.rename` | 1 | read | Rename the patch from to the free name to (1 to 64 ASCII letters, digits, _ or -, a FoehnCraft boundary name); its colour, visibility and selection stay with it. An undo step of patch.undo. |
@@ -4077,6 +4078,72 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   "additionalProperties": false,
   "properties": {},
   "required": [],
+  "type": "object"
+}
+```
+
+### `patch.at`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "seed": {
+      "description": "where the selection starts: a facet by its index in the file, the facet nearest a point, or the facet under a screen point (-1..1, y up, as inspect.at)",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "facet": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "facet"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "point": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "point"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ndc": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "ndc"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "required": [
+    "seed"
+  ],
   "type": "object"
 }
 ```

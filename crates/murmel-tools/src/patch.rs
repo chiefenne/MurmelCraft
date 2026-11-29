@@ -123,6 +123,49 @@ pub(crate) fn patch_list(_: Value, s: &mut Session) -> Run {
     }))
 }
 
+// ---- patch.at --------------------------------------------------------------
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AtInput {
+    seed: Seed,
+}
+
+pub(crate) fn at_schema() -> Value {
+    object(json!({"seed": seed_schema()}), &["seed"])
+}
+
+/// The facet a seed names: its index, corners, normal, area and patch
+/// (the window's hover outline, before the plane preview).
+pub(crate) fn patch_at(input: Value, s: &mut Session) -> Run {
+    let i: AtInput = parse(input)?;
+    need_mesh(s)?;
+    let f = s.seed_facet(i.seed).map_err(diag)?;
+    let Some((table, facets)) = s.patch_table() else {
+        return Err(Diagnostic::new("VIEW001", "no mesh is open"));
+    };
+    let Some(m) = &s.mesh else {
+        return Err(Diagnostic::new("VIEW001", "no mesh is open"));
+    };
+    let corners: Vec<[f64; 3]> = m
+        .mesh
+        .boundary
+        .get(f)
+        .iter()
+        .map(|&p| m.mesh.points[p as usize])
+        .collect();
+    let p = &table.patches[table.facet_patch[f] as usize];
+    Ok(json!({
+        "facet": f,
+        "corners": corners,
+        "normal": facets.normals[f].to_array(),
+        "area": facets.areas[f],
+        "patch": p.name,
+        "role": p.role,
+        "editable": patches::editable(m),
+    }))
+}
+
 // ---- plane picks ------------------------------------------------------------
 
 #[derive(Deserialize)]

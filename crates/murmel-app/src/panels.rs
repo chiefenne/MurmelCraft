@@ -239,7 +239,7 @@ impl MurmelApp {
                     if rows.is_empty() {
                         continue;
                     }
-                    egui::CollapsingHeader::new(
+                    let shown = egui::CollapsingHeader::new(
                         RichText::new(self.i18n.tr(section).to_uppercase())
                             .small()
                             .color(secondary),
@@ -253,6 +253,16 @@ impl MurmelApp {
                             }
                         }
                     });
+                    // The patches node of a surface model: every patch
+                    // back to the unassigned rest.
+                    if section == "tree-patches" && self.patch_surface() {
+                        shown.header_response.context_menu(|ui| {
+                            if ui.button(self.i18n.tr("tree-patches-clear-all")).clicked() {
+                                action = Some(("patch.clear", json!({"all": true})));
+                                ui.close();
+                            }
+                        });
+                    }
                 }
                 if let Some(a) = self.views_section(ui, &p, &filter) {
                     action = Some(a);
@@ -396,6 +406,15 @@ impl MurmelApp {
                 }
                 if ui.button(self.i18n.tr("tree-copy-name")).clicked() {
                     ui.ctx().copy_text(r.label.clone());
+                    ui.close();
+                }
+                // A patch of a surface model goes back to the unassigned
+                // rest (patch.clear, an undo step of the patch editor).
+                if matches!(r.item, Item::Patch(_))
+                    && self.patch_surface()
+                    && ui.button(self.i18n.tr("tree-patch-clear")).clicked()
+                {
+                    action = Some(("patch.clear", json!({ "name": r.label })));
                     ui.close();
                 }
                 ui.separator();

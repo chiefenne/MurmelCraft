@@ -1050,7 +1050,7 @@ fn reads_only_tools_change_nothing() {
         let input = match t.id {
             "inspect.at" | "measure.snap" => json!({"ndc": [0.0, 0.0]}),
             "probe.at" => json!({"at": {"ndc": [0.0, 0.0]}}),
-            "patch.preview" => json!({"seed": {"facet": 0}}),
+            "patch.preview" | "patch.at" => json!({"seed": {"facet": 0}}),
             "help.get" => json!({"id": "view.fit"}),
             _ => json!({}),
         };
@@ -4831,6 +4831,22 @@ fn patch_tools_name_a_duct() {
     assert_eq!(p["count"], side);
     assert!((p["area"].as_f64().unwrap() - 0.25).abs() < 1e-12);
     assert_eq!(p["normal"], json!([-1.0, 0.0, 0.0]));
+    // The facet under the hover: its corners and patch.
+    let at = run(
+        &mut s,
+        "patch.at",
+        json!({"seed": {"point": [-1.0, 0.2, 0.2]}}),
+    );
+    assert_eq!(at["patch"], "surface");
+    assert_eq!(at["normal"], json!([-1.0, 0.0, 0.0]));
+    assert_eq!(at["corners"].as_array().unwrap().len(), 3);
+    assert!(
+        at["corners"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c[0] == -1.0)
+    );
     assert_eq!(
         run(&mut s, "patch.list", json!({}))["patches"][0]["facets"],
         6 * side

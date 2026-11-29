@@ -3147,3 +3147,127 @@ fn mean_flow_and_statistics_from_the_window() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The window with the KoflCraft unit box STL open (12 facets, one
+/// patch per named solid or `surface`).
+fn stl_harness() -> Harness<'static, MurmelApp> {
+    let stl = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/stl/box-binary.stl");
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1440.0, 900.0))
+        .build_eframe(move |cc| {
+            let mut app = MurmelApp::new(cc, None).unwrap();
+            app.session.config_dir = None;
+            app.bridge_path = None;
+            app.open_path(stl.clone());
+            app
+        });
+    h.run_steps(3);
+    h
+}
+
+/// Invariant (patch picking plan, phase 3): Shift + B starts the pick
+/// mode on a surface model and opens the patch panel; a click on a face
+/// opens the name popup with the next free name selected, so typing
+/// replaces it and a name holding a role sets that role; Enter makes the
+/// patch through patch.select_plane; Ctrl + Z steps it back while the
+/// editor is open (patch.undo, not the journal); Esc drops a popup and
+/// then stops the mode. Every control of the popup and the panel has a
+/// name, and the panel is its own F6 region. Breaks if a click in the
+/// mode picks instead, the popup's name is not replaced by typing, Undo
+/// goes to the journal, or Esc clears the selection first.
+#[test]
+fn patch_pick_mode_names_a_face() {
+    use murmel_mesh::PatchRole;
+    let mut h = stl_harness();
+    assert!(h.state().patch_surface(), "the box is a surface model");
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::B);
+    h.run_steps(2);
+    assert!(
+        h.state().patching.is_some(),
+        "Shift + B starts the pick mode"
+    );
+    assert!(h.state().show_patches, "and opens the patch panel");
+    assert_eq!(
+        h.state().session.display.color_by,
+        murmel_engine::ColorBy::Patch
+    );
+    h.get_by_label("Patches");
+    assert_eq!(problems(&h), Vec::<String>::new(), "patch panel");
+
+    // A click on the box: the popup, its plane is one side (2 facets).
+    let c = h.state().viewport_rect.center();
+    click(&mut h, c, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let p = h.state().patching.as_ref().unwrap();
+    let popup = p.popup.as_ref().expect("a click opens the name popup");
+    assert_eq!(popup.name, "inlet");
+    assert_eq!(popup.role, PatchRole::Inlet);
+    assert_eq!(p.preview.as_ref().map(|v| v.count), Some(2));
+    assert!(
+        h.state().session.display.selection.is_empty(),
+        "a click in the mode does not pick"
+    );
+    assert_eq!(problems(&h), Vec::<String>::new(), "name popup");
+    h.get_by_role_and_label(Role::TextInput, "Name")
+        .type_text("outlet_main");
+    h.run_steps(2);
+    let popup = h.state().patching.as_ref().unwrap().popup.as_ref().unwrap();
+    assert_eq!(popup.name, "outlet_main", "typing replaces the default");
+    assert_eq!(popup.role, PatchRole::Outlet, "the name sets the role");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert!(h.state().patching.as_ref().unwrap().popup.is_none());
+    let names = |h: &Harness<'_, MurmelApp>| -> Vec<(String, PatchRole)> {
+        let m = h.state().session.mesh.as_ref().unwrap();
+        m.mesh
+            .patches
+            .iter()
+            .map(|p| (p.name.clone(), p.role))
+            .collect()
+    };
+    assert!(
+        names(&h).contains(&("outlet_main".into(), PatchRole::Outlet)),
+        "{:?}",
+        names(&h)
+    );
+    assert_eq!(h.state().last_patch_role, PatchRole::Outlet);
+    assert!(named(&h, "outlet_main, Outlet, 2 facets"), "panel row");
+
+    // Ctrl + Z steps the patch edit back.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(3);
+    assert!(
+        !names(&h).iter().any(|(n, _)| n == "outlet_main"),
+        "{:?}",
+        names(&h)
+    );
+
+    // Esc drops a popup, then stops the mode.
+    click(&mut h, c, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let popup = h.state().patching.as_ref().unwrap().popup.as_ref();
+    assert_eq!(
+        popup.map(|p| p.name.as_str()),
+        Some("outlet"),
+        "role named last"
+    );
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().patching.as_ref().unwrap().popup.is_none());
+    assert_eq!(names(&h).len(), 1, "the pick was not taken");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().patching.is_none(), "Esc stops the pick mode");
+}
+
+/// Invariant: the pick mode only starts on a surface model; on a volume
+/// mesh Shift + B does nothing. Breaks if the mode would let a click
+/// call patch tools that refuse a volume mesh (PATCH005).
+#[test]
+fn patch_pick_mode_needs_a_surface() {
+    let mut h = harness();
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::B);
+    h.run_steps(2);
+    assert!(h.state().patching.is_none());
+}

@@ -1,0 +1,10 @@
+[
+  {"tool": "mesh.open", "input": {"path": "test-fixtures/stl/box-binary.stl"}},
+  {"tool": "patch.select_plane", "input": {"seed": {"point": [-0.1, 0.5, 0.5]}, "name": "inlet"}},
+  {"tool": "patch.select_plane", "input": {"seed": {"point": [1.1, 0.5, 0.5]}, "name": "outlet"}},
+  {"tool": "patch.select_plane", "input": {"seed": {"point": [0.5, -0.1, 0.5]}, "name": "symmetry"}},
+  {"tool": "patch.rest", "input": {}},
+  {"tool": "display.color_by", "input": {"by": "patch"}},
+  {"tool": "view.standard", "input": {"view": "front_left_top"}},
+  {"tool": "export.image", "input": {"legend": true, "axes": false}}
+]

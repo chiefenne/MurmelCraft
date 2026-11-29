@@ -1,11 +1,27 @@
 +++
-covers = ["patch.*"]
+covers = ["patch.*", "window.define_patches", "window.patch_*"]
 related = ["open", "undo"]
 chapter = "boundaries"
+picture = "patches.png"
+shot = "shots/patches.json"
 +++
 Give the faces of an STL their boundary patches: pick a flat face and it becomes an inlet, an outlet or a symmetry plane, and all the rest becomes walls. Save the surface with its patches, or export it for KoflCraft.
 
 <!-- more -->
+
+## In the window
+
+Open the STL with **File ▸ Import ▸ STL surface…**, then **Boundaries ▸ Define patches** (Shift + B). The patch panel opens on the right, and the model is coloured by patch.
+
+1. Move the pointer over the surface: the facet under it is outlined, with the patch it is in now. Rest a moment and the flat face a click would take is shown faintly.
+2. Click: the name popup opens with the next free name selected (inlet, inlet_2, outlet, …). Type a name; one with inlet, outlet, wall or symmetry in it sets that role, or choose the role from the list. The popup tells how many facets it takes and their area.
+3. **Enter** (or OK) makes the patch, **Esc** drops the pick. Esc again stops picking.
+4. When the openings and planes are named, **Boundaries ▸ All the rest becomes walls**.
+5. **Boundaries ▸ Save surface with patches…** keeps it as a `.vtkhdf` file, **Export STL with named solids…** writes the STL and the KoflCraft patch map for meshing.
+
+In the patch panel, click a patch to select it (Shift adds), double-click to rename, choose its role from the list, and use its menu (right-click) to merge the selected patches into it or clear it. In the model tree, right-click a patch for **Clear**, or the PATCHES heading for **Clear all patches**.
+
+While picking or while the patch panel is open, **Ctrl + Z** steps back the last patch edit.
 
 ## Boundary patches
 

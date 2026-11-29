@@ -88,6 +88,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Escape` | Clear the selection | `select.clear` (input from the session) |
 | `Ctrl + Z` | Undo (camera and display) | `journal.undo` (input from the session) |
 | `Ctrl + Shift + Z` | Redo | `journal.redo` (input from the session) |
+| `Shift + B` | Define patches | window, then `patch.select_plane` |
 | `Ctrl + Shift + C` | Copy the view as an image | window |
 | `Ctrl + P` | Print… | window |
 | `F1` | Manual | window |
@@ -293,6 +294,10 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Fit the selection | `view.fit` (input from the session) |
 | palette | Click picks cells | `select.filter` `{"target":"cell"}` |
 | palette | Click picks faces | `select.filter` `{"target":"face"}` |
+| palette | Patch panel | window, then `patch.list` |
+| palette | Load patches… | window, then `patch.load` |
+| palette | Save surface with patches… | window, then `patch.save` |
+| palette | Export STL with named solids… | window, then `patch.export_stl` |
 | palette | Undo the last patch edit | `patch.undo` (input from the session) |
 | palette | All the rest becomes walls | `patch.rest` (input from the session) |
 | palette | Clear all patches | `patch.clear` (input from the session) |

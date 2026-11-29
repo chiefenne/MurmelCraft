@@ -23,7 +23,7 @@ pub struct Hover {
 }
 
 /// How long the pointer rests before the tooltip asks (UI spec).
-const HOVER_SECONDS: f64 = 0.4;
+pub(crate) const HOVER_SECONDS: f64 = 0.4;
 
 pub struct GpuView {
     renderer: MeshRenderer,
@@ -94,6 +94,10 @@ impl MurmelApp {
             .filter(|_| resp.hovered() && self.drag.is_none())
             .map(|p| (p, alt));
         self.measure_overlay(ui, rect, &cam, dark, pointer);
+        if self.patching.is_some() {
+            self.patch_hover(ui.ctx(), rect, pointer.map(|(p, _)| p));
+            self.patch_overlay(ui, rect, &cam, dark);
+        }
         let free = match self.session.display.color_by {
             murmel_engine::ColorBy::Quality => {
                 self.quality_legend(ui, rect, dark);
@@ -271,6 +275,8 @@ impl MurmelApp {
             // elsewhere picks what is under it.
             if self.measuring.is_some() {
                 self.measure_click(p, rect, m.alt);
+            } else if self.patching.is_some() {
+                self.patch_click(p, rect);
             } else if let Some(item) = self.measure_label_at(p) {
                 let id = self.session.mesh.as_ref().map(|o| item.id(&o.mesh));
                 self.call("select.item", json!({"item": id, "add": m.shift}));
@@ -366,6 +372,7 @@ impl MurmelApp {
             resp.hovered()
                 && self.drag.is_none()
                 && self.measuring.is_none()
+                && self.patching.is_none()
                 && self.session.preview.is_none()
         }) else {
             self.hover = None;

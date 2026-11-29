@@ -1,10 +1,39 @@
 # Boundary patches of a surface model
 
 MurmelCraft names the boundary patches of an STL before KoflCraft meshes
-it: the inlets, outlets, symmetry planes and walls. This page is the
-engine and tool side (`murmel_engine::patches`, the `patch.*` tools). The
-Boundaries menu, the pick mode and the patch panel of the window come in
-the next step; every action there calls one of these tools.
+it: the inlets, outlets, symmetry planes and walls. This page covers the
+engine (`murmel_engine::patches`), the `patch.*` tools and the window's
+Boundaries menu; every action in the window calls one of these tools.
+
+## The window
+
+**Boundaries ▸ Define patches** (Shift + B; B cycles the field colouring)
+starts the pick mode on a surface model. It opens the patch panel right of
+the viewport and colours the model by patch.
+
+| Step | What the window does | Tool |
+|---|---|---|
+| Pointer over the surface | Outlines the facet under it, with the name of its patch | `patch.at` |
+| Pointer rests (0.4 s) | Shows the plane a click takes, faintly, with its border | `patch.preview` |
+| Click | Opens the name popup: the next free name of the role named last, selected; the facets and area found; the patches they come from | `patch.preview` |
+| Typing a name | A name holding inlet, outlet, wall, symmetry or interface sets that role, until a role is chosen from the list | |
+| Enter or OK | Makes the patch | `patch.select_plane` |
+| Esc or Cancel | Drops the pick; Esc again stops the mode | |
+| Ctrl + Z (pick mode or panel open) | Steps back the last patch edit | `patch.undo` |
+
+The patch panel (its own F6 region) lists every patch with its colour
+(a click opens the colour window), name, role and facet count; the tip
+gives its area and whether it is flat. A click selects a patch (Shift
+adds), a double-click renames it (`patch.rename`), the role list sets its
+role (`patch.set_role`), and its context menu merges the selected patches
+into it (`patch.merge`) or clears it (`patch.clear`). Below are All the
+rest becomes walls (`patch.rest`), Undo the last patch edit, Clear all
+patches, and the files: Load patches… (`patch.load`), Save surface with
+patches… (`patch.save`), Export STL with named solids… (`patch.export_stl`).
+
+In the model tree a patch's context menu has **Clear**, and the PATCHES
+heading's has **Clear all patches**. The Boundaries menu holds the same
+commands as the panel; all of them are in the command palette.
 
 ## The model
 
@@ -106,7 +135,8 @@ files, so it leaves the patches as they are.
 
 ## A script
 
-`murmel run --script names.json` runs the calls in one session:
+Agents and scripts call the same tools. `murmel run --script names.json`
+runs the calls in one session:
 
 ```json
 [

@@ -207,6 +207,17 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Last time step → `series.go`
   - Show or hide the charts → `charts.show`
 
+## Boundaries
+
+- Define patches `Shift + B` → `patch.select_plane`
+- Patch panel → `patch.list`
+- All the rest becomes walls → `patch.rest`
+- Undo the last patch edit → `patch.undo`
+- Clear all patches → `patch.clear`
+- Load patches… → `patch.load`
+- Save surface with patches… → `patch.save`
+- Export STL with named solids… → `patch.export_stl`
+
 ## Tools
 
 - Measure a distance `M` → `measure.add`
