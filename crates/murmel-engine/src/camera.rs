@@ -291,6 +291,12 @@ impl Camera {
         }
     }
 
+    /// Set the orientation from the screen right vector and the direction
+    /// to the eye (the SpaceMouse turns the frame freely).
+    pub fn set_frame_from(&mut self, right: DVec3, back: DVec3) {
+        self.set_frame(right, back);
+    }
+
     /// Yaw, pitch and roll from the screen right vector and the direction
     /// to the eye.
     fn set_frame(&mut self, right: DVec3, back: DVec3) {

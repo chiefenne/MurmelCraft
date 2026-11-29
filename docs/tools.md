@@ -125,6 +125,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `patch.load` | 1 | read | Read the patches of the open surface model from path: a KoflCraft patch map (koflcraft.patch-map 1.0, .json) whose source_sha256 is the model's STL and whose facet_count is its facets, or a MurmelCraft surface file (.vtkhdf) of the same STL; every facet one patch, names FoehnCraft boundary names (PATCH001 otherwise, and nothing changes). An undo step of patch.undo. |
 | `patch.save` | 1 | write-files | Write the open surface model with its patches to path as a MurmelCraft surface file (VTKHDF PolyData, .vtkhdf, docs/surface-file.md): points, triangles, a patch per facet, the patch names and roles and the source STL's SHA-256; mesh.open reads it back as it was. |
 | `patch.export_stl` | 1 | write-files | Write the open surface model to path as an ASCII STL with one named solid per patch (its facets grouped by patch), and beside it (map_path, default <name>.patches.json) the KoflCraft patch map 1.0 of that STL: its SHA-256, the facet count, the patches with their roles and the patch of each facet; what kofl generate-stl --patches and generate-duct read. |
+| `view.move6` | 1 | read | One step of a SpaceMouse (the window calls it each frame the cap is moved): axes [tx, ty, tz, rx, ry, rz] from -1 to 1 in the puck frame (x right, y up, z towards you; turns by the right-hand rule about them), held for dt_s seconds (default 1/60, at most 0.1). With the SpaceMouse settings (settings.set_spacemouse): in object mode the model follows the cap (slide, pull closer, twist and tilt about pivot, default the target), in camera mode the eye does. Speeds are per second, so the frame rate does not matter. Gives the camera and whether it moved. |
+| `spacemouse.status` | 1 | read | The SpaceMouse: the device the window reads now (source driver or hid, and its name; null in the CLI or with none), its settings, and the buttons bound to commands (button n is the key SpaceMouse<n> of the command table, set with settings.set_keys). Changes nothing. |
+| `settings.set_spacemouse` | 1 | write-files | Set up the SpaceMouse: enabled (off: the window ignores it), mode object (the model follows the cap, the default) or camera (the eye does), speed and pan_speed, zoom_speed, turn_speed (each 0.1 to 10, all multiplied), dead_zone (0 to 0.5 of full deflection counts as rest), dominant (only the strongest axis moves), and per axis (tx, ty, tz, rx, ry, rz) enabled, invert and speed (0.1 to 10, times the speed of its kind: so tilting can be slower than twisting). reset puts every value back first. Applied live; writes [spacemouse] in settings.toml. The buttons are keys: settings.set_keys with SpaceMouse1, SpaceMouse2, …. |
 
 ## Inputs
 
@@ -4524,6 +4527,214 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   "required": [
     "path"
   ],
+  "type": "object"
+}
+```
+
+### `view.move6`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "axes": {
+      "items": {
+        "maximum": 1,
+        "minimum": -1,
+        "type": "number"
+      },
+      "maxItems": 6,
+      "minItems": 6,
+      "type": "array"
+    },
+    "dt_s": {
+      "exclusiveMinimum": 0,
+      "maximum": 0.1,
+      "type": "number"
+    },
+    "pivot": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    }
+  },
+  "required": [
+    "axes"
+  ],
+  "type": "object"
+}
+```
+
+### `spacemouse.status`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `settings.set_spacemouse`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "axes": {
+      "additionalProperties": false,
+      "properties": {
+        "rx": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "invert": {
+              "type": "boolean"
+            },
+            "speed": {
+              "maximum": 10.0,
+              "minimum": 0.1,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "ry": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "invert": {
+              "type": "boolean"
+            },
+            "speed": {
+              "maximum": 10.0,
+              "minimum": 0.1,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "rz": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "invert": {
+              "type": "boolean"
+            },
+            "speed": {
+              "maximum": 10.0,
+              "minimum": 0.1,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "tx": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "invert": {
+              "type": "boolean"
+            },
+            "speed": {
+              "maximum": 10.0,
+              "minimum": 0.1,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "ty": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "invert": {
+              "type": "boolean"
+            },
+            "speed": {
+              "maximum": 10.0,
+              "minimum": 0.1,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "tz": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "invert": {
+              "type": "boolean"
+            },
+            "speed": {
+              "maximum": 10.0,
+              "minimum": 0.1,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "dead_zone": {
+      "maximum": 0.5,
+      "minimum": 0,
+      "type": "number"
+    },
+    "dominant": {
+      "type": "boolean"
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "mode": {
+      "enum": [
+        "object",
+        "camera"
+      ]
+    },
+    "pan_speed": {
+      "maximum": 10.0,
+      "minimum": 0.1,
+      "type": "number"
+    },
+    "reset": {
+      "type": "boolean"
+    },
+    "speed": {
+      "maximum": 10.0,
+      "minimum": 0.1,
+      "type": "number"
+    },
+    "turn_speed": {
+      "maximum": 10.0,
+      "minimum": 0.1,
+      "type": "number"
+    },
+    "zoom_speed": {
+      "maximum": 10.0,
+      "minimum": 0.1,
+      "type": "number"
+    }
+  },
+  "required": [],
   "type": "object"
 }
 ```

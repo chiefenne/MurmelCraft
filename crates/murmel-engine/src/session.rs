@@ -1290,6 +1290,12 @@ pub struct Session {
     pub help: crate::settings::Help,
     /// The page of export.pdf and Print (`[page]`).
     pub page: crate::settings::PageSetup,
+    /// The SpaceMouse's settings (`settings.set_spacemouse`,
+    /// `[spacemouse]` in settings.toml).
+    pub spacemouse: crate::spacemouse::SpaceMouse,
+    /// The SpaceMouse the window reads now, if any (`spacemouse.status`):
+    /// the source and the device's name.
+    pub spacemouse_device: Option<(String, String)>,
     /// The undo and redo steps of the open mesh.
     pub journal: Journal,
     /// A mesh read in advance (the window reads a large one on a thread
@@ -1407,6 +1413,8 @@ impl Session {
             theme: Theme::default(),
             colors: MeshColors::default(),
             view_cube: CubeSettings::default(),
+            spacemouse: Default::default(),
+            spacemouse_device: None,
             viewport: [1280.0, 720.0],
             surface_revision: 0,
             agents: true,

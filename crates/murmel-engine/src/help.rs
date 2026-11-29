@@ -65,6 +65,7 @@ pages!(
     "fit-zoom",
     "views",
     "projection",
+    "spacemouse",
     "saved-views",
     "render-mode",
     "color-by",

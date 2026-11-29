@@ -1,5 +1,8 @@
 //! MurmelCraft, the desktop mesh viewer of KoflCraft and FoehnCraft.
 //!
+//! `murmelcraft --spacemouse-probe` opens the guided SpaceMouse probe
+//! instead (crates/murmel-app/src/probe_window.rs).
+//!
 //! `murmelcraft [MESH]` opens the window, optionally with a mesh: a
 //! `.vtu` file or an OpenFOAM case, `constant` or `polyMesh` folder, or
 //! with a session file (`.murmel`). While agents are allowed (Settings),
@@ -40,6 +43,8 @@ mod parcels;
 mod player;
 mod print;
 mod probe_history;
+mod probe_window;
+mod puck;
 mod quality;
 mod regions;
 mod shortcuts;
@@ -53,6 +58,9 @@ use std::path::PathBuf;
 
 fn main() -> eframe::Result {
     let open = std::env::args_os().nth(1).map(PathBuf::from);
+    if open.as_deref() == Some(std::path::Path::new("--spacemouse-probe")) {
+        return probe_window();
+    }
     let mut viewport = egui::ViewportBuilder::default();
     if let Some((width, height, rgba)) = style::logo_rgba(256) {
         viewport = viewport.with_icon(egui::IconData {
@@ -77,5 +85,21 @@ fn main() -> eframe::Result {
             let app = app::MurmelApp::new(cc, open)?;
             Ok(Box::new(app))
         }),
+    )
+}
+
+/// `murmelcraft --spacemouse-probe`: the guided SpaceMouse probe.
+fn probe_window() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("MurmelCraft SpaceMouse probe")
+            .with_inner_size([560.0, 820.0]),
+        renderer: eframe::Renderer::Wgpu,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "MurmelCraft SpaceMouse probe",
+        options,
+        Box::new(|cc| Ok(Box::new(probe_window::ProbeApp::new(cc)?))),
     )
 }

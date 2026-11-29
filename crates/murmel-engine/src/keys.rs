@@ -8,7 +8,8 @@
 //!
 //! A key text is the modifiers in the order `Ctrl`, `Alt`, `Shift`, then
 //! one key, joined by `+`: `Ctrl+Shift+S`, `Alt+7`, `W`. `Ctrl` is the
-//! Command key on macOS and `Alt` the Option key.
+//! Command key on macOS and `Alt` the Option key. A SpaceMouse button is a
+//! key too: `SpaceMouse1`, `SpaceMouse2`, … (with modifiers if you like).
 
 use std::collections::BTreeMap;
 
@@ -132,8 +133,12 @@ pub fn canonical(text: &str) -> Result<String, String> {
         }
         *flag = true;
     }
+    let puck;
     let name = if key.eq_ignore_ascii_case("tab") {
         "Tab"
+    } else if let Some(n) = spacemouse_button(key) {
+        puck = format!("SpaceMouse{n}");
+        puck.as_str()
     } else {
         KEY_NAMES
             .iter()
@@ -159,6 +164,28 @@ pub fn canonical(text: &str) -> Result<String, String> {
     }
     out.push_str(name);
     Ok(out)
+}
+
+/// The most buttons a SpaceMouse has (the Enterprise model has 31).
+pub const SPACEMOUSE_BUTTONS: u32 = 32;
+
+/// A SpaceMouse button as a key: `SpaceMouse1` is the first button (the
+/// left side button of the SpaceMouse Wireless), any case, with or
+/// without a space before the number.
+pub fn spacemouse_button(key: &str) -> Option<u32> {
+    let k = key.trim();
+    let head = k.get(..10)?;
+    if !head.eq_ignore_ascii_case("spacemouse") {
+        return None;
+    }
+    let n: u32 = k.get(10..)?.trim().parse().ok()?;
+    (1..=SPACEMOUSE_BUTTONS).contains(&n).then_some(n)
+}
+
+/// Whether a key (in canonical form, modifiers allowed) is a SpaceMouse
+/// button rather than a key of the keyboard.
+pub fn is_spacemouse(key: &str) -> bool {
+    spacemouse_button(key.rsplit('+').next().unwrap_or("")).is_some()
 }
 
 /// Whether a key (in canonical form) is refused for every command.
@@ -196,6 +223,12 @@ mod tests {
         assert_eq!(canonical("w").unwrap(), "W");
         assert_eq!(canonical("esc").unwrap(), "Escape");
         assert_eq!(canonical("f12").unwrap(), "F12");
+        assert_eq!(
+            canonical("shift+spacemouse 2").unwrap(),
+            "Shift+SpaceMouse2"
+        );
+        assert!(canonical("SpaceMouse0").is_err());
+        assert!(canonical("SpaceMouse33").is_err());
         assert_eq!(canonical("Shift+Tab").unwrap(), "Shift+Tab");
         assert!(reserved(&canonical("shift+tab").unwrap()));
         assert!(canonical("Ctrl+").is_err());
