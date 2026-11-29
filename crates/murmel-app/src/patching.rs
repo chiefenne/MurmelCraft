@@ -800,6 +800,36 @@ impl MurmelApp {
 
     /// The patch panel: the pick mode's switch, a row per patch, and the
     /// buttons for the rest, undo and the files.
+    /// The viewport's context menu in the pick mode: the pick tools, the
+    /// patch panel and Stop picking.
+    pub(crate) fn patch_tool_menu(&mut self, ui: &mut Ui) {
+        let mut chosen = None;
+        for t in PatchTool::ALL {
+            let on = self.patch_tool == t;
+            let label = self.i18n.tr(&format!("patch-tool-{}", t.key()));
+            let b = ui.add(egui::Button::new(&label).selected(on));
+            b.widget_info(|| WidgetInfo::selected(Role::Button, true, on, label.clone()));
+            if b.clicked() {
+                chosen = Some(t);
+                ui.close();
+            }
+        }
+        if let Some(t) = chosen {
+            self.set_patch_tool(t);
+        }
+        ui.separator();
+        if !self.show_patches && ui.button(self.i18n.tr("cmd-patch-panel")).clicked() {
+            self.show_patches = true;
+            ui.close();
+        }
+        let stop = egui::Button::new(self.i18n.tr("patch-menu-stop")).shortcut_text("Esc");
+        if ui.add(stop).clicked() {
+            self.patching = None;
+            self.patch_drag = None;
+            ui.close();
+        }
+    }
+
     /// The pick tools: one button each, then the setting of the chosen
     /// one (right-click keeps it as the default) and what it does.
     fn patch_tools(&mut self, ui: &mut Ui, secondary: Color32) {

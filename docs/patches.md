@@ -22,8 +22,9 @@ the viewport and colours the model by patch.
 | Ctrl + Z (pick mode or panel open) | Steps back the last patch edit | `patch.undo` |
 
 The tool buttons at the top of the panel (Flat, Smooth, Normal, Box,
-Brush; also **Boundaries ▸ Pick tool** and `window.patch_tool:<key>` in
-the palette) set what the pointer does. Flat, Smooth and Normal pick on
+Brush; also **Boundaries ▸ Pick tool**, `window.patch_tool:<key>` in
+the palette, and the viewport's right-click menu while picking, which
+also has Stop picking) set what the pointer does. Flat, Smooth and Normal pick on
 a click, Box and Brush on a plain drag (it picks instead of navigating;
 a drag with a modifier key, or with another button, still navigates).
 Each ends in the same name popup.

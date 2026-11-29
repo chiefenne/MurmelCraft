@@ -1073,6 +1073,7 @@ cmd-patch-tool-normal = Pick by facing direction
 cmd-patch-tool-box = Pick in a box
 cmd-patch-tool-brush = Paint facets
 menu-patch-tool = Pick tool
+patch-menu-stop = Stop picking
 patch-hint-popup = Name the patch · Enter takes it · Esc drops the pick
 patch-popup-title = New patch
 patch-popup-found = { $count } facets, area { $area }

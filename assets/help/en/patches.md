@@ -21,7 +21,7 @@ Open the STL with **File ▸ Import ▸ STL surface…**, then **Boundaries ▸ 
 
 ### Pick tools
 
-The buttons at the top of the patch panel (or **Boundaries ▸ Pick tool**) set what a click does:
+The buttons at the top of the patch panel, **Boundaries ▸ Pick tool**, or a right-click in the view while picking set what a click does:
 
 - **Flat**: the flat face around the clicked facet, as far as it stays in one plane. For inlets, outlets and symmetry planes.
 - **Smooth**: from the clicked facet across every edge that is not sharp. One click on a pipe wall takes the whole wall and stops at its rims, where the wall meets an inlet, an outlet or a symmetry plane. **Edge angle** (default 30°) is how sharp an edge must be to stop it. Facets already in another patch with a role stay where they are, so name the openings first, then grow the walls.

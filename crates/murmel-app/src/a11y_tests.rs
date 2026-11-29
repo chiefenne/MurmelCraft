@@ -3334,6 +3334,30 @@ fn patch_pick_tools_grow_and_box() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
 
+    // The viewport's right-click menu holds the tools too.
+    h.get_all_by_role(Role::Canvas)
+        .find(|n| {
+            n.accesskit_node()
+                .label()
+                .is_some_and(|l| l.contains("boundary faces"))
+        })
+        .unwrap()
+        .click_secondary();
+    h.run_steps(3);
+    assert!(
+        named(&h, "Stop picking Esc"),
+        "the pick mode's context menu"
+    );
+    let normal = h.get_all_by_role_and_label(Role::Button, "Normal").count();
+    assert_eq!(normal, 2, "Normal in the panel and in the menu");
+    h.get_all_by_role_and_label(Role::Button, "Normal")
+        .last()
+        .unwrap()
+        .click();
+    h.run_steps(3);
+    assert_eq!(h.state().patch_tool, crate::patching::PatchTool::Normal);
+    assert!(!named(&h, "Stop picking Esc"), "a choice closes the menu");
+
     h.get_by_role_and_label(Role::Button, "Brush").click();
     h.run_steps(2);
     h.get_by_role_and_label(Role::Slider, "Radius");

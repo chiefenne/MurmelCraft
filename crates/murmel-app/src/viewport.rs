@@ -123,6 +123,10 @@ impl MurmelApp {
         let sel = !self.session.display.selection.is_empty();
         let has_mesh = self.session.mesh.is_some();
         resp.context_menu(|ui| {
+            if self.patching.is_some() {
+                self.patch_tool_menu(ui);
+                ui.separator();
+            }
             if sel {
                 for (key, cmd) in [
                     ("menu-hide", "display.visibility:hide"),
