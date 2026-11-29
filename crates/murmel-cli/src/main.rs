@@ -12,7 +12,10 @@
 //! murmel bench make --cells N --out DIR [--formats vtu,polymesh-binary,…]
 //! murmel bench run MESH [--repeat N] [--no-render] [--no-fields] [--size WxH] [--json]
 //! murmel blocks make MESH --out FILE [--block-cells N]
+//! murmel spacemouse list | probe [--source …] [--raw]
 //! ```
+
+mod spacemouse;
 
 use std::io::Read;
 use std::process::ExitCode;
@@ -49,6 +52,8 @@ const USAGE: &str = "Usage: murmel COMMAND
                                         write MESH and its fields as a blocked
                                         VTKHDF file (docs/blocked-vtkhdf.md), the
                                         layout read by regions of a large mesh
+  murmel spacemouse list | probe        a SpaceMouse on this computer (`murmel
+                                        spacemouse` for more)
 
 Example: a headless screenshot of a KoflCraft mesh
   murmel call view.screenshot --input '{\"mesh\": \"foehncraft.vtu\", \"view\": \"iso\", \"path\": \"shot.png\"}'
@@ -164,6 +169,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         ["info"] => murmel_tools::call("system.info", json!({}), &mut s),
         ["diag", "codes"] => murmel_tools::call("diag.codes", json!({}), &mut s),
         ["bench", rest @ ..] => return bench(rest),
+        ["spacemouse", rest @ ..] => return spacemouse::run(rest),
         ["blocks", "make", mesh, rest @ ..] => {
             let value = |name: &str| {
                 rest.iter()

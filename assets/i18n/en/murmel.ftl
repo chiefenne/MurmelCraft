@@ -1856,3 +1856,24 @@ settings-rich-delay-tip = How much longer it rests before the tip shows more. Ho
 tool-help-get = Help for a command
 tool-settings-set-help = When tips appear
 tool-settings-set-page = Page setup
+
+## SpaceMouse probe (murmel spacemouse probe, murmelcraft --spacemouse-probe)
+spacemouse-probe-title = SpaceMouse probe
+spacemouse-probe-intro = This checks which way each move of the cap goes, so MurmelCraft moves the model the way you push. Follow the prompts; each move counts once you have held it for a moment.
+spacemouse-probe-waiting = Waiting for the SpaceMouse. Move the cap to start.
+spacemouse-probe-right = Slide the cap to the right and hold it.
+spacemouse-probe-up = Pull the cap up and hold it.
+spacemouse-probe-towards = Pull the cap towards you and hold it.
+spacemouse-probe-tilt-towards = Tilt the top of the cap towards you and hold it.
+spacemouse-probe-twist-anticlockwise = Twist the cap anticlockwise, seen from above, and hold it.
+spacemouse-probe-tilt-left = Tilt the cap to the left and hold it.
+spacemouse-probe-release = Let go.
+spacemouse-probe-button-left = Press the left side button.
+spacemouse-probe-button-right = Press the right side button.
+spacemouse-probe-done = Done. Copy the report and send it in the project thread.
+spacemouse-probe-skip = Skip this button
+spacemouse-probe-copy = Copy report
+spacemouse-probe-copied = Copied
+spacemouse-probe-axes = Axes now
+spacemouse-probe-sources = Sources
+spacemouse-probe-report = Report
