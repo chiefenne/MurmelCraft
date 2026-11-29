@@ -37,6 +37,7 @@ mod cells;
 mod overview;
 mod preview;
 mod subset;
+pub(crate) mod surface;
 
 pub use overview::{
     Block, OPEN_BYTES_PER_CELL, Overview, Size, VolumeField, read_overview, size_of,
@@ -96,7 +97,11 @@ pub(crate) fn read_vtkhdf_with(path: &Path, hash: bool) -> Result<(Mesh, Results
                 crate::FileHash::Blake3.of_file(path, &stop)
             })
         });
-        let read = read_parts(&h);
+        let read = if surface::is_poly_data(&h) {
+            surface::read(&h).map(|m| Read::Surface(Box::new(m)))
+        } else {
+            read_parts(&h).map(|p| Read::Parts(Box::new(p)))
+        };
         let digest = digest.map(|d| {
             d.join()
                 .ok()
@@ -109,7 +114,10 @@ pub(crate) fn read_vtkhdf_with(path: &Path, hash: bool) -> Result<(Mesh, Results
     drop(t);
     // The faces are linked after the datasets are freed.
     drop(h);
-    let (mut mesh, results) = read?.finish()?;
+    let (mut mesh, results) = match read? {
+        Read::Parts(p) => (*p).finish()?,
+        Read::Surface(m) => (*m, Results::default()),
+    };
     mesh.files = vec![path.to_path_buf()];
     mesh.file_blake3 = digest.into_iter().collect();
     Ok((mesh, results))
@@ -117,7 +125,16 @@ pub(crate) fn read_vtkhdf_with(path: &Path, hash: bool) -> Result<(Mesh, Results
 
 /// Read the mesh and fields of an open HDF5 file in the VTKHDF layout.
 pub fn read_h5(h: &H5) -> Result<(Mesh, Results), MeshError> {
+    if surface::is_poly_data(h) {
+        return Ok((surface::read(h)?, Results::default()));
+    }
     read_parts(h)?.finish()
+}
+
+/// A volume file's parts, or a surface (a PolyData file) read whole.
+enum Read {
+    Parts(Box<Parts>),
+    Surface(Box<Mesh>),
 }
 
 /// What a VTKHDF file gives before its faces are linked: all that needs
@@ -146,6 +163,8 @@ fn blocks_of(h: &H5) -> Result<(Object, Blocks), MeshError> {
     let mut patches: Vec<(String, Object)> = Vec::new();
     match ty.as_str() {
         "UnstructuredGrid" => volumes.push(("cells".into(), vtk.clone())),
+        // a surface file (read by `surface::read`); sizes see no cells
+        "PolyData" => patches.push((crate::stl::SURFACE.into(), vtk.clone())),
         "PartitionedDataSetCollection" | "MultiBlockDataSet" => {
             let mut blocks: Vec<(i64, usize, String, Object)> = Vec::new();
             for (k, link) in h.links(&vtk)?.into_iter().enumerate() {
@@ -245,6 +264,7 @@ fn read_patches(
         b.mesh.patches.push(Patch {
             name: name.clone(),
             role,
+            source_name: None,
         });
         boundary_fields.push((
             before,
@@ -1293,6 +1313,7 @@ impl Builder {
             mesh.patches.push(Patch {
                 name: "boundary".into(),
                 role: crate::PatchRole::Unspecified,
+                source_name: None,
             });
         }
         mesh.zones = zone_list(self.zone_max, &self.zone_names);

@@ -27,6 +27,8 @@ pub mod par;
 pub mod parcels;
 pub mod polymesh;
 pub mod profile;
+pub mod stl;
+pub mod surface_file;
 pub mod synth;
 pub mod vtkhdf;
 mod vtu;
@@ -202,10 +204,57 @@ pub const CODES: &[(&str, &str, &str)] = &[
         "Make the regions smaller or fewer (each reads the blocks its box, sphere or slab touches), use fewer or shorter streamlines, or raise the memory budget (settings.set_memory).",
     ),
     (
+        "MESH021",
+        "The STL file cannot be read: an ASCII line breaks the solid, facet, outer loop, vertex, endloop, endfacet, endsolid structure or holds a coordinate that is not a finite number, or a binary file's size does not match its facet count (84 + 50 bytes per facet).",
+        "Export the STL again from the CAD tool (ASCII or binary); the file may be truncated.",
+    ),
+    (
+        "MESH022",
+        "The STL surface is not closed: some edges belong to one facet only (open edges, holes or gaps between solids).",
+        "It shows as it is; close the holes in the CAD tool before meshing, since KoflCraft refuses an open surface.",
+    ),
+    (
+        "MESH023",
+        "The STL surface is not manifold: some edges belong to more than two facets.",
+        "It shows as it is; remove the doubled or touching facets in the CAD tool before meshing.",
+    ),
+    (
+        "MESH024",
+        "The facets of the STL surface are wound both ways: some edges are used twice in the same direction, so neighbouring facets face opposite sides.",
+        "It shows as it is; let the CAD tool orient the normals consistently (outward) before meshing.",
+    ),
+    (
+        "MESH025",
+        "The closed STL surface encloses no positive volume: its facets are wound inward, or it is flat.",
+        "It shows as it is; flip the normals outward in the CAD tool before meshing.",
+    ),
+    (
+        "MESH026",
+        "The STL surface is in several pieces that share no edge.",
+        "It shows as it is; KoflCraft takes several closed pieces as one domain boundary, so check that each piece is meant.",
+    ),
+    (
+        "MESH027",
+        "The STL file has degenerate facets: two corners are the same point, or the three corners lie on one line.",
+        "It shows as it is (each facet keeps its place in the file); remove them in the CAD tool before meshing.",
+    ),
+    (
+        "MESH028",
+        "The surface file cannot be written: the folder is missing or read-only, the disk is full, or the model has volume cells (a surface file holds a surface only).",
+        "Write to another path; save a surface opened from an STL or a surface file.",
+    ),
+    (
         "MESH015",
         "The OpenFOAM boundary patches do not cover the boundary faces once each (startFace, nFaces).",
         "Check constant/polyMesh/boundary; renumbering or checkMesh shows the faces of each patch.",
     ),
+];
+
+/// The codes of [`CODES`] that are warnings: the file opened and shows,
+/// but something about it is wrong (the rest are errors: it did not
+/// open).
+pub const WARNINGS: &[&str] = &[
+    "MESH011", "MESH022", "MESH023", "MESH024", "MESH025", "MESH026", "MESH027",
 ];
 
 /// The type of a volume cell, classed by its faces (UI spec, Cell type).
@@ -301,6 +350,23 @@ impl PatchRole {
         }
     }
 
+    /// The role a patch name suggests, as KoflCraft guesses it
+    /// (`PatchRole::from_name`): the first of inlet, outlet, wall,
+    /// symmetry and interface the name holds, in any case.
+    pub fn guess(name: &str) -> PatchRole {
+        let n = name.to_ascii_lowercase();
+        [
+            ("inlet", PatchRole::Inlet),
+            ("outlet", PatchRole::Outlet),
+            ("wall", PatchRole::Wall),
+            ("symmetry", PatchRole::Symmetry),
+            ("interface", PatchRole::Interface),
+        ]
+        .into_iter()
+        .find(|(k, _)| n.contains(k))
+        .map_or(PatchRole::Unspecified, |(_, r)| r)
+    }
+
     pub fn parse(s: &str) -> PatchRole {
         match s.trim() {
             "wall" => PatchRole::Wall,
@@ -318,6 +384,22 @@ impl PatchRole {
 pub struct Patch {
     pub name: String,
     pub role: PatchRole,
+    /// The name the source gave the patch when it differs from `name`:
+    /// an STL solid name that is not a hand-off name (KoflCraft's patch
+    /// map `source_name`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_name: Option<String>,
+}
+
+impl Patch {
+    /// A patch with no source name.
+    pub fn new(name: impl Into<String>, role: PatchRole) -> Self {
+        Self {
+            name: name.into(),
+            role,
+            source_name: None,
+        }
+    }
 }
 
 /// Polygons stored flat: `nodes[start[i]..start[i + 1]]` is polygon `i`.
@@ -464,6 +546,11 @@ pub struct Mesh {
     /// the bytes it read (on other threads while it parses), so the file
     /// is not read twice; empty when the reader did not take them.
     pub file_blake3: Vec<String>,
+    /// What the reader found wrong but showed anyway, each with its
+    /// warning code ([`WARNINGS`]): an STL surface that is not closed,
+    /// not manifold, wound both ways, of no positive volume, in several
+    /// pieces or with degenerate facets.
+    pub warnings: Vec<MeshError>,
     /// The counts [`Mesh::summary`] returns, taken the first time they
     /// are asked for: the model tree and the legend ask on every frame,
     /// and counting millions of cells each time held frames back. A mesh
@@ -728,7 +815,7 @@ impl Mesh {
     }
 }
 
-/// Read a mesh: a `.vtu` file, or an OpenFOAM mesh given by its case,
+/// Read a mesh: a `.vtu` file, an STL surface (`.stl`), or an OpenFOAM mesh given by its case,
 /// `constant` or `polyMesh` folder, a `.foam` file in the case or one of
 /// the polyMesh files ([`polymesh::is_openfoam`]).
 pub fn read(path: &Path) -> Result<Mesh, MeshError> {
@@ -748,6 +835,9 @@ pub fn read_results(path: &Path) -> Result<(Mesh, field::Results), MeshError> {
 /// its files afterwards ([`FileHash::of_file`]), since hashing a large
 /// file can take longer than reading it.
 pub fn read_results_with(path: &Path, hash: bool) -> Result<(Mesh, field::Results), MeshError> {
+    if stl::is_stl(path) {
+        return stl::read_stl_with(path, hash).map(|m| (m, field::Results::default()));
+    }
     if path.is_file() && vtkhdf::is_vtkhdf(path) {
         return vtkhdf::read_vtkhdf_with(path, hash);
     }

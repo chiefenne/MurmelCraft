@@ -157,6 +157,10 @@ fn mesh_summary(s: &Session) -> Value {
     if let Some(e) = &m.evidence_problem {
         warnings.push(json!(Diagnostic::new(e.code, e.message.clone())));
     }
+    // what the reader found wrong but showed: an STL surface's checks
+    for e in &m.mesh.warnings {
+        warnings.push(json!(Diagnostic::new(e.code, e.message.clone())));
+    }
     json!({
         "path": m.path,
         "format": source.format.key(),
@@ -2985,16 +2989,16 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         id: "mesh.open",
-        version: 6,
+        version: 7,
         action: Action::Read,
         label_key: "tool-mesh-open",
-        summary: "Load a mesh and the mesh-evidence.json beside it, replace the open mesh and fit the view; returns counts, zones, patches, the fields read with it and the files read. `path` is a KoflCraft mesh (foehncraft.vtu with its cell and point data as fields, or foehncraft.vtkhdf), a FoehnCraft result (.vtkhdf: mesh and fields in one HDF5 file) or a blocked .vtkhdf of MurmelCraft; it also imports the files of other tools: an OpenFOAM mesh (a case, constant or polyMesh folder, a .foam file in the case or a polyMesh file; ascii, binary, gzip) or a VTK .vtu or .vtkhdf. The result says `format` (vtu, vtkhdf, openfoam), `origin` (the tool that wrote it, from the marks in the file: koflcraft, foehncraft, murmelcraft, openfoam, vtk) and `imported` (true for a polyMesh, KoflCraft's export too, and for a VTK file none of our tools wrote). The files are checked with BLAKE3 (`hash`, the key of each file's digest), or with SHA-256 when the evidence beside them is KoflCraft's format 1.0. In the window the digests are taken after the mesh opens: until they are, `validity` is `checking` and `digest` and the files' digests are empty. `mode` fit (the default) opens the mesh whole when it fits the memory budget (settings.set_memory) and a blocked VTKHDF file (murmel blocks make) that does not as an overview: its boundary only, each cell field on it as the value of the cell behind each face, and `overview` (cells, blocks, memory a whole read needs); whole reads it whole whatever it needs; overview asks for the overview.",
+        summary: "Load a mesh and the mesh-evidence.json beside it, replace the open mesh and fit the view; returns counts, zones, patches, the fields read with it and the files read. `path` is a KoflCraft mesh (foehncraft.vtu with its cell and point data as fields, or foehncraft.vtkhdf), a FoehnCraft result (.vtkhdf: mesh and fields in one HDF5 file) or a blocked .vtkhdf of MurmelCraft; it also imports the files of other tools: an OpenFOAM mesh (a case, constant or polyMesh folder, a .foam file in the case or a polyMesh file; ascii, binary, gzip) a VTK .vtu or .vtkhdf, or an STL surface (.stl, ASCII or binary: corners at the same point welded, each named solid a patch, a binary file the patch surface; the facets keep the file's order, and `metadata` has stl_format, stl_name and stl_sha256). MurmelCraft's surface file (a .vtkhdf PolyData with a patch per facet, docs/surface-file.md) opens as the same surface with its patches. A surface that is not closed, not manifold, wound both ways, of no positive volume, in several pieces or with degenerate facets opens anyway, with warnings MESH022 to MESH027. The result says `format` (vtu, vtkhdf, openfoam, stl), `origin` (the tool that wrote it, from the marks in the file: koflcraft, foehncraft, murmelcraft, openfoam, vtk, stl) and `imported` (true for a polyMesh, KoflCraft's export too, an STL, and a VTK file none of our tools wrote). The files are checked with BLAKE3 (`hash`, the key of each file's digest), or with SHA-256 when the evidence beside them is KoflCraft's format 1.0. In the window the digests are taken after the mesh opens: until they are, `validity` is `checking` and `digest` and the files' digests are empty. `mode` fit (the default) opens the mesh whole when it fits the memory budget (settings.set_memory) and a blocked VTKHDF file (murmel blocks make) that does not as an overview: its boundary only, each cell field on it as the value of the cell behind each face, and `overview` (cells, blocks, memory a whole read needs); whole reads it whole whatever it needs; overview asks for the overview.",
         outputs: &[],
         reads: &["path"],
         input_schema: || {
             object(
                 json!({
-                    "path": {"type": "string", "description": "A KoflCraft mesh or FoehnCraft result (.vtu, .vtkhdf); also imports an OpenFOAM case, constant or polyMesh folder (or a .foam file in the case) and VTK files of other tools"},
+                    "path": {"type": "string", "description": "A KoflCraft mesh or FoehnCraft result (.vtu, .vtkhdf), or a MurmelCraft surface file (.vtkhdf); also imports an OpenFOAM case, constant or polyMesh folder (or a .foam file in the case), VTK files of other tools and STL surfaces (.stl)"},
                     "mode": {"type": "string", "enum": ["fit", "whole", "overview"], "description": "fit (default): whole within the memory budget, else an overview of a blocked VTKHDF file; whole; overview"}
                 }),
                 &["path"],
@@ -4586,7 +4590,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-patch-save",
-        summary: "Write the open surface model with its patches to path as a MurmelCraft surface file (VTKHDF PolyData, .vtkhdf): points, triangles, a patch per facet, the patch names and roles and the source STL's SHA-256; mesh.open reads it back as it was.",
+        summary: "Write the open surface model with its patches to path as a MurmelCraft surface file (VTKHDF PolyData, .vtkhdf, docs/surface-file.md): points, triangles, a patch per facet, the patch names and roles and the source STL's SHA-256; mesh.open reads it back as it was.",
         outputs: &["path"],
         reads: &[],
         input_schema: crate::patch::path_schema,

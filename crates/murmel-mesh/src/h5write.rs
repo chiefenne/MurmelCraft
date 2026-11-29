@@ -108,6 +108,11 @@ pub enum Ty {
     /// not ASCII. VTK 9.4's reader refuses a `Type` attribute marked
     /// UTF-8, so text that is ASCII is marked ASCII.
     Utf8(usize),
+    /// A variable-length string: its length, the global heap collection
+    /// and the object's index there (16 bytes), as VTK writes the
+    /// strings of field data and its reader expects them; UTF-8 when
+    /// `true`.
+    VarStr(bool),
 }
 
 impl Ty {
@@ -117,6 +122,7 @@ impl Ty {
             Ty::U32 | Ty::I32 => 4,
             Ty::I64 | Ty::F64 => 8,
             Ty::Str(n) | Ty::Utf8(n) => n.max(1),
+            Ty::VarStr(_) => 16,
         }
     }
 
@@ -152,6 +158,15 @@ impl Ty {
                 let set = if matches!(self, Ty::Utf8(_)) { 0x10 } else { 0 };
                 m.extend([0x01 | set, 0, 0]);
                 m.extend((n.max(1) as u32).to_le_bytes());
+            }
+            Ty::VarStr(utf8) => {
+                // class 9: bits 0-3 a string, 4-7 null-terminated, 8-11
+                // the character set; then the base type, one unsigned
+                // byte
+                m.push(0x19);
+                m.extend([0x01, if utf8 { 0x01 } else { 0 }, 0]);
+                m.extend(16u32.to_le_bytes());
+                fixed(&mut m, false, 1);
             }
         }
         m
@@ -410,6 +425,62 @@ impl H5Writer {
         }
         self.raw(&buf)?;
         self.dataset_header(text(n, values), &[values.len() as u64], start)
+    }
+
+    /// A one-dimensional dataset of variable-length strings, each an
+    /// object of one global heap collection (HDF5 file format
+    /// specification, "Global Heap" and the variable-length datatype):
+    /// VTK's reader takes field-data strings only in this form and
+    /// crashes on fixed-length ones. An empty string has no object.
+    pub fn var_strings(&mut self, values: &[String]) -> io::Result<u64> {
+        // the collection: its header, the objects 8-byte aligned, then
+        // the free space as object 0; the HDF5 library makes a
+        // collection at least 4096 bytes long
+        let pad = |n: usize| n.div_ceil(8) * 8;
+        let used: usize = 16
+            + values
+                .iter()
+                .filter(|v| !v.is_empty())
+                .map(|v| 16 + pad(v.len()))
+                .sum::<usize>();
+        let size = (used + 16).max(4096);
+        let heap = self.pos;
+        let mut b = Vec::with_capacity(size);
+        b.extend(b"GCOL");
+        b.extend([1, 0, 0, 0]);
+        b.extend((size as u64).to_le_bytes());
+        let mut ids = Vec::with_capacity(values.len());
+        let mut next = 1u16;
+        for v in values {
+            if v.is_empty() {
+                ids.push(0u16);
+                continue;
+            }
+            b.extend(next.to_le_bytes());
+            b.extend([0u8; 6]); // reference count 0, reserved
+            b.extend((v.len() as u64).to_le_bytes());
+            b.extend(v.as_bytes());
+            b.resize(pad(b.len()), 0);
+            ids.push(next);
+            next = next
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("more than 65,535 strings in one dataset"))?;
+        }
+        let free = (size - b.len()) as u64;
+        b.extend([0u8; 8]);
+        b.extend(free.to_le_bytes());
+        b.resize(size, 0);
+        self.raw(&b)?;
+        let start = self.pos;
+        let mut d = Vec::with_capacity(16 * values.len());
+        for (v, &id) in values.iter().zip(&ids) {
+            d.extend((v.len() as u32).to_le_bytes());
+            d.extend(if id == 0 { 0 } else { heap }.to_le_bytes());
+            d.extend(u32::from(id).to_le_bytes());
+        }
+        self.raw(&d)?;
+        let utf8 = !values.iter().all(|v| v.is_ascii());
+        self.dataset_header(Ty::VarStr(utf8), &[values.len() as u64], start)
     }
 
     /// A group with `links` and `attrs`; returns its header's address.

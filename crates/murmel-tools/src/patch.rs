@@ -506,15 +506,6 @@ pub(crate) fn patch_load(input: Value, s: &mut Session) -> Run {
     Ok(out)
 }
 
-/// Write the surface file (VTKHDF PolyData) of the STL thread: until its
-/// writer is in, say so rather than write something else.
-fn write_surface(_path: &Path, _mesh: &Mesh, _sha256: Option<&str>) -> Result<(), MeshError> {
-    Err(MeshError::new(
-        "PATCH008",
-        "the surface file writer (murmel_mesh::surface_file) is not in this build yet",
-    ))
-}
-
 fn editable_model(s: &Session) -> Result<(), Diagnostic> {
     need_mesh(s)?;
     match &s.mesh {
@@ -532,7 +523,7 @@ pub(crate) fn patch_save(input: Value, s: &mut Session) -> Run {
     let Some(m) = &s.mesh else {
         return Err(Diagnostic::new("VIEW001", "no mesh is open"));
     };
-    write_surface(&i.path, &m.mesh, None).map_err(diag)?;
+    murmel_mesh::surface_file::write(&i.path, &m.mesh, None).map_err(diag)?;
     Ok(json!({
         "files": [i.path],
         "facets": m.mesh.boundary.len(),

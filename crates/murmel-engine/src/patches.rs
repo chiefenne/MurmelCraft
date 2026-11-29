@@ -75,10 +75,7 @@ fn err(code: &'static str, message: impl Into<String>) -> MeshError {
 
 /// A patch of the table.
 pub fn patch(name: &str, role: PatchRole) -> Patch {
-    Patch {
-        name: name.to_string(),
-        role,
-    }
+    Patch::new(name, role)
 }
 
 // ---- names --------------------------------------------------------------
@@ -107,20 +104,7 @@ pub fn check_name(name: &str) -> Result<(), MeshError> {
 /// `wall`, `symmetry` or `interface` anywhere in the lower-case name,
 /// else unspecified.
 pub fn role_from_name(name: &str) -> PatchRole {
-    let n = name.to_ascii_lowercase();
-    if n.contains("inlet") {
-        PatchRole::Inlet
-    } else if n.contains("outlet") {
-        PatchRole::Outlet
-    } else if n.contains("wall") {
-        PatchRole::Wall
-    } else if n.contains("symmetry") {
-        PatchRole::Symmetry
-    } else if n.contains("interface") {
-        PatchRole::Interface
-    } else {
-        PatchRole::Unspecified
-    }
+    PatchRole::guess(name)
 }
 
 /// The name a new patch of `role` gets by default: `inlet`, `inlet_2`,
@@ -825,6 +809,10 @@ impl Editor {
         t.facet_patch = Arc::new(fp);
         let old_name = std::mem::replace(&mut t.patches[first].name, into.to_string());
         t.patches[first].role = role;
+        // A patch of several solids, or renamed, came from no one solid.
+        if picked.len() > 1 || old_name != into {
+            t.patches[first].source_name = None;
+        }
         let mut removed = t.drop_empty();
         let mut created = Vec::new();
         if old_name != into {
@@ -1373,7 +1361,7 @@ impl PatchMap {
                 .map(|p| MapPatch {
                     name: p.name.clone(),
                     role: p.role,
-                    source_name: None,
+                    source_name: p.source_name.clone(),
                 })
                 .collect(),
             facet_patch: order
@@ -1418,7 +1406,14 @@ impl PatchMap {
                 ),
             ));
         }
-        let patches: Vec<Patch> = map.patches.iter().map(|p| patch(&p.name, p.role)).collect();
+        let patches: Vec<Patch> = map
+            .patches
+            .iter()
+            .map(|p| Patch {
+                source_name: p.source_name.clone(),
+                ..patch(&p.name, p.role)
+            })
+            .collect();
         let fp: Vec<u32> = map
             .facet_patch
             .iter()

@@ -1740,7 +1740,12 @@ impl H5 {
     }
 
     fn raw_in_place(&self, ds: &Dataset) -> Result<Cow<'_, [u8]>, MeshError> {
-        let elem = ds.dtype.size();
+        // a variable-length string is stored as its length, the address
+        // of its global heap collection and its index there
+        let elem = match ds.dtype {
+            Dtype::VarString => 8 + self.o,
+            _ => ds.dtype.size(),
+        };
         if elem == 0 {
             return Err(unsupported("reading a dataset of this datatype"));
         }

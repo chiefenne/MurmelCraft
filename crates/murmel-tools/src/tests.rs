@@ -4786,10 +4786,7 @@ fn duct_surface(dir: &Path, n: u32) -> PathBuf {
     m.boundary_patch = vec![0; f];
     m.boundary_owner = vec![NO_CELL; f];
     m.cell_faces = vec![0];
-    m.patches = vec![Patch {
-        name: "surface".into(),
-        role: PatchRole::Unspecified,
-    }];
+    m.patches = vec![Patch::new("surface", PatchRole::Unspecified)];
     let path = dir.join("duct.vtu");
     murmel_mesh::synth::write_vtu(&m, &path, murmel_mesh::synth::Encoding::Ascii).unwrap();
     path
@@ -5027,5 +5024,154 @@ fn patch_tools_name_a_duct() {
     assert_eq!(l["editable"], false);
     assert_eq!(code(&mut s, "patch.rest", json!({})), "PATCH005");
     assert_eq!(code(&mut s, "patch.undo", json!({})), "PATCH005");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant: `mesh.open` takes an STL as an imported surface without
+/// cells, its solids as `patch:` items, the checks as warnings with their
+/// codes (warning severity in `diag.codes`), and the surface file written
+/// from it back as MurmelCraft's own with the same patches. Breaks if
+/// `.stl` stops reaching the STL reader, the checks get lost between the
+/// reader and the tool, or a saved surface comes back tagged imported.
+/// The murmel-mesh tests check the reader alone; this one the path
+/// through the session.
+#[test]
+fn stl_opens_as_imported_surface() {
+    let mut s = session();
+    let path = root().join("test-fixtures/stl/box-named.stl");
+    let e = call("mesh.open", json!({ "path": path }), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let r = &e.result;
+    assert_eq!(
+        (r["format"].as_str(), r["origin"].as_str()),
+        (Some("stl"), Some("stl"))
+    );
+    assert_eq!(r["imported"], true);
+    assert_eq!(r["summary"]["cells"], 0);
+    assert_eq!(r["summary"]["boundary_faces"], 12);
+    assert_eq!(r["metadata"]["stl_format"], "ascii");
+    assert!(
+        r["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i == "patch:inlet")
+    );
+    assert!(r["warnings"].as_array().unwrap().is_empty());
+    assert_eq!(r["surface"]["triangles"], 12);
+
+    let open = root().join("test-fixtures/stl/box-open.stl");
+    let e = call("mesh.open", json!({ "path": open }), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["warnings"][0]["code"], "MESH022");
+    let c = crate::diag::code("MESH022").unwrap();
+    assert_eq!(c.severity, crate::diag::Severity::Warning);
+
+    // the surface file of the open STL, as the patch editor saves it
+    let m = s.mesh.as_ref().unwrap().mesh.clone();
+    let out = std::env::temp_dir().join(format!(
+        "murmel-tools-surface-{}.vtkhdf",
+        std::process::id()
+    ));
+    murmel_mesh::surface_file::write(&out, &m, None).unwrap();
+    let e = call("mesh.open", json!({ "path": out }), &mut s);
+    std::fs::remove_file(&out).ok();
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let r = &e.result;
+    assert_eq!(
+        (r["format"].as_str(), r["origin"].as_str()),
+        (Some("vtkhdf"), Some("murmelcraft"))
+    );
+    assert_eq!(r["imported"], false);
+    assert_eq!(r["summary"]["patches"].as_array().unwrap().len(), 5);
+    assert_eq!(r["warnings"][0]["code"], "MESH022");
+}
+
+/// Invariant: the patches named on an STL travel through both files
+/// unchanged: the surface file `patch.save` writes opens with them and
+/// loads onto the same STL (by its SHA-256), and the STL with named
+/// solids `patch.export_stl` writes opens with one patch per solid whose
+/// roles its KoflCraft map gives back. On the cylinder fixture a plane
+/// pick from a cap takes the 64 facets of that cap and no side facet.
+/// Breaks if a file drops a patch, a role or the facet order, or the
+/// map no longer belongs to the STL written beside it.
+#[test]
+fn patches_round_trip_through_stl_and_surface_file() {
+    let dir = scratch("patch-files");
+    let stl_dir = root().join("test-fixtures/stl");
+    let mut s = session();
+    let run = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(e.ok(), "{id}: {:?}", e.diagnostics);
+        e.result
+    };
+    let table = |s: &mut Session| {
+        run(s, "patch.list", json!({}))["patches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (p["name"].clone(), p["role"].clone(), p["facets"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let binary = stl_dir.join("box-binary.stl");
+    run(&mut s, "mesh.open", json!({"path": binary}));
+    let picks = [
+        ([-0.1, 0.5, 0.5], "inlet"),
+        ([1.1, 0.5, 0.5], "outlet"),
+        ([0.5, 0.5, -0.1], "symmetry"),
+    ];
+    for (point, name) in picks {
+        let r = run(
+            &mut s,
+            "patch.select_plane",
+            json!({"seed": {"point": point}, "name": name}),
+        );
+        assert_eq!(r["change"]["facets_changed"], 2, "{name}");
+    }
+    run(&mut s, "patch.rest", json!({}));
+    let named = table(&mut s);
+    assert_eq!(named.len(), 4);
+    assert_eq!(named[2].1, "symmetry");
+    // The surface file opens with the same patches...
+    let surface = dir.join("box.vtkhdf");
+    run(&mut s, "patch.save", json!({"path": surface}));
+    run(&mut s, "mesh.open", json!({"path": surface}));
+    assert_eq!(table(&mut s), named);
+    // ...and loads onto the STL it was made from.
+    run(&mut s, "mesh.open", json!({"path": binary}));
+    run(&mut s, "patch.load", json!({"path": surface}));
+    assert_eq!(table(&mut s), named);
+    // The exported STL opens with a solid per patch, and its map gives
+    // the roles back.
+    let out = dir.join("box_named.stl");
+    run(&mut s, "patch.export_stl", json!({"path": out}));
+    run(&mut s, "mesh.open", json!({"path": out}));
+    run(
+        &mut s,
+        "patch.load",
+        json!({"path": dir.join("box_named.patches.json")}),
+    );
+    assert_eq!(table(&mut s), named);
+    // The map of the exported STL is not the original STL's.
+    run(&mut s, "mesh.open", json!({"path": binary}));
+    let e = call(
+        "patch.load",
+        json!({"path": dir.join("box_named.patches.json")}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "PATCH001");
+    // A cap of the cylinder, not its side.
+    run(
+        &mut s,
+        "mesh.open",
+        json!({"path": stl_dir.join("cylinder.stl")}),
+    );
+    let p = run(
+        &mut s,
+        "patch.preview",
+        json!({"seed": {"point": [0.0, 0.1, 0.1]}, "angle_deg": 30.0}),
+    );
+    assert_eq!(p["count"], 64);
+    assert_eq!(p["from"], json!([{"name": "inlet", "facets": 64}]));
     let _ = std::fs::remove_dir_all(&dir);
 }

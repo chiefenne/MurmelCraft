@@ -219,6 +219,10 @@ change, and [changelog.d](changelog.d) the changes since the release.
   streamlines are traced through the blocks they reach. A large `.vtu` or OpenFOAM mesh is offered for conversion
   once to a blocked copy beside it
   ([docs/blocked-vtkhdf.md](docs/blocked-vtkhdf.md)).
+- STL surfaces (File, Import, "STL surface…"): ASCII and binary, named
+  solids as patches, checks for holes, winding and volume as warnings;
+  MurmelCraft's surface file of a surface and its patches (`.vtkhdf`,
+  [docs/surface-file.md](docs/surface-file.md)) opens with Open.
 - Mouse presets (three-button, Apple, Fusion, ParaView). Every mouse
   binding and every keyboard shortcut can be changed in the Shortcuts
   window (record a key by pressing it; a key that is taken warns with

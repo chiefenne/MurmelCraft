@@ -89,7 +89,7 @@ files, so it leaves the patches as they are.
 
 ## Files
 
-- **Surface file** (`patch.save`, `.vtkhdf`): VTKHDF PolyData with the
+- **Surface file** (`patch.save`, `.vtkhdf`, [surface-file.md](surface-file.md)): VTKHDF PolyData with the
   points, the triangles, a patch per facet, the patch names and roles and
   the source STL's SHA-256. `mesh.open` reads it back as it was, and
   `patch.load` takes its patches onto the open STL.
