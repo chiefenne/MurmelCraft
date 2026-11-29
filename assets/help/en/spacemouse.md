@@ -11,8 +11,8 @@ A 3Dconnexion SpaceMouse moves the model the way you push the cap: slide it, pul
 
 In **object mode** (the default) the model follows the cap: slide the cap right and the model moves right, pull it towards you and the model comes closer, twist or tilt it and the model turns the same way about the target. **Camera mode** moves the eye instead, as if you held the camera, for flying through a duct.
 
-**SpaceMouse settings…** sets the speeds (all motion, then panning, zooming and turning), the dead zone (how far the cap moves before anything happens), dominant axis (only the strongest axis moves), and for each of the six axes whether it is on and whether it is reversed. Everything is saved in `[spacemouse]` in settings.toml.
+**SpaceMouse settings…** sets the speeds (all motion, then panning, zooming and turning), the dead zone (how far the cap moves before anything happens), dominant axis (only the strongest axis moves), and for each of the six axes whether it is on, whether it is reversed and its own speed (so tilting can be slower than twisting). Everything is saved in `[spacemouse]` in settings.toml.
 
-The buttons are keys of the shortcut table: `SpaceMouse1` is the left side button, `SpaceMouse2` the right one. Give them any command in **Edit keyboard and mouse shortcuts…**, with modifiers if you like (`Shift+SpaceMouse1`).
+Each button has a command picker in the same window. The buttons are keys of the shortcut table: `SpaceMouse1` is the left side button, `SpaceMouse2` the right one. In **Edit keyboard and mouse shortcuts…** you can also give them commands with modifiers (`Shift+SpaceMouse1`): click Add a key and press the button.
 
 On macOS MurmelCraft talks to the installed 3Dconnexion driver, which holds the device. Without the driver, the device is read directly. The settings in the 3Dconnexion panel do not change MurmelCraft; set it up here.

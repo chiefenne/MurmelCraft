@@ -127,7 +127,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `patch.export_stl` | 1 | write-files | Write the open surface model to path as an ASCII STL with one named solid per patch (its facets grouped by patch), and beside it (map_path, default <name>.patches.json) the KoflCraft patch map 1.0 of that STL: its SHA-256, the facet count, the patches with their roles and the patch of each facet; what kofl generate-stl --patches and generate-duct read. |
 | `view.move6` | 1 | read | One step of a SpaceMouse (the window calls it each frame the cap is moved): axes [tx, ty, tz, rx, ry, rz] from -1 to 1 in the puck frame (x right, y up, z towards you; turns by the right-hand rule about them), held for dt_s seconds (default 1/60, at most 0.1). With the SpaceMouse settings (settings.set_spacemouse): in object mode the model follows the cap (slide, pull closer, twist and tilt about pivot, default the target), in camera mode the eye does. Speeds are per second, so the frame rate does not matter. Gives the camera and whether it moved. |
 | `spacemouse.status` | 1 | read | The SpaceMouse: the device the window reads now (source driver or hid, and its name; null in the CLI or with none), its settings, and the buttons bound to commands (button n is the key SpaceMouse<n> of the command table, set with settings.set_keys). Changes nothing. |
-| `settings.set_spacemouse` | 1 | write-files | Set up the SpaceMouse: enabled (off: the window ignores it), mode object (the model follows the cap, the default) or camera (the eye does), speed and pan_speed, zoom_speed, turn_speed (each 0.1 to 10, all multiplied), dead_zone (0 to 0.5 of full deflection counts as rest), dominant (only the strongest axis moves), and per axis (tx, ty, tz, rx, ry, rz) enabled and invert. reset puts every value back first. Applied live; writes [spacemouse] in settings.toml. The buttons are keys: settings.set_keys with SpaceMouse1, SpaceMouse2, …. |
+| `settings.set_spacemouse` | 1 | write-files | Set up the SpaceMouse: enabled (off: the window ignores it), mode object (the model follows the cap, the default) or camera (the eye does), speed and pan_speed, zoom_speed, turn_speed (each 0.1 to 10, all multiplied), dead_zone (0 to 0.5 of full deflection counts as rest), dominant (only the strongest axis moves), and per axis (tx, ty, tz, rx, ry, rz) enabled, invert and speed (0.1 to 10, times the speed of its kind: so tilting can be slower than twisting). reset puts every value back first. Applied live; writes [spacemouse] in settings.toml. The buttons are keys: settings.set_keys with SpaceMouse1, SpaceMouse2, …. |
 
 ## Inputs
 
@@ -4596,6 +4596,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
             },
             "invert": {
               "type": "boolean"
+            },
+            "speed": {
+              "maximum": 10.0,
+              "minimum": 0.1,
+              "type": "number"
             }
           },
           "type": "object"
@@ -4608,6 +4613,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
             },
             "invert": {
               "type": "boolean"
+            },
+            "speed": {
+              "maximum": 10.0,
+              "minimum": 0.1,
+              "type": "number"
             }
           },
           "type": "object"
@@ -4620,6 +4630,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
             },
             "invert": {
               "type": "boolean"
+            },
+            "speed": {
+              "maximum": 10.0,
+              "minimum": 0.1,
+              "type": "number"
             }
           },
           "type": "object"
@@ -4632,6 +4647,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
             },
             "invert": {
               "type": "boolean"
+            },
+            "speed": {
+              "maximum": 10.0,
+              "minimum": 0.1,
+              "type": "number"
             }
           },
           "type": "object"
@@ -4644,6 +4664,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
             },
             "invert": {
               "type": "boolean"
+            },
+            "speed": {
+              "maximum": 10.0,
+              "minimum": 0.1,
+              "type": "number"
             }
           },
           "type": "object"
@@ -4656,6 +4681,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
             },
             "invert": {
               "type": "boolean"
+            },
+            "speed": {
+              "maximum": 10.0,
+              "minimum": 0.1,
+              "type": "number"
             }
           },
           "type": "object"

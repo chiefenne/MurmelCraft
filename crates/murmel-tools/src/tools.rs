@@ -4638,7 +4638,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-settings-set-spacemouse",
-        summary: "Set up the SpaceMouse: enabled (off: the window ignores it), mode object (the model follows the cap, the default) or camera (the eye does), speed and pan_speed, zoom_speed, turn_speed (each 0.1 to 10, all multiplied), dead_zone (0 to 0.5 of full deflection counts as rest), dominant (only the strongest axis moves), and per axis (tx, ty, tz, rx, ry, rz) enabled and invert. reset puts every value back first. Applied live; writes [spacemouse] in settings.toml. The buttons are keys: settings.set_keys with SpaceMouse1, SpaceMouse2, ….",
+        summary: "Set up the SpaceMouse: enabled (off: the window ignores it), mode object (the model follows the cap, the default) or camera (the eye does), speed and pan_speed, zoom_speed, turn_speed (each 0.1 to 10, all multiplied), dead_zone (0 to 0.5 of full deflection counts as rest), dominant (only the strongest axis moves), and per axis (tx, ty, tz, rx, ry, rz) enabled, invert and speed (0.1 to 10, times the speed of its kind: so tilting can be slower than twisting). reset puts every value back first. Applied live; writes [spacemouse] in settings.toml. The buttons are keys: settings.set_keys with SpaceMouse1, SpaceMouse2, ….",
         outputs: &[],
         reads: &[],
         input_schema: crate::spacemouse::set_schema,

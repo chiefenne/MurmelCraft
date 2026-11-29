@@ -5206,7 +5206,7 @@ fn spacemouse_moves_through_tools_and_saves_its_settings() {
     assert_eq!(s.camera.target, t0);
     let e = call(
         "settings.set_spacemouse",
-        json!({"mode": "camera", "speed": 2.0, "axes": {"rz": {"invert": true}}}),
+        json!({"mode": "camera", "speed": 2.0, "axes": {"rz": {"invert": true, "speed": 0.5}}}),
         &mut s,
     );
     assert!(e.ok(), "{:?}", e.diagnostics);
@@ -5219,6 +5219,7 @@ fn spacemouse_moves_through_tools_and_saves_its_settings() {
     for bad in [
         json!({"speed": 50.0}),
         json!({"axes": {"ux": {"invert": true}}}),
+        json!({"axes": {"rx": {"speed": 0.0}}}),
         json!({"mode": "fly"}),
     ] {
         let e = call("settings.set_spacemouse", bad.clone(), &mut s);
@@ -5238,6 +5239,7 @@ fn spacemouse_moves_through_tools_and_saves_its_settings() {
     assert_eq!(st.spacemouse, s.spacemouse);
     assert_eq!(st.spacemouse.speed, 2.0);
     assert!(st.spacemouse.rz.invert);
+    assert_eq!(st.spacemouse.rz.speed, 0.5);
     let e = call("spacemouse.status", json!({}), &mut s);
     assert!(e.ok());
     assert!(e.result["device"].is_null());

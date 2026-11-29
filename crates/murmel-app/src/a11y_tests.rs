@@ -3162,7 +3162,8 @@ fn mean_flow_and_statistics_from_the_window() {
 /// (each axis's switches say which axis), a click on an axis's Reversed
 /// box changes the setting through settings.set_spacemouse, the
 /// status bar's badge shows while a SpaceMouse is connected, and the
-/// shortcut editor records a SpaceMouse button as a key. Breaks if
+/// shortcut editor records a SpaceMouse button as a key; a button's
+/// picker moves its key to the chosen command, or frees it. Breaks if
 /// the window's checkboxes lose their axis names (six "On" boxes a
 /// screen reader cannot tell apart) or stop calling the tool.
 #[test]
@@ -3183,6 +3184,20 @@ fn spacemouse_window_names_and_switches() {
     h.get_by_label("Twist, Reversed").click();
     h.run_steps(2);
     assert!(h.state().session.spacemouse.ry.invert);
+    assert!(named(&h, "Twist, speed"));
+    assert!(named(&h, "Button 1 (left)"));
+    // A button's picker moves its key from the command that had it.
+    h.state_mut().bind_button(1, Some("view.fit"));
+    h.run_steps(2);
+    assert_eq!(
+        h.state().keys_of("view.fit"),
+        ["F", "SpaceMouse2", "SpaceMouse1"]
+    );
+    assert_eq!(h.state().keys_of("view.standard:home"), ["Home"]);
+    h.state_mut().bind_button(1, None);
+    h.run_steps(2);
+    assert_eq!(h.state().keys_of("view.fit"), ["F", "SpaceMouse2"]);
+    assert_eq!(problems(&h), Vec::<String>::new(), "after rebinding");
     // A SpaceMouse button pressed while the shortcut editor records is
     // the key it records.
     h.state_mut().open_bindings(crate::shortcuts::Tab::Keys);

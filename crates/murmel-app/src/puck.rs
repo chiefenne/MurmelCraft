@@ -31,6 +31,9 @@ pub struct Puck {
     /// A button press waiting for the shortcut editor (it takes it as the
     /// key being recorded).
     pub pressed: Option<u32>,
+    /// The highest button pressed so far (the SpaceMouse window offers a
+    /// row for each button up to it).
+    pub highest_button: u32,
 }
 
 /// The name the 3Dconnexion driver knows this program by: its
@@ -132,6 +135,7 @@ impl MurmelApp {
                 continue;
             }
             let n = bit + 1;
+            self.puck.highest_button = self.puck.highest_button.max(n);
             // The shortcut editor records the button as a key.
             if self.recording_key() {
                 self.puck.pressed = Some(n);
@@ -204,6 +208,36 @@ impl MurmelApp {
         said.push(text);
     }
 
+    /// Give button `n` (its plain key) to command `id`, taking it from the
+    /// command that had it; `None` leaves the button without a command.
+    /// Through settings.set_keys, as the Shortcuts window.
+    pub(crate) fn bind_button(&mut self, n: u32, id: Option<&str>) {
+        let key = format!("SpaceMouse{n}");
+        match id {
+            Some(id) => {
+                let mut keys = self.keys_of(id);
+                if !keys.contains(&key) {
+                    keys.push(key);
+                }
+                // The row showed which command had it: moving it is the
+                // choice made, not a clash to warn about.
+                self.set_command_keys(id, keys, true);
+            }
+            None => {
+                let holders: Vec<String> =
+                    murmel_tools::commands::holders(&self.commands, &key, "")
+                        .iter()
+                        .map(|c| c.id.clone())
+                        .collect();
+                for h in holders {
+                    let keys: Vec<String> =
+                        self.keys_of(&h).into_iter().filter(|k| *k != key).collect();
+                    self.set_command_keys(&h, keys, false);
+                }
+            }
+        }
+    }
+
     /// Set one value of the SpaceMouse settings.
     fn set_puck(&mut self, input: serde_json::Value) {
         self.call("settings.set_spacemouse", input);
@@ -230,6 +264,7 @@ impl MurmelApp {
     fn spacemouse_body(&mut self, ui: &mut egui::Ui) {
         use murmel_engine::spacemouse::{AXES, DEAD_ZONE_MAX, Mode, SPEED_MAX, SPEED_MIN};
         let mut changes: Vec<serde_json::Value> = Vec::new();
+        let mut rebind: Vec<(u32, Option<String>)> = Vec::new();
         let mut edit = false;
         let tr = |k: &str| self.i18n.tr(k);
         let device = match &self.session.spacemouse_device {
@@ -308,7 +343,7 @@ impl MurmelApp {
         ui.label(egui::RichText::new(tr("spacemouse-axes")).strong());
         let live = self.puck.axes;
         egui::Grid::new("spacemouse-axes")
-            .num_columns(4)
+            .num_columns(5)
             .show(ui, |ui| {
                 for (k, (name, axis)) in AXES.iter().zip(m.axes()).enumerate() {
                     let label = tr(&format!("spacemouse-axis-{name}"));
@@ -319,6 +354,18 @@ impl MurmelApp {
                             .desired_width(110.0)
                             .text(format!("{v:+.2}")),
                     );
+                    let mut sp = axis.speed;
+                    let r = ui.add_sized(
+                        [110.0, 18.0],
+                        egui::Slider::new(&mut sp, SPEED_MIN..=SPEED_MAX)
+                            .logarithmic(true)
+                            .max_decimals(2),
+                    );
+                    let n = format!("{label}, {}", tr("spacemouse-axis-speed"));
+                    r.widget_info(|| egui::WidgetInfo::slider(true, sp, n.clone()));
+                    if r.changed() {
+                        changes.push(json!({ "axes": { *name: { "speed": sp } } }));
+                    }
                     let mut on = axis.enabled;
                     let r = ui.checkbox(&mut on, tr("spacemouse-axis-on"));
                     let n = format!("{label}, {}", tr("spacemouse-axis-on"));
@@ -342,17 +389,68 @@ impl MurmelApp {
             });
         ui.add_space(6.0);
         ui.label(egui::RichText::new(tr("spacemouse-buttons")).strong());
-        let mut rows: Vec<(u32, String, String)> = Vec::new();
+        // A command for each button (its plain key, SpaceMouse<n>); keys
+        // with modifiers are set in the Shortcuts window and listed below.
+        let mut plain: Vec<(u32, String)> = Vec::new();
+        let mut combos: Vec<(u32, String, String)> = Vec::new();
         for c in &self.commands {
             for k in &c.keys {
                 let last = k.rsplit('+').next().unwrap_or("");
                 if let Some(n) = murmel_engine::keys::spacemouse_button(last) {
-                    rows.push((n, crate::commands::key_text(k), self.i18n.tr(&c.label_key)));
+                    if k.as_str() == last {
+                        plain.push((n, c.id.clone()));
+                    } else {
+                        combos.push((n, crate::commands::key_text(k), tr(&c.label_key)));
+                    }
                 }
             }
         }
-        rows.sort();
-        for (_, key, label) in rows {
+        let highest = plain
+            .iter()
+            .map(|(n, _)| *n)
+            .chain(combos.iter().map(|(n, _, _)| *n))
+            .chain([2, self.puck.highest_button])
+            .max()
+            .unwrap_or(2);
+        let mut choices: Vec<(String, String)> = self
+            .commands
+            .iter()
+            .map(|c| (tr(&c.label_key), c.id.clone()))
+            .collect();
+        choices.sort();
+        let none = tr("spacemouse-button-none");
+        for n in 1..=highest {
+            let current = plain
+                .iter()
+                .find(|(b, _)| *b == n)
+                .map(|(_, id)| id.clone());
+            let shown = current
+                .as_ref()
+                .and_then(|id| choices.iter().find(|(_, c)| c == id))
+                .map_or(none.clone(), |(l, _)| l.clone());
+            let label = match n {
+                1 => tr("spacemouse-button-left"),
+                2 => tr("spacemouse-button-right"),
+                _ => self.i18n.tr_args("spacemouse-button", &[("n", n.into())]),
+            };
+            egui::ComboBox::new(("spacemouse-button", n), label)
+                .selected_text(shown)
+                .width(220.0)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(current.is_none(), &none).clicked() && current.is_some()
+                    {
+                        rebind.push((n, None));
+                    }
+                    for (l, id) in &choices {
+                        let on = current.as_deref() == Some(id.as_str());
+                        if ui.selectable_label(on, l).clicked() && !on {
+                            rebind.push((n, Some(id.clone())));
+                        }
+                    }
+                });
+        }
+        combos.sort();
+        for (_, key, label) in combos {
             ui.label(format!("{key}: {label}"));
         }
         ui.horizontal(|ui| {
@@ -365,6 +463,9 @@ impl MurmelApp {
         });
         for c in changes {
             self.set_puck(c);
+        }
+        for (n, id) in rebind {
+            self.bind_button(n, id.as_deref());
         }
         if edit {
             self.open_bindings(crate::shortcuts::Tab::Keys);

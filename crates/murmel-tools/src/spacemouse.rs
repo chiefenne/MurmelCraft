@@ -117,6 +117,7 @@ pub(crate) fn spacemouse_status(_: Value, s: &mut Session) -> Run {
 struct AxisInput {
     enabled: Option<bool>,
     invert: Option<bool>,
+    speed: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -138,7 +139,7 @@ struct SetSpaceMouse {
 
 pub(crate) fn set_schema() -> Value {
     let speed = json!({"type": "number", "minimum": SPEED_MIN, "maximum": SPEED_MAX});
-    let axis = json!({"type": "object", "properties": {"enabled": {"type": "boolean"}, "invert": {"type": "boolean"}}, "additionalProperties": false});
+    let axis = json!({"type": "object", "properties": {"enabled": {"type": "boolean"}, "invert": {"type": "boolean"}, "speed": speed.clone()}, "additionalProperties": false});
     let mut axes = serde_json::Map::new();
     for a in AXES {
         axes.insert(a.into(), axis.clone());
@@ -199,6 +200,9 @@ pub(crate) fn settings_set_spacemouse(input: Value, s: &mut Session) -> Run {
         }
         if let Some(v) = a.invert {
             slot.invert = v;
+        }
+        if let Some(v) = a.speed {
+            slot.speed = finite(v, "speed")?;
         }
     }
     m.check().map_err(|e| Diagnostic::new("TOOL002", e))?;

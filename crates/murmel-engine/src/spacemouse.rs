@@ -43,14 +43,17 @@ impl Mode {
 /// The names of the six axes, in order.
 pub const AXES: [&str; 6] = ["tx", "ty", "tz", "rx", "ry", "rz"];
 
-/// One axis: on or off, and reversed or not.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// One axis: on or off, reversed or not, and its own speed (times the
+/// speeds of its kind; so tilting can be slower than twisting).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Axis {
     #[serde(default = "yes")]
     pub enabled: bool,
     #[serde(default)]
     pub invert: bool,
+    #[serde(default = "one")]
+    pub speed: f64,
 }
 
 fn yes() -> bool {
@@ -62,6 +65,7 @@ impl Default for Axis {
         Self {
             enabled: true,
             invert: false,
+            speed: 1.0,
         }
     }
 }
@@ -182,12 +186,18 @@ impl SpaceMouse {
         if !(0.0..=DEAD_ZONE_MAX).contains(&self.dead_zone) {
             return Err(format!("dead_zone must be 0 to {DEAD_ZONE_MAX}"));
         }
+        for (name, a) in AXES.iter().zip(self.axes()) {
+            if !(SPEED_MIN..=SPEED_MAX).contains(&a.speed) {
+                return Err(format!("{name} speed must be {SPEED_MIN} to {SPEED_MAX}"));
+            }
+        }
         Ok(())
     }
 
     /// The axes after the dead zone, the axis switches, reversing and the
-    /// dominant-axis rule, with a response that is gentle near rest: the
-    /// first part of the travel moves slowly, for fine positioning.
+    /// dominant-axis rule, with a response that is gentle near rest (the
+    /// first part of the travel moves slowly, for fine positioning), each
+    /// times its own speed.
     pub fn shape(&self, raw: [f64; 6]) -> [f64; 6] {
         let dz = self.dead_zone.clamp(0.0, DEAD_ZONE_MAX);
         let mut a = [0.0; 6];
@@ -212,6 +222,9 @@ impl SpaceMouse {
                     *v = 0.0;
                 }
             }
+        }
+        for (v, ax) in a.iter_mut().zip(self.axes()) {
+            *v *= ax.speed;
         }
         a
     }
@@ -398,8 +411,9 @@ mod tests {
     }
 
     /// Invariant: rest is rest: inside the dead zone nothing moves, a
-    /// switched-off axis does nothing, reversing flips the sign, and the
-    /// dominant rule keeps only the strongest axis. Breaks if the dead
+    /// switched-off axis does nothing, reversing flips the sign, the
+    /// dominant rule keeps only the strongest axis, and an axis's speed
+    /// scales that axis only (out of range refused). Breaks if the dead
     /// zone or a switch stops applying; a puck at rest would then drift.
     #[test]
     fn shaping_dead_zone_switches_and_dominant() {
@@ -424,6 +438,13 @@ mod tests {
         assert_eq!(a[0], 0.0);
         assert!(a[2] > 0.0);
         assert_eq!(a[3], 0.0);
+        // Each axis's own speed scales it alone.
+        let mut slow = SpaceMouse::default();
+        slow.rx.speed = 0.5;
+        let b = slow.shape([1.0, 0.0, 0.0, 1.0, 1.0, 0.0]);
+        assert_eq!((b[0], b[3], b[4]), (1.0, 0.5, 1.0));
+        slow.rz.speed = 20.0;
+        assert!(slow.check().is_err());
         assert!(SpaceMouse::default().check().is_ok());
         assert!(
             SpaceMouse {

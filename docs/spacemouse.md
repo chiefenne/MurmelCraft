@@ -52,6 +52,8 @@ per-axis switch and reverse, dominant axis, a response gentle near rest,
 then turns about the pivot (the centre of the faces shown) and slides and
 zooms per second at full deflection, so the frame rate does not matter.
 Object mode moves the model with the cap; camera mode moves the eye.
+Each axis has its own speed besides the speeds of its kind (pan, zoom,
+turn), so tilting can be slower than twisting.
 
 The window calls `view.move6` every frame the cap is off its rest; the
 gesture is one undo step (the journal group stays open until the cap has
@@ -64,4 +66,6 @@ settings and the bound buttons.
 Button n is the key `SpaceMouse<n>` of the command table (with modifiers
 if you like: `Shift+SpaceMouse1`), so the Shortcuts window records it by
 pressing the button, warns when it is taken, and writes it to `[keys]`.
-Tips and menus name keyboard keys only.
+Tips and menus name keyboard keys only. The SpaceMouse window has a
+command picker for each button's plain key; it moves the key from the
+command that had it (the row shows which one), so it asks no Replace.
