@@ -596,6 +596,58 @@ const OWN: &[Code] = &[
         meaning: "A derived quantity asked of the mean flow (mean = true) reads a field the statistics do not average: only the quantities of the velocity, the pressure and k are taken of the mean flow.",
         fix: Some("Leave out mean, or pick a quantity field.catalogue lists with averages = true."),
     },
+    Code {
+        code: "PATCH001",
+        severity: Severity::Error,
+        meaning: "The patches read from a file do not belong to the open model or do not give every facet exactly one patch: another STL (source_sha256), another facet count, a bad index, an empty or repeated patch (KoflCraft BC-06).",
+        fix: Some(
+            "Load the patch map written for this STL (patch.export_stl writes one beside its STL), or open the STL the map was made for.",
+        ),
+    },
+    Code {
+        code: "PATCH002",
+        severity: Severity::Error,
+        meaning: "The model has no patch of this name.",
+        fix: Some("patch.list names the patches."),
+    },
+    Code {
+        code: "PATCH003",
+        severity: Severity::Error,
+        meaning: "A patch name is not 1 to 64 ASCII letters, digits, `_` or `-` (a FoehnCraft boundary name), or another patch has it.",
+        fix: Some("Choose another name; patch.merge joins two patches."),
+    },
+    Code {
+        code: "PATCH004",
+        severity: Severity::Error,
+        meaning: "The patch edit selects no facets or changes nothing, so nothing changed.",
+        fix: Some("Pick another facet, widen angle_deg or tolerance, or check within."),
+    },
+    Code {
+        code: "PATCH005",
+        severity: Severity::Error,
+        meaning: "Patch edits need an open surface model (an STL or a MurmelCraft surface file); the open mesh has volume cells, is an overview or has no facets.",
+        fix: Some("Open the STL (mesh.open); a volume mesh's patches are the mesher's."),
+    },
+    Code {
+        code: "PATCH006",
+        severity: Severity::Error,
+        meaning: "There is no patch edit to undo.",
+        fix: Some("patch.list gives the undo steps left."),
+    },
+    Code {
+        code: "PATCH007",
+        severity: Severity::Error,
+        meaning: "The selection's input is out of range: a facet past the last, a point or plane that is not finite, a zero normal, an angle outside 0 to 30 degrees, a negative tolerance, a screen point over no facet, or both or neither of seed and plane.",
+        fix: Some(
+            "Give a seed (facet, point or ndc) or a plane (point and normal), with angle_deg 0 to 30 and a tolerance of 0 or more.",
+        ),
+    },
+    Code {
+        code: "PATCH008",
+        severity: Severity::Error,
+        meaning: "The patch file cannot be written or read (missing folder, no room, read-only), or the STL and its map were given the same path.",
+        fix: Some("Write to another path; the patch map needs its own file beside the STL."),
+    },
 ];
 
 /// Every code: the tools' own, then the mesh and render codes.
