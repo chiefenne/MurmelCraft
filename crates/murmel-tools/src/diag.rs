@@ -604,7 +604,7 @@ pub fn codes() -> &'static [Code] {
     ALL.get_or_init(|| {
         let mut v = OWN.to_vec();
         for (code, meaning, fix) in murmel_mesh::CODES.iter().chain(murmel_render::CODES) {
-            let severity = if *code == "MESH011" {
+            let severity = if murmel_mesh::WARNINGS.contains(code) {
                 Severity::Warning
             } else {
                 Severity::Error

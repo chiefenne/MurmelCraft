@@ -413,6 +413,7 @@ pub(crate) fn link(mesh: &mut Mesh, polys: impl FaceList, least: Option<Vec<u32>
         mesh.patches = vec![Patch {
             name: "boundary".into(),
             role: PatchRole::Unspecified,
+            source_name: None,
         }];
         mesh.boundary_extracted = true;
     } else {

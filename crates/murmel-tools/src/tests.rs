@@ -4734,3 +4734,63 @@ fn device_tools() {
     assert!(e.result["devices"].is_null());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Invariant: `mesh.open` takes an STL as an imported surface without
+/// cells, its solids as `patch:` items, the checks as warnings with their
+/// codes (warning severity in `diag.codes`), and the surface file written
+/// from it back as MurmelCraft's own with the same patches. Breaks if
+/// `.stl` stops reaching the STL reader, the checks get lost between the
+/// reader and the tool, or a saved surface comes back tagged imported.
+/// The murmel-mesh tests check the reader alone; this one the path
+/// through the session.
+#[test]
+fn stl_opens_as_imported_surface() {
+    let mut s = session();
+    let path = root().join("test-fixtures/stl/box-named.stl");
+    let e = call("mesh.open", json!({ "path": path }), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let r = &e.result;
+    assert_eq!(
+        (r["format"].as_str(), r["origin"].as_str()),
+        (Some("stl"), Some("stl"))
+    );
+    assert_eq!(r["imported"], true);
+    assert_eq!(r["summary"]["cells"], 0);
+    assert_eq!(r["summary"]["boundary_faces"], 12);
+    assert_eq!(r["metadata"]["stl_format"], "ascii");
+    assert!(
+        r["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i == "patch:inlet")
+    );
+    assert!(r["warnings"].as_array().unwrap().is_empty());
+    assert_eq!(r["surface"]["triangles"], 12);
+
+    let open = root().join("test-fixtures/stl/box-open.stl");
+    let e = call("mesh.open", json!({ "path": open }), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["warnings"][0]["code"], "MESH022");
+    let c = crate::diag::code("MESH022").unwrap();
+    assert_eq!(c.severity, crate::diag::Severity::Warning);
+
+    // the surface file of the open STL, as the patch editor saves it
+    let m = s.mesh.as_ref().unwrap().mesh.clone();
+    let out = std::env::temp_dir().join(format!(
+        "murmel-tools-surface-{}.vtkhdf",
+        std::process::id()
+    ));
+    murmel_mesh::surface_file::write(&out, &m, None).unwrap();
+    let e = call("mesh.open", json!({ "path": out }), &mut s);
+    std::fs::remove_file(&out).ok();
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let r = &e.result;
+    assert_eq!(
+        (r["format"].as_str(), r["origin"].as_str()),
+        (Some("vtkhdf"), Some("murmelcraft"))
+    );
+    assert_eq!(r["imported"], false);
+    assert_eq!(r["summary"]["patches"].as_array().unwrap().len(), 5);
+    assert_eq!(r["warnings"][0]["code"], "MESH022");
+}

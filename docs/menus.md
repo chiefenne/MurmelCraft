@@ -19,6 +19,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - **Import** ▸
   - OpenFOAM polyMesh… → `mesh.open`
   - VTK file… → `mesh.open`
+  - STL surface… → `mesh.open`
 - Close mesh `Ctrl + W` → `mesh.close`
 - Save session `Ctrl + S` → `session.save`
 - Save session as… `Ctrl + Shift + S` → `session.save`

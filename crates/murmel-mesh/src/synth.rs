@@ -224,6 +224,7 @@ pub fn honeycomb(n: usize) -> Mesh {
         .map(|&(name, role)| Patch {
             name: name.into(),
             role,
+            source_name: None,
         })
         .collect();
     mesh.metadata

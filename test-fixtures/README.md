@@ -56,6 +56,23 @@ A larger mesh for trying the window (not in the repository, 1 MB):
 `kofl generate-duct test-fixtures/elbow/elbow.stl test-fixtures/elbow/patches.json test-fixtures/elbow/partition.json polyhedral elbow`
 writes `elbow/foehncraft.vtu` (1,082 polyhedral cells).
 
+## STL surfaces (`stl/`) and surface files (`surface/`)
+
+Synthetic shapes only, made from their coordinates; no customer or CAD
+geometry. The checks of the STL reader and the surface file are in
+`crates/murmel-mesh/src/stl.rs` and `surface_file.rs`
+([docs/surface-file.md](../docs/surface-file.md)).
+
+| File | Made with | What it checks |
+|---|---|---|
+| `stl/box-named.stl` | `python3 -I test-fixtures/stl/make_stl.py` (standard library only) | the unit box in ASCII, one solid per side (`bottom`, `top`, `front`, `back`, `inlet`, `outlet`): patches and roles from solid names, no warning |
+| `stl/box-binary.stl` | as above | the same box in binary, its header starting with `solid`: the same points and facets |
+| `stl/box-open.stl` | as above | the box without its top: MESH022 (4 open edges) |
+| `stl/box-flipped.stl` | as above | the binary box with one facet turned: MESH024 |
+| `stl/cylinder.stl` | as above | a cylinder of 64 segments along x with flat fan caps (`wall`, `inlet`, `outlet`): closed, outward, for the patch editor's plane pick (a cap, not the side) |
+| `stl/koflcraft-unit-box.stl` | Copied unchanged from KoflCraft (MIT, github.com/chiefenne/KoflCraft, `test-fixtures/unit-box.stl`, commit `33bdee1`) | solid names with spaces (`west inlet` → `west_inlet`, source name kept), the box KoflCraft's patch tests use |
+| `surface/vtk-sphere.vtkhdf` | `python3 -I test-fixtures/surface/make_vtk_surface.py` with VTK 9.7.2 (BSD, `pip install vtk`), its own `vtkHDFWriter` | a PolyData of another writer: chunked datasets, VTKHDF 2.8, variable-length field-data strings `patch_names`, `patch_roles`, cell data `patch` |
+
 ## Tables of a spray run (`spray-run/`)
 
 Written by FoehnCraft (MIT, github.com/chiefenne/Foehncraft) at the head of

@@ -1161,6 +1161,7 @@ fn assemble(h: &Header, arrays: &mut [Array]) -> Result<(Mesh, CellFaces, Vec<Sl
             role: patch_roles
                 .get(&i)
                 .map_or(PatchRole::Unspecified, |r| PatchRole::parse(r)),
+            source_name: None,
         })
         .collect();
     for a in arrays.iter().filter(|a| a.section == Section::FieldData) {
