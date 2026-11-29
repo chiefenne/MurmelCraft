@@ -65,10 +65,13 @@ pub enum Kind {
     /// Whether a derived field is taken of the mean flow when the
     /// result has the means.
     Derived,
+    /// The settings of the patch pick tools: the smooth grow's feature
+    /// angle, the angle of a pick by normal, the brush radius.
+    Patches,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 13] = [
+    pub const ALL: [Kind; 14] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -82,6 +85,7 @@ impl Kind {
         Kind::Rotation,
         Kind::Player,
         Kind::Derived,
+        Kind::Patches,
     ];
 
     pub fn key(self) -> &'static str {
@@ -99,6 +103,7 @@ impl Kind {
             Kind::Rotation => "rotation",
             Kind::Player => "player",
             Kind::Derived => "derived",
+            Kind::Patches => "patches",
         }
     }
 
@@ -131,6 +136,7 @@ impl Kind {
             Kind::Parcels => &["size", "scale", "map", "reverse"],
             Kind::Player => &["rate", "loop"],
             Kind::Derived => &["mean"],
+            Kind::Patches => &["feature_angle_deg", "normal_angle_deg", "brush_px"],
         }
     }
 
@@ -183,6 +189,7 @@ impl Kind {
             Kind::Rotation => serde_json::to_value(crate::turbo::Turning::default()),
             Kind::Player => serde_json::to_value(Playback::default()),
             Kind::Derived => serde_json::to_value(crate::derive::DerivedChoice::default()),
+            Kind::Patches => serde_json::to_value(crate::patches::PickSettings::default()),
         };
         v.unwrap_or(Value::Null)
     }
@@ -231,6 +238,9 @@ impl Kind {
             Kind::Derived => {
                 serde_json::from_value::<crate::derive::DerivedChoice>(item).map(|_| ())
             }
+            Kind::Patches => {
+                serde_json::from_value::<crate::patches::PickSettings>(item).map(|_| ())
+            }
         };
         typed.map_err(|e| format!("{}.{key} = {value}: {e}", self.key()))?;
         let number = value.as_f64().unwrap_or(f64::NAN);
@@ -257,6 +267,12 @@ impl Kind {
                 Err(format!("parcels.scale = {value} must be above 0"))
             }
             (Kind::Parcels, "scale") => within(0.0, crate::parcel::MAX_SCALE),
+            (Kind::Patches, "feature_angle_deg" | "normal_angle_deg") => {
+                within(0.0, crate::patches::MAX_GROW_ANGLE_DEG)
+            }
+            (Kind::Patches, "brush_px") => {
+                within(crate::patches::MIN_BRUSH_PX, crate::patches::MAX_BRUSH_PX)
+            }
             (Kind::Player, "rate") => within(crate::series::MIN_RATE, crate::series::MAX_RATE),
             (Kind::Slice, "count") => within(1.0, crate::extract::MAX_SERIES as f64),
             (Kind::Stream, "count") => within(

@@ -166,7 +166,58 @@ pub(crate) fn patch_at(input: Value, s: &mut Session) -> Run {
     }))
 }
 
-// ---- plane picks ------------------------------------------------------------
+// ---- selections ---------------------------------------------------------------
+//
+// Each selection is a picker: its own input (without name and role),
+// parsed strictly, giving the facets it takes, the seed facet if any and
+// the rule it used. patch.preview runs any of them by name; the edit
+// tools move what they take into a patch.
+
+type Picked = (Vec<usize>, Option<usize>, Value);
+type Picker = fn(&Session, Value, &Table, &patches::Facets) -> Result<Picked, Diagnostic>;
+
+/// A selection's name in `patch.preview`, its picker and its schema.
+type PickerEntry = (&'static str, Picker, fn() -> Value);
+
+/// The selection tools by the name patch.preview takes (`tool`).
+const PICKERS: &[PickerEntry] = &[
+    ("select_plane", plane_pick, plane_props),
+    ("grow", grow_pick, grow_props),
+    ("select_normal", normal_pick, normal_props),
+    ("select_box", box_pick, box_props),
+    ("brush", brush_pick, brush_props),
+];
+
+fn picker(tool: &str) -> Result<Picker, Diagnostic> {
+    PICKERS
+        .iter()
+        .find(|(n, _, _)| *n == tool)
+        .map(|(_, p, _)| *p)
+        .ok_or_else(|| {
+            Diagnostic::new(
+                "TOOL002",
+                format!(
+                    "tool {tool:?} is none of select_plane, grow, select_normal, select_box, brush"
+                ),
+            )
+        })
+}
+
+fn vec3_schema() -> Value {
+    json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3})
+}
+
+fn vec2_schema() -> Value {
+    json!({"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2})
+}
+
+fn mesh_of(s: &Session) -> Result<&murmel_engine::OpenMesh, Diagnostic> {
+    s.mesh
+        .as_ref()
+        .ok_or_else(|| Diagnostic::new("VIEW001", "no mesh is open"))
+}
+
+// -- plane --
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -184,53 +235,29 @@ struct PlaneInput {
     tolerance: Option<f64>,
     connected: Option<bool>,
     within: Option<Vec<String>>,
-    /// patch.select_plane only.
-    name: Option<String>,
-    role: Option<String>,
-    /// patch.preview only: the most facet indices listed.
-    limit: Option<usize>,
 }
 
-fn plane_props(edits: bool) -> Value {
-    let mut p = json!({
+fn plane_props() -> Value {
+    json!({
         "seed": seed_schema(),
-        "plane": object(json!({
-            "point": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
-            "normal": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
-        }), &["point", "normal"]),
+        "plane": object(json!({"point": vec3_schema(), "normal": vec3_schema()}), &["point", "normal"]),
         "angle_deg": {"type": "number", "minimum": 0, "maximum": patches::MAX_PLANE_ANGLE_DEG, "description": "largest angle between a facet's normal and the seed's (default 1)"},
         "tolerance": {"type": "number", "minimum": 0, "description": "largest distance of a corner from the plane, model units (default 1e-5 of the model's longest side from a seed, 1e-6 for a plane given)"},
         "connected": {"type": "boolean", "description": "only facets reached from the seed across shared edges (default true; a plane given takes every facet on it)"},
         "within": names_schema(),
-    });
-    if edits {
-        p["name"] = json!({"type": "string", "description": "the patch the facets go to, made when new (default: the next free name of the role: inlet, inlet_2, ...)"});
-        p["role"] = role_schema();
-    } else {
-        p["limit"] = json!({"type": "integer", "minimum": 0, "description": "the most facet indices listed (default 100000)"});
-    }
-    p
-}
-
-pub(crate) fn preview_schema() -> Value {
-    object(plane_props(false), &[])
-}
-
-pub(crate) fn select_plane_schema() -> Value {
-    object(plane_props(true), &[])
+    })
 }
 
 /// The facets a plane pick takes, the seed facet (none for a plane
 /// given) and the rule.
 fn plane_pick(
     s: &Session,
-    i: &PlaneInput,
+    input: Value,
     table: &Table,
     facets: &patches::Facets,
-) -> Result<(Vec<usize>, Option<usize>, Value), Diagnostic> {
-    let Some(m) = &s.mesh else {
-        return Err(Diagnostic::new("VIEW001", "no mesh is open"));
-    };
+) -> Result<Picked, Diagnostic> {
+    let i: PlaneInput = parse(input)?;
+    let m = mesh_of(s)?;
     let allowed = table.allowed(i.within.as_deref()).map_err(diag)?;
     match (&i.seed, &i.plane) {
         (Some(seed), None) => {
@@ -262,19 +289,358 @@ fn plane_pick(
     }
 }
 
-pub(crate) fn patch_preview(input: Value, s: &mut Session) -> Run {
-    let i: PlaneInput = parse(input)?;
-    if i.name.is_some() || i.role.is_some() {
+// -- smooth grow --
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GrowInput {
+    seed: Seed,
+    feature_angle_deg: Option<f64>,
+    keep_named: Option<bool>,
+    within: Option<Vec<String>>,
+}
+
+fn grow_props() -> Value {
+    json!({
+        "seed": seed_schema(),
+        "feature_angle_deg": {"type": "number", "minimum": 0, "maximum": patches::MAX_GROW_ANGLE_DEG, "description": "largest angle between the normals of two facets sharing an edge: the grow crosses gentler edges and stops at sharper ones (default 30)"},
+        "keep_named": {"type": "boolean", "description": "leave the facets of patches with a role (inlet, outlet, wall, symmetry, interface) alone, except the seed's own patch (default true)"},
+        "within": names_schema(),
+    })
+}
+
+/// The smooth grow from the seed: across edges gentler than the feature
+/// angle, keeping out of the patches already named (the maintainer's
+/// card of 2026-11-29).
+fn grow_pick(
+    s: &Session,
+    input: Value,
+    table: &Table,
+    facets: &patches::Facets,
+) -> Result<Picked, Diagnostic> {
+    let i: GrowInput = parse(input)?;
+    let f = s.seed_facet(i.seed).map_err(diag)?;
+    let rule = patches::GrowRule::new(i.feature_angle_deg).map_err(diag)?;
+    let mut allowed = table.allowed(i.within.as_deref()).map_err(diag)?;
+    let keep = i.keep_named.unwrap_or(true);
+    if keep {
+        let own = table.facet_patch[f];
+        for (k, a) in allowed.iter_mut().enumerate() {
+            let p = table.facet_patch[k];
+            if p != own && table.patches[p as usize].role != PatchRole::Unspecified {
+                *a = false;
+            }
+        }
+    }
+    let picked = patches::grow(facets, f, &rule, &allowed);
+    Ok((
+        picked,
+        Some(f),
+        json!({"feature_angle_deg": rule.feature_angle_deg, "keep_named": keep}),
+    ))
+}
+
+// -- by normal --
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NormalInput {
+    seed: Option<Seed>,
+    direction: Option<[f64; 3]>,
+    max_angle_deg: Option<f64>,
+    connected: Option<bool>,
+    within: Option<Vec<String>>,
+}
+
+fn normal_props() -> Value {
+    json!({
+        "seed": seed_schema(),
+        "direction": vec3_schema(),
+        "max_angle_deg": {"type": "number", "minimum": 0, "maximum": 180, "description": "largest angle between a facet's normal and the direction (default 10)"},
+        "connected": {"type": "boolean", "description": "only facets connected to the seed across shared edges (default true with a seed; needs a seed)"},
+        "within": names_schema(),
+    })
+}
+
+/// The facets facing a direction: the one given, else the seed's normal;
+/// connected to the seed unless `connected` is false.
+fn normal_pick(
+    s: &Session,
+    input: Value,
+    table: &Table,
+    facets: &patches::Facets,
+) -> Result<Picked, Diagnostic> {
+    let i: NormalInput = parse(input)?;
+    let allowed = table.allowed(i.within.as_deref()).map_err(diag)?;
+    let seed = i.seed.map(|x| s.seed_facet(x)).transpose().map_err(diag)?;
+    let direction = match (i.direction, seed) {
+        (Some(d), _) => d,
+        (None, Some(f)) => facets.normals[f].to_array(),
+        (None, None) => {
+            return Err(Diagnostic::new(
+                "PATCH007",
+                "give a direction, a seed (its normal is the direction), or both",
+            ));
+        }
+    };
+    let connected = i.connected.unwrap_or(seed.is_some());
+    if connected && seed.is_none() {
         return Err(Diagnostic::new(
-            "TOOL002",
-            "patch.preview changes nothing: name and role go to patch.select_plane",
+            "PATCH007",
+            "connected needs a seed to start from",
         ));
     }
+    let from = if connected { seed } else { None };
+    let picked =
+        patches::by_normal(facets, direction, i.max_angle_deg, from, &allowed).map_err(diag)?;
+    Ok((
+        picked,
+        seed,
+        json!({
+            "direction": direction,
+            "max_angle_deg": i.max_angle_deg.unwrap_or(patches::NORMAL_ANGLE_DEG),
+            "connected": connected,
+        }),
+    ))
+}
+
+// -- box --
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BoxInput {
+    min: Option<[f64; 3]>,
+    max: Option<[f64; 3]>,
+    all_corners: Option<bool>,
+    from_ndc: Option<[f64; 2]>,
+    to_ndc: Option<[f64; 2]>,
+    visible_only: Option<bool>,
+    within: Option<Vec<String>>,
+}
+
+fn box_props() -> Value {
+    json!({
+        "min": vec3_schema(),
+        "max": vec3_schema(),
+        "all_corners": {"type": "boolean", "description": "a facet needs every corner in the box, not only its centroid (default false)"},
+        "from_ndc": vec2_schema(),
+        "to_ndc": vec2_schema(),
+        "visible_only": {"type": "boolean", "description": "on screen: only facets seen, not those behind another face (default true)"},
+        "within": names_schema(),
+    })
+}
+
+/// The facets in a box of the model (`min`, `max`), or in a rectangle of
+/// the screen (`from_ndc`, `to_ndc`: corners, -1..1, y up) facing the
+/// camera.
+fn box_pick(
+    s: &Session,
+    input: Value,
+    table: &Table,
+    facets: &patches::Facets,
+) -> Result<Picked, Diagnostic> {
+    let i: BoxInput = parse(input)?;
+    let allowed = table.allowed(i.within.as_deref()).map_err(diag)?;
+    match (i.min, i.max, i.from_ndc, i.to_ndc) {
+        (Some(lo), Some(hi), None, None) => {
+            if i.visible_only.is_some() {
+                return Err(Diagnostic::new(
+                    "PATCH007",
+                    "visible_only goes with a screen rectangle (from_ndc, to_ndc)",
+                ));
+            }
+            let m = mesh_of(s)?;
+            let all = i.all_corners.unwrap_or(false);
+            let picked = patches::in_box(&m.mesh, facets, lo, hi, all, &allowed).map_err(diag)?;
+            Ok((
+                picked,
+                None,
+                json!({"min": lo, "max": hi, "all_corners": all}),
+            ))
+        }
+        (None, None, Some(a), Some(b)) => {
+            if i.all_corners.is_some() {
+                return Err(Diagnostic::new(
+                    "PATCH007",
+                    "all_corners goes with a box of the model (min, max)",
+                ));
+            }
+            if !a.iter().chain(&b).all(|v| v.is_finite()) {
+                return Err(Diagnostic::new("PATCH007", "the corners must be finite"));
+            }
+            let (lo, hi) = (
+                [a[0].min(b[0]), a[1].min(b[1])],
+                [a[0].max(b[0]), a[1].max(b[1])],
+            );
+            let visible = i.visible_only.unwrap_or(true);
+            let picked = s
+                .on_screen(
+                    |p| p[0] >= lo[0] && p[0] <= hi[0] && p[1] >= lo[1] && p[1] <= hi[1],
+                    visible,
+                )
+                .map_err(diag)?
+                .into_iter()
+                .filter(|&f| allowed[f])
+                .collect();
+            Ok((
+                picked,
+                None,
+                json!({"from_ndc": a, "to_ndc": b, "visible_only": visible}),
+            ))
+        }
+        _ => Err(Diagnostic::new(
+            "PATCH007",
+            "give either min and max (a box of the model) or from_ndc and to_ndc (a rectangle of the screen)",
+        )),
+    }
+}
+
+// -- brush --
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BrushInput {
+    stroke: Vec<[f64; 2]>,
+    radius_px: Option<f64>,
+    visible_only: Option<bool>,
+    within: Option<Vec<String>>,
+}
+
+fn brush_props() -> Value {
+    json!({
+        "stroke": {"type": "array", "items": vec2_schema(), "minItems": 1, "description": "the screen points of the stroke, -1..1, y up"},
+        "radius_px": {"type": "number", "exclusiveMinimum": 0, "description": "the brush radius in screen pixels (default 12)"},
+        "visible_only": {"type": "boolean", "description": "only facets seen, not those behind another face (default true)"},
+        "within": names_schema(),
+    })
+}
+
+/// The facets facing the camera whose centroid is on screen within the
+/// brush radius of a point of the stroke.
+fn brush_pick(
+    s: &Session,
+    input: Value,
+    table: &Table,
+    _: &patches::Facets,
+) -> Result<Picked, Diagnostic> {
+    let i: BrushInput = parse(input)?;
+    let r = i.radius_px.unwrap_or(patches::BRUSH_PX);
+    if !r.is_finite() || r <= 0.0 || i.stroke.is_empty() {
+        return Err(Diagnostic::new(
+            "PATCH007",
+            "the brush needs a stroke of at least one point and a radius above 0",
+        ));
+    }
+    if !i.stroke.iter().flatten().all(|v| v.is_finite()) {
+        return Err(Diagnostic::new(
+            "PATCH007",
+            "the stroke's points must be finite",
+        ));
+    }
+    let allowed = table.allowed(i.within.as_deref()).map_err(diag)?;
+    let [w, h] = s.viewport;
+    let (hx, hy) = (w.max(1.0) / 2.0, h.max(1.0) / 2.0);
+    let stroke = i.stroke.clone();
+    let near = |p: [f64; 2]| {
+        stroke.iter().any(|q| {
+            let (dx, dy) = ((p[0] - q[0]) * hx, (p[1] - q[1]) * hy);
+            dx * dx + dy * dy <= r * r
+        })
+    };
+    let visible = i.visible_only.unwrap_or(true);
+    let picked = s
+        .on_screen(near, visible)
+        .map_err(diag)?
+        .into_iter()
+        .filter(|&f| allowed[f])
+        .collect();
+    Ok((
+        picked,
+        None,
+        json!({"points": i.stroke.len(), "radius_px": r, "visible_only": visible}),
+    ))
+}
+
+// -- the tools --
+
+/// The input without `keys`, which go to the caller.
+fn split(mut input: Value, keys: &[&str]) -> (Value, Vec<Option<Value>>) {
+    let taken = keys
+        .iter()
+        .map(|k| input.as_object_mut().and_then(|o| o.remove(*k)))
+        .collect();
+    (input, taken)
+}
+
+fn with_edit_fields(mut props: Value) -> Value {
+    props["name"] = json!({"type": "string", "description": "the patch the facets go to, made when new (default: the next free name of the role: inlet, inlet_2, ...)"});
+    props["role"] = role_schema();
+    props
+}
+
+pub(crate) fn preview_schema() -> Value {
+    let mut props = json!({
+        "tool": {"type": "string", "enum": PICKERS.iter().map(|(n, _, _)| *n).collect::<Vec<_>>(), "description": "the selection previewed (default select_plane); the other fields are its own"},
+        "limit": {"type": "integer", "minimum": 0, "description": "the most facet indices listed (default 100000)"},
+    });
+    for (_, _, p) in PICKERS {
+        if let (Some(all), Value::Object(more)) = (props.as_object_mut(), p()) {
+            for (k, v) in more {
+                all.entry(k).or_insert(v);
+            }
+        }
+    }
+    object(props, &[])
+}
+
+pub(crate) fn select_plane_schema() -> Value {
+    object(with_edit_fields(plane_props()), &[])
+}
+
+pub(crate) fn grow_schema() -> Value {
+    object(with_edit_fields(grow_props()), &["seed"])
+}
+
+pub(crate) fn select_normal_schema() -> Value {
+    object(with_edit_fields(normal_props()), &[])
+}
+
+pub(crate) fn select_box_schema() -> Value {
+    object(with_edit_fields(box_props()), &[])
+}
+
+pub(crate) fn brush_schema() -> Value {
+    object(with_edit_fields(brush_props()), &["stroke"])
+}
+
+pub(crate) fn patch_preview(input: Value, s: &mut Session) -> Run {
+    let (rest, taken) = split(input, &["tool", "limit", "name", "role"]);
+    if taken[2].is_some() || taken[3].is_some() {
+        return Err(Diagnostic::new(
+            "TOOL002",
+            "patch.preview changes nothing: name and role go to the selection tools",
+        ));
+    }
+    let tool = match &taken[0] {
+        Some(t) => t
+            .as_str()
+            .ok_or_else(|| Diagnostic::new("TOOL002", "tool must be a string"))?
+            .to_string(),
+        None => "select_plane".to_string(),
+    };
+    let limit = match &taken[1] {
+        Some(l) => l
+            .as_u64()
+            .ok_or_else(|| Diagnostic::new("TOOL002", "limit must be a whole number"))?
+            as usize,
+        None => 100_000,
+    };
+    let pick = picker(&tool)?;
     need_mesh(s)?;
     let Some((table, facets)) = s.patch_table() else {
         return Err(Diagnostic::new("VIEW001", "no mesh is open"));
     };
-    let (picked, seed, rule) = plane_pick(s, &i, &table, &facets)?;
+    let (picked, seed, rule) = pick(s, rest, &table, &facets)?;
     let area: f64 = picked.iter().map(|&f| facets.areas[f]).sum();
     let normal = seed.map(|f| facets.normals[f].to_array());
     // Where the facets come from.
@@ -282,8 +648,8 @@ pub(crate) fn patch_preview(input: Value, s: &mut Session) -> Run {
     for &f in &picked {
         from[table.facet_patch[f] as usize] += 1;
     }
-    let limit = i.limit.unwrap_or(100_000);
     Ok(json!({
+        "tool": tool,
         "seed_facet": seed,
         "rule": rule,
         "count": picked.len(),
@@ -296,27 +662,51 @@ pub(crate) fn patch_preview(input: Value, s: &mut Session) -> Run {
     }))
 }
 
-pub(crate) fn patch_select_plane(input: Value, s: &mut Session) -> Run {
-    let i: PlaneInput = parse(input)?;
-    if i.limit.is_some() {
+/// A selection tool: what `pick` takes goes to the patch `name` (made
+/// when new, with `role`).
+fn select(id: &'static str, pick: Picker, input: Value, s: &mut Session) -> Run {
+    let (rest, taken) = split(input, &["name", "role", "limit"]);
+    if taken[2].is_some() {
         return Err(Diagnostic::new("TOOL002", "limit goes with patch.preview"));
     }
+    let name: Option<String> = taken[0].clone().map(parse).transpose()?;
+    let role_name: Option<String> = taken[1].clone().map(parse).transpose()?;
     need_mesh(s)?;
-    let role = role_opt(&i.role)?;
+    let role = role_opt(&role_name)?;
     s.patch_editor().map_err(diag)?;
     let Some((table, facets)) = s.patch_table() else {
         return Err(Diagnostic::new("VIEW001", "no mesh is open"));
     };
-    let (picked, seed, _) = plane_pick(s, &i, &table, &facets)?;
-    let name = match &i.name {
-        Some(n) => n.clone(),
+    let (picked, seed, _) = pick(s, rest, &table, &facets)?;
+    let name = match name {
+        Some(n) => n,
         None => next_name(&table.patches, role.unwrap_or(PatchRole::Unspecified)),
     };
-    let mut out = edit(s, |e| e.select("patch.select_plane", &picked, &name, role))?;
+    let mut out = edit(s, |e| e.select(id, &picked, &name, role))?;
     out["name"] = json!(name);
     out["seed_facet"] = json!(seed);
     out["area"] = json!(picked.iter().map(|&f| facets.areas[f]).sum::<f64>());
     Ok(out)
+}
+
+pub(crate) fn patch_select_plane(input: Value, s: &mut Session) -> Run {
+    select("patch.select_plane", plane_pick, input, s)
+}
+
+pub(crate) fn patch_grow(input: Value, s: &mut Session) -> Run {
+    select("patch.grow", grow_pick, input, s)
+}
+
+pub(crate) fn patch_select_normal(input: Value, s: &mut Session) -> Run {
+    select("patch.select_normal", normal_pick, input, s)
+}
+
+pub(crate) fn patch_select_box(input: Value, s: &mut Session) -> Run {
+    select("patch.select_box", box_pick, input, s)
+}
+
+pub(crate) fn patch_brush(input: Value, s: &mut Session) -> Run {
+    select("patch.brush", brush_pick, input, s)
 }
 
 // ---- table edits ------------------------------------------------------------

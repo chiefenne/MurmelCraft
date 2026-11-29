@@ -177,6 +177,13 @@ pub struct MurmelApp {
     pub(crate) last_patch_role: murmel_mesh::PatchRole,
     /// `patch.list` as the patch panel last read it, and for what.
     pub(crate) patch_list: Option<crate::patching::ListCache>,
+    /// What the pointer does in the pick mode (the panel's tool buttons).
+    pub(crate) patch_tool: crate::patching::PatchTool,
+    /// The pick tools' angles and brush radius, from your defaults when
+    /// the pick mode first starts.
+    pub(crate) pick: Option<murmel_engine::patches::PickSettings>,
+    /// A box or a brush stroke being dragged in the pick mode.
+    pub(crate) patch_drag: Option<crate::patching::PatchDrag>,
     /// The patch being renamed in the panel: its name and the text typed.
     pub(crate) patch_rename: Option<(String, String)>,
     /// Where the viewport was drawn last frame, for the window tests.
@@ -314,6 +321,9 @@ impl MurmelApp {
             last_patch_role: murmel_mesh::PatchRole::Inlet,
             patch_list: None,
             patch_rename: None,
+            patch_tool: Default::default(),
+            pick: None,
+            patch_drag: None,
             viewport_rect: egui::Rect::NOTHING,
             logo: style::logo_rgba(128).map(|(w, h, rgba)| {
                 cc.egui_ctx.load_texture(

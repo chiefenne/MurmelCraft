@@ -332,6 +332,210 @@ pub fn plane_fill(
     members
 }
 
+/// The default feature angle of a smooth grow, degrees: an edge where
+/// two facets turn more than this stops it (KoflCraft `patch.grow`).
+pub const GROW_ANGLE_DEG: f64 = 30.0;
+/// The largest feature angle a smooth grow takes, degrees.
+pub const MAX_GROW_ANGLE_DEG: f64 = 180.0;
+/// The default largest angle of a pick by normal, degrees.
+pub const NORMAL_ANGLE_DEG: f64 = 10.0;
+
+/// How a smooth grow finds its facets.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct GrowRule {
+    /// Largest angle between the normals of two facets sharing an edge,
+    /// degrees: the grow crosses gentler edges and stops at sharper ones.
+    pub feature_angle_deg: f64,
+}
+
+impl GrowRule {
+    /// The rule with the default for what is not given; PATCH007 for an
+    /// angle outside 0 to 180 degrees.
+    pub fn new(feature_angle_deg: Option<f64>) -> Result<GrowRule, MeshError> {
+        Ok(GrowRule {
+            feature_angle_deg: angle_in(
+                "feature_angle_deg",
+                feature_angle_deg.unwrap_or(GROW_ANGLE_DEG),
+            )?,
+        })
+    }
+}
+
+/// The smooth grow from `seed` (region growing by feature angle, as
+/// KoflCraft `patch.grow`; Botsch et al., *Polygon Mesh Processing*,
+/// 2010, on segmenting a surface at its feature edges): across every
+/// shared edge whose two facets' normals differ by at most the rule's
+/// feature angle, so the walk follows a curved wall and stops at a
+/// sharp rim. Neighbours are compared with each other, so a fine pipe
+/// (5.6 degrees per edge at 64 segments) is taken whole. Only facets
+/// `allowed` (the seed included) are taken; the tool leaves out the
+/// patches already named (the maintainer's card of 2026-11-29). Sorted, the seed
+/// among them; empty when the seed is not allowed or degenerate.
+pub fn grow(facets: &Facets, seed: usize, rule: &GrowRule, allowed: &[bool]) -> Vec<usize> {
+    let normal = facets.normals[seed];
+    if !allowed[seed] || normal == DVec3::ZERO {
+        return Vec::new();
+    }
+    let edge = cos_limit(rule.feature_angle_deg);
+    let mut taken = vec![false; facets.len()];
+    taken[seed] = true;
+    let mut members = vec![seed];
+    let mut stack = vec![seed];
+    while let Some(f) = stack.pop() {
+        let nf = facets.normals[f];
+        for &m in facets.neighbours(f) {
+            let m = m as usize;
+            let nm = facets.normals[m];
+            if !taken[m] && allowed[m] && nm != DVec3::ZERO && nf.dot(nm) >= edge {
+                taken[m] = true;
+                members.push(m);
+                stack.push(m);
+            }
+        }
+    }
+    members.sort_unstable();
+    members
+}
+
+/// The default brush radius, screen pixels, and its limits in the window.
+pub const BRUSH_PX: f64 = 12.0;
+pub const MIN_BRUSH_PX: f64 = 1.0;
+pub const MAX_BRUSH_PX: f64 = 200.0;
+
+/// The settings of the window's pick tools, kept as your defaults
+/// (`[defaults.patches]`, [`crate::defaults::Kind::Patches`]).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PickSettings {
+    /// The smooth grow's feature angle, degrees.
+    pub feature_angle_deg: f64,
+    /// The largest angle of a pick by normal, degrees.
+    pub normal_angle_deg: f64,
+    /// The brush radius, screen pixels.
+    pub brush_px: f64,
+}
+
+impl Default for PickSettings {
+    fn default() -> Self {
+        PickSettings {
+            feature_angle_deg: GROW_ANGLE_DEG,
+            normal_angle_deg: NORMAL_ANGLE_DEG,
+            brush_px: BRUSH_PX,
+        }
+    }
+}
+
+impl PickSettings {
+    /// The settings your defaults give (built-in values for the rest).
+    pub fn from_defaults(d: &crate::defaults::Defaults) -> PickSettings {
+        let mut p = PickSettings::default();
+        let k = crate::defaults::Kind::Patches;
+        let num = |key: &str| d.get(k, key).and_then(|v| v.as_f64());
+        if let Some(v) = num("feature_angle_deg") {
+            p.feature_angle_deg = v;
+        }
+        if let Some(v) = num("normal_angle_deg") {
+            p.normal_angle_deg = v;
+        }
+        if let Some(v) = num("brush_px") {
+            p.brush_px = v;
+        }
+        p
+    }
+}
+
+/// `a` when it is an angle from 0 to 180 degrees, else PATCH007.
+fn angle_in(name: &str, a: f64) -> Result<f64, MeshError> {
+    if a.is_finite() && (0.0..=MAX_GROW_ANGLE_DEG).contains(&a) {
+        Ok(a)
+    } else {
+        Err(err(
+            "PATCH007",
+            format!("{name} must be from 0 to {MAX_GROW_ANGLE_DEG} degrees"),
+        ))
+    }
+}
+
+/// The pick by normal (KoflCraft `patch.select_normal`): the facets whose
+/// normal is within `max_angle_deg` of `direction` (made unit), among
+/// those `allowed`; from a seed, only those connected to it across
+/// shared edges of facets taken. Sorted; PATCH007 for a direction that
+/// is zero or not finite, or an angle outside 0 to 180 degrees.
+pub fn by_normal(
+    facets: &Facets,
+    direction: [f64; 3],
+    max_angle_deg: Option<f64>,
+    seed: Option<usize>,
+    allowed: &[bool],
+) -> Result<Vec<usize>, MeshError> {
+    let d = DVec3::from(direction);
+    if !d.is_finite() || d.length() < 1e-300 {
+        return Err(err("PATCH007", "the direction must be finite and not zero"));
+    }
+    let d = d.normalize();
+    let cos = cos_limit(angle_in(
+        "max_angle_deg",
+        max_angle_deg.unwrap_or(NORMAL_ANGLE_DEG),
+    )?);
+    let on = |f: usize| {
+        allowed[f] && facets.normals[f] != DVec3::ZERO && facets.normals[f].dot(d) >= cos
+    };
+    let Some(seed) = seed else {
+        return Ok((0..facets.len()).filter(|&f| on(f)).collect());
+    };
+    if !on(seed) {
+        return Ok(Vec::new());
+    }
+    let mut taken = vec![false; facets.len()];
+    taken[seed] = true;
+    let mut members = vec![seed];
+    let mut stack = vec![seed];
+    while let Some(f) = stack.pop() {
+        for &m in facets.neighbours(f) {
+            let m = m as usize;
+            if !taken[m] && on(m) {
+                taken[m] = true;
+                members.push(m);
+                stack.push(m);
+            }
+        }
+    }
+    members.sort_unstable();
+    Ok(members)
+}
+
+/// The facets whose centroid lies in the axis-aligned box `[lo, hi]`, or
+/// with `all_corners` every corner (KoflCraft `patch.select_box`), among
+/// those `allowed`. Sorted; PATCH007 for a box that is not finite or
+/// whose `lo` is above its `hi`.
+pub fn in_box(
+    mesh: &Mesh,
+    facets: &Facets,
+    lo: [f64; 3],
+    hi: [f64; 3],
+    all_corners: bool,
+    allowed: &[bool],
+) -> Result<Vec<usize>, MeshError> {
+    let (lo, hi) = (DVec3::from(lo), DVec3::from(hi));
+    if !lo.is_finite() || !hi.is_finite() || lo.cmpgt(hi).any() {
+        return Err(err(
+            "PATCH007",
+            "the box needs finite corners with min at or below max on every axis",
+        ));
+    }
+    let inside = |p: DVec3| p.cmpge(lo).all() && p.cmple(hi).all();
+    Ok((0..facets.len())
+        .filter(|&f| {
+            allowed[f]
+                && if all_corners {
+                    corners(mesh, f).all(inside)
+                } else {
+                    inside(facets.centroids[f])
+                }
+        })
+        .collect())
+}
+
 /// The facets with all corners within `tolerance` of the plane through
 /// `point` with `normal` (made unit), among those `allowed` (KoflCraft
 /// `patch.select_plane` with a point and a normal; `RELATIVE_PLANE_TOLERANCE`
@@ -1115,6 +1319,54 @@ impl crate::Session {
         }
     }
 
+    /// The facets seen on screen whose centroid's screen point (-1..1,
+    /// y up) `inside` takes: facing the camera and, with `visible_only`,
+    /// not hidden behind another face (the ray through the centroid hits
+    /// that facet first). The window's box and brush; sorted.
+    pub fn on_screen(
+        &self,
+        inside: impl Fn([f64; 2]) -> bool,
+        visible_only: bool,
+    ) -> Result<Vec<usize>, MeshError> {
+        let Some(m) = self.mesh.as_ref() else {
+            return Err(err("PATCH005", "no mesh is open"));
+        };
+        let Some((_, facets)) = self.patch_table() else {
+            return Err(err("PATCH005", "no mesh is open"));
+        };
+        let aspect = self.aspect();
+        let project = self
+            .camera
+            .projector(m.surface.origin, m.surface.radius, aspect);
+        let near = 1e-4 * facets.extent.max(1e-300);
+        let mut out = Vec::new();
+        for f in 0..facets.len() {
+            let c = facets.centroids[f];
+            let Some(ndc) = project(c.to_array()) else {
+                continue;
+            };
+            if !inside(ndc) {
+                continue;
+            }
+            let (_, dir) = self.camera.ray(ndc, aspect);
+            if facets.normals[f].dot(dir) >= 0.0 {
+                continue;
+            }
+            if visible_only {
+                let hit = crate::pick::pick(&m.surface, &self.camera, ndc, aspect);
+                let seen = hit.is_some_and(|h| {
+                    m.mesh.face_boundary.get(h.face as usize).copied() == Some(f as u32)
+                        || (DVec3::from(h.point) - c).length() <= near
+                });
+                if !seen {
+                    continue;
+                }
+            }
+            out.push(f);
+        }
+        Ok(out)
+    }
+
     /// Show the editor's table: the open mesh takes its patches (a new
     /// model, so the surface is built again), and the display's patch
     /// items and those of the journal's steps follow each patch from
@@ -1574,6 +1826,68 @@ mod tests {
 
     fn all(m: &Mesh) -> Vec<bool> {
         vec![true; m.boundary.len()]
+    }
+
+    /// Invariant (the maintainer's smooth grow, 2026-11-29): a click on a
+    /// fine pipe wall takes the whole wall and stops at the caps' rims
+    /// (90 degrees), compared neighbour with neighbour; a turn limit
+    /// splits the wall; facets not allowed stop it. Breaks if the grow
+    /// compares with the seed (it would take only a strip of the wall),
+    /// crosses the rim, or ignores the limit or the mask.
+    #[test]
+    fn smooth_grow_takes_a_pipe_wall_and_stops_at_its_rims() {
+        let m = cylinder(64, 3);
+        let f = Facets::of(&m);
+        let wall = 64 * 2 * 3;
+        let rule = GrowRule::new(None).unwrap();
+        let g = grow(&f, 5, &rule, &all(&m));
+        assert_eq!(g.len(), wall, "the whole wall, no cap");
+        assert!(g.iter().all(|&k| k < wall));
+        // From a cap: the cap only (its fan is flat, the rim is sharp).
+        let cap = grow(&f, wall + 3, &rule, &all(&m));
+        assert_eq!(cap.len(), 64);
+        // Facets not allowed stop the walk.
+        let mut mask = all(&m);
+        for k in (0..wall).filter(|k| (k / 2) % 64 == 32) {
+            mask[k] = false;
+        }
+        assert_eq!(grow(&f, 5, &rule, &mask).len(), wall - 6);
+        // A feature angle below the pipe's 5.6 degrees per edge: one
+        // ring segment pair only stays.
+        let tight = GrowRule::new(Some(2.0)).unwrap();
+        assert!(grow(&f, 5, &tight, &all(&m)).len() < 10);
+        assert!(GrowRule::new(Some(200.0)).is_err());
+    }
+
+    /// Invariant: a pick by normal takes the facets facing a direction,
+    /// all of them or only those connected to a seed; a box takes facets
+    /// by centroid or by all corners. Breaks if the angle is measured the
+    /// wrong way round, the seed's connection is ignored, or all_corners
+    /// is ignored.
+    #[test]
+    fn pick_by_normal_and_box() {
+        let m = cylinder(64, 3);
+        let f = Facets::of(&m);
+        let wall = 64 * 2 * 3;
+        // +z: the top cap; -z: the bottom cap.
+        let top = by_normal(&f, [0.0, 0.0, 2.0], None, None, &all(&m)).unwrap();
+        assert_eq!(top, (wall + 64..wall + 128).collect::<Vec<_>>());
+        // Facing +x within 30 degrees: a band of the wall, connected from
+        // a seed in it, the same as without since the band is one piece.
+        let x = by_normal(&f, [1.0, 0.0, 0.0], Some(30.0), None, &all(&m)).unwrap();
+        assert!(!x.is_empty() && x.iter().all(|&k| k < wall));
+        let seeded = by_normal(&f, [1.0, 0.0, 0.0], Some(30.0), Some(x[0]), &all(&m)).unwrap();
+        assert_eq!(seeded, x);
+        assert!(by_normal(&f, [0.0; 3], None, None, &all(&m)).is_err());
+        // A box round the top rim: centroids of the top ring's wall and
+        // the cap; with all corners only those whose corners are inside.
+        let lo = [-2.0, -2.0, 0.9];
+        let hi = [2.0, 2.0, 1.1];
+        let by_c = in_box(&m, &f, lo, hi, false, &all(&m)).unwrap();
+        assert!(by_c.iter().any(|&k| k >= wall + 64));
+        let by_all = in_box(&m, &f, lo, hi, true, &all(&m)).unwrap();
+        assert_eq!(by_all, (wall + 64..wall + 128).collect::<Vec<_>>());
+        assert!(in_box(&m, &f, hi, lo, false, &all(&m)).is_err());
     }
 
     /// Invariant: on the unit box a plane pick from either facet of a

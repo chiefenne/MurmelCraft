@@ -3151,8 +3151,13 @@ fn mean_flow_and_statistics_from_the_window() {
 /// The window with the KoflCraft unit box STL open (12 facets, one
 /// patch per named solid or `surface`).
 fn stl_harness() -> Harness<'static, MurmelApp> {
+    stl_harness_of("box-binary.stl")
+}
+
+fn stl_harness_of(file: &str) -> Harness<'static, MurmelApp> {
     let stl = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../test-fixtures/stl/box-binary.stl");
+        .join("../../test-fixtures/stl")
+        .join(file);
     let mut h = Harness::builder()
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(move |cc| {
@@ -3270,4 +3275,77 @@ fn patch_pick_mode_needs_a_surface() {
     h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::B);
     h.run_steps(2);
     assert!(h.state().patching.is_none());
+}
+
+/// Invariant (non-flat pick tools, the maintainer's cards of
+/// 2026-11-29): the patch panel has a button per pick tool; Smooth makes
+/// a click grow over the cylinder's wall up to its sharp rims, and shows
+/// its edge angle; Box makes a plain drag take the facets inside the box
+/// (a drag, not an orbit) and opens the name popup; Brush shows its
+/// radius. Every control has a name. Breaks if a tool button does not
+/// switch the click, the grow crosses the rims, or a drag in Box orbits.
+#[test]
+fn patch_pick_tools_grow_and_box() {
+    let mut h = stl_harness_of("cylinder.stl");
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::B);
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Smooth").click();
+    h.run_steps(2);
+    assert_eq!(h.state().patch_tool, crate::patching::PatchTool::Smooth);
+    h.get_by_role_and_label(Role::Slider, "Edge angle");
+    assert_eq!(problems(&h), Vec::<String>::new(), "smooth tool");
+
+    // A click on the cylinder takes its whole wall or one cap, never
+    // both: the rims are 90° edges.
+    let c = h.state().viewport_rect.center();
+    click(&mut h, c, egui::Modifiers::NONE);
+    h.run_steps(2);
+    let p = h.state().patching.as_ref().unwrap();
+    assert!(p.popup.is_some(), "a click opens the name popup");
+    let n = p.preview.as_ref().map(|v| v.count);
+    // The fixture's 64 segments: 128 wall facets, 64 in each cap.
+    let (wall, cap) = (128, 64);
+    assert!(n == Some(wall) || n == Some(cap), "{n:?} of {wall} / {cap}");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().patching.is_some(), "Esc drops the popup only");
+
+    // Box: a drag over the whole view takes what faces the camera.
+    h.get_by_role_and_label(Role::Button, "Box").click();
+    h.run_steps(2);
+    let camera = h.state().session.camera.clone();
+    let r = h.state().viewport_rect;
+    drag(
+        &mut h,
+        r.left_top() + egui::vec2(20.0, 20.0),
+        r.size() - egui::vec2(40.0, 40.0),
+        6,
+    );
+    assert_eq!(
+        h.state().session.camera,
+        camera,
+        "a box drag does not orbit"
+    );
+    let p = h.state().patching.as_ref().unwrap();
+    assert!(p.popup.is_some(), "the box opens the name popup");
+    let n = p.preview.as_ref().map_or(0, |v| v.count);
+    assert!(n > 0, "the box takes the facets facing the camera");
+    assert_eq!(problems(&h), Vec::<String>::new(), "box popup");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+
+    h.get_by_role_and_label(Role::Button, "Brush").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Slider, "Radius");
+    // A short stroke over the middle paints a few facets, not all.
+    drag(&mut h, c - egui::vec2(30.0, 0.0), egui::vec2(60.0, 0.0), 6);
+    assert_eq!(h.state().session.camera, camera, "a stroke does not orbit");
+    let p = h.state().patching.as_ref().unwrap();
+    let n = p.preview.as_ref().map_or(0, |v| v.count);
+    assert!(p.popup.is_some() && n > 0 && n < 256, "brush took {n}");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().patching.is_none(), "Esc stops the mode");
 }

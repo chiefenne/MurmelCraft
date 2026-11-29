@@ -15,13 +15,25 @@
 //!   facets and area; rename, role, merge, clear, and the buttons for the
 //!   rest, undo and the files.
 //!
+//! - Pick tools (the maintainer's cards of 2026-11-29): buttons in the
+//!   panel and the Boundaries menu choose what the pointer does. Flat
+//!   (`patch.select_plane`), Smooth (`patch.grow`: across edges gentler
+//!   than the edge angle, keeping out of patches already named) and
+//!   Normal (`patch.select_normal`) work from a click and preview on
+//!   hover; Box (`patch.select_box`) drags a rectangle and Brush
+//!   (`patch.brush`) paints; both open the popup when the drag ends.
+//!   Their angles and the brush radius are your defaults
+//!   (`[defaults.patches]`).
+//!
 //! While the editor is open (the pick mode or the panel), Ctrl + Z steps
 //! back the last patch edit (`patch.undo`), since the session's journal
 //! never undoes the model.
 
 use std::collections::HashMap;
 
-use egui::{Key, Modifiers, Pos2, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo};
+use egui::{Color32, Key, Modifiers, Pos2, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo};
+use murmel_engine::defaults::Kind;
+use murmel_engine::patches::PickSettings;
 use murmel_engine::{Camera, Item};
 use murmel_mesh::PatchRole;
 use serde_json::{Value, json};
@@ -34,6 +46,8 @@ use crate::style::color;
 /// The most facets of a plane preview filled in; past this only the
 /// first ones are drawn (the count says how many it takes).
 pub const PREVIEW_LIMIT: usize = 100_000;
+/// The most points of a brush stroke sent to `patch.brush`.
+const MAX_STROKE: usize = 400;
 
 /// `patch.list` as the panel read it, and the surface revision, the
 /// patch history's length and the file it was read for.
@@ -41,6 +55,65 @@ pub type ListCache = ((u64, usize, Option<std::path::PathBuf>), Value);
 /// A triangle and a line segment of a preview, in model coordinates.
 type Triangle = [[f64; 3]; 3];
 type Segment = [[f64; 3]; 2];
+
+/// What the pointer does in the pick mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PatchTool {
+    #[default]
+    Flat,
+    Smooth,
+    Normal,
+    Box,
+    Brush,
+}
+
+impl PatchTool {
+    pub const ALL: [PatchTool; 5] = [
+        PatchTool::Flat,
+        PatchTool::Smooth,
+        PatchTool::Normal,
+        PatchTool::Box,
+        PatchTool::Brush,
+    ];
+
+    /// Its name in command ids (`window.patch_tool:<key>`) and strings.
+    pub fn key(self) -> &'static str {
+        match self {
+            PatchTool::Flat => "flat",
+            PatchTool::Smooth => "smooth",
+            PatchTool::Normal => "normal",
+            PatchTool::Box => "box",
+            PatchTool::Brush => "brush",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<PatchTool> {
+        PatchTool::ALL.into_iter().find(|t| t.key() == k)
+    }
+
+    /// The selection of `patch.preview` and the tool that takes it.
+    pub fn tools(self) -> (&'static str, &'static str) {
+        match self {
+            PatchTool::Flat => ("select_plane", "patch.select_plane"),
+            PatchTool::Smooth => ("grow", "patch.grow"),
+            PatchTool::Normal => ("select_normal", "patch.select_normal"),
+            PatchTool::Box => ("select_box", "patch.select_box"),
+            PatchTool::Brush => ("brush", "patch.brush"),
+        }
+    }
+
+    /// It works by dragging, not by a click.
+    pub fn drags(self) -> bool {
+        matches!(self, PatchTool::Box | PatchTool::Brush)
+    }
+}
+
+/// A box or a brush stroke being dragged, in screen points.
+#[derive(Clone, Debug)]
+pub enum PatchDrag {
+    Box(Pos2, Pos2),
+    Brush(Vec<Pos2>),
+}
 
 /// The pick mode while it is on.
 #[derive(Default)]
@@ -66,10 +139,11 @@ pub struct FacetHover {
     pub patch: String,
 }
 
-/// What a plane pick from `facet` takes (`patch.preview`), and its
-/// facets' triangles and border for drawing.
+/// What a pick takes (`patch.preview`), and its facets' triangles and
+/// border for drawing.
 pub struct Preview {
-    pub facet: usize,
+    /// The preview's input, as text: the pick it shows.
+    key: String,
     revision: u64,
     pub count: usize,
     pub area: f64,
@@ -81,9 +155,13 @@ pub struct Preview {
     drawn: Option<(String, egui::Mesh)>,
 }
 
-/// The name popup of a click.
+/// The name popup of a pick.
 pub struct NamePopup {
-    pub facet: usize,
+    /// The tool that takes the pick, and its input without name and role.
+    pub tool: &'static str,
+    pub input: Value,
+    /// The preview it shows.
+    key: String,
     /// Where it opened.
     pub at: Pos2,
     pub name: String,
@@ -123,9 +201,28 @@ impl MurmelApp {
         self.snap_hover = None;
         self.arm_zoom_box(false);
         self.patching = Some(Patching::default());
+        self.patch_drag = None;
         self.show_patches = true;
+        if self.pick.is_none() {
+            self.pick = Some(murmel_engine::patches::PickSettings::from_defaults(
+                &self.session.defaults,
+            ));
+        }
         if self.session.display.color_by != murmel_engine::ColorBy::Patch {
             self.call("display.color_by", json!({"by": "patch"}));
+        }
+    }
+
+    /// Choose what a click (or a drag) in the pick mode does; the pick
+    /// mode starts when it is off.
+    pub(crate) fn set_patch_tool(&mut self, t: PatchTool) {
+        self.patch_tool = t;
+        self.patch_drag = None;
+        if let Some(p) = self.patching.as_mut() {
+            p.hover = None;
+            p.preview = None;
+        } else {
+            self.toggle_patching();
         }
     }
 
@@ -135,7 +232,8 @@ impl MurmelApp {
         Some(if p.popup.is_some() {
             self.i18n.tr("patch-hint-popup")
         } else {
-            self.i18n.tr("patch-hint-pick")
+            self.i18n
+                .tr(&format!("patch-hint-{}", self.patch_tool.key()))
         })
     }
 
@@ -148,9 +246,12 @@ impl MurmelApp {
         if p.popup.is_some() {
             return;
         }
-        let Some(pos) = pos else {
+        let Some(pos) = pos.filter(|_| !self.patch_tool.drags() && self.patch_drag.is_none())
+        else {
             p.hover = None;
-            p.preview = None;
+            if self.patch_drag.is_none() {
+                p.preview = None;
+            }
             return;
         };
         let key = format!("{pos:?}|{:?}|{rev}|{rect:?}", self.session.camera);
@@ -186,15 +287,18 @@ impl MurmelApp {
         let Some(p) = &self.patching else { return };
         let Some(h) = &p.hover else { return };
         let Some(facet) = h.facet else { return };
+        let since = h.since;
+        let (input, _, _) = self.click_pick(facet);
+        let key = input.to_string();
         let fresh = p
             .preview
             .as_ref()
-            .is_some_and(|v| v.facet == facet && v.revision == rev);
+            .is_some_and(|v| v.key == key && v.revision == rev);
         if fresh {
             return;
         }
-        if self.now - h.since >= crate::viewport::HOVER_SECONDS {
-            let v = self.preview_of(facet);
+        if self.now - since >= crate::viewport::HOVER_SECONDS {
+            let v = self.preview_of(input);
             if let Some(p) = &mut self.patching {
                 p.preview = v;
             }
@@ -208,14 +312,32 @@ impl MurmelApp {
         }
     }
 
-    /// The plane a pick from `facet` takes, from `patch.preview`, with its
+    /// The pick of the click tool from `facet`: `patch.preview`'s input
+    /// (with its `tool`), and the tool that takes it with its input.
+    fn click_pick(&self, facet: usize) -> (Value, &'static str, Value) {
+        let pick = self.pick.unwrap_or_default();
+        let (name, tool) = self.patch_tool.tools();
+        let input = match self.patch_tool {
+            PatchTool::Smooth => {
+                json!({"seed": {"facet": facet}, "feature_angle_deg": pick.feature_angle_deg})
+            }
+            PatchTool::Normal => {
+                json!({"seed": {"facet": facet}, "max_angle_deg": pick.normal_angle_deg})
+            }
+            _ => json!({"seed": {"facet": facet}}),
+        };
+        let mut preview = input.clone();
+        preview["tool"] = json!(name);
+        (preview, tool, input)
+    }
+
+    /// What a pick takes, from `patch.preview` with `input`, with its
     /// triangles and border read from the open mesh.
-    fn preview_of(&mut self, facet: usize) -> Option<Preview> {
-        let e = murmel_tools::call(
-            "patch.preview",
-            json!({"seed": {"facet": facet}, "limit": PREVIEW_LIMIT}),
-            &mut self.session,
-        );
+    fn preview_of(&mut self, input: Value) -> Option<Preview> {
+        let key = input.to_string();
+        let mut asked = input;
+        asked["limit"] = json!(PREVIEW_LIMIT);
+        let e = murmel_tools::call("patch.preview", asked, &mut self.session);
         if !e.ok() {
             return None;
         }
@@ -228,7 +350,7 @@ impl MurmelApp {
         let m = &self.session.mesh.as_ref()?.mesh;
         let (triangles, border) = outline_of(m, &facets);
         Some(Preview {
-            facet,
+            key,
             revision: self.session.surface_revision,
             count: r["count"].as_u64().unwrap_or(0) as usize,
             area: r["area"].as_f64().unwrap_or(0.0),
@@ -251,10 +373,10 @@ impl MurmelApp {
         })
     }
 
-    /// A click in the viewport in the pick mode: the facet under it, its
-    /// plane, and the name popup.
+    /// A click in the viewport in the pick mode: the facet under it, what
+    /// the tool takes from it, and the name popup.
     pub(crate) fn patch_click(&mut self, pos: Pos2, rect: Rect) {
-        if self.patching.as_ref().is_none_or(|p| p.popup.is_some()) {
+        if self.patch_tool.drags() || self.patching.as_ref().is_none_or(|p| p.popup.is_some()) {
             return;
         }
         let e = murmel_tools::call(
@@ -270,14 +392,21 @@ impl MurmelApp {
         else {
             return;
         };
+        let (preview, tool, input) = self.click_pick(facet);
+        self.open_patch_popup(pos, preview, tool, input);
+    }
+
+    /// Show what a pick takes and ask for its name.
+    fn open_patch_popup(&mut self, pos: Pos2, preview: Value, tool: &'static str, input: Value) {
+        let key = preview.to_string();
         let rev = self.session.surface_revision;
         let have = self
             .patching
             .as_ref()
             .and_then(|p| p.preview.as_ref())
-            .is_some_and(|v| v.facet == facet && v.revision == rev);
+            .is_some_and(|v| v.key == key && v.revision == rev);
         if !have {
-            let v = self.preview_of(facet);
+            let v = self.preview_of(preview);
             if let Some(p) = &mut self.patching {
                 p.preview = v;
             }
@@ -286,7 +415,9 @@ impl MurmelApp {
         let name = self.next_patch_name(role);
         if let Some(p) = &mut self.patching {
             p.popup = Some(NamePopup {
-                facet,
+                tool,
+                input,
+                key,
                 at: pos,
                 name,
                 role,
@@ -295,6 +426,73 @@ impl MurmelApp {
                 problem: None,
             });
         }
+    }
+
+    /// Whether a primary drag in the viewport is the pick tool's (Box or
+    /// Brush in the pick mode, no popup open).
+    pub(crate) fn patch_drags(&self) -> bool {
+        self.patch_tool.drags() && self.patching.as_ref().is_some_and(|p| p.popup.is_none())
+    }
+
+    /// A drag of the Box or the Brush starts at `at`.
+    pub(crate) fn patch_drag_start(&mut self, at: Pos2) {
+        self.patch_drag = Some(match self.patch_tool {
+            PatchTool::Brush => PatchDrag::Brush(vec![at]),
+            _ => PatchDrag::Box(at, at),
+        });
+        if let Some(p) = &mut self.patching {
+            p.hover = None;
+            p.preview = None;
+        }
+    }
+
+    /// The drag moved on to `at`.
+    pub(crate) fn patch_drag_to(&mut self, at: Pos2, rect: Rect) {
+        let at = rect.clamp(at);
+        match &mut self.patch_drag {
+            Some(PatchDrag::Box(_, b)) => *b = at,
+            Some(PatchDrag::Brush(points))
+                if points.last().is_none_or(|l| (*l - at).length() >= 2.0) =>
+            {
+                points.push(at);
+            }
+            _ => {}
+        }
+    }
+
+    /// The drag ended: what the box or the stroke takes, and the popup.
+    /// A box thinner than a click takes nothing.
+    pub(crate) fn patch_drag_end(&mut self, rect: Rect, slop: f64) {
+        let Some(d) = self.patch_drag.take() else {
+            return;
+        };
+        let ndc = |p: Pos2| crate::viewport::ndc(p, rect);
+        let (end, preview) = match d {
+            PatchDrag::Box(a, b) => {
+                let r = Rect::from_two_pos(a, b);
+                if (r.width() as f64) < slop || (r.height() as f64) < slop {
+                    return;
+                }
+                (b, json!({"from_ndc": ndc(a), "to_ndc": ndc(b)}))
+            }
+            PatchDrag::Brush(points) => {
+                // At most a few hundred points: closer ones add nothing
+                // a radius of several pixels does not cover.
+                let step = points.len().div_ceil(MAX_STROKE).max(1);
+                let mut stroke: Vec<[f64; 2]> =
+                    points.iter().step_by(step).map(|p| ndc(*p)).collect();
+                let Some(last) = points.last() else { return };
+                if step > 1 {
+                    stroke.push(ndc(*last));
+                }
+                let r = self.pick.unwrap_or_default().brush_px;
+                (*last, json!({"stroke": stroke, "radius_px": r}))
+            }
+        };
+        let (name, tool) = self.patch_tool.tools();
+        let mut asked = preview.clone();
+        asked["tool"] = json!(name);
+        self.open_patch_popup(end, asked, tool, preview);
     }
 
     /// The name a new patch of `role` gets by default.
@@ -314,7 +512,14 @@ impl MurmelApp {
 
     /// The hovered facet's outline and the plane preview, over the
     /// viewport (like the measurements: screenshots leave them out).
-    pub(crate) fn patch_overlay(&mut self, ui: &Ui, rect: Rect, cam: &Camera, dark: bool) {
+    pub(crate) fn patch_overlay(
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
+        cam: &Camera,
+        dark: bool,
+        pointer: Option<Pos2>,
+    ) {
         let Some(m) = &self.session.mesh else { return };
         let (origin, radius) = (m.surface.origin, m.surface.radius);
         let aspect = (rect.width() / rect.height().max(1.0)) as f64;
@@ -334,6 +539,35 @@ impl MurmelApp {
         let bg = color(palette.bg_panel).gamma_multiply(0.92);
         let key = format!("{cam:?}|{rect:?}");
         let painter = ui.painter_at(rect);
+        // The box or the stroke being dragged, and the brush under the
+        // pointer.
+        let brush = self.pick.unwrap_or_default().brush_px as f32;
+        match &self.patch_drag {
+            Some(PatchDrag::Box(a, b)) => {
+                let r = Rect::from_two_pos(*a, *b);
+                painter.rect_filled(r, 0.0, accent.gamma_multiply(0.12));
+                painter.rect_stroke(r, 0.0, Stroke::new(1.5, accent), egui::StrokeKind::Middle);
+            }
+            Some(PatchDrag::Brush(points)) => {
+                let trail = accent.gamma_multiply(0.3);
+                if points.len() > 1 {
+                    painter.add(egui::Shape::line(
+                        points.clone(),
+                        Stroke::new(2.0 * brush, trail),
+                    ));
+                }
+                for p in points.iter().take(1).chain(points.last()) {
+                    painter.circle_filled(*p, brush, trail);
+                }
+            }
+            None => {}
+        }
+        if self.patch_tool == PatchTool::Brush
+            && let Some(at) = pointer
+            && self.patching.as_ref().is_some_and(|p| p.popup.is_none())
+        {
+            painter.circle_stroke(at, brush, Stroke::new(1.5, accent));
+        }
         let Some(p) = &mut self.patching else { return };
         let picked = p.popup.is_some();
         if let Some(v) = &mut p.preview {
@@ -394,7 +628,7 @@ impl MurmelApp {
             .patching
             .as_ref()
             .and_then(|p| p.preview.as_ref())
-            .filter(|v| v.facet == popup.facet)
+            .filter(|v| v.key == popup.key)
             .map_or((0, 0.0, Vec::new()), |v| (v.count, v.area, v.from.clone()));
         let enter = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
         let screen = ctx.content_rect();
@@ -523,14 +757,10 @@ impl MurmelApp {
             return;
         }
         if accept && murmel_engine::patches::check_name(&popup.name).is_ok() {
-            let e = self.call_envelope(
-                "patch.select_plane",
-                json!({
-                    "seed": {"facet": popup.facet},
-                    "name": popup.name,
-                    "role": popup.role.name(),
-                }),
-            );
+            let mut input = popup.input.clone();
+            input["name"] = json!(popup.name);
+            input["role"] = json!(popup.role.name());
+            let e = self.call_envelope(popup.tool, input);
             if e.ok() {
                 self.last_patch_role = popup.role;
                 if let Some(p) = &mut self.patching {
@@ -570,6 +800,88 @@ impl MurmelApp {
 
     /// The patch panel: the pick mode's switch, a row per patch, and the
     /// buttons for the rest, undo and the files.
+    /// The pick tools: one button each, then the setting of the chosen
+    /// one (right-click keeps it as the default) and what it does.
+    fn patch_tools(&mut self, ui: &mut Ui, secondary: Color32) {
+        let mut chosen = None;
+        ui.horizontal_wrapped(|ui| {
+            for t in PatchTool::ALL {
+                let on = self.patch_tool == t && self.patching.is_some();
+                let label = self.i18n.tr(&format!("patch-tool-{}", t.key()));
+                let id = format!("window.patch_tool:{}", t.key());
+                let b = ui.selectable_label(on, &label);
+                let line = self.i18n.tr(&format!("patch-hint-{}", t.key()));
+                let b = self.tip_as(b, &id, None, Some(line));
+                b.widget_info(|| WidgetInfo::selected(Role::Button, true, on, label.clone()));
+                if b.clicked() {
+                    chosen = Some(t);
+                }
+            }
+        });
+        if let Some(t) = chosen {
+            self.set_patch_tool(t);
+        }
+        let mut pick = self
+            .pick
+            .unwrap_or_else(|| PickSettings::from_defaults(&self.session.defaults));
+        let setting: Option<(&'static str, &mut f64, std::ops::RangeInclusive<f64>, &str)> =
+            match self.patch_tool {
+                PatchTool::Smooth => Some((
+                    "feature_angle_deg",
+                    &mut pick.feature_angle_deg,
+                    1.0..=90.0,
+                    "°",
+                )),
+                PatchTool::Normal => Some((
+                    "normal_angle_deg",
+                    &mut pick.normal_angle_deg,
+                    1.0..=90.0,
+                    "°",
+                )),
+                PatchTool::Brush => Some(("brush_px", &mut pick.brush_px, 2.0..=100.0, " px")),
+                PatchTool::Flat | PatchTool::Box => None,
+            };
+        let mut save = None;
+        if let Some((key, value, range, suffix)) = setting {
+            let label = self.i18n.tr(&format!("patch-setting-{key}"));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&label).small());
+                let r = ui.add(
+                    egui::Slider::new(value, range)
+                        .suffix(suffix)
+                        .max_decimals(0),
+                );
+                r.widget_info(|| WidgetInfo::labeled(Role::Slider, true, &label));
+                let v = *value;
+                r.context_menu(|ui| {
+                    save = self.kind_default_entries(
+                        ui,
+                        Kind::Patches,
+                        key,
+                        json!({"kind": Kind::Patches.key(), "values": {key: v}}),
+                    );
+                });
+            });
+        }
+        if self.pick != Some(pick) {
+            self.pick = Some(pick);
+            if let Some(p) = self.patching.as_mut() {
+                p.preview = None;
+            }
+        }
+        if let Some((tool, input)) = save {
+            self.call(tool, input);
+        }
+        ui.label(
+            RichText::new(
+                self.i18n
+                    .tr(&format!("patch-hint-{}", self.patch_tool.key())),
+            )
+            .small()
+            .color(secondary),
+        );
+    }
+
     pub(crate) fn patch_panel(&mut self, ui: &mut Ui) {
         let p = self.palette(ui.ctx()).clone();
         let secondary = color(p.text_secondary);
@@ -608,6 +920,7 @@ impl MurmelApp {
         if b.clicked() {
             self.toggle_patching();
         }
+        self.patch_tools(ui, secondary);
         ui.add_space(4.0);
         let Some(list) = self.patch_rows() else {
             return;

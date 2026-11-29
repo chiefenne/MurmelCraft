@@ -210,6 +210,12 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 ## Boundaries
 
 - Define patches `Shift + B` → `patch.select_plane`
+- **Pick tool** ▸
+  - Pick a flat face → `patch.select_plane`
+  - Pick a smooth surface → `patch.grow`
+  - Pick by facing direction → `patch.select_normal`
+  - Pick in a box → `patch.select_box`
+  - Paint facets → `patch.brush`
 - Patch panel → `patch.list`
 - All the rest becomes walls → `patch.rest`
 - Undo the last patch edit → `patch.undo`

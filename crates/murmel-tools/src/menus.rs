@@ -298,6 +298,7 @@ pub fn menus() -> Vec<Menu> {
             id: "boundaries",
             entries: vec![
                 C("window.define_patches"),
+                Sub("menu-patch-tool", vec![Each("window.patch_tool:")]),
                 C("window.patch_panel"),
                 S,
                 C("patch.rest:walls"),

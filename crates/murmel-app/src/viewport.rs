@@ -96,7 +96,7 @@ impl MurmelApp {
         self.measure_overlay(ui, rect, &cam, dark, pointer);
         if self.patching.is_some() {
             self.patch_hover(ui.ctx(), rect, pointer.map(|(p, _)| p));
-            self.patch_overlay(ui, rect, &cam, dark);
+            self.patch_overlay(ui, rect, &cam, dark, pointer.map(|(p, _)| p));
         }
         let free = match self.session.display.color_by {
             murmel_engine::ColorBy::Quality => {
@@ -209,7 +209,17 @@ impl MurmelApp {
             .map(|(_, b)| b);
             // An armed zoom to box takes the primary drag, whatever the
             // bindings say.
+            // The pick mode's Box and Brush take a plain primary drag.
+            let start = ui.input(|i| i.pointer.press_origin());
+            if button == Some(Button::Primary)
+                && m == Mods::NONE
+                && self.patch_drags()
+                && let Some(at) = start
+            {
+                self.patch_drag_start(at);
+            }
             self.drag = match button {
+                _ if self.patch_drag.is_some() => None,
                 Some(Button::Primary) if self.zoom_armed => Some(Action::ZoomBox),
                 Some(b) => nav.drag(b, m),
                 None => None,
@@ -223,6 +233,12 @@ impl MurmelApp {
                 let start = ui.input(|i| i.pointer.press_origin());
                 self.orbit_pivot = self.pivot_at(start.map(|p| ndc(p, rect)));
             }
+        }
+        if resp.dragged()
+            && self.patch_drag.is_some()
+            && let Some(p) = resp.interact_pointer_pos()
+        {
+            self.patch_drag_to(p, rect);
         }
         if resp.dragged() {
             let d = resp.drag_delta();
@@ -258,6 +274,9 @@ impl MurmelApp {
             }
         }
         if resp.drag_stopped() {
+            if self.patch_drag.is_some() {
+                self.patch_drag_end(rect, nav.click_slop_px);
+            }
             if self.drag == Some(Action::ZoomBox) {
                 self.finish_band(rect, nav.click_slop_px);
             }

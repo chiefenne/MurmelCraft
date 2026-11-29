@@ -294,6 +294,11 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Fit the selection | `view.fit` (input from the session) |
 | palette | Click picks cells | `select.filter` `{"target":"cell"}` |
 | palette | Click picks faces | `select.filter` `{"target":"face"}` |
+| palette | Pick a flat face | window, then `patch.select_plane` |
+| palette | Pick a smooth surface | window, then `patch.grow` |
+| palette | Pick by facing direction | window, then `patch.select_normal` |
+| palette | Pick in a box | window, then `patch.select_box` |
+| palette | Paint facets | window, then `patch.brush` |
 | palette | Patch panel | window, then `patch.list` |
 | palette | Load patches… | window, then `patch.load` |
 | palette | Save surface with patches… | window, then `patch.save` |

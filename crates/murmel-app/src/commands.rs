@@ -145,6 +145,14 @@ impl MurmelApp {
                         self.patching = None;
                     }
                 }
+                id if id.starts_with("window.patch_tool:") => {
+                    if let Some(t) = id
+                        .strip_prefix("window.patch_tool:")
+                        .and_then(crate::patching::PatchTool::from_key)
+                    {
+                        self.set_patch_tool(t);
+                    }
+                }
                 "window.patch_load" => self.patch_load_dialog(),
                 "window.patch_save" => self.patch_save_dialog(),
                 "window.patch_export_stl" => self.patch_export_dialog(),

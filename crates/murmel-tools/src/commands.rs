@@ -1727,6 +1727,24 @@ pub fn commands() -> Vec<Command> {
         &["Shift+B"],
         Window(Some("patch.select_plane")),
     ));
+    // What a click (or a drag) in the pick mode does; the patch panel's
+    // tool buttons and Boundaries ▸ Pick tool (the maintainer's card of
+    // 2026-11-29). Each starts the pick mode when it is off.
+    for (key, tool) in [
+        ("flat", "patch.select_plane"),
+        ("smooth", "patch.grow"),
+        ("normal", "patch.select_normal"),
+        ("box", "patch.select_box"),
+        ("brush", "patch.brush"),
+    ] {
+        v.push(cmd(
+            format!("window.patch_tool:{key}"),
+            format!("cmd-patch-tool-{key}"),
+            "patch",
+            &[],
+            Window(Some(tool)),
+        ));
+    }
     v.push(cmd(
         "window.patch_panel",
         "cmd-patch-panel",
