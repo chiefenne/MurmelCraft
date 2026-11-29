@@ -27,6 +27,8 @@ pub enum Format {
     Vtkhdf,
     /// An OpenFOAM polyMesh (a case, `constant` or `polyMesh` folder).
     Openfoam,
+    /// An STL surface (`.stl`, ASCII or binary).
+    Stl,
 }
 
 impl Format {
@@ -35,6 +37,7 @@ impl Format {
             Format::Vtu => "vtu",
             Format::Vtkhdf => "vtkhdf",
             Format::Openfoam => "openfoam",
+            Format::Stl => "stl",
         }
     }
 }
@@ -50,15 +53,18 @@ pub enum Origin {
     Openfoam,
     /// A VTK file of another tool (ParaView, VTK, …).
     Vtk,
+    /// An STL surface of a CAD tool.
+    Stl,
 }
 
 impl Origin {
-    pub const ALL: [Origin; 5] = [
+    pub const ALL: [Origin; 6] = [
         Origin::Koflcraft,
         Origin::Foehncraft,
         Origin::Murmelcraft,
         Origin::Openfoam,
         Origin::Vtk,
+        Origin::Stl,
     ];
 
     pub fn key(self) -> &'static str {
@@ -68,6 +74,7 @@ impl Origin {
             Origin::Murmelcraft => "murmelcraft",
             Origin::Openfoam => "openfoam",
             Origin::Vtk => "vtk",
+            Origin::Stl => "stl",
         }
     }
 
@@ -101,6 +108,8 @@ impl Source {
             Format::Vtkhdf
         } else if metadata.contains_key("openfoam_format") {
             Format::Openfoam
+        } else if metadata.contains_key("stl_format") {
+            Format::Stl
         } else {
             Format::Vtu
         };
@@ -111,10 +120,12 @@ impl Source {
             || evidence.is_some_and(|e| e.koflcraft_version.is_some())
         {
             Origin::Koflcraft
-        } else if has("murmelcraft_blocks") {
+        } else if has("murmelcraft_blocks") || has("murmelcraft_surface") {
             Origin::Murmelcraft
         } else if format == Format::Openfoam {
             Origin::Openfoam
+        } else if format == Format::Stl {
+            Origin::Stl
         } else {
             Origin::Vtk
         };
@@ -122,9 +133,10 @@ impl Source {
     }
 
     /// Came in through a format of another tool: an OpenFOAM polyMesh
-    /// (KoflCraft's export too), or a VTK file none of our tools wrote.
+    /// (KoflCraft's export too), an STL surface, or a VTK file none of
+    /// our tools wrote.
     pub fn imported(self) -> bool {
-        self.format == Format::Openfoam || !self.origin.ours()
+        matches!(self.format, Format::Openfoam | Format::Stl) || !self.origin.ours()
     }
 
     /// The English name shown in Properties: "KoflCraft mesh (.vtu)",
@@ -135,6 +147,10 @@ impl Source {
             Format::Vtu => ".vtu".to_string(),
             Format::Vtkhdf if blocked => "blocked .vtkhdf".to_string(),
             Format::Vtkhdf => ".vtkhdf".to_string(),
+            Format::Stl => match metadata.get("stl_format") {
+                Some(f) => format!(".stl, {f}"),
+                None => ".stl".to_string(),
+            },
             Format::Openfoam => match metadata.get("openfoam_format") {
                 Some(f) => format!("OpenFOAM polyMesh, {f}"),
                 None => "OpenFOAM polyMesh".to_string(),
@@ -143,12 +159,16 @@ impl Source {
         let name = match self.origin {
             Origin::Koflcraft => format!("KoflCraft mesh ({container})"),
             Origin::Foehncraft => format!("FoehnCraft result ({container})"),
+            Origin::Murmelcraft if metadata.contains_key("murmelcraft_surface") => {
+                format!("MurmelCraft surface ({container})")
+            }
             Origin::Murmelcraft => format!("MurmelCraft blocked mesh ({container})"),
             Origin::Openfoam => match metadata.get("openfoam_format") {
                 Some(f) => format!("OpenFOAM polyMesh ({f})"),
                 None => "OpenFOAM polyMesh".to_string(),
             },
             Origin::Vtk => format!("VTK file ({container})"),
+            Origin::Stl => format!("STL surface ({container})"),
         };
         if self.imported() {
             format!("{name}, imported")
@@ -205,5 +225,26 @@ mod tests {
             ko.describe(&meta(&["openfoam_format"])),
             "KoflCraft mesh (OpenFOAM polyMesh, x), imported"
         );
+    }
+
+    /// Invariant: an STL is imported (File, Import, the maintainer's card
+    /// of 2026-11-29), and the surface file MurmelCraft writes from it is
+    /// ours, though it still names the STL (`stl_format`). Breaks if the
+    /// STL mark were checked before the VTKHDF container, so a saved
+    /// surface would come back tagged imported.
+    #[test]
+    fn stl_is_imported_and_its_surface_file_is_ours() {
+        let stl = Source::of(Path::new("/nowhere/a.stl"), &meta(&["stl_format"]), None);
+        assert_eq!((stl.format, stl.origin), (Format::Stl, Origin::Stl));
+        assert!(stl.imported());
+        assert_eq!(
+            stl.describe(&meta(&["stl_format"])),
+            "STL surface (.stl, x), imported"
+        );
+        let m = meta(&["vtkhdf", "stl_format", "murmelcraft_surface"]);
+        let s = Source::of(Path::new("/nowhere/a.vtkhdf"), &m, None);
+        assert_eq!((s.format, s.origin), (Format::Vtkhdf, Origin::Murmelcraft));
+        assert!(!s.imported());
+        assert_eq!(s.describe(&m), "MurmelCraft surface (.vtkhdf)");
     }
 }

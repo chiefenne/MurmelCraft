@@ -1172,6 +1172,7 @@ pub fn read_polymesh_bytes(files: PolyMeshFiles<'_>) -> Result<Mesh, MeshError> 
         mesh.patches.push(Patch {
             name: e.name.clone(),
             role: patch_role(&e.name, &e.kind),
+            source_name: None,
         });
         mesh.metadata
             .insert(format!("openfoam_patch_type.{}", e.name), e.kind.clone());

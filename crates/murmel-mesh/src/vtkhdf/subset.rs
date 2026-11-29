@@ -270,6 +270,7 @@ fn patch_rows(
     b.mesh.patches.push(crate::Patch {
         name: name.clone(),
         role,
+        source_name: None,
     });
     Ok((before, fields_at(h, obj, faces, rows)?))
 }

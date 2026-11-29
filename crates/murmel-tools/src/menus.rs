@@ -59,7 +59,11 @@ pub fn menus() -> Vec<Menu> {
                 // Other tools' formats; Open is for our own files.
                 Sub(
                     "menu-import",
-                    vec![C("window.import_openfoam"), C("window.import_vtk")],
+                    vec![
+                        C("window.import_openfoam"),
+                        C("window.import_vtk"),
+                        C("window.import_stl"),
+                    ],
                 ),
                 S,
                 C("mesh.close"),
@@ -470,7 +474,14 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(ids, ["window.import_openfoam", "window.import_vtk"]);
+        assert_eq!(
+            ids,
+            [
+                "window.import_openfoam",
+                "window.import_vtk",
+                "window.import_stl"
+            ]
+        );
         let all = commands();
         for id in &ids {
             let c = all.iter().find(|c| c.id == *id).unwrap();

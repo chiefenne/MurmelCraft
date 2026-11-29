@@ -360,12 +360,19 @@ impl MurmelApp {
                 self.snap_hover = None;
                 self.measure_edit = None;
             }
-            if id == "session.load" {
-                // The first warning (a changed mesh, skipped items) shows
-                // in the status bar.
+            if id == "session.load" || id == "mesh.open" {
+                // The first warning (a changed mesh, skipped items; what
+                // is wrong with an STL surface) shows in the status bar.
                 let first = e.result["warnings"]
                     .as_array()
-                    .and_then(|w| w.first())
+                    .and_then(|w| {
+                        w.iter().find(|w| {
+                            id == "session.load"
+                                || w["code"]
+                                    .as_str()
+                                    .is_some_and(|c| murmel_mesh::WARNINGS.contains(&c))
+                        })
+                    })
                     .and_then(|w| {
                         let c = murmel_tools::code(w["code"].as_str()?)?;
                         Some(Diagnostic::new(c.code, w["message"].as_str()?))
@@ -543,6 +550,19 @@ impl MurmelApp {
                 self.i18n.tr("import-filter-vtk"),
                 &["vtu", "vtkhdf", "hdf", "h5"],
             )
+            .pick_file();
+        if let Some(p) = picked {
+            self.open_path(p);
+        }
+    }
+
+    /// File ▸ Import ▸ STL surface: an STL of a CAD tool (ASCII or
+    /// binary), opened as a surface whose named solids are its patches
+    /// (the maintainer's card of 2026-11-29).
+    pub(crate) fn import_stl_dialog(&mut self) {
+        let picked = self
+            .file_dialog(self.i18n.tr("import-stl-title"))
+            .add_filter(self.i18n.tr("import-filter-stl"), &["stl", "STL"])
             .pick_file();
         if let Some(p) = picked {
             self.open_path(p);

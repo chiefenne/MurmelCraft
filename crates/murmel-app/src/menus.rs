@@ -361,6 +361,7 @@ mod tests {
             "window.open",
             "window.import_openfoam",
             "window.import_vtk",
+            "window.import_stl",
             "window.session_load",
             "window.series_open",
             "window.settings",
