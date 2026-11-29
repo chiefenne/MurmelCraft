@@ -90,6 +90,7 @@ impl MurmelApp {
         self.draw_mesh(ui, frame, rect, dark, &cam);
         self.overlays(ui, rect, dark, &cam);
         let (hover_pos, alt) = ui.input(|i| (i.pointer.hover_pos(), i.modifiers.alt));
+        self.viewport_hover = hover_pos.filter(|_| resp.hovered());
         let pointer = hover_pos
             .filter(|_| resp.hovered() && self.drag.is_none())
             .map(|p| (p, alt));

@@ -5206,7 +5206,7 @@ fn spacemouse_moves_through_tools_and_saves_its_settings() {
     assert_eq!(s.camera.target, t0);
     let e = call(
         "settings.set_spacemouse",
-        json!({"mode": "camera", "speed": 2.0, "axes": {"rz": {"invert": true, "speed": 0.5}}}),
+        json!({"mode": "camera", "pivot": "centre", "speed": 2.0, "axes": {"rz": {"invert": true, "speed": 0.5}}}),
         &mut s,
     );
     assert!(e.ok(), "{:?}", e.diagnostics);
@@ -5221,11 +5221,14 @@ fn spacemouse_moves_through_tools_and_saves_its_settings() {
         json!({"axes": {"ux": {"invert": true}}}),
         json!({"axes": {"rx": {"speed": 0.0}}}),
         json!({"mode": "fly"}),
+        json!({"pivot": "eye"}),
     ] {
         let e = call("settings.set_spacemouse", bad.clone(), &mut s);
         assert!(!e.ok(), "{bad}");
     }
     assert!(!call("view.move6", json!({"axes": [2, 0, 0, 0, 0, 0]}), &mut s).ok());
+    let off = json!({"axes": [0, 0, 1, 0, 0, 0], "cursor_ndc": [1.5, 0]});
+    assert!(!call("view.move6", off, &mut s).ok());
     assert!(
         !call(
             "view.move6",
@@ -5240,6 +5243,10 @@ fn spacemouse_moves_through_tools_and_saves_its_settings() {
     assert_eq!(st.spacemouse.speed, 2.0);
     assert!(st.spacemouse.rz.invert);
     assert_eq!(st.spacemouse.rz.speed, 0.5);
+    assert_eq!(
+        st.spacemouse.pivot,
+        murmel_engine::spacemouse::Pivot::Centre
+    );
     let e = call("spacemouse.status", json!({}), &mut s);
     assert!(e.ok());
     assert!(e.result["device"].is_null());

@@ -40,6 +40,28 @@ impl Mode {
     }
 }
 
+/// What the turns are about in object mode: the point of the model under
+/// the cursor as a gesture starts (the default, as a mouse orbit; the
+/// maintainer's card of 2026-11-29), or always the centre of the faces
+/// shown. Over empty space, or with the cursor outside the view, the
+/// cursor choice turns about the centre too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pivot {
+    #[default]
+    Cursor,
+    Centre,
+}
+
+impl Pivot {
+    pub fn key(self) -> &'static str {
+        match self {
+            Pivot::Cursor => "cursor",
+            Pivot::Centre => "centre",
+        }
+    }
+}
+
 /// The names of the six axes, in order.
 pub const AXES: [&str; 6] = ["tx", "ty", "tz", "rx", "ry", "rz"];
 
@@ -85,6 +107,10 @@ pub struct SpaceMouse {
     pub enabled: bool,
     #[serde(default)]
     pub mode: Mode,
+    /// What the turns are about; with the cursor, a pull or push also
+    /// zooms towards it while Zoom to cursor (navigation) is on.
+    #[serde(default)]
+    pub pivot: Pivot,
     /// All motion, then each kind of it.
     #[serde(default = "one")]
     pub speed: f64,
@@ -127,6 +153,7 @@ impl Default for SpaceMouse {
         Self {
             enabled: true,
             mode: Mode::Object,
+            pivot: Pivot::Cursor,
             speed: 1.0,
             pan_speed: 1.0,
             zoom_speed: 1.0,
@@ -232,14 +259,17 @@ impl SpaceMouse {
 
 /// Move `camera` by one step of `dt` seconds with the puck at `raw` (the
 /// puck frame, -1..1), turning about `pivot` (in object mode; the eye in
-/// camera mode). `aspect` is the viewport's width over height. Returns
-/// whether the camera moved.
+/// camera mode). A pull or push in object mode zooms towards `cursor`
+/// (normalised device coordinates, as `view.zoom`), or the target when
+/// `None`. `aspect` is the viewport's width over height. Returns whether
+/// the camera moved.
 pub fn apply(
     camera: &mut Camera,
     raw: [f64; 6],
     dt: f64,
     s: &SpaceMouse,
     pivot: [f64; 3],
+    cursor: Option<[f64; 2]>,
     aspect: f64,
 ) -> bool {
     let a = s.shape(raw);
@@ -287,7 +317,7 @@ pub fn apply(
         match s.mode {
             Mode::Object => {
                 let f = (-a[2] * ZOOM_RATE * s.speed * s.zoom_speed * dt).exp();
-                camera.zoom(f, None, aspect);
+                camera.zoom(f, cursor, aspect);
             }
             Mode::Camera => {
                 let step = a[2] * ZOOM_RATE * s.speed * s.zoom_speed * dt * camera.distance;
@@ -330,6 +360,7 @@ mod tests {
             0.05,
             &s,
             [0.0; 3],
+            None,
             1.5
         ));
         assert!(DVec3::from(c.target).dot(right) < 0.0, "target went left");
@@ -340,6 +371,7 @@ mod tests {
             0.05,
             &s,
             [0.0; 3],
+            None,
             1.5,
         );
         assert!(c.distance < 10.0, "pull brings the model closer");
@@ -354,6 +386,7 @@ mod tests {
             0.05,
             &camera_mode,
             [0.0; 3],
+            None,
             1.5,
         );
         assert!(DVec3::from(c.target).dot(right) > 0.0, "eye went right");
@@ -365,6 +398,7 @@ mod tests {
             0.05,
             &camera_mode,
             [0.0; 3],
+            None,
             1.5,
         );
         assert!(
@@ -389,7 +423,15 @@ mod tests {
         let (right0, _) = c.basis();
         let eye0 = c.eye();
         for _ in 0..10 {
-            apply(&mut c, [0.0, 0.0, 0.0, 0.0, 1.0, 0.0], 0.01, &s, pivot, 1.5);
+            apply(
+                &mut c,
+                [0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                0.01,
+                &s,
+                pivot,
+                None,
+                1.5,
+            );
         }
         let d1 = (c.eye() - DVec3::from(pivot)).length();
         assert!((d0 - d1).abs() < 1e-6, "{d0} {d1}");
@@ -404,6 +446,7 @@ mod tests {
             0.05,
             &s,
             [0.0; 3],
+            None,
             1.5,
         );
         assert!(close(c.target, [0.0; 3]));
@@ -426,6 +469,7 @@ mod tests {
             0.05,
             &s,
             [0.0; 3],
+            None,
             1.5
         ));
         assert_eq!(s.shape([1.0, 0.0, 0.0, 0.0, 0.0, 0.0])[0], 1.0);
@@ -469,6 +513,7 @@ mod tests {
             0.02,
             &s,
             [0.0; 3],
+            None,
             1.5,
         );
         let mut b = cam();
@@ -478,6 +523,7 @@ mod tests {
             0.01,
             &s,
             [0.0; 3],
+            None,
             1.5,
         );
         apply(
@@ -486,8 +532,41 @@ mod tests {
             0.01,
             &s,
             [0.0; 3],
+            None,
             1.5,
         );
         assert!(close(a.target, b.target), "{:?} {:?}", a.target, b.target);
+    }
+
+    /// Invariant: a pull in object mode with a cursor zooms towards the
+    /// cursor (the point of the target plane under it stays under it, as
+    /// the wheel's Zoom to cursor), and without one towards the target;
+    /// `pivot = "centre"` reads from settings.toml. Breaks if `apply` drops
+    /// the cursor or the setting's name changes.
+    #[test]
+    fn a_pull_zooms_towards_the_cursor() {
+        let s = SpaceMouse::default();
+        let (aspect, at) = (1.5, [0.5, 0.0]);
+        let mut c = cam();
+        let (right, _) = c.basis();
+        let under = |c: &Camera| DVec3::from(c.target) + right * at[0] * c.half_height() * aspect;
+        let before = under(&c);
+        let pull = [0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+        assert!(apply(&mut c, pull, 0.05, &s, [0.0; 3], Some(at), aspect));
+        assert!(c.distance < 10.0, "came closer");
+        assert!(
+            (under(&c) - before).length() < 1e-9,
+            "point stays under the cursor"
+        );
+        assert!(
+            DVec3::from(c.target).dot(right) > 0.0,
+            "target went towards it"
+        );
+        let mut c = cam();
+        apply(&mut c, pull, 0.05, &s, [0.0; 3], None, aspect);
+        assert!(close(c.target, [0.0; 3]));
+        let t: SpaceMouse = toml::from_str("pivot = \"centre\"").unwrap();
+        assert_eq!(t.pivot, Pivot::Centre);
+        assert_eq!(SpaceMouse::default().pivot, Pivot::Cursor);
     }
 }

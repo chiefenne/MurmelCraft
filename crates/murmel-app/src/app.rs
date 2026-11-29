@@ -172,9 +172,12 @@ pub struct MurmelApp {
     /// The measurement or probe being renamed in the tree: its id and
     /// the text typed so far.
     pub(crate) measure_edit: Option<(String, String)>,
-    /// Where the viewport was drawn last frame, for the window tests.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Where the viewport was drawn last frame (the SpaceMouse's cursor
+    /// point, the window tests).
     pub(crate) viewport_rect: egui::Rect,
+    /// The pointer over the viewport last frame, nothing in front of it
+    /// (the SpaceMouse turns and zooms about it).
+    pub(crate) viewport_hover: Option<egui::Pos2>,
 }
 
 /// A pause of the wheel this long (seconds) ends its undo step.
@@ -306,6 +309,7 @@ impl MurmelApp {
             measure_labels: Vec::new(),
             measure_edit: None,
             viewport_rect: egui::Rect::NOTHING,
+            viewport_hover: None,
             logo: style::logo_rgba(128).map(|(w, h, rgba)| {
                 cc.egui_ctx.load_texture(
                     "murmelcraft-logo",
