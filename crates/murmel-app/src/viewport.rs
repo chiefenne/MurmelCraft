@@ -334,7 +334,7 @@ impl MurmelApp {
     /// The point an orbit turns about (UI spec, Viewport): the point of
     /// the mesh under `at`, or the centre of the faces shown when the
     /// pointer is over empty space.
-    fn pivot_at(&mut self, at: Option<[f64; 2]>) -> Option<[f64; 3]> {
+    pub(crate) fn pivot_at(&mut self, at: Option<[f64; 2]>) -> Option<[f64; 3]> {
         if let Some(at) = at {
             let e = murmel_tools::call("inspect.at", json!({ "ndc": at }), &mut self.session);
             let p = &e.result["hit"]["point"];

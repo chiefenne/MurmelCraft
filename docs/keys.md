@@ -25,9 +25,9 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Shift + F6` | Previous region | window |
 | `Ctrl + M` | Minimise the window | window |
 | `F11` | Full screen on or off | window |
-| `F` | Fit view | `view.fit` `{}` |
+| `F`, `SpaceMouse2` | Fit view | `view.fit` `{}` |
 | `W` | Zoom to box (rubber band) | window, then `view.zoom_box` |
-| `Home` | Home view | `view.standard` `{"view":"home"}` |
+| `Home`, `SpaceMouse1` | Home view | `view.standard` `{"view":"home"}` |
 | `Alt + 1` | Front | `view.standard` `{"view":"front"}` |
 | `Ctrl + Alt + 1` | Back | `view.standard` `{"view":"back"}` |
 | `Alt + 3` | Right | `view.standard` `{"view":"right"}` |
@@ -99,6 +99,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Save a screenshot… | window, then `view.screenshot` |
 | palette | Settings | window |
 | palette | Edit keyboard and mouse shortcuts… | window, then `settings.set_keys` |
+| palette | SpaceMouse settings… | window, then `settings.set_spacemouse` |
 | palette | Front right | `view.standard` `{"view":"front_right"}` |
 | palette | Front left | `view.standard` `{"view":"front_left"}` |
 | palette | Back right | `view.standard` `{"view":"back_right"}` |

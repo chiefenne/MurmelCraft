@@ -82,6 +82,7 @@ fn session() -> Result<Session, String> {
         // All of the file, so a settings tool run here writes it back
         // whole.
         s.view_cube = st.view_cube;
+        s.spacemouse = st.spacemouse;
         s.agents = st.agents.enabled;
         s.defaults = st.defaults;
         s.formulas = st.formulas;

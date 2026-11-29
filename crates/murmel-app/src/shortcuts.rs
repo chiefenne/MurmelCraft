@@ -140,6 +140,14 @@ impl MurmelApp {
                 _ => true,
             });
         });
+        // A SpaceMouse button pressed meanwhile is a key too.
+        if !cancel
+            && got.is_none()
+            && let Some(n) = self.puck.pressed.take()
+        {
+            let mods = ctx.input(|i| i.modifiers);
+            got = Some(Ok(crate::puck::button_key(n, mods)));
+        }
         if !cancel && got.is_none() {
             return true;
         }
@@ -172,6 +180,13 @@ impl MurmelApp {
             None => {}
         }
         true
+    }
+
+    /// Whether the shortcut editor waits for a key.
+    pub(crate) fn recording_key(&self) -> bool {
+        self.bindings
+            .as_ref()
+            .is_some_and(|e| e.recording.is_some())
     }
 
     /// The keys a command has now.

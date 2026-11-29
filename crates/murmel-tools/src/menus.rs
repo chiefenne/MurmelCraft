@@ -317,6 +317,7 @@ pub fn menus() -> Vec<Menu> {
                 C("settings.set_agents"),
                 S,
                 C("window.edit_shortcuts"),
+                C("window.spacemouse"),
                 C("window.settings"),
             ],
         },

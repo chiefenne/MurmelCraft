@@ -35,6 +35,7 @@ pub mod probe;
 mod region;
 pub mod series;
 pub mod shots;
+mod spacemouse;
 mod stream;
 mod tools;
 

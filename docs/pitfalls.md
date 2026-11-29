@@ -428,3 +428,20 @@ problem took more than a few minutes to understand.
 - **The window's fonts (Inter, Lucide) have no `▸`.** Text the window draws
   (Fluent strings, a help page's rich tip above `<!-- more -->`) writes a
   menu path as "File, Import"; a missing glyph panics in the window tests.
+
+- **The 3Dconnexion driver holds the SpaceMouse on macOS.** With the driver
+  installed, opening the device as HID fails with "exclusive access and
+  device already open" (0xE00002C5), even with hidapi's shared open. Ask
+  the driver instead (`crates/murmel-input/src/mac_driver.rs`); the HID
+  read is for computers without it.
+- **The driver sends motion to the program in front.** It matches the
+  registered client name against the frontmost application, so the
+  window registers as its executable's name, and `murmel spacemouse probe`
+  in a terminal gets nothing from the driver (the terminal is in front):
+  use `murmelcraft --spacemouse-probe`. A signed build with the hardened
+  runtime will need the `com.apple.security.cs.disable-library-validation`
+  entitlement to load the driver's library.
+- **A puck held still sends nothing new.** Neither the driver nor HID
+  repeats an unchanged state, so the window keeps moving with the last
+  state each frame until a rest state comes (or two seconds pass), and
+  the probe counts a hold by time, not by events.

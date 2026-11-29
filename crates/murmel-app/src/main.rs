@@ -44,6 +44,7 @@ mod player;
 mod print;
 mod probe_history;
 mod probe_window;
+mod puck;
 mod quality;
 mod regions;
 mod shortcuts;

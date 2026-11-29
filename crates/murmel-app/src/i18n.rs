@@ -28,7 +28,16 @@ mod tests {
         }
         assert!(seen > 20, "{seen}");
         let mut t = I18n::english().unwrap();
-        t.set_keys(all.iter().map(|c| (c.id.clone(), c.keys.join(", "))));
+        // As the window shows them: keyboard keys, no SpaceMouse buttons.
+        t.set_keys(all.iter().map(|c| {
+            let keys: Vec<&str> = c
+                .keys
+                .iter()
+                .map(String::as_str)
+                .filter(|k| !murmel_engine::keys::is_spacemouse(k))
+                .collect();
+            (c.id.clone(), keys.join(", "))
+        }));
         assert_eq!(t.tr("toolbar-fit-tip"), "Fit the mesh in the view (F)");
         t.set_keys([("view.fit".to_string(), "Shift + F".to_string())]);
         assert_eq!(
