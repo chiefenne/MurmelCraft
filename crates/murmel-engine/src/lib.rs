@@ -38,6 +38,7 @@ pub mod memory;
 pub mod navigation;
 pub mod origin;
 pub mod parcel;
+pub mod patches;
 pub mod pick;
 pub mod preview;
 pub mod preview_cache;

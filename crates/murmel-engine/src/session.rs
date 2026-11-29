@@ -1339,6 +1339,9 @@ pub struct Session {
     /// The time series being walked (`series.open`), whose current entry
     /// is the open mesh and parcels; ended by opening another mesh.
     pub series: Option<crate::series::Series>,
+    /// The patch editor of the open surface model (`patch.*` tools),
+    /// made on its first edit and ended by opening or closing a mesh.
+    pub patches: Option<crate::patches::Editor>,
     /// The probe history read last (`probe.history`), shared by copies
     /// of the session so the window's reading on a copy serves the
     /// export after it.
@@ -1428,6 +1431,7 @@ impl Session {
             preview_grids_wait: false,
             iso_grid: None,
             series: None,
+            patches: None,
             probe_history: crate::history::Cache::default(),
             steps_ranges: crate::steps_range::Cache::default(),
             charts: None,
@@ -1707,6 +1711,7 @@ impl Session {
     /// display and the tokens are still the ones it was built for.
     fn install(&mut self, mut l: Loaded) -> &OpenMesh {
         self.journal.clear();
+        self.patches = None;
         if let Some(h) = self.hashing.take() {
             h.stop();
         }
@@ -1751,6 +1756,7 @@ impl Session {
 
     pub fn close(&mut self) {
         self.mesh = None;
+        self.patches = None;
         self.preview = None;
         self.clip_base = None;
         self.stop_blocks();

@@ -550,6 +550,7 @@ Four recorded chats, with every call and what came back, are in
   Settings: a second window is open. Settings > Agents must be on.
 
 Post-processing, step by step: [docs/post-processing.md](docs/post-processing.md).
+Boundary patches of an STL (engine and tools): [docs/patches.md](docs/patches.md).
 Rules for contributors and agents: [AGENTS.md](AGENTS.md). Tools:
 [docs/tools.md](docs/tools.md). MCP server: [docs/mcp.md](docs/mcp.md). Lessons: [docs/pitfalls.md](docs/pitfalls.md).
 

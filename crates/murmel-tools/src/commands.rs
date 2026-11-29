@@ -77,6 +77,7 @@ pub const GROUPS: &[&str] = &[
     "clip",
     "slice",
     "region",
+    "patch",
     "measure",
     "series",
     "selection",
@@ -109,6 +110,13 @@ fn selected(s: &Session) -> Option<Vec<String>> {
         .map(|i| i.id(&m.mesh))
         .collect();
     (!ids.is_empty()).then_some(ids)
+}
+
+/// Whether the open mesh is a surface model the patch tools edit.
+fn surface_open(s: &Session) -> bool {
+    s.mesh
+        .as_ref()
+        .is_some_and(murmel_engine::patches::editable)
 }
 
 /// The value of the current quality metric at or above which `share` of
@@ -1707,6 +1715,38 @@ pub fn commands() -> Vec<Command> {
             (!s.journal.redo.is_empty()).then(|| json!({}))
         }),
     ));
+    // The patch editor of a surface model: its own undo, the rest of
+    // the facets to walls, and every patch cleared.
+    v.push(cmd(
+        "patch.undo",
+        "cmd-patch-undo",
+        "patch",
+        &[],
+        Dynamic("patch.undo", |s| {
+            s.patches
+                .as_ref()
+                .is_some_and(|e| !e.undo_steps().is_empty())
+                .then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "patch.rest:walls",
+        "cmd-patch-rest-walls",
+        "patch",
+        &[],
+        Dynamic("patch.rest", |s| {
+            surface_open(s).then(|| json!({"name": "walls", "role": "wall"}))
+        }),
+    ));
+    v.push(cmd(
+        "patch.clear:all",
+        "cmd-patch-clear-all",
+        "patch",
+        &[],
+        Dynamic("patch.clear", |s| {
+            surface_open(s).then(|| json!({"all": true}))
+        }),
+    ));
     // The steps to undo and redo; a click on one walks there.
     v.push(cmd(
         "window.undo_history",
@@ -1880,6 +1920,42 @@ fn new_stream(s: &Session, kind: &str) -> Option<Value> {
 /// Tools no command calls, and why: they answer questions whose answers
 /// the window already shows, or need an input only a panel can give.
 pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
+    (
+        "patch.list",
+        "the patch panel of the Boundaries menu (next step) shows it",
+    ),
+    (
+        "patch.preview",
+        "the pick mode's hover draws it (next step)",
+    ),
+    (
+        "patch.select_plane",
+        "needs a click on a facet: the pick mode of the Boundaries menu (next step)",
+    ),
+    (
+        "patch.rename",
+        "needs a name: the patch panel and the name popup (next step)",
+    ),
+    (
+        "patch.set_role",
+        "needs a role: the patch panel and the name popup (next step)",
+    ),
+    (
+        "patch.merge",
+        "needs the patches: the patch panel (next step)",
+    ),
+    (
+        "patch.load",
+        "needs a path: the Boundaries menu's file dialog (next step)",
+    ),
+    (
+        "patch.save",
+        "needs a path: the Boundaries menu's file dialog (next step)",
+    ),
+    (
+        "patch.export_stl",
+        "needs a path: the Boundaries menu's file dialog (next step)",
+    ),
     ("recent.list", "File ▸ Open recent shows it"),
     ("help.get", "the tips show it"),
     (
@@ -2340,11 +2416,13 @@ mod tests {
                     assert!(e.ok(), "{}: {:?}", c.id, e.diagnostics);
                 }
                 // Undo and redo apply only with a step to walk; the
-                // journal tests run them.
+                // journal tests run them. The patch commands need a
+                // surface model; the patch tools' tests run them.
                 None => assert!(
                     matches!(c.run, Run::Window(_))
                         || c.id == "select.clear"
-                        || c.id.starts_with("journal."),
+                        || c.id.starts_with("journal.")
+                        || c.id.starts_with("patch."),
                     "{} has no input with a selection",
                     c.id
                 ),

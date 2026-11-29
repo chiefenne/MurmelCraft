@@ -293,6 +293,9 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Fit the selection | `view.fit` (input from the session) |
 | palette | Click picks cells | `select.filter` `{"target":"cell"}` |
 | palette | Click picks faces | `select.filter` `{"target":"face"}` |
+| palette | Undo the last patch edit | `patch.undo` (input from the session) |
+| palette | All the rest becomes walls | `patch.rest` (input from the session) |
+| palette | Clear all patches | `patch.clear` (input from the session) |
 | palette | Undo history… | window, then `journal.list` |
 | palette | Theme: dark | `settings.set_theme` `{"theme":"dark"}` |
 | palette | Theme: light | `settings.set_theme` `{"theme":"light"}` |

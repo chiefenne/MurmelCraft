@@ -36,6 +36,7 @@ pub const CHAPTERS: &[&str] = &[
     "display",
     "results",
     "measure",
+    "boundaries",
     "export",
 ];
 
@@ -86,6 +87,7 @@ pages!(
     "mesh-look",
     "measure",
     "probes",
+    "patches",
     "undo",
     "help",
 );

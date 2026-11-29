@@ -316,7 +316,9 @@ impl CellKind {
 }
 
 /// The role of a boundary patch as KoflCraft writes it (`boundary_roles`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum PatchRole {
     Wall,
@@ -705,6 +707,16 @@ impl Mesh {
             }
         }
         // The counts list each patch's role.
+        self.summary.take();
+    }
+
+    /// Give the boundary faces new patches: `boundary_patch[b]` is the
+    /// index into `patches` of boundary face `b` (the patch editor of a
+    /// surface model, `murmel_engine::patches`). The counts are taken
+    /// again the next time they are asked for.
+    pub fn set_patches(&mut self, patches: Vec<Patch>, boundary_patch: Vec<u32>) {
+        self.patches = patches;
+        self.boundary_patch = boundary_patch;
         self.summary.take();
     }
 

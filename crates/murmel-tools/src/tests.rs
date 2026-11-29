@@ -43,6 +43,8 @@ fn ids_and_codes_are_unique() {
     assert_eq!(c.len(), n);
     for src in [
         include_str!("tools.rs"),
+        include_str!("patch.rs"),
+        include_str!("../../murmel-engine/src/patches.rs"),
         include_str!("../../murmel-mesh/src/vtu.rs"),
         include_str!("../../murmel-mesh/src/vtkhdf.rs"),
         include_str!("../../murmel-mesh/src/hdf5.rs"),
@@ -1048,6 +1050,7 @@ fn reads_only_tools_change_nothing() {
         let input = match t.id {
             "inspect.at" | "measure.snap" => json!({"ndc": [0.0, 0.0]}),
             "probe.at" => json!({"at": {"ndc": [0.0, 0.0]}}),
+            "patch.preview" => json!({"seed": {"facet": 0}}),
             "help.get" => json!({"id": "view.fit"}),
             _ => json!({}),
         };
@@ -4735,6 +4738,295 @@ fn device_tools() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A duct of 2 x 0.5 x 0.5 along x as a surface model without cells,
+/// each side cut into `n` x `n` squares of two triangles, written as a
+/// `.vtu` of triangles (the STL reader gives the same model): one patch
+/// `surface`. Sides in the order -x, +x, -y, +y, -z, +z.
+#[allow(clippy::field_reassign_with_default)]
+fn duct_surface(dir: &Path, n: u32) -> PathBuf {
+    use murmel_mesh::{Mesh, NO_CELL, Patch, PatchRole, Polygons};
+    let (lo, hi) = ([-1.0, 0.0, 0.0], [1.0, 0.5, 0.5]);
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    let mut boundary = Polygons::new();
+    // Each side: axis k fixed at lo or hi, the other two axes in a grid,
+    // wound so the normal points out.
+    for k in 0..3 {
+        for high in [false, true] {
+            let (a, b) = ((k + 1) % 3, (k + 2) % 3);
+            let base = points.len() as u32;
+            for i in 0..=n {
+                for j in 0..=n {
+                    let mut p = [0.0; 3];
+                    p[k] = if high { hi[k] } else { lo[k] };
+                    p[a] = lo[a] + (hi[a] - lo[a]) * i as f64 / n as f64;
+                    p[b] = lo[b] + (hi[b] - lo[b]) * j as f64 / n as f64;
+                    points.push(p);
+                }
+            }
+            let id = |i: u32, j: u32| base + i * (n + 1) + j;
+            for i in 0..n {
+                for j in 0..n {
+                    let q = [id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)];
+                    // (a, b, k) is right-handed: a x b = k, outward on the high side.
+                    if high {
+                        boundary.push([q[0], q[1], q[2]]);
+                        boundary.push([q[0], q[2], q[3]]);
+                    } else {
+                        boundary.push([q[0], q[2], q[1]]);
+                        boundary.push([q[0], q[3], q[2]]);
+                    }
+                }
+            }
+        }
+    }
+    let f = boundary.len();
+    let mut m = Mesh::default();
+    m.points = points;
+    m.boundary = boundary;
+    m.boundary_patch = vec![0; f];
+    m.boundary_owner = vec![NO_CELL; f];
+    m.cell_faces = vec![0];
+    m.patches = vec![Patch::new("surface", PatchRole::Unspecified)];
+    let path = dir.join("duct.vtu");
+    murmel_mesh::synth::write_vtu(&m, &path, murmel_mesh::synth::Encoding::Ascii).unwrap();
+    path
+}
+
+/// Invariant: the patch tools name a duct's openings from scripted plane
+/// picks as the plan's T-junction script does (inlet, outlet, a
+/// symmetry plane, all the rest walls), each pick takes exactly one
+/// flat side, an edit's patch keeps its colour and visibility through a
+/// rename, undo steps back each edit, and the export writes an STL whose
+/// SHA-256 the patch map beside it names. Breaks if a tool stops sharing
+/// the engine's editor with the display (the mesh would not show the
+/// patches) or the map no longer belongs to the STL written.
+#[test]
+fn patch_tools_name_a_duct() {
+    let dir = scratch("patch-duct");
+    let n = 4;
+    let side = (2 * n * n) as u64;
+    let mut s = session();
+    let path = duct_surface(&dir, n);
+    assert!(call("mesh.open", json!({"path": path}), &mut s).ok());
+    let run = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(e.ok(), "{id}: {:?}", e.diagnostics);
+        e.result
+    };
+    let code = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(!e.ok(), "{id} should fail");
+        e.diagnostics[0].code
+    };
+    let l = run(&mut s, "patch.list", json!({}));
+    assert_eq!(l["editable"], true);
+    assert_eq!(l["facets"], 6 * side);
+    assert_eq!(l["patches"][0]["name"], "surface");
+    // A preview changes nothing and takes the -x side.
+    let p = run(
+        &mut s,
+        "patch.preview",
+        json!({"seed": {"point": [-1.0, 0.2, 0.2]}}),
+    );
+    assert_eq!(p["count"], side);
+    assert!((p["area"].as_f64().unwrap() - 0.25).abs() < 1e-12);
+    assert_eq!(p["normal"], json!([-1.0, 0.0, 0.0]));
+    assert_eq!(
+        run(&mut s, "patch.list", json!({}))["patches"][0]["facets"],
+        6 * side
+    );
+    // The plan's script.
+    let picks = [
+        ([-1.0, 0.2, 0.2], "inlet_main", None),
+        ([1.0, 0.2, 0.2], "outlet", None),
+        ([0.0, 0.0, 0.2], "symmetry", Some("symmetry")),
+    ];
+    for (point, name, role) in picks {
+        let mut input = json!({"seed": {"point": point}, "name": name});
+        if let Some(r) = role {
+            input["role"] = json!(r);
+        }
+        let r = run(&mut s, "patch.select_plane", input);
+        assert_eq!(r["change"]["facets_changed"], side, "{name}");
+    }
+    let r = run(&mut s, "patch.rest", json!({}));
+    assert_eq!(r["change"]["facets_changed"], 3 * side);
+    let l = run(&mut s, "patch.list", json!({}));
+    let got: Vec<(String, String, u64, bool)> = l["patches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["name"].as_str().unwrap().to_string(),
+                p["role"].as_str().unwrap().to_string(),
+                p["facets"].as_u64().unwrap(),
+                p["planar"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    let want = [
+        ("inlet_main", "inlet", side, true),
+        ("outlet", "outlet", side, true),
+        ("symmetry", "symmetry", side, true),
+        ("walls", "wall", 3 * side, false),
+    ];
+    assert_eq!(got.len(), 4);
+    for (g, w) in got.iter().zip(want) {
+        assert_eq!((g.0.as_str(), g.1.as_str(), g.2, g.3), w);
+    }
+    assert_eq!(l["without_role"], 0);
+    // The open mesh shows the patches: the tree's items name them.
+    let info = run(&mut s, "mesh.info", json!({}));
+    let items: Vec<&str> = info["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert!(items.contains(&"patch:symmetry") && items.contains(&"patch:walls"));
+    // A hidden patch stays hidden through a rename and an undo.
+    run(
+        &mut s,
+        "display.visibility",
+        json!({"items": ["patch:outlet"], "action": "hide"}),
+    );
+    run(
+        &mut s,
+        "patch.rename",
+        json!({"from": "outlet", "to": "outlet_main"}),
+    );
+    let hidden = |s: &Session| {
+        let m = s.mesh.as_ref().unwrap();
+        s.display
+            .hidden
+            .iter()
+            .map(|i| i.id(&m.mesh))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hidden(&s), ["patch:outlet_main"]);
+    // Refusals change nothing.
+    assert_eq!(
+        code(
+            &mut s,
+            "patch.rename",
+            json!({"from": "walls", "to": "inlet_main"})
+        ),
+        "PATCH003"
+    );
+    assert_eq!(
+        code(&mut s, "patch.rename", json!({"from": "nope", "to": "x"})),
+        "PATCH002"
+    );
+    assert_eq!(
+        code(
+            &mut s,
+            "patch.set_role",
+            json!({"name": "walls", "role": "door"})
+        ),
+        "TOOL002"
+    );
+    assert_eq!(
+        code(
+            &mut s,
+            "patch.select_plane",
+            json!({"seed": {"point": [-1.0, 0.2, 0.2]}, "name": "inlet_main"})
+        ),
+        "PATCH004"
+    );
+    assert_eq!(
+        code(
+            &mut s,
+            "patch.select_plane",
+            json!({"seed": {"facet": 99999}})
+        ),
+        "PATCH007"
+    );
+    assert_eq!(code(&mut s, "patch.select_plane", json!({})), "PATCH007");
+    // Merge, clear, then undo both.
+    run(
+        &mut s,
+        "patch.merge",
+        json!({"patches": ["inlet_main", "outlet_main"], "name": "ports"}),
+    );
+    let r = run(&mut s, "patch.clear", json!({"name": "ports"}));
+    assert_eq!(r["change"]["facets_changed"], 2 * side);
+    assert_eq!(r["patches"][2]["name"], "unassigned");
+    run(&mut s, "patch.undo", json!({}));
+    let r = run(&mut s, "patch.undo", json!({}));
+    assert_eq!(r["undone"], "patch.merge");
+    assert_eq!(hidden(&s), ["patch:outlet_main"]);
+    // The display's own undo leaves the patches alone.
+    run(&mut s, "journal.undo", json!({}));
+    assert!(hidden(&s).is_empty());
+    assert_eq!(
+        run(&mut s, "patch.list", json!({}))["patches"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    // A plane given takes every facet on it.
+    let p = run(
+        &mut s,
+        "patch.preview",
+        json!({"plane": {"point": [0.0, 0.0, 0.5], "normal": [0.0, 0.0, 3.0]}}),
+    );
+    assert_eq!(p["count"], side);
+    // Export: an STL of named solids and the KoflCraft map of it.
+    let stl = dir.join("duct_named.stl");
+    let r = run(&mut s, "patch.export_stl", json!({"path": stl}));
+    let text = std::fs::read_to_string(&stl).unwrap();
+    let solids: Vec<&str> = text.lines().filter(|l| l.starts_with("solid ")).collect();
+    assert_eq!(
+        solids,
+        [
+            "solid inlet_main",
+            "solid outlet_main",
+            "solid symmetry",
+            "solid walls"
+        ]
+    );
+    let sha = murmel_mesh::FileHash::Sha256.of_bytes(text.as_bytes());
+    assert_eq!(r["stl_sha256"], sha);
+    let map: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.join("duct_named.patches.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(map["format"], "koflcraft.patch-map");
+    assert_eq!(map["source_sha256"], sha);
+    assert_eq!(map["facet_count"], 6 * side);
+    assert_eq!(
+        map["patches"][2],
+        json!({"name": "symmetry", "role": "symmetry"})
+    );
+    // Grouped by patch, so the facet indices rise.
+    let fp: Vec<u64> = map["facet_patch"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_u64().unwrap())
+        .collect();
+    assert!(fp.windows(2).all(|w| w[0] <= w[1]));
+    // This model names no STL, so that map cannot load onto it.
+    assert_eq!(
+        code(
+            &mut s,
+            "patch.load",
+            json!({"path": dir.join("duct_named.patches.json")})
+        ),
+        "PATCH001"
+    );
+    // A volume mesh lists its patches but takes no edits.
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    let l = run(&mut s, "patch.list", json!({}));
+    assert_eq!(l["editable"], false);
+    assert_eq!(code(&mut s, "patch.rest", json!({})), "PATCH005");
+    assert_eq!(code(&mut s, "patch.undo", json!({})), "PATCH005");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Invariant: `mesh.open` takes an STL as an imported surface without
 /// cells, its solids as `patch:` items, the checks as warnings with their
 /// codes (warning severity in `diag.codes`), and the surface file written
@@ -4793,4 +5085,93 @@ fn stl_opens_as_imported_surface() {
     assert_eq!(r["imported"], false);
     assert_eq!(r["summary"]["patches"].as_array().unwrap().len(), 5);
     assert_eq!(r["warnings"][0]["code"], "MESH022");
+}
+
+/// Invariant: the patches named on an STL travel through both files
+/// unchanged: the surface file `patch.save` writes opens with them and
+/// loads onto the same STL (by its SHA-256), and the STL with named
+/// solids `patch.export_stl` writes opens with one patch per solid whose
+/// roles its KoflCraft map gives back. On the cylinder fixture a plane
+/// pick from a cap takes the 64 facets of that cap and no side facet.
+/// Breaks if a file drops a patch, a role or the facet order, or the
+/// map no longer belongs to the STL written beside it.
+#[test]
+fn patches_round_trip_through_stl_and_surface_file() {
+    let dir = scratch("patch-files");
+    let stl_dir = root().join("test-fixtures/stl");
+    let mut s = session();
+    let run = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(e.ok(), "{id}: {:?}", e.diagnostics);
+        e.result
+    };
+    let table = |s: &mut Session| {
+        run(s, "patch.list", json!({}))["patches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (p["name"].clone(), p["role"].clone(), p["facets"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let binary = stl_dir.join("box-binary.stl");
+    run(&mut s, "mesh.open", json!({"path": binary}));
+    let picks = [
+        ([-0.1, 0.5, 0.5], "inlet"),
+        ([1.1, 0.5, 0.5], "outlet"),
+        ([0.5, 0.5, -0.1], "symmetry"),
+    ];
+    for (point, name) in picks {
+        let r = run(
+            &mut s,
+            "patch.select_plane",
+            json!({"seed": {"point": point}, "name": name}),
+        );
+        assert_eq!(r["change"]["facets_changed"], 2, "{name}");
+    }
+    run(&mut s, "patch.rest", json!({}));
+    let named = table(&mut s);
+    assert_eq!(named.len(), 4);
+    assert_eq!(named[2].1, "symmetry");
+    // The surface file opens with the same patches...
+    let surface = dir.join("box.vtkhdf");
+    run(&mut s, "patch.save", json!({"path": surface}));
+    run(&mut s, "mesh.open", json!({"path": surface}));
+    assert_eq!(table(&mut s), named);
+    // ...and loads onto the STL it was made from.
+    run(&mut s, "mesh.open", json!({"path": binary}));
+    run(&mut s, "patch.load", json!({"path": surface}));
+    assert_eq!(table(&mut s), named);
+    // The exported STL opens with a solid per patch, and its map gives
+    // the roles back.
+    let out = dir.join("box_named.stl");
+    run(&mut s, "patch.export_stl", json!({"path": out}));
+    run(&mut s, "mesh.open", json!({"path": out}));
+    run(
+        &mut s,
+        "patch.load",
+        json!({"path": dir.join("box_named.patches.json")}),
+    );
+    assert_eq!(table(&mut s), named);
+    // The map of the exported STL is not the original STL's.
+    run(&mut s, "mesh.open", json!({"path": binary}));
+    let e = call(
+        "patch.load",
+        json!({"path": dir.join("box_named.patches.json")}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "PATCH001");
+    // A cap of the cylinder, not its side.
+    run(
+        &mut s,
+        "mesh.open",
+        json!({"path": stl_dir.join("cylinder.stl")}),
+    );
+    let p = run(
+        &mut s,
+        "patch.preview",
+        json!({"seed": {"point": [0.0, 0.1, 0.1]}, "angle_deg": 30.0}),
+    );
+    assert_eq!(p["count"], 64);
+    assert_eq!(p["from"], json!([{"name": "inlet", "facets": 64}]));
+    let _ = std::fs::remove_dir_all(&dir);
 }

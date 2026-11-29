@@ -1,0 +1,153 @@
+# Boundary patches of a surface model
+
+MurmelCraft names the boundary patches of an STL before KoflCraft meshes
+it: the inlets, outlets, symmetry planes and walls. This page is the
+engine and tool side (`murmel_engine::patches`, the `patch.*` tools). The
+Boundaries menu, the pick mode and the patch panel of the window come in
+the next step; every action there calls one of these tools.
+
+## The model
+
+A surface model is a mesh without volume cells: an STL, or a MurmelCraft
+surface file (`.vtkhdf`, VTKHDF PolyData). Its facets are kept in the
+file's order, and every facet is in exactly one patch. This is the model
+of KoflCraft's patch map (`koflcraft.patch-map` 1.0): a table of patches
+(name, role) and the patch of each facet.
+
+- An STL starts with one patch per named solid; a binary STL, or one
+  without names, with one patch `surface`.
+- Names are FoehnCraft boundary names: 1 to 64 ASCII letters, digits, `_`
+  or `-` (PATCH003 otherwise). A patch keeps its name through KoflCraft's
+  mesh and FoehnCraft's case, which sets the boundary type by name.
+- Roles: `wall`, `inlet`, `outlet`, `symmetry`, `interface`,
+  `unspecified`. A name with one of the first five in it suggests that
+  role, as in KoflCraft (`inlet_branch` is an inlet).
+- A patch left without facets is removed. Cleared facets go to the patch
+  `unassigned` (role `unspecified`).
+- The patches show in the model tree as `patch:<name>` items. A patch
+  keeps its colour, visibility and selection through a rename, and an
+  undo brings back the look of a patch an edit removed.
+
+A volume mesh lists its patches (`patch.list`, `patch.preview`), but its
+patches are the mesher's, so edits are refused there (PATCH005).
+
+## The plane pick
+
+`patch.select_plane` from a seed is the coplanar flood fill of KoflCraft's
+`patch.detect_ports`: from the seed facet across shared edges to every
+facet whose normal is within `angle_deg` (default 1 degree, at most 30)
+of the seed's normal, and whose corners all lie within `tolerance`
+(default 1e-5 of the model's longest side) of the seed's plane.
+
+Each facet is compared with the seed, not with its neighbour. A finely
+tessellated cylinder turns a little from facet to facet (64 segments: 5.6
+degrees), so a rule between neighbours would walk round the wall into
+the flat cap; against the seed it stays on the cap. A test checks this
+on a cylinder of 64 segments at an angle of 30 degrees.
+
+- `connected` (default true): only facets reached from the seed. Off,
+  every facet of that plane and normal, also apart from the seed.
+- `within`: the patches the pick may take facets from.
+- `plane` instead of `seed`: a point and a normal, every facet with all
+  corners on that plane (default tolerance 1e-6 of the longest side), as
+  KoflCraft's `patch.select_plane`.
+
+A seed is `{"facet": n}` (its index in the file), `{"point": [x, y, z]}`
+(the facet nearest the point, by the closest point on each triangle) or
+`{"ndc": [x, y]}` (the facet under a screen point, as `inspect.at`). A
+pick that takes nothing, or changes nothing, is refused (PATCH004) and
+changes nothing. `patch.preview` gives what a pick would take without
+taking it: the window's hover.
+
+Facet normals and areas come from Newell's method, so a polygon of a
+volume mesh's boundary reads the same as its triangles would.
+
+## The tools
+
+| Tool | What it does |
+|---|---|
+| `patch.list` | The patches: name, role, FoehnCraft type, facets, area, mean normal and largest deviation, planar or not, bounds, pieces, neighbours. Reads only. |
+| `patch.preview` | The facets a plane pick would take, and the patches they are in now. Reads only. |
+| `patch.select_plane` | Move a plane pick's facets into a patch (made when new). |
+| `patch.rename`, `patch.set_role`, `patch.merge` | Edit the table. |
+| `patch.clear` | One patch (`name`) or all (`all: true`) back to `unassigned`. |
+| `patch.rest` | All the rest becomes walls: every facet of a patch with no role yet goes to `walls` (or `name`, `role`, `from`). |
+| `patch.undo` | Step back the last patch edit. |
+| `patch.load` | A KoflCraft patch map of the same STL, or a surface file of it. |
+| `patch.save` | Write the surface file (`.vtkhdf`) with the patches. |
+| `patch.export_stl` | Write an STL with one named solid per patch and the KoflCraft patch map of it. |
+
+The full inputs are in [tools.md](tools.md).
+
+## Undo
+
+Patch edits have their own history (up to 200 steps): `patch.undo` steps
+back the last `select_plane`, `rename`, `set_role`, `merge`, `clear`,
+`rest` or `load`. The session's journal (`journal.undo`, Ctrl + Z in the
+window) undoes the camera and the display only, never the model or the
+files, so it leaves the patches as they are.
+
+## Files
+
+- **Surface file** (`patch.save`, `.vtkhdf`, [surface-file.md](surface-file.md)): VTKHDF PolyData with the
+  points, the triangles, a patch per facet, the patch names and roles and
+  the source STL's SHA-256. `mesh.open` reads it back as it was, and
+  `patch.load` takes its patches onto the open STL.
+- **KoflCraft hand-off** (`patch.export_stl`): an ASCII STL with one
+  `solid <name>` per patch, its facets grouped by patch, and beside it
+  (`map_path`, default `<name>.patches.json`) the `koflcraft.patch-map`
+  1.0 of that STL: its SHA-256, the facet count, the patches with their
+  roles, and the patch of each facet. `kofl generate-stl --patches` and
+  `kofl generate-duct` read both. Until KoflCraft reads the surface file,
+  this is how the roles reach the mesher.
+- `patch.load` checks a map as KoflCraft does (BC-06): the STL's SHA-256,
+  the facet count, one valid patch per facet, unique names, no empty
+  patch (PATCH001 otherwise, and nothing changes).
+
+## A script
+
+`murmel run --script names.json` runs the calls in one session:
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "tjunction_half.stl"}},
+  {"tool": "patch.select_plane", "input": {"seed": {"point": [-0.5, 0, 0]}, "name": "inlet_main", "role": "inlet"}},
+  {"tool": "patch.select_plane", "input": {"seed": {"point": [0, 0.3, 0]}, "name": "inlet_branch", "role": "inlet"}},
+  {"tool": "patch.select_plane", "input": {"seed": {"point": [1.0, 0, 0]}, "name": "outlet", "role": "outlet"}},
+  {"tool": "patch.select_plane", "input": {"seed": {"point": [0, 0, 0]}, "name": "symmetry", "role": "symmetry"}},
+  {"tool": "patch.rest", "input": {"name": "walls", "role": "wall"}},
+  {"tool": "patch.save", "input": {"path": "tjunction_half.vtkhdf"}},
+  {"tool": "patch.export_stl", "input": {"path": "tjunction_half_named.stl"}}
+]
+```
+
+The points are placeholders: any point on or near each opening works,
+since the seed is the facet nearest it. The test
+`patch_tools_name_a_duct` (`crates/murmel-tools`) runs the same picks on
+a synthetic duct.
+
+## Codes
+
+| Code | Meaning |
+|---|---|
+| PATCH001 | Patches read from a file do not belong to the model, or do not give every facet one patch. |
+| PATCH002 | No patch of this name. |
+| PATCH003 | Not a FoehnCraft boundary name, or taken. |
+| PATCH004 | The edit selects no facets or changes nothing. |
+| PATCH005 | Edits need an open surface model. |
+| PATCH006 | Nothing to undo. |
+| PATCH007 | A seed, plane, angle or tolerance out of range. |
+| PATCH008 | A patch file cannot be written or read. |
+
+## Sources
+
+- The flood fill against the seed's normal and plane: KoflCraft
+  `crates/mesh-engine/src/ports.rs` (`detect_ports`, our own code); on
+  segmenting a surface by normal deviation, Botsch, Kobbelt, Pauly,
+  Alliez and Lévy, *Polygon Mesh Processing*, 2010.
+- Newell's method for polygon normals: Sutherland, Sproull and
+  Schumacker, "A characterization of ten hidden-surface algorithms",
+  ACM Computing Surveys 6(1), 1974.
+- The closest point on a triangle: Ericson, *Real-Time Collision
+  Detection*, 2005, section 5.1.5.
+- The patch map: KoflCraft `docs/m2-stl.md`, "Boundary patches".
