@@ -114,7 +114,9 @@ impl MurmelApp {
         self.stream_handles(ui, rect, &cam, dark);
         self.view_cube(ui, rect, &cam, dark);
         self.draw_band(ui);
-        if (self.zoom_armed || self.band.is_some()) && resp.hovered() {
+        // The pick mode shows a crosshair, so it is plain whether Shift + B
+        // turned it on or off.
+        if (self.zoom_armed || self.band.is_some() || self.patching.is_some()) && resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
 
