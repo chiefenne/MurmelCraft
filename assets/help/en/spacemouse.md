@@ -9,7 +9,7 @@ A 3Dconnexion SpaceMouse moves the model the way you push the cap: slide it, pul
 
 ## SpaceMouse
 
-In **object mode** (the default) the model follows the cap: slide the cap right and the model moves right, pull it towards you and the model comes closer, twist or tilt it and the model turns the same way about the target. **Camera mode** moves the eye instead, as if you held the camera, for flying through a duct.
+In **object mode** (the default) the model follows the cap: slide the cap right and the model moves right, pull it towards you and the model comes closer, twist or tilt it and the model turns the same way. As with the mouse, the turns are about the point of the model under the cursor (where it sits as you start moving the cap), or about the centre of what is shown when the cursor is over empty space; pulling and pushing zoom towards the cursor while **Zoom to cursor** is on. **Turn about** in the SpaceMouse settings switches to always the centre. **Camera mode** moves the eye instead, as if you held the camera, for flying through a duct.
 
 **SpaceMouse settings…** sets the speeds (all motion, then panning, zooming and turning), the dead zone (how far the cap moves before anything happens), dominant axis (only the strongest axis moves), and for each of the six axes whether it is on, whether it is reversed and its own speed (so tilting can be slower than twisting). Everything is saved in `[spacemouse]` in settings.toml.
 

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use murmel_engine::Session;
 use murmel_engine::keys::spacemouse_button;
 use murmel_engine::spacemouse::{
-    self, AXES, Axis, DEAD_ZONE_MAX, Mode, SPEED_MAX, SPEED_MIN, SpaceMouse,
+    self, AXES, Axis, DEAD_ZONE_MAX, Mode, Pivot, SPEED_MAX, SPEED_MIN, SpaceMouse,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -27,6 +27,8 @@ struct Move6 {
     dt_s: f64,
     #[serde(default)]
     pivot: Option<[f64; 3]>,
+    #[serde(default)]
+    cursor_ndc: Option<[f64; 2]>,
 }
 
 fn frame() -> f64 {
@@ -38,7 +40,8 @@ pub(crate) fn move6_schema() -> Value {
         json!({
             "axes": {"type": "array", "items": {"type": "number", "minimum": -1, "maximum": 1}, "minItems": 6, "maxItems": 6},
             "dt_s": {"type": "number", "exclusiveMinimum": 0, "maximum": MAX_STEP_S},
-            "pivot": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+            "pivot": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+            "cursor_ndc": {"type": "array", "items": {"type": "number", "minimum": -1, "maximum": 1}, "minItems": 2, "maxItems": 2}
         }),
         &["axes"],
     )
@@ -73,9 +76,24 @@ pub(crate) fn view_move6(input: Value, s: &mut Session) -> Run {
         }
         None => s.camera.target,
     };
+    let cursor = match i.cursor_ndc {
+        Some(c) => {
+            for v in c {
+                let v = finite(v, "cursor_ndc")?;
+                if !(-1.0..=1.0).contains(&v) {
+                    return Err(Diagnostic::new(
+                        "TOOL002",
+                        "cursor_ndc must be -1 to 1".to_string(),
+                    ));
+                }
+            }
+            Some(c)
+        }
+        None => None,
+    };
     let aspect = s.aspect();
     let settings = s.spacemouse.clone();
-    let moved = spacemouse::apply(&mut s.camera, axes, dt, &settings, pivot, aspect);
+    let moved = spacemouse::apply(&mut s.camera, axes, dt, &settings, pivot, cursor, aspect);
     let mut out = camera_json(s);
     out["moved"] = json!(moved);
     Ok(out)
@@ -125,6 +143,7 @@ struct AxisInput {
 struct SetSpaceMouse {
     enabled: Option<bool>,
     mode: Option<Mode>,
+    pivot: Option<Pivot>,
     speed: Option<f64>,
     pan_speed: Option<f64>,
     zoom_speed: Option<f64>,
@@ -148,6 +167,7 @@ pub(crate) fn set_schema() -> Value {
         json!({
             "enabled": {"type": "boolean"},
             "mode": {"enum": ["object", "camera"]},
+            "pivot": {"enum": ["cursor", "centre"]},
             "speed": speed,
             "pan_speed": speed,
             "zoom_speed": speed,
@@ -173,6 +193,9 @@ pub(crate) fn settings_set_spacemouse(input: Value, s: &mut Session) -> Run {
     }
     if let Some(v) = i.mode {
         m.mode = v;
+    }
+    if let Some(v) = i.pivot {
+        m.pivot = v;
     }
     for (slot, v, name) in [
         (&mut m.speed, i.speed, "speed"),

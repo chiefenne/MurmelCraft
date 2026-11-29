@@ -49,8 +49,16 @@ through the Universal Receiver) on 2026-11-29.
 
 `murmel_engine::spacemouse::apply` moves the camera by one step: dead zone,
 per-axis switch and reverse, dominant axis, a response gentle near rest,
-then turns about the pivot (the centre of the faces shown) and slides and
-zooms per second at full deflection, so the frame rate does not matter.
+then turns about the pivot and slides and zooms per second at full
+deflection, so the frame rate does not matter. The pivot follows
+`pivot` in `[spacemouse]`: `cursor` (the default, as a mouse orbit) is the
+point of the model under the cursor as the gesture starts, picked once and
+kept to the gesture's end (re-picked every frame, the model would slide
+under a still cursor and the turn wobble), and the centre of the faces
+shown over empty space or with the cursor off the view; `centre` is always
+that centre. With `cursor`, a pull or push zooms towards the cursor while
+Zoom to cursor (navigation) is on, as the wheel does (`view.move6`
+`cursor_ndc`).
 Object mode moves the model with the cap; camera mode moves the eye.
 Each axis has its own speed besides the speeds of its kind (pan, zoom,
 turn), so tilting can be slower than twisting.

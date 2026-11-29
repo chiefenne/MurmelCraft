@@ -4,6 +4,7 @@
 //! drag), and a button pressed runs the command whose key it is
 //! (`SpaceMouse1`, `SpaceMouse2`, …, with the modifiers held).
 
+use murmel_engine::spacemouse::Pivot;
 use murmel_input::sources::{self, Sources, Which};
 use murmel_input::{Event, Map, Source, Wake};
 use serde_json::json;
@@ -26,6 +27,10 @@ pub struct Puck {
     buttons: u32,
     /// The time of the last step, for its length.
     last_step: Option<f64>,
+    /// The gesture's turn point, picked once as it starts (re-picked each
+    /// frame, the model would slide under a still cursor and the turn
+    /// wobble); `Some(None)` is no point (no mesh shown).
+    pivot: Option<Option<[f64; 3]>>,
     /// Until when the gesture's undo step stays open.
     pub until: f64,
     /// A button press waiting for the shortcut editor (it takes it as the
@@ -163,6 +168,10 @@ impl MurmelApp {
             && self.session.spacemouse.shape(self.puck.axes) != [0.0; 6];
         if !moving {
             self.puck.last_step = None;
+            // A rest shorter than the undo step's pause is the same gesture.
+            if self.now > self.puck.until {
+                self.puck.pivot = None;
+            }
             return;
         }
         let dt = self
@@ -175,12 +184,25 @@ impl MurmelApp {
         if !self.session.journal.group_open() {
             self.call("journal.group", json!({ "open": true }));
         }
-        // The turns are about the centre of the faces shown, as a mouse
-        // orbit over empty space.
-        let pivot = self.pivot_at(None);
+        // With the cursor choice the turns are about the point under the
+        // cursor as the gesture starts, as a mouse orbit, and the centre of
+        // the faces shown over empty space; pulls zoom towards the cursor
+        // while Zoom to cursor is on, as the wheel.
+        let cursor = self.puck_cursor();
+        let pivot = match self.puck.pivot {
+            Some(p) => p,
+            None => {
+                let p = self.pivot_at(cursor);
+                self.puck.pivot = Some(p);
+                p
+            }
+        };
         let mut input = json!({ "axes": self.puck.axes, "dt_s": dt });
         if let Some(p) = pivot {
             input["pivot"] = json!(p);
+        }
+        if let Some(c) = cursor.filter(|_| self.session.navigation.zoom_to_cursor) {
+            input["cursor_ndc"] = json!(c);
         }
         self.call("view.move6", input);
         ctx.request_repaint();
@@ -188,6 +210,18 @@ impl MurmelApp {
 }
 
 impl MurmelApp {
+    /// The pointer over the viewport (nothing in front of it), in
+    /// normalised device coordinates, while the turns are about the
+    /// cursor.
+    fn puck_cursor(&self) -> Option<[f64; 2]> {
+        if self.session.spacemouse.pivot != Pivot::Cursor {
+            return None;
+        }
+        let p = self.viewport_hover?;
+        let r = self.viewport_rect;
+        r.contains(p).then(|| crate::viewport::ndc(p, r))
+    }
+
     /// The status bar's SpaceMouse badge while one is connected; a click
     /// opens its settings.
     pub(crate) fn puck_badge(&mut self, ui: &mut egui::Ui, said: &mut Vec<String>) {
@@ -301,6 +335,14 @@ impl MurmelApp {
             let label = tr(&format!("spacemouse-mode-{}", mode.key()));
             if ui.radio(m.mode == mode, label).clicked() && m.mode != mode {
                 changes.push(json!({ "mode": mode }));
+            }
+        }
+        ui.add_space(6.0);
+        ui.label(egui::RichText::new(tr("spacemouse-pivot")).strong());
+        for pivot in [Pivot::Cursor, Pivot::Centre] {
+            let label = tr(&format!("spacemouse-pivot-{}", pivot.key()));
+            if ui.radio(m.pivot == pivot, label).clicked() && m.pivot != pivot {
+                changes.push(json!({ "pivot": pivot }));
             }
         }
         ui.add_space(6.0);
@@ -546,5 +588,43 @@ mod tests {
         send(&mut h, [0; 6], 0);
         h.run_steps(30);
         assert!(h.state().session.camera.distance > near * 2.0);
+    }
+
+    /// Invariant: with the pointer over the model, a gesture turns about
+    /// the point under it, picked once as the gesture starts and kept to
+    /// its end (as a mouse orbit), and with the turn point set to centre it
+    /// turns about the centre of what is shown. Breaks if the window stops
+    /// passing the cursor's point, re-picks it every frame (the model
+    /// would slide under a still cursor), or ignores the setting.
+    #[test]
+    fn puck_turns_about_the_point_under_the_cursor() {
+        let mut h = harness();
+        let r = h.state().viewport_rect;
+        let at = r.center() + egui::vec2(60.0, 25.0);
+        h.event(egui::Event::PointerMoved(at));
+        h.run_steps(2);
+        let ndc = crate::viewport::ndc(at, r);
+        let under = h.state_mut().pivot_at(Some(ndc)).unwrap();
+        let centre = h.state_mut().pivot_at(None).unwrap();
+        assert!(
+            (0..3).any(|k| (under[k] - centre[k]).abs() > 1e-6),
+            "the point under the cursor is not the centre"
+        );
+        // Twist: HID raw axis 5 is ry.
+        send(&mut h, [0, 0, 0, 0, 0, 300], 0);
+        // A few frames (the harness steps a quarter second, and a state
+        // older than two seconds is taken as rest).
+        h.run_steps(5);
+        assert_eq!(h.state().puck.pivot, Some(Some(under)));
+        send(&mut h, [0; 6], 0);
+        for _ in 0..40 {
+            h.step();
+        }
+        assert_eq!(h.state().puck.pivot, None, "the gesture ended");
+        h.state_mut().session.spacemouse.pivot = super::Pivot::Centre;
+        let centre = h.state_mut().pivot_at(None).unwrap();
+        send(&mut h, [0, 0, 0, 0, 0, 300], 0);
+        h.run_steps(3);
+        assert_eq!(h.state().puck.pivot, Some(Some(centre)));
     }
 }
