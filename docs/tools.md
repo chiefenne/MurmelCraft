@@ -41,6 +41,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `field.style` | 1 | read | Set how a field is drawn (the one chosen now, or `field`): mode flat (one colour per cell, the solver's values), smooth (node values rebuilt from the cells' least-squares gradients, the default) or banded (bands steps, 2 to 64, default 12); contour lines on or off (lines) and how many (line_count, 1 to 64, default 12, splitting the range into line_count + 1 even steps); the colour map (map: an id of field.list or auto, which takes rainbow_desaturated, or rainbow_uniform for a range centred on zero) and reverse; the colour range (range: field, the whole field's min to max, the default; shown, what is drawn now; symmetric, -max|v| to +max|v|; fixed, min to max, a bound left out keeping the range shown now). reset starts from the default style. Each field keeps its own style. |
 | `display.threshold` | 1 | read | Hide the cells whose quality metric is below value, so only the bad cells and the faces around them show; null shows them again. Switches the colouring to quality (and to metric, if given). |
 | `display.set_color` | 1 | read | Set the colour (#RRGGBB) of an item of the open mesh (mesh, zone:<name>, kind:<cell type>, patch:<name>, iso:<n>, arrows, stream:<n>), or null to go back to the colour mode's own; the mesh and zone colours show in solid, a zone colour also in zone, a patch colour in solid and patch, a cell-type colour in cell_type, an iso-surface's, the arrows' and a streamline set's colours when they are solid. |
+| `display.color_switch` | 1 | read | Switch the colours of patches off or on, so large patches such as the walls do not hide the small ones: a patch whose colour is off is drawn in the plain mesh colour (the mesh's own colour, else the solid colour) in colour modes patch and solid, and leaves the legend. Name the patches one way: items (patch:<name> ids), role (wall, inlet, outlet, symmetry, interface, unspecified: every patch of that role) or all; on true switches them on, false off, left out each one flips. Returns the display with color_off (the patches switched off) and patch_colors (each patch's colour in colour mode patch: its own, else the one it started from, by name from the surface or remembered, else the palette's). |
 | `display.visibility` | 1 | read | Show, hide or isolate items by id (mesh, zone:<name>, kind:<cell type>, patch:<name>, cell:<n>, face:<n>; on an overview, blocks: the boxes of its blocks), or show all; isolating cells or faces shows only them. Returns the hidden and isolated items and the visible counts. |
 | `clip.set` | 2 | read | Set a clip plane (plane: its number, clip:1 is the first; left out: the current plane, the one selected last or else added last; new: add one, up to 8): its normal by axis (x, y, z or view; the half nearer the eye is cut away, so the cut faces the camera) or as a vector, its place by origin or by offset along the normal from the centre of the mesh, the mode (crinkle keeps whole cells, flat slices them), flip (swap the side cut away) and enabled. The side the normal points to is cut away; fields left out keep their value (a new plane: x through the centre, crinkle). A cell shows when every enabled plane keeps it; flat planes slice in the order they were added. |
 | `clip.rotate` | 1 | read | Tilt a clip plane (plane: its number; left out: the current plane) by deg degrees about an axis through pivot (right-hand rule). The axis is a screen axis (x right, y up, z towards the viewer, as in view.rotate) or a world vector; the pivot defaults to the centre of the plane inside the mesh's box, so the plane stays in the mesh. The window's tilt arcs and Alt + arrow keys call it. |
@@ -93,6 +94,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `settings.get` | 1 | read | The theme, the mesh colours, the navigation bindings, the view cube placement, whether agents may drive the window, the presets, your defaults for new items (and which values of each kind can be defaults), your formulas and the config folder. |
 | `settings.set_theme` | 1 | write-files | Switch the theme live (dark, light, system) and write settings.toml in the config folder. |
 | `settings.set_colors` | 1 | write-files | Set the user's mesh colours (#RRGGBB) that replace the built-in ones for every mesh: solid (the default mesh colour), the patch palette, role and cell-type colours, edge darkening, the quality ramp (good to bad), the clip handles per theme (gizmo.dark and gizmo.light: slide arrow, first and second tilt arc), the measurements per theme (measure.dark and measure.light: line, probe, halo); reset goes back to the built-in colours first. Writes settings.toml in the config folder. |
+| `settings.patch_colors` | 1 | write-files | List the patch colours remembered by patch name, which the patches of every mesh opened start from in colour mode patch (a surface model's patches and every colour set on a patch with display.set_color are remembered; a surface file carries its own and wins), and forget some (forget: names) or all (forget_all). The window keeps them in patch-colors.toml in the config folder; scripts and agents for the session only. Patches already open keep their colours. |
 | `settings.set_view_cube` | 1 | write-files | Place the view cube: a corner of the viewport (top_right, top_left, bottom_left, bottom_right), a floating panel dragged anywhere over it (position: top left in pixels from the viewport's top left), or hidden; auto_hide hides it while the pointer is farther than distance_px (0 to 2000) from it. Applied live; writes settings.toml in the config folder. |
 | `settings.set_agents` | 1 | write-files | Let agents drive the open window (murmel mcp --live) or stop them: off closes the window's socket and every agent's connection. Applied live; writes settings.toml in the config folder. |
 | `settings.set_memory` | 1 | write-files | Set the memory budget: a mesh whose whole read needs more (estimated from the file before reading) opens as an overview when it is a blocked VTKHDF file; others open whole, and the window offers to convert them once to a blocked copy beside them (NAME.blocked.vtkhdf, as blocks.make writes) that opens as an overview. budget_gib (0.25 to 4096), or automatic: true for half the computer's memory (the default); convert_large true converts without asking (alone or with either). Applies to the next mesh opened; writes settings.toml in the config folder. |
@@ -1429,6 +1431,40 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   "required": [
     "item"
   ],
+  "type": "object"
+}
+```
+
+### `display.color_switch`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "all": {
+      "type": "boolean"
+    },
+    "items": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "on": {
+      "type": "boolean"
+    },
+    "role": {
+      "enum": [
+        "wall",
+        "inlet",
+        "outlet",
+        "symmetry",
+        "interface",
+        "unspecified"
+      ]
+    }
+  },
+  "required": [],
   "type": "object"
 }
 ```
@@ -3168,6 +3204,27 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     "solid": {
       "pattern": "^#[0-9A-Fa-f]{6}$",
       "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `settings.patch_colors`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "forget": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "forget_all": {
+      "type": "boolean"
     }
   },
   "required": [],

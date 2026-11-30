@@ -103,6 +103,11 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Colour by: quality, skewness → `display.color_by`
   - Colour by: quality, volume ratio → `display.color_by`
   - Colour by: quality, face count → `display.color_by`
+- **Patch colours** ▸
+  - Switch patch colour off or on → `display.color_switch`
+  - Colour off for all walls → `display.color_switch`
+  - All patch colours on → `display.color_switch`
+  - Forget remembered patch colours → `settings.patch_colors`
 - **Quality threshold** ▸
   - Quality: show only the worst 10 % of cells → `display.threshold`
   - Quality: show all cells again → `display.threshold`

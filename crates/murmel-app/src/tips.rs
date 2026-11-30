@@ -357,6 +357,7 @@ pictures!(
     "color-by.png",
     "field-style.png",
     "iso.png",
+    "patch-colors.png",
     "patches.png",
     "quality.png",
     "regions.png",

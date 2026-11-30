@@ -190,6 +190,11 @@ pub struct MurmelApp {
     pub(crate) patch_drag: Option<crate::patching::PatchDrag>,
     /// The patch being renamed in the panel: its name and the text typed.
     pub(crate) patch_rename: Option<(String, String)>,
+    /// A click on a patch's colour swatch waiting to switch its colour
+    /// off or on: the patch's id and when it was clicked. It runs once
+    /// the double-click time has passed, so a double-click opens the
+    /// colour picker instead.
+    pub(crate) swatch_click: Option<(String, f64)>,
     /// Where the viewport was drawn last frame (the SpaceMouse's cursor
     /// point, the window tests).
     pub(crate) viewport_rect: egui::Rect,
@@ -219,6 +224,11 @@ impl MurmelApp {
         session.cache_dir = settings::cache_dir();
         session.defer_clips = true;
         session.defer_blocks = true;
+        // The window starts coloured by patch (the maintainer's card of
+        // 2026-11-30); a saved default (view.color_by) wins. Patch colours
+        // are remembered by name in patch-colors.toml.
+        session.display.color_by = murmel_engine::ColorBy::Patch;
+        session.remember_colors = true;
         let mut error = None;
         if let Some(dir) = settings::config_dir() {
             let (st, nav, problems) = settings::load(&dir, cfg!(target_os = "macos"));
@@ -235,6 +245,7 @@ impl MurmelApp {
             session.memory_budget = st.memory.budget_gib;
             session.convert_large = st.memory.convert_large;
             murmel_engine::defaults::start_view(&mut session);
+            session.load_patch_colors();
             let mut problems = problems;
             if let Err(e) = session.set_colors(st.colors) {
                 problems.push(format!("settings.toml colors: {e}"));
@@ -331,6 +342,7 @@ impl MurmelApp {
             last_patch_role: murmel_mesh::PatchRole::Inlet,
             patch_list: None,
             patch_rename: None,
+            swatch_click: None,
             patch_tool: Default::default(),
             pick: None,
             patch_drag: None,
@@ -1003,10 +1015,21 @@ impl MurmelApp {
             });
         let line = self.i18n.tr("toolbar-color-by-tip");
         let title = format!("{label}: {current}");
-        self.tip_as(r.response, "window.color_by", Some(title), Some(line))
-            .widget_info(|| {
-                WidgetInfo::labeled(Role::ComboBox, true, format!("{label}: {current}"))
-            });
+        let named = title.clone();
+        r.response
+            .widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, named.clone()));
+        // Right-click: start the window in this colouring (solid, patch,
+        // role, cell type or zone).
+        let r = self.tip_as(r.response, "window.color_by", Some(title), Some(line));
+        let mut keep = None;
+        if murmel_engine::defaults::START_COLORS.contains(&by) {
+            egui::Popup::context_menu(&r)
+                .id(r.id.with("keep-default"))
+                .show(|ui| keep = self.view_default_entries(ui, "color_by"));
+        }
+        if let Some((tool, input)) = keep {
+            self.call(tool, input);
+        }
         if let Some(input) = pick.filter(|i| {
             i["by"] != json!(by) || i.get("metric").is_some() || i.get("field").is_some()
         }) {
@@ -1616,6 +1639,7 @@ impl eframe::App for MurmelApp {
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.now = ctx.input(|i| i.time);
+        self.settle_swatch_click(&ctx);
         self.expire_error(&ctx);
         self.focus.begin(&ctx);
         self.apply_theme(&ctx);

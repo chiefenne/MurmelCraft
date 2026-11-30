@@ -71,13 +71,19 @@ ParaView and VTK (checked with VTK 9.7.2) open it and colour it by
   FieldData/patch_names [k]        variable-length strings
   FieldData/patch_roles [k]        "" for unspecified
   FieldData/patch_source_names [k] "" when the name is the source's
+  FieldData/patch_colors [k]       "#RRGGBB" per patch (since MurmelCraft
+                                   0.8; optional, "" for none)
 ```
 
 The strings are variable-length (in a global heap), as VTK writes them:
 VTK's reader crashes on fixed-length strings in field data.
 
 `murmel_mesh::surface_file::write(path, mesh, source_sha256)` writes a
-surface without cells; it writes `<path>.part` first and moves it into
+surface without cells (`write_with_colors` with the patches' colours,
+which `patch.save` passes: the colour each patch shows in colour mode
+patch). Reading a file with colours puts them in the metadata as
+`patch_colors`, and each patch starts from its colour when the file
+opens or `patch.load` takes its patches; it writes `<path>.part` first and moves it into
 place when whole, so a failed write (`MESH028`) leaves an older file as
 it was. Reading it back (`mesh.open`) gives the model the STL reader
 gives: the same points, facets in the same order, the same patches,

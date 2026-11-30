@@ -19,4 +19,4 @@ Colour the mesh by one solid colour, by patch, by patch role, by cell type, by c
 - **Category** gives every whole-number value of a cell field its own colour, such as **BlockId** of KoflCraft's block meshes: one colour per block. See also [Explode](explode).
 - **Quality** has a page of its own.
 
-Right-click an item in the tree to give it your own colour.
+Right-click an item in the tree to give it your own colour. Patch colours switch off and on with a click on their swatch, and keep their colour by name from the surface to the volume mesh: see [Patch colours](patch-colors).

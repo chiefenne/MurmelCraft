@@ -171,11 +171,31 @@ back the last `select_plane`, `rename`, `set_role`, `merge`, `clear`,
 window) undoes the camera and the display only, never the model or the
 files, so it leaves the patches as they are.
 
+## Colours
+
+Every patch has a colour in colour mode patch, on surface models and on
+volume meshes alike (the window starts in it; [help: Patch
+colours](../assets/help/en/patch-colors.md)). A click on a patch's swatch in the
+model tree or the patch panel switches its colour off (the patch is drawn
+in the plain mesh colour) and on again, a double-click opens the colour
+picker; the tool is `display.color_switch` (`items`, `role` or `all`,
+`on` true or false, left out flips).
+
+Colours keep by patch name (`murmel_engine::patch_colors`): when a mesh
+opens, a patch takes the colour its surface file gives it, else the one
+remembered for its name, else the next palette colour no other patch
+took. The patches of each surface model opened or edited, and each
+colour set on a patch (`display.set_color`), are remembered; the window
+keeps them in `patch-colors.toml` in the settings folder, scripts and
+agents for the session only. `settings.patch_colors` lists them and
+forgets some or all. So the patches named on an STL keep their colours on
+the volume mesh KoflCraft makes of it.
+
 ## Files
 
 - **Surface file** (`patch.save`, `.vtkhdf`, [surface-file.md](surface-file.md)): VTKHDF PolyData with the
-  points, the triangles, a patch per facet, the patch names and roles and
-  the source STL's SHA-256. `mesh.open` reads it back as it was, and
+  points, the triangles, a patch per facet, the patch names, roles and
+  colours and the source STL's SHA-256. `mesh.open` reads it back as it was, and
   `patch.load` takes its patches onto the open STL.
 - **KoflCraft hand-off** (`patch.export_stl`): an ASCII STL with one
   `solid <name>` per patch, its facets grouped by patch, and beside it

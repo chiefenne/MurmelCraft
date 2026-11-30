@@ -336,6 +336,18 @@ pub struct Display {
     /// mesh's and the zones' colours show in colour mode solid, a patch's
     /// in solid and patch, a cell type's in cell type.
     pub colors: BTreeMap<Item, Rgb>,
+    /// The colours the open mesh's patches start from in colour mode
+    /// patch, under those of `colors`: the colour a patch of the same
+    /// name had before (the surface file's, or the one remembered,
+    /// [`crate::patch_colors`]), else the next colour of the patch
+    /// palette that none of the remembered ones took. Made when a mesh
+    /// opens; a patch without one takes the palette's colour of its
+    /// number.
+    pub patch_colors: BTreeMap<Item, Rgb>,
+    /// The patches whose colour is switched off (`display.color_switch`):
+    /// they are drawn in the plain mesh colour, so large patches such as
+    /// the walls do not hide the small ones.
+    pub color_off: BTreeSet<Item>,
     /// The clip planes (`clip.set`), in the order they were added. A cell
     /// shows when every enabled plane keeps it; flat planes slice.
     pub clips: Vec<Clip>,
@@ -472,6 +484,32 @@ impl Display {
 
     pub fn is_hidden(&self, item: Item) -> bool {
         self.hidden.contains(&item)
+    }
+
+    /// The colour patch `p` has in colour mode patch, switched on: its
+    /// own (`display.set_color`), else the one it starts from
+    /// (`patch_colors`), else the palette's colour of its number.
+    pub fn patch_color(&self, tokens: &Tokens, p: u32) -> Rgb {
+        let item = Item::Patch(p);
+        self.colors
+            .get(&item)
+            .or_else(|| self.patch_colors.get(&item))
+            .copied()
+            .unwrap_or_else(|| tokens.patch_color(p as usize))
+    }
+
+    /// The colour of the mesh without patch colours: its own
+    /// (`display.set_color` on `mesh`), else the solid colour.
+    pub fn plain_color(&self, tokens: &Tokens) -> Rgb {
+        self.colors
+            .get(&Item::Mesh)
+            .copied()
+            .unwrap_or(tokens.mesh.solid)
+    }
+
+    /// Whether `item`'s colour is switched off (`display.color_switch`).
+    pub fn is_color_off(&self, item: Item) -> bool {
+        self.color_off.contains(&item)
     }
 
     /// Measurement `measure:<n>`.
@@ -727,8 +765,10 @@ impl Display {
             .filter(|&c| c != NO_CELL)
             .map(|c| c as usize);
         let set = |i: Item| self.colors.get(&i).copied();
+        let off = self.color_off.contains(&Item::Patch(patch));
         match self.color_by {
             ColorBy::Solid => set(Item::Patch(patch))
+                .filter(|_| !off)
                 .or_else(|| {
                     owner
                         .and_then(|c| mesh.cell_zone.get(c))
@@ -736,9 +776,8 @@ impl Display {
                 })
                 .or_else(|| set(Item::Mesh))
                 .unwrap_or(tokens.mesh.solid),
-            ColorBy::Patch => {
-                set(Item::Patch(patch)).unwrap_or_else(|| tokens.patch_color(patch as usize))
-            }
+            ColorBy::Patch if off => self.plain_color(tokens),
+            ColorBy::Patch => self.patch_color(tokens, patch),
             ColorBy::Role => tokens.role_color(
                 mesh.patches
                     .get(patch as usize)
@@ -1155,9 +1194,7 @@ impl Display {
         match (self.color_by, item) {
             (ColorBy::Solid, Item::Mesh) => Some(set.unwrap_or(tokens.mesh.solid)),
             (ColorBy::Solid, Item::Zone(_) | Item::Patch(_)) => set,
-            (ColorBy::Patch, Item::Patch(p)) => {
-                Some(set.unwrap_or_else(|| tokens.patch_color(p as usize)))
-            }
+            (ColorBy::Patch, Item::Patch(p)) => Some(self.patch_color(tokens, p)),
             (ColorBy::Role, Item::Patch(p)) => mesh
                 .patches
                 .get(p as usize)

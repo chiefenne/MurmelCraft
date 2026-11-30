@@ -330,6 +330,46 @@ fn tree_colour_entry_opens_a_picker() {
     assert!(h.state().color_edit.is_none(), "Done closes it");
 }
 
+/// Invariant (the maintainer's cards of 2026-11-30): the window starts
+/// coloured by patch, every patch row has a named colour swatch, and a
+/// click on it switches the patch's colour off once the double-click time
+/// has passed (a hollow swatch, renamed "off"), a second click on again.
+/// Breaks if the swatch stops being a button, switches at once (a
+/// double-click would then flip it twice) or never; the tools test only
+/// runs display.color_switch.
+#[test]
+fn patch_swatch_click_switches_its_colour() {
+    let mut h = harness();
+    assert_eq!(
+        h.state().session.display.color_by,
+        murmel_engine::ColorBy::Patch
+    );
+    let outlet = {
+        let m = h.state().session.mesh.as_ref().unwrap();
+        murmel_engine::Item::parse("patch:outlet", &m.mesh).unwrap()
+    };
+    h.get_by_role_and_label(Role::Button, "Colour of outlet: on")
+        .click();
+    h.run_steps(2);
+    assert!(h.state().swatch_click.is_some(), "waits for a second click");
+    assert!(!h.state().session.display.is_color_off(outlet));
+    // As if the double-click time had passed.
+    let pending = h.state().swatch_click.clone().unwrap();
+    h.state_mut().swatch_click = Some((pending.0, pending.1 - 1.0));
+    h.run_steps(2);
+    assert!(h.state().swatch_click.is_none());
+    assert!(h.state().session.display.is_color_off(outlet));
+    h.get_by_role_and_label(Role::Button, "Colour of outlet: off")
+        .click();
+    h.run_steps(1);
+    let pending = h.state().swatch_click.clone().unwrap();
+    h.state_mut().swatch_click = Some((pending.0, pending.1 - 1.0));
+    h.run_steps(2);
+    assert!(!h.state().session.display.is_color_off(outlet));
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+}
+
 /// Invariant (the maintainer's Mac test, 2026-11-24): the rotation plane
 /// shows while a tilt arc is hovered, and not for the slide arrow or
 /// with the pointer away. Breaks if the plane is drawn always, never, or

@@ -12,6 +12,7 @@ use murmel_engine::keys::KeyMap;
 use murmel_engine::{
     ColorBy, FieldMode, Item, Metric, Projection, Quality, RenderMode, Session, StandardView,
 };
+use murmel_mesh::PatchRole;
 use serde_json::{Value, json};
 
 /// What a command does.
@@ -1618,6 +1619,54 @@ pub fn commands() -> Vec<Command> {
         Dynamic("display.visibility", |s| {
             s.mesh.as_ref().map(|_| json!({"action": "show_all"}))
         }),
+    ));
+    // Patch colours switched off and on (the maintainer's ask of
+    // 2026-11-30: large patches such as the walls hide the small ones);
+    // no keys of their own, bind them in Shortcuts.
+    v.push(cmd(
+        "display.color_switch:selection",
+        "cmd-color-switch",
+        "selection",
+        &[],
+        Dynamic("display.color_switch", |s| {
+            let m = s.mesh.as_ref()?;
+            let ids: Vec<String> = s
+                .display
+                .selection
+                .iter()
+                .filter(|i| matches!(i, Item::Patch(_)))
+                .map(|i| i.id(&m.mesh))
+                .collect();
+            (!ids.is_empty()).then(|| json!({"items": ids}))
+        }),
+    ));
+    v.push(cmd(
+        "display.color_switch:walls_off",
+        "cmd-color-off-walls",
+        "display",
+        &[],
+        Dynamic("display.color_switch", |s| {
+            s.mesh
+                .as_ref()
+                .filter(|m| m.mesh.patches.iter().any(|p| p.role == PatchRole::Wall))
+                .map(|_| json!({"role": "wall", "on": false}))
+        }),
+    ));
+    v.push(cmd(
+        "display.color_switch:all_on",
+        "cmd-color-on-all",
+        "display",
+        &[],
+        Dynamic("display.color_switch", |s| {
+            (!s.display.color_off.is_empty()).then(|| json!({"all": true, "on": true}))
+        }),
+    ));
+    v.push(cmd(
+        "settings.patch_colors:forget_all",
+        "cmd-forget-patch-colors",
+        "display",
+        &[],
+        Tool("settings.patch_colors", json!({"forget_all": true})),
     ));
     // Measuring (UI spec addition, 2026-11-24): M and Shift + M start
     // the window's measure mode, whose clicks end in measure.add; P is

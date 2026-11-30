@@ -290,6 +290,10 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Region: three cell layers along the selected patch | `region.set` (input from the session) |
 | palette | Remove the region | `region.clear` (input from the session) |
 | palette | Remove all regions | `region.clear` (input from the session) |
+| palette | Switch patch colour off or on | `display.color_switch` (input from the session) |
+| palette | Colour off for all walls | `display.color_switch` (input from the session) |
+| palette | All patch colours on | `display.color_switch` (input from the session) |
+| palette | Forget remembered patch colours | `settings.patch_colors` `{"forget_all":true}` |
 | palette | Probe history | window, then `probe.history` |
 | palette | Delete all measurements and probes | `measure.remove` (input from the session) |
 | palette | Fit the selection | `view.fit` (input from the session) |

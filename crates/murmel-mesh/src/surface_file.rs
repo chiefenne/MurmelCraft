@@ -17,6 +17,8 @@
 //!                            STL's order
 //!   FieldData/patch_names, patch_roles, patch_source_names [k]
 //!                            (variable-length strings, as VTK writes them)
+//!   FieldData/patch_colors [k]  each patch's colour, #RRGGBB (since
+//!                            MurmelCraft 0.8; files without it open too)
 //! ```
 //!
 //! Reading it back ([`crate::read`], `mesh.open`) gives the model
@@ -33,6 +35,11 @@ use crate::{Mesh, MeshError, PatchRole};
 
 /// The format version this module writes (attribute `murmelcraft_surface`).
 pub const VERSION: &str = "1.0";
+
+/// The metadata key that holds the patches' colours of a mesh read from
+/// a surface file, and that [`write`] takes them from: `#RRGGBB` per
+/// patch in patch order, separated by commas (empty for none).
+pub const COLORS_KEY: &str = "patch_colors";
 
 /// The metadata keys of the source that go into the file and come back.
 const SOURCE_KEYS: [&str; 3] = ["stl_sha256", "stl_name", "stl_format"];
@@ -51,6 +58,19 @@ fn failed(path: &Path, e: impl std::fmt::Display) -> MeshError {
 /// first and moved into place when it is whole, so a failed write leaves
 /// an older file as it was.
 pub fn write(path: &Path, mesh: &Mesh, source_sha256: Option<&str>) -> Result<(), MeshError> {
+    write_with_colors(path, mesh, source_sha256, None)
+}
+
+/// [`write`] with the patches' colours `colors` (`#RRGGBB` per patch in
+/// patch order, separated by commas, as [`COLORS_KEY`] holds them); `None`
+/// takes `mesh.metadata[COLORS_KEY]`, and without either the file has no
+/// colours.
+pub fn write_with_colors(
+    path: &Path,
+    mesh: &Mesh,
+    source_sha256: Option<&str>,
+    colors: Option<&str>,
+) -> Result<(), MeshError> {
     if mesh.cell_count() > 0 {
         return Err(failed(
             path,
@@ -76,7 +96,8 @@ pub fn write(path: &Path, mesh: &Mesh, source_sha256: Option<&str>) -> Result<()
     let mut part = path.as_os_str().to_owned();
     part.push(".part");
     let part = std::path::PathBuf::from(part);
-    let wrote = write_to(&part, mesh, source_sha256);
+    let colors = colors.or_else(|| mesh.metadata.get(COLORS_KEY).map(String::as_str));
+    let wrote = write_to(&part, mesh, source_sha256, colors);
     if let Err(e) = wrote.and_then(|_| std::fs::rename(&part, path)) {
         let _ = std::fs::remove_file(&part);
         return Err(failed(path, e));
@@ -84,7 +105,12 @@ pub fn write(path: &Path, mesh: &Mesh, source_sha256: Option<&str>) -> Result<()
     Ok(())
 }
 
-fn write_to(path: &Path, mesh: &Mesh, source_sha256: Option<&str>) -> std::io::Result<()> {
+fn write_to(
+    path: &Path,
+    mesh: &Mesh,
+    source_sha256: Option<&str>,
+    colors: Option<&str>,
+) -> std::io::Result<()> {
     let mut w = H5Writer::create(path)?;
     let (n, m) = (mesh.points.len(), mesh.boundary.len());
     let np = w.dataset(&[1], &[n as i64])?;
@@ -140,11 +166,16 @@ fn write_to(path: &Path, mesh: &Mesh, source_sha256: Option<&str>) -> std::io::R
         .iter()
         .map(|p| p.source_name.clone().unwrap_or_default())
         .collect();
-    let fd = [
+    let mut fd = vec![
         Link::Hard("patch_names".into(), w.var_strings(&names)?),
         Link::Hard("patch_roles".into(), w.var_strings(&roles)?),
         Link::Hard("patch_source_names".into(), w.var_strings(&sources)?),
     ];
+    if let Some(list) = colors {
+        let mut colors: Vec<String> = list.split(',').map(|c| c.trim().to_string()).collect();
+        colors.resize(mesh.patches.len(), String::new());
+        fd.push(Link::Hard("patch_colors".into(), w.var_strings(&colors)?));
+    }
     top.push(Link::Hard("FieldData".into(), w.group(&fd, &[])?));
     let mut attrs: Vec<(&str, AttrValue)> = vec![
         ("Type", AttrValue::Text("PolyData".into())),
@@ -187,7 +218,7 @@ mod tests {
     /// patch names, roles and source names, the STL's digest, and the
     /// mark that says MurmelCraft wrote it. Breaks if the writer or the
     /// reader drops a facet, renumbers patches, loses a role or a source
-    /// name, or the reader takes a PolyData root for a volume file (it
+    /// name or a patch colour, or the reader takes a PolyData root for a volume file (it
     /// refused that type before). Only this test round-trips the file.
     #[test]
     fn round_trip_keeps_everything() {
@@ -196,6 +227,8 @@ mod tests {
         m.metadata.insert("stl_name".into(), "box.stl".into());
         // a patch edit: facet 0 moved to the last patch
         m.boundary_patch[0] = 4;
+        let colors = vec!["#112233"; m.patches.len()].join(",");
+        m.metadata.insert(COLORS_KEY.into(), colors.clone());
         let path = scratch("round");
         write(&path, &m, None).unwrap();
         let (r, _) = crate::read_results(&path).unwrap();
@@ -209,6 +242,7 @@ mod tests {
             assert_eq!(r.metadata.get(k), m.metadata.get(k), "{k}");
         }
         assert_eq!(r.metadata["murmelcraft_surface"], VERSION);
+        assert_eq!(r.metadata[COLORS_KEY], colors);
         assert!(r.warnings.is_empty());
         assert_eq!(r.files, [path]);
         assert_eq!(r.file_blake3.len(), 1);

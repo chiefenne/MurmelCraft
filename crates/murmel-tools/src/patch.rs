@@ -8,10 +8,10 @@
 
 use std::path::{Path, PathBuf};
 
-use murmel_engine::Session;
 use murmel_engine::patches::{
     self, Editor, PatchMap, PlaneRule, REST_NAME, Seed, Table, next_name, plane_fill,
 };
+use murmel_engine::{Item, Rgb, Session};
 use murmel_mesh::{FileHash, Mesh, MeshError, PatchRole};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -928,13 +928,33 @@ pub(crate) fn patch_load(input: Value, s: &mut Session) -> Run {
                 ),
             ));
         }
+        // Its patches' colours, by name, start the patches loaded.
+        for (p, c) in other
+            .patches
+            .iter()
+            .zip(murmel_engine::patch_colors::file_colors(&other))
+        {
+            if let Some(c) = c {
+                s.patch_memory.set(&p.name, c);
+            }
+        }
         (
             (other.patches.clone(), other.boundary_patch.clone()),
             "murmelcraft surface file",
         )
     };
     let path = i.path.clone();
+    let names: Vec<String> = table.0.iter().map(|p| p.name.clone()).collect();
+    // The patches loaded take the colours their names have, not those of
+    // the patches that had their numbers before.
     let mut out = edit(s, move |e| e.load(table.0, table.1))?;
+    let d = &mut s.display;
+    for (k, name) in names.iter().enumerate() {
+        if let Some(c) = s.patch_memory.get(name) {
+            d.patch_colors.insert(Item::Patch(k as u32), c);
+        }
+    }
+    s.redraw();
     out["read"] = json!({"path": path, "format": kind});
     Ok(out)
 }
@@ -956,7 +976,14 @@ pub(crate) fn patch_save(input: Value, s: &mut Session) -> Run {
     let Some(m) = &s.mesh else {
         return Err(Diagnostic::new("VIEW001", "no mesh is open"));
     };
-    murmel_mesh::surface_file::write(&i.path, &m.mesh, None).map_err(diag)?;
+    // The patches' colours go with them, for the volume mesh made of
+    // the model (they are remembered by name as well).
+    let colors: Vec<Rgb> = (0..m.mesh.patches.len() as u32)
+        .map(|p| s.display.patch_color(&s.tokens, p))
+        .collect();
+    let colors = murmel_engine::patch_colors::metadata_value(&colors);
+    murmel_mesh::surface_file::write_with_colors(&i.path, &m.mesh, None, Some(&colors))
+        .map_err(diag)?;
     Ok(json!({
         "files": [i.path],
         "facets": m.mesh.boundary.len(),

@@ -26,7 +26,7 @@ use serde_json::{Map, Value};
 use crate::camera::Projection;
 use crate::clip::{Clip, ClipMode};
 use crate::derive::Reference;
-use crate::display::{Item, RenderMode};
+use crate::display::{ColorBy, Item, RenderMode};
 use crate::extract::{Iso, MeshLook, Slice};
 use crate::field::{FieldChoice, FieldStyle};
 use crate::glyph::Arrows;
@@ -130,7 +130,13 @@ impl Kind {
                 "reverse",
                 "range",
             ],
-            Kind::View => &["render_mode", "mesh_look", "projection", "show_blocks"],
+            Kind::View => &[
+                "render_mode",
+                "mesh_look",
+                "projection",
+                "show_blocks",
+                "color_by",
+            ],
             Kind::Reference => &crate::derive::REFERENCE_KEYS,
             Kind::Rotation => &["rpm", "axis"],
             Kind::Parcels => &["size", "scale", "map", "reverse"],
@@ -297,6 +303,12 @@ impl Kind {
             (Kind::Reference, _) => {
                 within(-crate::derive::MAX_REFERENCE, crate::derive::MAX_REFERENCE)
             }
+            (Kind::View, "color_by") if !START_COLORS.iter().any(|c| json_is(value, c.key())) => {
+                Err(format!(
+                    "view.color_by = {value}: the window starts with {}; quality, field and category belong to a mesh",
+                    START_COLORS.map(|c| c.key()).join(", ")
+                ))
+            }
             // A fixed range belongs to one field.
             (Kind::FieldStyle, "range") if value.is_object() => Err(
                 "a fixed range belongs to one field; a default range is field, shown or symmetric"
@@ -305,6 +317,10 @@ impl Kind {
             _ => Ok(()),
         }
     }
+}
+
+fn json_is(v: &Value, s: &str) -> bool {
+    v.as_str() == Some(s)
 }
 
 /// How the mesh is drawn, as a default for when the window starts.
@@ -317,7 +333,21 @@ pub struct View {
     /// Whether the boxes of an overview's blocks show.
     #[serde(default)]
     pub show_blocks: bool,
+    /// The colouring the window starts with (the window's own start is
+    /// patch, the maintainer's card of 2026-11-30): solid, patch, role,
+    /// cell_type or zone; quality, field and category belong to a mesh.
+    #[serde(default)]
+    pub color_by: ColorBy,
 }
+
+/// The colour modes the window can start with.
+pub const START_COLORS: [ColorBy; 5] = [
+    ColorBy::Solid,
+    ColorBy::Patch,
+    ColorBy::Role,
+    ColorBy::CellType,
+    ColorBy::Zone,
+];
 
 impl View {
     /// The session's view now.
@@ -327,6 +357,13 @@ impl View {
             mesh_look: s.display.mesh_look,
             projection: s.camera.projection,
             show_blocks: s.display.show_blocks,
+            // A colouring of one mesh (quality, field, category) keeps
+            // the start colouring as it is.
+            color_by: if START_COLORS.contains(&s.display.color_by) {
+                s.display.color_by
+            } else {
+                s.defaults.apply(Kind::View, View::default()).color_by
+            },
         }
     }
 
@@ -336,6 +373,9 @@ impl View {
         s.display.mesh_look = self.mesh_look;
         s.camera.projection = self.projection;
         s.display.show_blocks = self.show_blocks;
+        if START_COLORS.contains(&self.color_by) {
+            s.display.color_by = self.color_by;
+        }
     }
 }
 

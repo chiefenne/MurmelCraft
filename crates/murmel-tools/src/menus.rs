@@ -150,6 +150,16 @@ pub fn menus() -> Vec<Menu> {
             entries: vec![
                 Sub("menu-color-by", vec![Each("display.color_by:")]),
                 Sub(
+                    "menu-patch-colors",
+                    vec![
+                        C("display.color_switch:selection"),
+                        C("display.color_switch:walls_off"),
+                        C("display.color_switch:all_on"),
+                        S,
+                        C("settings.patch_colors:forget_all"),
+                    ],
+                ),
+                Sub(
                     "menu-quality",
                     vec![C("display.threshold:worst"), C("display.threshold:clear")],
                 ),
