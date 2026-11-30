@@ -986,8 +986,9 @@ pub fn probe_values(
         .unwrap_or_default()
 }
 
-/// The worst non-orthogonality (degrees) and skewness over the faces of
-/// cell `c`, as the Properties panel shows them.
+/// The worst non-orthogonality (degrees) and skewness over the interior
+/// faces of cell `c`, as the Properties panel shows them; boundary faces
+/// do not count (see [`crate::quality`]).
 pub fn cell_quality(m: &Mesh, c: usize) -> (f64, f64) {
     let centroid = cell_centroid(m, c);
     let (mut worst_no, mut worst_skew) = (0.0f64, 0.0f64);
@@ -995,7 +996,10 @@ pub fn cell_quality(m: &Mesh, c: usize) -> (f64, f64) {
         let u = f.id;
         let other = m.across(u as usize, c as u32);
         let (fc, s) = face_centre_area_of(m, f.oriented());
-        let nb = (other != NO_CELL).then(|| cell_centroid(m, other as usize));
+        if other == NO_CELL {
+            continue;
+        }
+        let nb = Some(cell_centroid(m, other as usize));
         let (no, skew) = face_quality(fc, s, centroid, nb);
         worst_no = worst_no.max(no);
         if let Some(sk) = skew {

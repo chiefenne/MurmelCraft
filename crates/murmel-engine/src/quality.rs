@@ -6,7 +6,11 @@
 //! estimation for the finite volume method", PhD thesis, Imperial College
 //! 1996, ch. 3) and Ferziger and Perić ("Computational methods for fluid
 //! dynamics", sec. 8.6), per face as in [`crate::inspect::face_quality`];
-//! a cell takes the worst of its faces, as the Properties panel shows.
+//! a cell takes the worst of its interior faces, as the Properties panel
+//! shows. Boundary faces do not count, as in OpenFOAM's checkMesh: the
+//! line from a thin wall cell's centre to the centre of one small
+//! triangle of its wall side runs almost along the wall, so a mesh that
+//! splits wall sides into triangles would show every wall layer red.
 //! The volume ratio is the largest ratio of the cell's volume to a
 //! neighbour's (or back), a measure of how smoothly cell size changes,
 //! which matters across prism layers.
@@ -36,7 +40,7 @@ struct FaceValues {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum Metric {
-    /// Worst face non-orthogonality, degrees.
+    /// Worst interior face non-orthogonality, degrees.
     #[default]
     NonOrthogonality,
     /// Worst face skewness (interior faces), dimensionless.
@@ -134,8 +138,8 @@ impl Quality {
                     .collect()
             });
             for f in values {
-                worst(&mut q.non_orthogonality, f.owner, f.non_orthogonality);
                 if let Some(c) = f.neighbour {
+                    worst(&mut q.non_orthogonality, f.owner, f.non_orthogonality);
                     worst(&mut q.non_orthogonality, c, f.non_orthogonality);
                     if let Some(sk) = f.skewness {
                         worst(&mut q.skewness, f.owner, sk);
@@ -266,6 +270,31 @@ mod tests {
             assert!((rows.1 - q.skewness[c] as f64).abs() < 1e-4, "cell {c}");
             assert_eq!(q.face_count[c] as usize, m.cell_face_range(c).len());
         }
+    }
+
+    /// Invariant: boundary faces do not count for non-orthogonality.
+    /// A flat wall cell whose wall side is split into small triangles
+    /// would otherwise read almost 90° from the line to a triangle's
+    /// centre. Breaks when boundary faces reach the cell value again.
+    #[test]
+    fn boundary_faces_do_not_count() {
+        let m = channel();
+        let q = Quality::compute(&m);
+        let cells: Vec<([f64; 3], f64)> = (0..m.cell_count())
+            .map(|c| (cell_centroid_in(&m, c, &mut Vec::new()), cell_volume(&m, c)))
+            .collect();
+        let mut interior = vec![0.0f32; m.cell_count()];
+        for u in 0..m.unique_faces.min(m.face_owner.len()) {
+            let Some(f) = face_values(&m, &cells, u) else {
+                continue;
+            };
+            if let Some(c) = f.neighbour {
+                for x in [f.owner, c] {
+                    interior[x as usize] = interior[x as usize].max(f.non_orthogonality);
+                }
+            }
+        }
+        assert_eq!(q.non_orthogonality, interior);
     }
 
     /// Invariant: the values do not depend on how many threads compute

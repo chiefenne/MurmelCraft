@@ -11,7 +11,7 @@ Colour each cell by its worst value of a mesh quality metric: non-orthogonality,
 
 ## Mesh quality
 
-- **Non-orthogonality**: the angle between a face's normal and the line joining the cells on both sides.
+- **Non-orthogonality**: the angle between a face's normal and the line joining the cells on both sides. Only interior faces count, as in OpenFOAM's checkMesh, so a thin wall layer is judged by the faces it shares with other cells.
 - **Skewness**: how far the face centre lies from that line.
 - **Volume ratio**: the largest volume ratio to a neighbour.
 - **Face count**: the faces of each cell.
