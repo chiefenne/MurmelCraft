@@ -6,6 +6,10 @@ releases or from a folder of downloaded files, with several versions side
 by side. *Kraxn* is Tyrolean for the carrying frame on your back: it
 carries the three up the hill.
 
+![Kraxn 0.1.0, the home screen "Install the family" in the dark theme](images/kraxn-installer-home.png)
+
+*Kraxn 0.1.0 on macOS, dark theme: the home screen lists the three programs, with buttons to install or update them and to manage what is installed.*
+
 This page describes the core, the window, the text mode, source builds,
 menu entries and file types. Python and Gmsh, ffmpeg, examples and the
 AI assistant set-up follow in the next pull requests.
