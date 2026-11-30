@@ -2116,7 +2116,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-app"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "eframe",
  "egui",
@@ -2135,7 +2135,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-cli"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "murmel-engine",
  "murmel-input",
@@ -2146,7 +2146,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-engine"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "fluent-bundle",
  "glam",
@@ -2159,7 +2159,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-input"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "hidapi",
  "libloading 0.9.1",
@@ -2167,7 +2167,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-mcp"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "base64",
  "murmel-engine",
@@ -2178,7 +2178,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-mesh"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "base64",
  "blake3",
@@ -2192,7 +2192,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-render"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "bytemuck",
  "glam",
@@ -2207,7 +2207,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-tools"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "gif",
  "miniz_oxide 0.8.9",

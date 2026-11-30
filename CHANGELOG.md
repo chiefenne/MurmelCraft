@@ -8,10 +8,91 @@ Nothing yet.
 
 | Version | Milestone | Highlights |
 |---|---|---|
+| 0.8.0 (2026-11-30) | V0.1 to V0.6 done, V1.0 in progress | Naming the boundary patches of an STL in the window (Define patches, Shift + B) with five pick tools (Flat, Smooth, Normal, Box, Brush), a patch panel, its own undo, the surface file and an STL with named solids plus KoflCraft's patch map; every mesh coloured by patch, colours switched off per patch and kept by name; native SpaceMouse support on macOS, turning about the cursor; non-orthogonality over interior faces as in checkMesh. Session format 1.21, `mesh.open` 7. |
 | 0.7.2 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | Kraxn, the installer of MurmelCraft, KoflCraft and FoehnCraft, on the release: one file per system that needs nothing else, with a window and a text mode, versions side by side, PATH, menu entry, Python and Gmsh, ffmpeg, examples, the AI assistants' MCP servers, source builds and the build environment; "Quick install with Kraxn" in the README; Linux ARM downloads. No change to the viewer or its file formats. |
 | 0.7.1 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | A patch on 0.7.0: the README shows how to connect an AI assistant (Claude Code, Claude Desktop, ChatGPT through Codex, Gemini CLI and other MCP hosts) to `murmel mcp`, with two example prompts and troubleshooting. No change to the programs or the file formats. |
 | 0.7.0 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | Foehncraft's injector devices drawn with the spray at every step; statistics, helicity, swirling strength, turbulence intensities, mean-flow and wall heat quantities of Foehncraft; exploded view and colour by block of KoflCraft's block meshes; ready-to-run programs for macOS (.app in a .dmg), Linux (glibc 2.28 or newer) and Windows; shared install on Linux; example chats of an assistant driving MurmelCraft; **slices through a 10 M cell file on a NAS in 48 s instead of 56 s.** Released with Foehncraft 1.3.0 and KoflCraft 0.3.0 at 10:00 Vienna. |
 | 0.6.0 (2026-11-26) | V0.1 to V0.6 of the UI spec done, V1.0 in progress | First release. The desktop viewer of KoflCraft meshes and FoehnCraft results: model tree, picking, properties, view cube, clip planes with handles, regions of interest, cell quality, measurements and probes; fields with slices, smooth iso-surfaces, vector arrows, streamlines, derived fields and a field calculator; spray parcels, time series and run charts; OpenFOAM and VTK import, an own HDF5 reader for VTKHDF, blocked files and overviews of meshes larger than memory; sessions, undo, pictures, movies, print and PDF; one tool registry for the window, the command line and an MCP server that can also drive the open window. **A 1 million cell ascii `.vtu` opens in 3.3 s instead of 12.8 s; at 4 million cells a flat clip cut builds in 0.66 s and the cell quality in 2.1 s on 4 threads.** |
+
+## 0.8.0 (2026-11-30) – patch picking, SpaceMouse, patch colours
+
+**In one paragraph.** MurmelCraft 0.8.0 names the boundary patches of an
+STL before KoflCraft meshes it, and is the first release that a
+3Dconnexion SpaceMouse drives. An STL opens through File ▸ Import; in
+Boundaries ▸ Define patches (Shift + B) a click shows what it takes and
+names it, with five pick tools (Flat, Smooth, Normal, Box, Brush), a
+patch panel and an own undo, and the result is saved as MurmelCraft's
+surface file or as an STL with one named solid per patch and KoflCraft's
+patch map. Every mesh now starts coloured by patch: a click on a swatch
+switches a patch's colour off, and each patch keeps its colour by name,
+from the STL to the volume mesh KoflCraft makes of it. On macOS a
+SpaceMouse moves the model the way you push the cap, turning about the
+point under the cursor. Non-orthogonality now counts interior faces
+only, as OpenFOAM's checkMesh does. Session files are format 1.21 and
+`mesh.open` is version 7.
+
+### Highlights
+
+- **Patch picking on an STL** (Shift + B): Smooth takes a whole pipe
+  wall with one click and stops at its rims; Box and Brush pick by
+  dragging; Save writes the surface file, Export STL the named solids
+  and the KoflCraft patch map.
+- **SpaceMouse on macOS** through the installed 3Dconnexion driver:
+  object or camera mode, one undo step per gesture, speed per axis,
+  commands on the side buttons.
+- **Patch colours on every mesh**, switched off and on per patch, kept by
+  name across restarts and in the surface file.
+
+### Known limits
+
+- The SpaceMouse works on macOS only; Windows and Linux follow.
+- The programs are not signed: macOS asks once before the first start
+  (System Settings ▸ Privacy & Security ▸ Open Anyway), Windows
+  SmartScreen under More info ▸ Run anyway.
+
+### All changes
+
+### Surfaces and boundary patches
+
+- **STL surfaces open** (File, Import, "STL surface…", or `mesh.open`
+  with an `.stl`): ASCII and binary, corners at the same point welded,
+  every named solid a patch (names made FoehnCraft boundary names, the
+  solid's name kept as its source name, roles guessed from the names as
+  KoflCraft does), the facets in the file's order. A surface that is not
+  closed, not manifold, wound both ways, of no positive volume, in
+  several pieces or with degenerate facets opens anyway, with the
+  warnings MESH022 to MESH027 in `mesh.open` and the status bar
+  (MESH021 for a broken file). `mesh.open` is version 7: format and
+  origin `stl`, imported. (#151)
+- **The surface file**: MurmelCraft's own `.vtkhdf` PolyData holding the
+  points, the facets, the patch of each facet and the patch names,
+  roles, source names and the source STL's SHA-256
+  ([docs/surface-file.md](docs/surface-file.md)); it opens through File,
+  Open as the same surface, and ParaView reads it too. Saving it from
+  the window and from `patch.save` comes with the patch editor. (#151)
+- The HDF5 reader now reads datasets of variable-length strings (VTK
+  writes field-data strings that way); the HDF5 writer can write them. (#151)
+- **Boundary patches of a surface model, engine and tools** (plan phase P2): `murmel_engine::patches` and twelve `patch.*` tools name the inlets, outlets, symmetry planes and walls of an STL. `patch.select_plane` takes the flat face around a facet (a seed facet, the facet nearest a point, or the one under a screen point), compared with the seed's normal and plane as KoflCraft's `detect_ports`, so a fine cylinder wall stays out of its cap. `patch.rename`, `patch.set_role`, `patch.merge`, `patch.clear`, `patch.rest` (all the rest becomes walls) edit the table; `patch.undo` steps back the patch editor's own history; `patch.list` and `patch.preview` only read. `patch.load` reads a KoflCraft patch map or a surface file of the same STL, `patch.save` writes the `.vtkhdf` surface file, and `patch.export_stl` writes an STL with one named solid per patch and the KoflCraft patch map 1.0 of it. Codes PATCH001 to PATCH008, help page Boundary patches, [docs/patches.md](docs/patches.md). (#150)
+- **Name boundary patches in the window** (plan phase P3): a Boundaries menu with Define patches (Shift + B; B still cycles the field colouring). Over the surface the facet under the pointer is outlined with its patch (new tool `patch.at`); when the pointer rests, the flat face a click takes shows faintly (`patch.preview`). A click opens the name popup: the next free name selected, the role from the name or the list, the facets and area found; Enter makes the patch (`patch.select_plane`), Esc drops the pick. The patch panel (its own F6 region) lists the patches with colour, role and facets, renames, sets roles, merges the selected patches, clears, and holds All the rest becomes walls, Undo, Clear all, Load, Save and Export STL. The model tree's patch menu has Clear, the PATCHES heading Clear all. Ctrl + Z steps back the last patch edit while the pick mode or the panel is open. [docs/patches.md](docs/patches.md). (#154)
+- **Pick tools for curved and painted patches** (the maintainer's cards of 2026-11-29): the patch panel's buttons Flat, Smooth, Normal, Box and Brush (also Boundaries ▸ Pick tool) set what the pointer does; while picking, a right-click in the view offers them too, with Stop picking. Smooth (`patch.grow`) grows from the clicked facet across every edge flatter than the edge angle (default 30°), so one click takes a whole pipe wall and stops at its rims, and it leaves patches with a role alone. Normal (`patch.select_normal`) takes the connected facets facing the same way within a spread (default 10°); Box (`patch.select_box`) takes the visible facets in a dragged rectangle or a box of the model; Brush (`patch.brush`) paints them along a stroke. The edge angle, spread and brush radius are sliders, kept as defaults with a right-click (`[defaults.patches]`). `patch.preview` previews any of them. (#154)
+- **Patch colours on every mesh** (the maintainer's cards of 2026-11-30): the window starts coloured by patch (right-click Colour by to start in another colouring, kept as the default `view.color_by`), so a volume mesh shows each patch in its own colour as a surface model does. A click on a patch's swatch in the model tree or the patch panel switches its colour off (a hollow swatch; the patch is drawn in the plain mesh colour and leaves the legend), handy for large walls, and on again; a double-click opens the colour picker. Display ▸ Patch colours and the PATCHES heading's menu have Colour off for all walls and All patch colours on. New tool `display.color_switch` (`items`, `role` or `all`; `on`, or left out to flip). (#155)
+- **Patch colours keep by name**: when a mesh opens, each patch takes the colour its surface file gives it, else the one remembered for its name, else the next palette colour no other patch took. The patches of every surface model opened or edited, and every colour set on a patch, are remembered in `patch-colors.toml` in the settings folder, so the patches named on an STL keep their colours on the volume mesh KoflCraft makes of it. The surface file carries the colours (`FieldData/patch_colors`); `settings.patch_colors` lists and forgets the names. Session files keep the colours and the switched-off patches (format 1.21). (#155)
+
+### Navigation
+
+- **SpaceMouse probe** (native SpaceMouse support, step 1): the new crate `murmel-input` reads a 3Dconnexion SpaceMouse, through the installed 3Dconnexion driver on macOS (its client library, loaded at run time; nothing of 3Dconnexion ships) or directly as a HID device where no driver holds it. `murmel spacemouse list` shows what the system offers, `murmel spacemouse probe` and the window `murmelcraft --spacemouse-probe` ask for six moves of the cap and the side buttons and report which raw axis each drives, so the default axis map is checked on real hardware. Unsafe code is allowed in `crates/murmel-input/src/mac_driver.rs` only (maintainer's card), and a test keeps it there. (#152)
+- **SpaceMouse navigation** (step 2): a 3Dconnexion SpaceMouse moves the model the way you push the cap (object mode; camera mode moves the eye), each gesture one undo step. New tools `view.move6` (one step of the puck), `spacemouse.status` and `settings.set_spacemouse` (`[spacemouse]` in settings.toml: speeds, dead zone, dominant axis, each axis on and reversed). The side buttons are keys of the command table, `SpaceMouse1` (Home view) and `SpaceMouse2` (Fit view), recorded in the Shortcuts window by pressing them. Settings, SpaceMouse settings… shows the device, the live axes and the buttons; a status bar badge shows while one is connected. Help page SpaceMouse, [docs/spacemouse.md](docs/spacemouse.md). (#152)
+- **SpaceMouse speed per axis and button pickers**: each of the six axes has its own speed (`settings.set_spacemouse` `axes.<axis>.speed`, 0.1 to 10), so tilting can be slower than twisting, and the SpaceMouse window has a command picker for each button. (#152)
+- **SpaceMouse turns about the cursor**: as with a mouse orbit, the SpaceMouse turns about the point of the model under the cursor (picked as the gesture starts and kept to its end; the centre of what is shown over empty space), and a pull or push zooms towards the cursor while Zoom to cursor is on. **Turn about** in the SpaceMouse window (`pivot = "cursor" | "centre"` in `[spacemouse]`, `settings.set_spacemouse` `pivot`) switches back to the centre; `view.move6` takes `cursor_ndc`. (#153)
+
+### Quality
+
+- **Non-orthogonality counts interior faces only**, as in OpenFOAM's checkMesh. Boundary faces no longer reach a cell's value, the colour, the threshold, `inspect.quality`, probes or the Properties panel: a thin wall layer whose wall side is split into small triangles (KoflCraft's polyhedral meshes) showed almost 90° on every wall cell although its cells are good (T-junction: 99,171 of 100,080 wall triangles above 70°, none once a cell's triangles are taken together). (#156)
+
+### Documents
+
+- **README**: patch picking and the SpaceMouse with a picture each,
+  patch colours, the default colouring by patch. (#157)
 
 ## 0.7.2 (2026-11-28) – Kraxn, the installer
 
