@@ -47,6 +47,8 @@ mod probe_history;
 mod probe_window;
 mod puck;
 mod quality;
+#[cfg(test)]
+mod readme_pictures;
 mod regions;
 mod shortcuts;
 mod stream_handle;

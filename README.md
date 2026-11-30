@@ -166,11 +166,19 @@ change, and [changelog.d](changelog.d) the changes since the release.
   every result (settings.toml); a field made from another is computed
   again when that one changes.
 - Shaded with edges, shaded, wireframe or feature edges (keys 1 to 4);
-  one solid colour (green by default) or colours by patch, patch role,
-  cell type, cell zone or cell quality (non-orthogonality, skewness,
-  volume ratio, face count) with a histogram and a threshold that shows
-  only the worst cells. Every colour is configurable, dark and light
-  themes switch live.
+  colours by patch (the default), patch role, cell type, cell zone or
+  cell quality (non-orthogonality over the interior faces as in
+  OpenFOAM's checkMesh, skewness, volume ratio, face count) with a
+  histogram and a threshold that shows only the worst cells, or one
+  solid colour (green by default). Every colour is configurable, dark
+  and light themes switch live.
+- Patch colours on every mesh: a click on a patch's swatch in the model
+  tree switches its colour off (handy for large walls) and on again, a
+  double-click opens the colour picker, and Colour off for all walls is
+  one menu entry (`display.color_switch`). Each patch keeps its colour by
+  name across restarts, so the patches named on an STL keep their
+  colours on the volume mesh KoflCraft makes of it
+  ([help page](assets/help/en/patch-colors.md)).
 - Your defaults: right-click a value or an item (arrows, slices,
   iso-surfaces, streamlines, clip planes, regions, field colouring, the
   render mode and projection, the reference values of derived fields) to
@@ -178,7 +186,7 @@ change, and [changelog.d](changelog.d) the changes since the release.
   (`settings.set_default`); new items start from it, items already open
   keep theirs, and Settings lists each default with a Forget button.
 - Model tree (T): the mesh with its evidence badge, cell zones, cell
-  types, patches, saved views (Ctrl + B), clip planes, slices,
+  types, patches with their colour swatches, saved views (Ctrl + B), clip planes, slices,
   iso-surfaces, arrows, streamlines, regions, measurements and probes,
   each with an
   eye, a context menu and double click to fit; H hides, I isolates.
@@ -223,6 +231,22 @@ change, and [changelog.d](changelog.d) the changes since the release.
   solids as patches, checks for holes, winding and volume as warnings;
   MurmelCraft's surface file of a surface and its patches (`.vtkhdf`,
   [docs/surface-file.md](docs/surface-file.md)) opens with Open.
+- Naming the boundary patches of an STL before KoflCraft meshes it
+  (Boundaries ▸ Define patches, Shift + B): the face under the pointer
+  is outlined with its patch, a click shows what it takes and opens a
+  name popup (a name such as `inlet` or `wall_2` sets the role). Five
+  pick tools: Flat takes the flat face around the click, Smooth grows
+  across every edge flatter than an edge angle (30° by default), so one
+  click takes a whole pipe wall and stops at its rims, Normal takes the
+  connected faces facing the same way, Box the faces in a dragged
+  rectangle and Brush the faces along a stroke. The patch panel renames,
+  sets roles, merges, clears, undoes, makes all the rest walls, and saves
+  the surface file or an STL with one named solid per patch and the
+  KoflCraft patch map; every step is a `patch.*` tool
+  ([docs/patches.md](docs/patches.md)).
+
+  <img src="assets/readme/patch-picking.png" width="800" alt="The MurmelCraft window naming the patches of KoflCraft's Manifold STL: the inlet cap is blue and the outlet named; the Smooth tool has taken the whole inlet pipe wall with its bend in one click, shown in pink and stopping at the inlet cap and at the box; the name popup reads pipe_wall with the role Wall; the patch panel on the right lists the pick tools Flat, Smooth, Normal, Box and Brush, the edge angle of 30 degrees and the patches">
+
 - Mouse presets (three-button, Apple, Fusion, ParaView). Every mouse
   binding and every keyboard shortcut can be changed in the Shortcuts
   window (record a key by pressing it; a key that is taken warns with
@@ -231,11 +255,17 @@ change, and [changelog.d](changelog.d) the changes since the release.
   `navigation.toml`.
 - A 3Dconnexion SpaceMouse moves the model the way you push the cap
   (object mode; camera mode moves the eye), one undo step per gesture.
-  Speeds, dead zone, dominant axis and each axis's switch and direction
-  are in Settings, SpaceMouse settings… (`settings.set_spacemouse`); the
-  side buttons are keys of the shortcut table (`SpaceMouse1` Home view,
-  `SpaceMouse2` Fit view). macOS for now, through the installed
-  3Dconnexion driver ([docs/spacemouse.md](docs/spacemouse.md)).
+  As with the mouse, it turns about the point under the cursor and
+  zooms towards it (or about the centre, a setting). Speeds, dead zone,
+  dominant axis and each axis's switch, direction and speed are in
+  Settings, SpaceMouse settings… (`settings.set_spacemouse`), with the
+  live axes; the side buttons are keys of the shortcut table
+  (`SpaceMouse1` Home view, `SpaceMouse2` Fit view) with a command
+  picker each. macOS for now, through the installed 3Dconnexion driver
+  ([docs/spacemouse.md](docs/spacemouse.md)).
+
+  <img src="assets/readme/spacemouse.png" width="800" alt="The MurmelCraft window with the Manifold coloured by patch, its blue inlet at the front, turned by a SpaceMouse; the SpaceMouse window shows the device through the 3Dconnexion driver, object mode, turning about the point under the cursor, the speed and dead zone, the six live axes with twist at plus 0.43 and tilt at plus 0.11, and the commands of the two side buttons, Home view and Fit view">
+
 - Title bar, toolbar, viewport with view note and axis triad, status bar.
 - Headless screenshots with `murmel call view.screenshot`, checked by
   render tests in CI.
@@ -557,7 +587,7 @@ Four recorded chats, with every call and what came back, are in
   Settings: a second window is open. Settings > Agents must be on.
 
 Post-processing, step by step: [docs/post-processing.md](docs/post-processing.md).
-Boundary patches of an STL (engine and tools): [docs/patches.md](docs/patches.md).
+Boundary patches of an STL (the window, the engine and the tools): [docs/patches.md](docs/patches.md).
 Rules for contributors and agents: [AGENTS.md](AGENTS.md). Tools:
 [docs/tools.md](docs/tools.md). MCP server: [docs/mcp.md](docs/mcp.md). Lessons: [docs/pitfalls.md](docs/pitfalls.md).
 
