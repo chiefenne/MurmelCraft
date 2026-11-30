@@ -172,6 +172,24 @@ pub struct MurmelApp {
     /// The measurement or probe being renamed in the tree: its id and
     /// the text typed so far.
     pub(crate) measure_edit: Option<(String, String)>,
+    /// The patch pick mode ("Define patches") while it is on.
+    pub(crate) patching: Option<crate::patching::Patching>,
+    /// The patch panel shows (right of the viewport).
+    pub(crate) show_patches: bool,
+    /// The role named last in the name popup; the next popup suggests
+    /// the next free name of it.
+    pub(crate) last_patch_role: murmel_mesh::PatchRole,
+    /// `patch.list` as the patch panel last read it, and for what.
+    pub(crate) patch_list: Option<crate::patching::ListCache>,
+    /// What the pointer does in the pick mode (the panel's tool buttons).
+    pub(crate) patch_tool: crate::patching::PatchTool,
+    /// The pick tools' angles and brush radius, from your defaults when
+    /// the pick mode first starts.
+    pub(crate) pick: Option<murmel_engine::patches::PickSettings>,
+    /// A box or a brush stroke being dragged in the pick mode.
+    pub(crate) patch_drag: Option<crate::patching::PatchDrag>,
+    /// The patch being renamed in the panel: its name and the text typed.
+    pub(crate) patch_rename: Option<(String, String)>,
     /// Where the viewport was drawn last frame (the SpaceMouse's cursor
     /// point, the window tests).
     pub(crate) viewport_rect: egui::Rect,
@@ -308,6 +326,14 @@ impl MurmelApp {
             snap_hover: None,
             measure_labels: Vec::new(),
             measure_edit: None,
+            patching: None,
+            show_patches: false,
+            last_patch_role: murmel_mesh::PatchRole::Inlet,
+            patch_list: None,
+            patch_rename: None,
+            patch_tool: Default::default(),
+            pick: None,
+            patch_drag: None,
             viewport_rect: egui::Rect::NOTHING,
             viewport_hover: None,
             logo: style::logo_rgba(128).map(|(w, h, rgba)| {
@@ -370,6 +396,8 @@ impl MurmelApp {
                 self.measuring = None;
                 self.snap_hover = None;
                 self.measure_edit = None;
+                self.patching = None;
+                self.patch_rename = None;
             }
             if id == "session.load" || id == "mesh.open" {
                 // The first warning (a changed mesh, skipped items; what
@@ -1148,6 +1176,9 @@ impl MurmelApp {
         if let Some(h) = self.measure_hint() {
             return h;
         }
+        if let Some(h) = self.patch_hint() {
+            return h;
+        }
         let nav = &self.session.navigation;
         let describe = |action: Action| -> Option<String> {
             let b = nav.of(action).next()?;
@@ -1690,6 +1721,22 @@ impl eframe::App for MurmelApp {
                     self.help_panel(ui)
                 });
         }
+        if self.show_patches {
+            egui::Panel::right("patches")
+                .default_size(300.0)
+                .size_range(240.0..=520.0)
+                .resizable(true)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(color(p.bg_panel))
+                        .inner_margin(egui::Margin::symmetric(12, 0))
+                        .stroke(egui::Stroke::new(1.0, color(p.line))),
+                )
+                .show(ui, |ui| {
+                    self.region(ui, Region::Patches);
+                    self.patch_panel(ui)
+                });
+        }
         if self.show_props {
             egui::Panel::right("properties")
                 .default_size(304.0)
@@ -1719,6 +1766,7 @@ impl eframe::App for MurmelApp {
         self.page_setup_window(&ctx);
         self.bindings_window(&ctx);
         self.palette_window(&ctx);
+        self.name_popup(&ctx);
         self.color_window(&ctx);
         self.export_window(&ctx);
         self.derived_window(&ctx);

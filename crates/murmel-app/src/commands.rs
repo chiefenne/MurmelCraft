@@ -143,6 +143,24 @@ impl MurmelApp {
                 "window.measure_distance" => self.toggle_measuring(crate::measure::Mode::Distance),
                 "window.measure_angle" => self.toggle_measuring(crate::measure::Mode::Angle),
                 "window.probe" => self.toggle_measuring(crate::measure::Mode::Probe),
+                "window.define_patches" => self.toggle_patching(),
+                "window.patch_panel" => {
+                    self.show_patches = !self.show_patches;
+                    if !self.show_patches {
+                        self.patching = None;
+                    }
+                }
+                id if id.starts_with("window.patch_tool:") => {
+                    if let Some(t) = id
+                        .strip_prefix("window.patch_tool:")
+                        .and_then(crate::patching::PatchTool::from_key)
+                    {
+                        self.set_patch_tool(t);
+                    }
+                }
+                "window.patch_load" => self.patch_load_dialog(),
+                "window.patch_save" => self.patch_save_dialog(),
+                "window.patch_export_stl" => self.patch_export_dialog(),
                 "window.next_region" => self.cycle_region(ctx, true),
                 "window.previous_region" => self.cycle_region(ctx, false),
                 "window.quit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
@@ -183,6 +201,16 @@ impl MurmelApp {
                 _ => {}
             }
             ctx.request_repaint();
+            return;
+        }
+        // While the patch editor is open, Undo steps back the last patch
+        // edit: the journal never undoes the model.
+        if c.id == "journal.undo" && self.patch_editing() {
+            if let Some(u) = self.commands.iter().find(|c| c.id == "patch.undo").cloned()
+                && let Some((tool, input)) = u.input(&self.session)
+            {
+                self.call(tool, input);
+            }
             return;
         }
         if let Some((tool, input)) = c.input(&self.session) {
@@ -320,6 +348,20 @@ impl MurmelApp {
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             self.arm_zoom_box(false);
+        }
+        // Esc drops the name popup (the pick is not taken), even from its
+        // name field, and else stops the pick mode, before it clears the
+        // selection.
+        if let Some(pt) = &self.patching
+            && self.palette.is_none()
+            && (pt.popup.is_some() || !typing)
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            if pt.popup.is_some() {
+                self.cancel_patch_popup();
+            } else {
+                self.patching = None;
+            }
         }
         // Esc stops measuring before it clears the selection.
         if self.measuring.is_some()

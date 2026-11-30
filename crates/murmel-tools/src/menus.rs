@@ -1,5 +1,5 @@
-//! The menu bar: File, Edit, View, Display, Results, Tools, Window and
-//! Help. The menus hold a curated choice of the commands of
+//! The menu bar: File, Edit, View, Display, Results, Boundaries, Tools,
+//! Window and Help. The menus hold a curated choice of the commands of
 //! [`crate::commands`] (the maintainer's card of 2026-11-25: the common
 //! ones; every command stays in the palette and keeps its keys), so a
 //! menu item, its key and its palette entry always call the same tool.
@@ -292,6 +292,22 @@ pub fn menus() -> Vec<Menu> {
                         C("charts.show:toggle"),
                     ],
                 ),
+            ],
+        },
+        Menu {
+            id: "boundaries",
+            entries: vec![
+                C("window.define_patches"),
+                Sub("menu-patch-tool", vec![Each("window.patch_tool:")]),
+                C("window.patch_panel"),
+                S,
+                C("patch.rest:walls"),
+                C("patch.undo"),
+                C("patch.clear:all"),
+                S,
+                C("window.patch_load"),
+                C("window.patch_save"),
+                C("window.patch_export_stl"),
             ],
         },
         Menu {

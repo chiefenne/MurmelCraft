@@ -1050,7 +1050,7 @@ fn reads_only_tools_change_nothing() {
         let input = match t.id {
             "inspect.at" | "measure.snap" => json!({"ndc": [0.0, 0.0]}),
             "probe.at" => json!({"at": {"ndc": [0.0, 0.0]}}),
-            "patch.preview" => json!({"seed": {"facet": 0}}),
+            "patch.preview" | "patch.at" => json!({"seed": {"facet": 0}}),
             "help.get" => json!({"id": "view.fit"}),
             _ => json!({}),
         };
@@ -4831,6 +4831,22 @@ fn patch_tools_name_a_duct() {
     assert_eq!(p["count"], side);
     assert!((p["area"].as_f64().unwrap() - 0.25).abs() < 1e-12);
     assert_eq!(p["normal"], json!([-1.0, 0.0, 0.0]));
+    // The facet under the hover: its corners and patch.
+    let at = run(
+        &mut s,
+        "patch.at",
+        json!({"seed": {"point": [-1.0, 0.2, 0.2]}}),
+    );
+    assert_eq!(at["patch"], "surface");
+    assert_eq!(at["normal"], json!([-1.0, 0.0, 0.0]));
+    assert_eq!(at["corners"].as_array().unwrap().len(), 3);
+    assert!(
+        at["corners"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c[0] == -1.0)
+    );
     assert_eq!(
         run(&mut s, "patch.list", json!({}))["patches"][0]["facets"],
         6 * side
@@ -5174,6 +5190,84 @@ fn patches_round_trip_through_stl_and_surface_file() {
     assert_eq!(p["count"], 64);
     assert_eq!(p["from"], json!([{"name": "inlet", "facets": 64}]));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant (the maintainer's cards of 2026-11-29, non-flat tools): on
+/// the 64-segment cylinder, patch.grow from the wall takes the whole wall
+/// and stops at the caps' rims; with a feature angle past 90 degrees it
+/// crosses a rim but keeps out of a named patch unless keep_named is
+/// false; patch.select_normal, patch.select_box (model box and screen
+/// rectangle) and patch.brush take the outlet cap or part of it; preview
+/// runs each by name without changing anything. Breaks if the grow
+/// compares with the seed, takes named patches, a screen pick takes
+/// facets turned away, or a preview edits the patches.
+#[test]
+fn non_flat_patch_tools_on_a_cylinder() {
+    let stl = root().join("test-fixtures/stl/cylinder.stl");
+    let mut s = session();
+    let run = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(e.ok(), "{id}: {:?}", e.diagnostics);
+        e.result
+    };
+    run(&mut s, "mesh.open", json!({"path": stl}));
+    run(&mut s, "patch.clear", json!({"all": true}));
+    let count = |s: &mut Session, input: serde_json::Value| {
+        run(s, "patch.preview", input)["count"].as_u64().unwrap()
+    };
+    // The wall, from any point on it.
+    let wall = json!({"tool": "grow", "seed": {"point": [1.0, 0.0, 0.6]}});
+    assert_eq!(count(&mut s, wall), 128);
+    let r = run(
+        &mut s,
+        "patch.select_plane",
+        json!({"seed": {"point": [-0.1, 0.0, 0.0]}, "name": "inlet"}),
+    );
+    assert_eq!(r["change"]["facets_changed"], 64);
+    // Past the rims, but not into the named inlet.
+    let wide = json!({"seed": {"point": [1.0, 0.0, 0.6]}, "feature_angle_deg": 100.0});
+    let mut p = wide.clone();
+    p["tool"] = json!("grow");
+    assert_eq!(count(&mut s, p.clone()), 192, "wall and outlet cap");
+    p["keep_named"] = json!(false);
+    assert_eq!(count(&mut s, p), 256, "everything");
+    let mut g = wide;
+    g["name"] = json!("walls");
+    let r = run(&mut s, "patch.grow", g);
+    assert_eq!(r["change"]["facets_changed"], 192);
+    run(&mut s, "patch.undo", json!({}));
+    // The outlet cap faces +x: by normal, in a box, on screen.
+    let n = json!({"tool": "select_normal", "direction": [1.0, 0.0, 0.0], "connected": false});
+    assert_eq!(count(&mut s, n), 64);
+    let b = json!({"tool": "select_box", "min": [1.9, -1.0, -1.0], "max": [2.1, 1.0, 1.0], "all_corners": true});
+    assert_eq!(count(&mut s, b), 64);
+    run(&mut s, "view.standard", json!({"view": "right"}));
+    let screen = json!({"tool": "select_box", "from_ndc": [-1.0, -1.0], "to_ndc": [1.0, 1.0]});
+    let r = run(&mut s, "patch.preview", screen);
+    assert_eq!(r["count"], 64, "only the cap facing the camera: {r}");
+    // The cap's facet centroids lie on a ring about 0.3 of the half
+    // width from the middle: a brush there takes a few of them.
+    let brush = json!({"tool": "brush", "stroke": [[0.3, 0.0]], "radius_px": 60.0});
+    let r = run(&mut s, "patch.preview", brush);
+    let k = r["count"].as_u64().unwrap();
+    assert!(k > 0 && k < 64, "{k}");
+    assert_eq!(r["from"][0]["name"], "unassigned");
+    let r = run(
+        &mut s,
+        "patch.brush",
+        json!({"stroke": [[0.3, 0.0], [0.3, 0.05]], "radius_px": 60.0, "name": "outlet"}),
+    );
+    assert_eq!(r["name"], "outlet");
+    // Bad inputs change nothing.
+    for bad in [
+        json!({"tool": "grow", "seed": {"facet": 0}, "feature_angle_deg": 200.0}),
+        json!({"tool": "select_normal"}),
+        json!({"tool": "select_box", "min": [0.0, 0.0, 0.0]}),
+        json!({"tool": "brush", "stroke": [], "radius_px": 4.0}),
+        json!({"tool": "lasso"}),
+    ] {
+        assert!(!call("patch.preview", bad.clone(), &mut s).ok(), "{bad}");
+    }
 }
 
 /// Invariant: the SpaceMouse goes through tools: `view.move6` moves the

@@ -1725,8 +1725,64 @@ pub fn commands() -> Vec<Command> {
             (!s.journal.redo.is_empty()).then(|| json!({}))
         }),
     ));
-    // The patch editor of a surface model: its own undo, the rest of
-    // the facets to walls, and every patch cleared.
+    // The patch editor of a surface model (the Boundaries menu): the
+    // pick mode, whose click ends in the name popup and patch.select_plane;
+    // the patch panel; its own undo, the rest of the facets to walls,
+    // every patch cleared, and the files. B is the field colouring, so
+    // the pick mode takes Shift + B.
+    v.push(cmd(
+        "window.define_patches",
+        "cmd-define-patches",
+        "patch",
+        &["Shift+B"],
+        Window(Some("patch.select_plane")),
+    ));
+    // What a click (or a drag) in the pick mode does; the patch panel's
+    // tool buttons and Boundaries ▸ Pick tool (the maintainer's card of
+    // 2026-11-29). Each starts the pick mode when it is off.
+    for (key, tool) in [
+        ("flat", "patch.select_plane"),
+        ("smooth", "patch.grow"),
+        ("normal", "patch.select_normal"),
+        ("box", "patch.select_box"),
+        ("brush", "patch.brush"),
+    ] {
+        v.push(cmd(
+            format!("window.patch_tool:{key}"),
+            format!("cmd-patch-tool-{key}"),
+            "patch",
+            &[],
+            Window(Some(tool)),
+        ));
+    }
+    v.push(cmd(
+        "window.patch_panel",
+        "cmd-patch-panel",
+        "patch",
+        &[],
+        Window(Some("patch.list")),
+    ));
+    v.push(cmd(
+        "window.patch_load",
+        "cmd-patch-load",
+        "patch",
+        &[],
+        Window(Some("patch.load")),
+    ));
+    v.push(cmd(
+        "window.patch_save",
+        "cmd-patch-save",
+        "patch",
+        &[],
+        Window(Some("patch.save")),
+    ));
+    v.push(cmd(
+        "window.patch_export_stl",
+        "cmd-patch-export-stl",
+        "patch",
+        &[],
+        Window(Some("patch.export_stl")),
+    ));
     v.push(cmd(
         "patch.undo",
         "cmd-patch-undo",
@@ -1931,6 +1987,10 @@ fn new_stream(s: &Session, kind: &str) -> Option<Value> {
 /// the window already shows, or need an input only a panel can give.
 pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
     (
+        "patch.at",
+        "the pick mode's hover outlines the facet under the pointer",
+    ),
+    (
         "view.move6",
         "the SpaceMouse itself calls it, every frame the cap moves",
     ),
@@ -1938,41 +1998,15 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
         "spacemouse.status",
         "the SpaceMouse page of Settings shows it",
     ),
-    (
-        "patch.list",
-        "the patch panel of the Boundaries menu (next step) shows it",
-    ),
-    (
-        "patch.preview",
-        "the pick mode's hover draws it (next step)",
-    ),
-    (
-        "patch.select_plane",
-        "needs a click on a facet: the pick mode of the Boundaries menu (next step)",
-    ),
-    (
-        "patch.rename",
-        "needs a name: the patch panel and the name popup (next step)",
-    ),
+    ("patch.preview", "the pick mode's hover draws it"),
+    ("patch.rename", "needs a name: the patch panel's rename"),
     (
         "patch.set_role",
-        "needs a role: the patch panel and the name popup (next step)",
+        "needs a role: the patch panel's role list and the name popup",
     ),
     (
         "patch.merge",
-        "needs the patches: the patch panel (next step)",
-    ),
-    (
-        "patch.load",
-        "needs a path: the Boundaries menu's file dialog (next step)",
-    ),
-    (
-        "patch.save",
-        "needs a path: the Boundaries menu's file dialog (next step)",
-    ),
-    (
-        "patch.export_stl",
-        "needs a path: the Boundaries menu's file dialog (next step)",
+        "needs the patches: the patch panel's Merge selected into this",
     ),
     ("recent.list", "File ▸ Open recent shows it"),
     ("help.get", "the tips show it"),

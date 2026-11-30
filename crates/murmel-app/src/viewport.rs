@@ -23,7 +23,7 @@ pub struct Hover {
 }
 
 /// How long the pointer rests before the tooltip asks (UI spec).
-const HOVER_SECONDS: f64 = 0.4;
+pub(crate) const HOVER_SECONDS: f64 = 0.4;
 
 pub struct GpuView {
     renderer: MeshRenderer,
@@ -95,6 +95,10 @@ impl MurmelApp {
             .filter(|_| resp.hovered() && self.drag.is_none())
             .map(|p| (p, alt));
         self.measure_overlay(ui, rect, &cam, dark, pointer);
+        if self.patching.is_some() {
+            self.patch_hover(ui.ctx(), rect, pointer.map(|(p, _)| p));
+            self.patch_overlay(ui, rect, &cam, dark, pointer.map(|(p, _)| p));
+        }
         let free = match self.session.display.color_by {
             murmel_engine::ColorBy::Quality => {
                 self.quality_legend(ui, rect, dark);
@@ -111,7 +115,9 @@ impl MurmelApp {
         self.stream_handles(ui, rect, &cam, dark);
         self.view_cube(ui, rect, &cam, dark);
         self.draw_band(ui);
-        if (self.zoom_armed || self.band.is_some()) && resp.hovered() {
+        // The pick mode shows a crosshair, so it is plain whether Shift + B
+        // turned it on or off.
+        if (self.zoom_armed || self.band.is_some() || self.patching.is_some()) && resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
 
@@ -120,6 +126,10 @@ impl MurmelApp {
         let sel = !self.session.display.selection.is_empty();
         let has_mesh = self.session.mesh.is_some();
         resp.context_menu(|ui| {
+            if self.patching.is_some() {
+                self.patch_tool_menu(ui);
+                ui.separator();
+            }
             if sel {
                 for (key, cmd) in [
                     ("menu-hide", "display.visibility:hide"),
@@ -206,7 +216,17 @@ impl MurmelApp {
             .map(|(_, b)| b);
             // An armed zoom to box takes the primary drag, whatever the
             // bindings say.
+            // The pick mode's Box and Brush take a plain primary drag.
+            let start = ui.input(|i| i.pointer.press_origin());
+            if button == Some(Button::Primary)
+                && m == Mods::NONE
+                && self.patch_drags()
+                && let Some(at) = start
+            {
+                self.patch_drag_start(at);
+            }
             self.drag = match button {
+                _ if self.patch_drag.is_some() => None,
                 Some(Button::Primary) if self.zoom_armed => Some(Action::ZoomBox),
                 Some(b) => nav.drag(b, m),
                 None => None,
@@ -220,6 +240,12 @@ impl MurmelApp {
                 let start = ui.input(|i| i.pointer.press_origin());
                 self.orbit_pivot = self.pivot_at(start.map(|p| ndc(p, rect)));
             }
+        }
+        if resp.dragged()
+            && self.patch_drag.is_some()
+            && let Some(p) = resp.interact_pointer_pos()
+        {
+            self.patch_drag_to(p, rect);
         }
         if resp.dragged() {
             let d = resp.drag_delta();
@@ -255,6 +281,9 @@ impl MurmelApp {
             }
         }
         if resp.drag_stopped() {
+            if self.patch_drag.is_some() {
+                self.patch_drag_end(rect, nav.click_slop_px);
+            }
             if self.drag == Some(Action::ZoomBox) {
                 self.finish_band(rect, nav.click_slop_px);
             }
@@ -272,6 +301,8 @@ impl MurmelApp {
             // elsewhere picks what is under it.
             if self.measuring.is_some() {
                 self.measure_click(p, rect, m.alt);
+            } else if self.patching.is_some() {
+                self.patch_click(p, rect);
             } else if let Some(item) = self.measure_label_at(p) {
                 let id = self.session.mesh.as_ref().map(|o| item.id(&o.mesh));
                 self.call("select.item", json!({"item": id, "add": m.shift}));
@@ -367,6 +398,7 @@ impl MurmelApp {
             resp.hovered()
                 && self.drag.is_none()
                 && self.measuring.is_none()
+                && self.patching.is_none()
                 && self.session.preview.is_none()
         }) else {
             self.hover = None;

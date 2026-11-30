@@ -46,6 +46,21 @@ impl MurmelApp {
         if needs_mesh(c) && self.session.mesh.is_none() {
             return Err("menu-needs-mesh");
         }
+        // The pick mode needs a surface model: an STL or a surface file.
+        if (c.id == "window.define_patches" || c.id.starts_with("window.patch_tool:"))
+            && !self.patch_surface()
+        {
+            return Err("menu-needs-surface");
+        }
+        // Undo steps back the patch edits while the patch editor is open.
+        if c.id == "journal.undo" && self.patch_editing() {
+            let steps = self
+                .session
+                .patches
+                .as_ref()
+                .is_some_and(|e| !e.undo_steps().is_empty());
+            return if steps { Ok(()) } else { Err("menu-not-now") };
+        }
         if matches!(c.run, Run::Dynamic(..)) && c.input(&self.session).is_none() {
             return Err("menu-not-now");
         }
@@ -54,6 +69,20 @@ impl MurmelApp {
 
     /// The name of a menu item: Undo and Redo name the step they walk.
     fn item_label(&self, c: &Command) -> String {
+        if c.id == "journal.undo"
+            && self.patch_editing()
+            && let Some(tool) = self
+                .session
+                .patches
+                .as_ref()
+                .and_then(|e| e.undo_steps().last().map(|t| t.to_string()))
+            && let Some(t) = murmel_tools::find(&tool)
+        {
+            return self.i18n.tr_args(
+                "menu-undo-step",
+                &[("step", self.i18n.tr(t.label_key).into())],
+            );
+        }
         let step = match c.id.as_str() {
             "journal.undo" => self.session.journal.undo.last(),
             "journal.redo" => self.session.journal.redo.last(),

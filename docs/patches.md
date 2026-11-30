@@ -1,10 +1,55 @@
 # Boundary patches of a surface model
 
 MurmelCraft names the boundary patches of an STL before KoflCraft meshes
-it: the inlets, outlets, symmetry planes and walls. This page is the
-engine and tool side (`murmel_engine::patches`, the `patch.*` tools). The
-Boundaries menu, the pick mode and the patch panel of the window come in
-the next step; every action there calls one of these tools.
+it: the inlets, outlets, symmetry planes and walls. This page covers the
+engine (`murmel_engine::patches`), the `patch.*` tools and the window's
+Boundaries menu; every action in the window calls one of these tools.
+
+## The window
+
+**Boundaries ▸ Define patches** (Shift + B; B cycles the field colouring)
+starts the pick mode on a surface model. It opens the patch panel right of
+the viewport and colours the model by patch.
+
+| Step | What the window does | Tool |
+|---|---|---|
+| Pointer over the surface | Outlines the facet under it, with the name of its patch | `patch.at` |
+| Pointer rests (0.4 s) | Shows the plane a click takes, faintly, with its border | `patch.preview` |
+| Click | Opens the name popup: the next free name of the role named last, selected; the facets and area found; the patches they come from | `patch.preview` |
+| Typing a name | A name holding inlet, outlet, wall, symmetry or interface sets that role, until a role is chosen from the list | |
+| Enter or OK | Makes the patch | `patch.select_plane` |
+| Esc or Cancel | Drops the pick; Esc again stops the mode | |
+| Ctrl + Z (pick mode or panel open) | Steps back the last patch edit | `patch.undo` |
+
+The tool buttons at the top of the panel (Flat, Smooth, Normal, Box,
+Brush; also **Boundaries ▸ Pick tool**, `window.patch_tool:<key>` in
+the palette, and the viewport's right-click menu while picking, which
+also has Stop picking) set what the pointer does. Flat, Smooth and Normal pick on
+a click, Box and Brush on a plain drag (it picks instead of navigating;
+a drag with a modifier key, or with another button, still navigates).
+Each ends in the same name popup.
+
+| Tool | Click or drag | Setting (right-click keeps it as the default) | Tool |
+|---|---|---|---|
+| Flat | Click | | `patch.select_plane` |
+| Smooth | Click | Edge angle, 1 to 90°, default 30 (`[defaults.patches] feature_angle_deg`) | `patch.grow` |
+| Normal | Click | Spread, 1 to 90°, default 10 (`normal_angle_deg`) | `patch.select_normal` |
+| Box | Drag a rectangle | | `patch.select_box` (`from_ndc`, `to_ndc`) |
+| Brush | Drag a stroke | Radius, 2 to 100 px, default 12 (`brush_px`) | `patch.brush` |
+
+The patch panel (its own F6 region) lists every patch with its colour
+(a click opens the colour window), name, role and facet count; the tip
+gives its area and whether it is flat. A click selects a patch (Shift
+adds), a double-click renames it (`patch.rename`), the role list sets its
+role (`patch.set_role`), and its context menu merges the selected patches
+into it (`patch.merge`) or clears it (`patch.clear`). Below are All the
+rest becomes walls (`patch.rest`), Undo the last patch edit, Clear all
+patches, and the files: Load patches… (`patch.load`), Save surface with
+patches… (`patch.save`), Export STL with named solids… (`patch.export_stl`).
+
+In the model tree a patch's context menu has **Clear**, and the PATCHES
+heading's has **Clear all patches**. The Boundaries menu holds the same
+commands as the panel; all of them are in the command palette.
 
 ## The model
 
@@ -62,13 +107,52 @@ taking it: the window's hover.
 Facet normals and areas come from Newell's method, so a polygon of a
 volume mesh's boundary reads the same as its triangles would.
 
+## The other picks
+
+A plane pick compares each facet with the seed; the other picks do not.
+
+- **Smooth grow** (`patch.grow`): from the seed across every shared edge
+  whose two facets' normals differ by at most `feature_angle_deg`
+  (default 30, more than 0 and at most 180), neighbour against
+  neighbour. This is the rule the plane pick avoids, on purpose: on a 64
+  segment pipe each edge turns 5.6 degrees, so the grow walks round the
+  whole wall, and it stops at the 90 degree rims of the inlet, the
+  outlet and a symmetry plane. With `keep_named` (default true) it never
+  takes facets of a patch with a role, except the seed's own patch, so
+  the openings named first fence the wall in even where a rim is
+  rounded. There is no limit on how far it turns in all (the
+  maintainer's card of 2026-11-29). KoflCraft's `patch.grow` has the
+  same rule.
+- **By normal** (`patch.select_normal`): the facets whose normal is
+  within `max_angle_deg` (default 10) of `direction`, or of the seed's
+  normal; with a seed only those connected to it, unless `connected`
+  is false.
+- **In a box** (`patch.select_box`): with `min` and `max`, the facets
+  whose centroid (with `all_corners`, every corner) lies in that box of
+  the model. With `from_ndc` and `to_ndc`, the facets facing the camera
+  whose centroid is in that rectangle of the screen; `visible_only`
+  (default true) drops those hidden behind another face, checked by a
+  ray from the camera to the centroid.
+- **Brush** (`patch.brush`): the facets facing the camera whose centroid
+  is on screen within `radius_px` (default 12) of a point of `stroke`,
+  with the same `visible_only`.
+
+`patch.preview` takes `tool` (`select_plane`, the default, `grow`,
+`select_normal`, `select_box`, `brush`) with that pick's inputs, and
+`patch.at` tells the facet under a point: its corners, normal, area and
+patch. A test grows a pipe wall of the cylinder fixture (128 facets) and
+checks it stops at both caps.
+
 ## The tools
 
 | Tool | What it does |
 |---|---|
 | `patch.list` | The patches: name, role, FoehnCraft type, facets, area, mean normal and largest deviation, planar or not, bounds, pieces, neighbours. Reads only. |
-| `patch.preview` | The facets a plane pick would take, and the patches they are in now. Reads only. |
+| `patch.preview` | The facets a pick (any of the five) would take, and the patches they are in now. Reads only. |
 | `patch.select_plane` | Move a plane pick's facets into a patch (made when new). |
+| `patch.grow` | Move a smooth grow's facets into a patch. |
+| `patch.select_normal`, `patch.select_box`, `patch.brush` | Move the facets picked by normal, in a box or with a brush into a patch. |
+| `patch.at` | The facet under a point: corners, normal, area, patch. Reads only. |
 | `patch.rename`, `patch.set_role`, `patch.merge` | Edit the table. |
 | `patch.clear` | One patch (`name`) or all (`all: true`) back to `unassigned`. |
 | `patch.rest` | All the rest becomes walls: every facet of a patch with no role yet goes to `walls` (or `name`, `role`, `from`). |
@@ -106,7 +190,8 @@ files, so it leaves the patches as they are.
 
 ## A script
 
-`murmel run --script names.json` runs the calls in one session:
+Agents and scripts call the same tools. `murmel run --script names.json`
+runs the calls in one session:
 
 ```json
 [
@@ -148,6 +233,9 @@ a synthetic duct.
 - Newell's method for polygon normals: Sutherland, Sproull and
   Schumacker, "A characterization of ten hidden-surface algorithms",
   ACM Computing Surveys 6(1), 1974.
+- The smooth grow between neighbours: KoflCraft `patch.grow` (our own
+  code); the dihedral-angle region growing of Botsch et al., 2010,
+  chapter 2.
 - The closest point on a triangle: Ericson, *Real-Time Collision
   Detection*, 2005, section 5.1.5.
 - The patch map: KoflCraft `docs/m2-stl.md`, "Boundary patches".

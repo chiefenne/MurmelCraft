@@ -522,6 +522,21 @@ impl Camera {
         (c.w > 1e-12).then(|| [c.x / c.w, c.y / c.w])
     }
 
+    /// [`Camera::project`] for many points: the frame is built once.
+    pub fn projector(
+        &self,
+        origin: [f64; 3],
+        radius: f64,
+        aspect: f64,
+    ) -> impl Fn([f64; 3]) -> Option<[f64; 2]> + use<> {
+        let m = self.frame(origin, radius, aspect).view_proj.as_dmat4();
+        move |p| {
+            let q = DVec4::new(p[0] - origin[0], p[1] - origin[1], p[2] - origin[2], 1.0);
+            let c = m * q;
+            (c.w > 1e-12).then(|| [c.x / c.w, c.y / c.w])
+        }
+    }
+
     /// The ray under the point `ndc` (-1..1, y up) of a viewport of
     /// `aspect`: its start and unit direction, in world coordinates. In
     /// orthographic projection the rays are parallel and start behind the

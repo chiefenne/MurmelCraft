@@ -114,8 +114,13 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `probe.history` | 1 | read | Every probe's field values over the time steps of the open series (just the step shown without one): each step's fields file is read (the step shown is not read again), the derived and calculated fields are made again of its values, and each probe reads its cell as probe.add does (the cell's value plus its least-squares gradient to the point). probes (probe:<n> ids) and fields (names) narrow it; left out, every probe inside the mesh and every cell and node field. The result gives the probes (id, name), the columns (name, unit, components) and a row per step (index, step, time, values by probe then column, null where the step has none, and a note when a step has no fields file or another mesh). The history read last is kept until the probes, the series or the derived fields change, so probe.export after it reads nothing again. Changes nothing. |
 | `probe.export` | 1 | write-files | Write the probe history (probe.history, the same probes and fields filters) as CSV at path: a line per step with step and time, then a column per probe, field and component (velocity_x, velocity_y, velocity_z), named "<probe>: <field> [unit]"; values in full precision, an empty cell where a step has none. |
 | `patch.list` | 1 | read | The boundary patches of the open model (a surface model's editor, else the mesh's own): each with its name, role, FoehnCraft boundary type, facets, area, area-weighted mean normal and largest deviation from it, whether it is planar, bounds, pieces connected across edges and neighbouring patches; the facet count, the facets left without a role, the source STL's SHA-256 and the undo steps of the patch editor. Every facet is in exactly one patch. Changes nothing. |
-| `patch.preview` | 1 | read | Which facets a plane pick would take, without taking them (the window's hover): from a seed ({"facet": n}, {"point": [x, y, z]} for the nearest facet, {"ndc": [x, y]} for the facet under a screen point), the facets connected across shared edges whose normal is within angle_deg (default 1) of the seed's and whose corners lie within tolerance (default 1e-5 of the model's longest side) of the seed's plane, as KoflCraft's detect_ports (connected false: every such facet of the plane); or with plane {point, normal} every facet on that plane (KoflCraft's patch.select_plane). within names the patches the pick may take from. Gives the count, area, seed normal, the patches the facets are in now and the facet indices (up to limit, default 100000). Works on any open mesh. Changes nothing. |
+| `patch.at` | 1 | read | The facet a seed names ({"facet": n}, {"point": [x, y, z]} for the nearest facet, {"ndc": [x, y]} for the facet under a screen point): its index in the file, its corners, unit normal and area, and the patch and role it is in now (the window's hover outline). Works on any open mesh. Changes nothing. |
+| `patch.preview` | 1 | read | Which facets a plane pick would take, without taking them (the window's hover): from a seed ({"facet": n}, {"point": [x, y, z]} for the nearest facet, {"ndc": [x, y]} for the facet under a screen point), the facets connected across shared edges whose normal is within angle_deg (default 1) of the seed's and whose corners lie within tolerance (default 1e-5 of the model's longest side) of the seed's plane, as KoflCraft's detect_ports (connected false: every such facet of the plane); or with plane {point, normal} every facet on that plane (KoflCraft's patch.select_plane). within names the patches the pick may take from. tool names another selection to preview instead (grow, select_normal, select_box, brush), with that tool's fields. Gives the count, area, seed normal, the patches the facets are in now and the facet indices (up to limit, default 100000). Works on any open mesh. Changes nothing. |
 | `patch.select_plane` | 1 | read | Move the facets of a plane pick (as patch.preview: a seed or a plane given, angle_deg, tolerance, connected, within) into the patch name, made when new with role (else the role its name suggests: inlet, outlet, wall, symmetry or interface in the name); left out, the name is the next free one of the role (inlet, inlet_2, outlet, symmetry, walls, patch). Patches left without facets are removed. A pick that takes nothing or changes nothing is refused (PATCH004) and changes nothing. Needs a surface model (an STL or a surface file); an undo step of patch.undo. |
+| `patch.grow` | 1 | read | Smooth grow from a seed ({"facet": n}, {"point": [x, y, z]}, {"ndc": [x, y]}): across every shared edge whose two facets' normals differ by at most feature_angle_deg (default 30), neighbour against neighbour, so one click takes a whole curved wall or pipe and stops at sharp rims such as an inlet's or a symmetry plane's (KoflCraft patch.grow). keep_named (default true) leaves the facets of patches with a role alone, except the seed's own patch; within limits the patches it takes from. The facets go to the patch name, made when new with role (else the role its name suggests); left out, the name is the next free one of the role. Patches left without facets are removed. A pick that takes nothing or changes nothing is refused (PATCH004) and changes nothing. Needs a surface model (an STL or a surface file); an undo step of patch.undo. |
+| `patch.select_normal` | 1 | read | Pick by normal (KoflCraft patch.select_normal): the facets whose normal is within max_angle_deg (default 10) of direction, or of the seed's normal when no direction is given; with a seed, only those connected to it across shared edges unless connected is false. within limits the patches it takes from. The facets go to the patch name, made when new with role (else the role its name suggests); left out, the name is the next free one of the role. Patches left without facets are removed. A pick that takes nothing or changes nothing is refused (PATCH004) and changes nothing. Needs a surface model (an STL or a surface file); an undo step of patch.undo. |
+| `patch.select_box` | 1 | read | Pick in a box: with min and max, the facets whose centroid (all_corners: every corner) lies in that box of the model (KoflCraft patch.select_box); with from_ndc and to_ndc, the facets facing the camera whose centroid falls in that rectangle of the screen (-1..1, y up), and with visible_only (default true) only those not hidden behind another face. within limits the patches it takes from. The facets go to the patch name, made when new with role (else the role its name suggests); left out, the name is the next free one of the role. Patches left without facets are removed. A pick that takes nothing or changes nothing is refused (PATCH004) and changes nothing. Needs a surface model (an STL or a surface file); an undo step of patch.undo. |
+| `patch.brush` | 1 | read | Paint facets: those facing the camera whose centroid lies on screen within radius_px (default 12) of a point of stroke (screen points, -1..1, y up), and with visible_only (default true) only those not hidden behind another face. within limits the patches it takes from. The facets go to the patch name, made when new with role (else the role its name suggests); left out, the name is the next free one of the role. Patches left without facets are removed. A pick that takes nothing or changes nothing is refused (PATCH004) and changes nothing. Needs a surface model (an STL or a surface file); an undo step of patch.undo. |
 | `patch.rename` | 1 | read | Rename the patch from to the free name to (1 to 64 ASCII letters, digits, _ or -, a FoehnCraft boundary name); its colour, visibility and selection stay with it. An undo step of patch.undo. |
 | `patch.set_role` | 1 | read | Set the role of the patch name: wall, inlet, outlet, symmetry, interface or unspecified (KoflCraft's roles; FoehnCraft's case sets the boundary type by name). An undo step of patch.undo. |
 | `patch.merge` | 1 | read | Merge the patches into one at the place of the first, called name (one of them or a free name; default the first's) with role (default the first's). An undo step of patch.undo. |
@@ -3281,7 +3286,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "parcels",
         "rotation",
         "player",
-        "derived"
+        "derived",
+        "patches"
       ]
     },
     "values": {
@@ -3316,7 +3322,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "parcels",
         "rotation",
         "player",
-        "derived"
+        "derived",
+        "patches"
       ]
     }
   },
@@ -4084,12 +4091,82 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `patch.at`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "seed": {
+      "description": "where the selection starts: a facet by its index in the file, the facet nearest a point, or the facet under a screen point (-1..1, y up, as inspect.at)",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "facet": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "facet"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "point": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "point"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ndc": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "ndc"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "required": [
+    "seed"
+  ],
+  "type": "object"
+}
+```
+
 ### `patch.preview`
 
 ```json
 {
   "additionalProperties": false,
   "properties": {
+    "all_corners": {
+      "description": "a facet needs every corner in the box, not only its centroid (default false)",
+      "type": "boolean"
+    },
     "angle_deg": {
       "description": "largest angle between a facet's normal and the seed's (default 1)",
       "maximum": 30.0,
@@ -4100,10 +4177,58 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "only facets reached from the seed across shared edges (default true; a plane given takes every facet on it)",
       "type": "boolean"
     },
+    "direction": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "feature_angle_deg": {
+      "description": "largest angle between the normals of two facets sharing an edge: the grow crosses gentler edges and stops at sharper ones (default 30)",
+      "maximum": 180.0,
+      "minimum": 0,
+      "type": "number"
+    },
+    "from_ndc": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "keep_named": {
+      "description": "leave the facets of patches with a role (inlet, outlet, wall, symmetry, interface) alone, except the seed's own patch (default true)",
+      "type": "boolean"
+    },
     "limit": {
       "description": "the most facet indices listed (default 100000)",
       "minimum": 0,
       "type": "integer"
+    },
+    "max": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "max_angle_deg": {
+      "description": "largest angle between a facet's normal and the direction (default 10)",
+      "maximum": 180,
+      "minimum": 0,
+      "type": "number"
+    },
+    "min": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
     },
     "plane": {
       "additionalProperties": false,
@@ -4130,6 +4255,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "normal"
       ],
       "type": "object"
+    },
+    "radius_px": {
+      "description": "the brush radius in screen pixels (default 12)",
+      "exclusiveMinimum": 0,
+      "type": "number"
     },
     "seed": {
       "description": "where the selection starts: a facet by its index in the file, the facet nearest a point, or the facet under a screen point (-1..1, y up, as inspect.at)",
@@ -4183,10 +4313,46 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         }
       ]
     },
+    "stroke": {
+      "description": "the screen points of the stroke, -1..1, y up",
+      "items": {
+        "items": {
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "to_ndc": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
     "tolerance": {
       "description": "largest distance of a corner from the plane, model units (default 1e-5 of the model's longest side from a seed, 1e-6 for a plane given)",
       "minimum": 0,
       "type": "number"
+    },
+    "tool": {
+      "description": "the selection previewed (default select_plane); the other fields are its own",
+      "enum": [
+        "select_plane",
+        "grow",
+        "select_normal",
+        "select_box",
+        "brush"
+      ],
+      "type": "string"
+    },
+    "visible_only": {
+      "description": "on screen: only facets seen, not those behind another face (default true)",
+      "type": "boolean"
     },
     "within": {
       "items": {
@@ -4322,6 +4488,336 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     }
   },
   "required": [],
+  "type": "object"
+}
+```
+
+### `patch.grow`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "feature_angle_deg": {
+      "description": "largest angle between the normals of two facets sharing an edge: the grow crosses gentler edges and stops at sharper ones (default 30)",
+      "maximum": 180.0,
+      "minimum": 0,
+      "type": "number"
+    },
+    "keep_named": {
+      "description": "leave the facets of patches with a role (inlet, outlet, wall, symmetry, interface) alone, except the seed's own patch (default true)",
+      "type": "boolean"
+    },
+    "name": {
+      "description": "the patch the facets go to, made when new (default: the next free name of the role: inlet, inlet_2, ...)",
+      "type": "string"
+    },
+    "role": {
+      "enum": [
+        "wall",
+        "inlet",
+        "outlet",
+        "symmetry",
+        "interface",
+        "unspecified"
+      ],
+      "type": "string"
+    },
+    "seed": {
+      "description": "where the selection starts: a facet by its index in the file, the facet nearest a point, or the facet under a screen point (-1..1, y up, as inspect.at)",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "facet": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "facet"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "point": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "point"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ndc": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "ndc"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "within": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "seed"
+  ],
+  "type": "object"
+}
+```
+
+### `patch.select_normal`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "connected": {
+      "description": "only facets connected to the seed across shared edges (default true with a seed; needs a seed)",
+      "type": "boolean"
+    },
+    "direction": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "max_angle_deg": {
+      "description": "largest angle between a facet's normal and the direction (default 10)",
+      "maximum": 180,
+      "minimum": 0,
+      "type": "number"
+    },
+    "name": {
+      "description": "the patch the facets go to, made when new (default: the next free name of the role: inlet, inlet_2, ...)",
+      "type": "string"
+    },
+    "role": {
+      "enum": [
+        "wall",
+        "inlet",
+        "outlet",
+        "symmetry",
+        "interface",
+        "unspecified"
+      ],
+      "type": "string"
+    },
+    "seed": {
+      "description": "where the selection starts: a facet by its index in the file, the facet nearest a point, or the facet under a screen point (-1..1, y up, as inspect.at)",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "facet": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "facet"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "point": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "point"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ndc": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "ndc"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "within": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `patch.select_box`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "all_corners": {
+      "description": "a facet needs every corner in the box, not only its centroid (default false)",
+      "type": "boolean"
+    },
+    "from_ndc": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "max": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "min": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "name": {
+      "description": "the patch the facets go to, made when new (default: the next free name of the role: inlet, inlet_2, ...)",
+      "type": "string"
+    },
+    "role": {
+      "enum": [
+        "wall",
+        "inlet",
+        "outlet",
+        "symmetry",
+        "interface",
+        "unspecified"
+      ],
+      "type": "string"
+    },
+    "to_ndc": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "visible_only": {
+      "description": "on screen: only facets seen, not those behind another face (default true)",
+      "type": "boolean"
+    },
+    "within": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `patch.brush`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "description": "the patch the facets go to, made when new (default: the next free name of the role: inlet, inlet_2, ...)",
+      "type": "string"
+    },
+    "radius_px": {
+      "description": "the brush radius in screen pixels (default 12)",
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "role": {
+      "enum": [
+        "wall",
+        "inlet",
+        "outlet",
+        "symmetry",
+        "interface",
+        "unspecified"
+      ],
+      "type": "string"
+    },
+    "stroke": {
+      "description": "the screen points of the stroke, -1..1, y up",
+      "items": {
+        "items": {
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "visible_only": {
+      "description": "only facets seen, not those behind another face (default true)",
+      "type": "boolean"
+    },
+    "within": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "stroke"
+  ],
   "type": "object"
 }
 ```

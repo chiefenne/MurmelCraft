@@ -40,6 +40,7 @@ mod opening;
 mod own_bars;
 mod panels;
 mod parcels;
+mod patching;
 mod player;
 mod print;
 mod probe_history;
