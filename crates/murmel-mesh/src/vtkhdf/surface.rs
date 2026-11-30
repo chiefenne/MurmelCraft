@@ -221,6 +221,7 @@ pub(crate) fn read(h: &H5) -> Result<Mesh, MeshError> {
     let names = field_strings(h, &vtk, "patch_names")?;
     let roles = field_strings(h, &vtk, "patch_roles")?.unwrap_or_default();
     let sources = field_strings(h, &vtk, "patch_source_names")?.unwrap_or_default();
+    let colors = field_strings(h, &vtk, "patch_colors")?;
     let used = patch_of.iter().max().map_or(0, |&m| m as usize + 1);
     let n_patches = names.as_ref().map_or(used, |n| n.len().max(used));
     let patches: Vec<Patch> = (0..n_patches)
@@ -256,6 +257,10 @@ pub(crate) fn read(h: &H5) -> Result<Mesh, MeshError> {
         if let Some(t) = v.text() {
             mesh.metadata.insert(k, t);
         }
+    }
+    if let Some(c) = colors.filter(|c| c.iter().any(|c| !c.is_empty())) {
+        mesh.metadata
+            .insert(crate::surface_file::COLORS_KEY.into(), c.join(","));
     }
     mesh.metadata.insert("vtkhdf".into(), "2".into());
     boundary::link(&mut mesh, Polygons::new(), None);

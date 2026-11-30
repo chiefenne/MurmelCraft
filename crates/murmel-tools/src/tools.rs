@@ -16,6 +16,7 @@ use murmel_engine::{
     Metric, PickTarget, Placement, Probe, Projection, Quality, RenderMode, Rgb, ScreenAxis,
     Session, SnapKind, StandardView, Theme, Visibility,
 };
+use murmel_mesh::PatchRole;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -677,8 +678,18 @@ pub(crate) fn display_json(s: &Session) -> Value {
         .map(|(i, c)| (i.id(&m.mesh), json!(c.hex())))
         .collect();
     let (cells, faces) = d.visible_counts(&m.mesh);
+    let patch_colors: serde_json::Map<String, Value> = (0..m.mesh.patches.len() as u32)
+        .map(|p| {
+            (
+                Item::Patch(p).id(&m.mesh),
+                json!(d.patch_color(&s.tokens, p).hex()),
+            )
+        })
+        .collect();
     json!({
         "color_by": d.color_by,
+        "patch_colors": patch_colors,
+        "color_off": d.color_off.iter().map(|i| i.id(&m.mesh)).collect::<Vec<_>>(),
         "render_mode": d.render_mode,
         "category": d.category,
         "explode": d.explode,
@@ -983,8 +994,87 @@ fn display_set_color(input: Value, s: &mut Session) -> Run {
         Some(c) => s.display.colors.insert(it, c),
         None => s.display.colors.remove(&it),
     };
+    // A patch's colour is remembered by its name, for the next mesh with
+    // a patch of that name (the one it shows once a colour is reset).
+    if let Item::Patch(p) = it {
+        s.remember_patch_colors(Some(&[p]));
+    }
     s.redraw();
     Ok(display_json(s))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ColorSwitchInput {
+    #[serde(default)]
+    items: Vec<String>,
+    #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
+    all: bool,
+    /// Left out: each patch named switches to the other state.
+    #[serde(default)]
+    on: Option<bool>,
+}
+
+fn display_color_switch(input: Value, s: &mut Session) -> Run {
+    let i: ColorSwitchInput = parse(input)?;
+    need_mesh(s)?;
+    let ways =
+        usize::from(!i.items.is_empty()) + usize::from(i.role.is_some()) + usize::from(i.all);
+    if ways != 1 {
+        return Err(Diagnostic::new(
+            "TOOL002",
+            "name the patches one way: items, role or all",
+        ));
+    }
+    let Some(m) = &s.mesh else {
+        return Err(Diagnostic::new("VIEW001", "no mesh is open"));
+    };
+    let patches: Vec<Item> = if i.all {
+        (0..m.mesh.patches.len() as u32).map(Item::Patch).collect()
+    } else if let Some(r) = &i.role {
+        let Some(role) = PatchRole::ALL.into_iter().find(|x| x.name() == r) else {
+            return Err(Diagnostic::new(
+                "TOOL002",
+                format!(
+                    "role {r} is none of {}",
+                    PatchRole::ALL.map(|x| x.name()).join(", ")
+                ),
+            ));
+        };
+        (0..m.mesh.patches.len() as u32)
+            .filter(|&p| m.mesh.patches[p as usize].role == role)
+            .map(Item::Patch)
+            .collect()
+    } else {
+        let mut out = Vec::new();
+        for id in &i.items {
+            match item(s, id)? {
+                p @ Item::Patch(_) => out.push(p),
+                _ => {
+                    return Err(Diagnostic::new(
+                        "VIEW002",
+                        format!("{id} is not a patch; only patch colours switch off"),
+                    ));
+                }
+            }
+        }
+        out
+    };
+    let d = &mut s.display;
+    for p in &patches {
+        let on = i.on.unwrap_or_else(|| d.color_off.contains(p));
+        if on {
+            d.color_off.remove(p);
+        } else {
+            d.color_off.insert(*p);
+        }
+    }
+    s.redraw();
+    let mut out = display_json(s);
+    out["switched"] = json!(patches.len());
+    Ok(out)
 }
 
 #[derive(Deserialize)]
@@ -1487,6 +1577,38 @@ pub(crate) fn save_session_settings(s: &Session) -> Result<PathBuf, Diagnostic> 
             format!("applied for this session, not saved: {e}"),
         )
     })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PatchColorsInput {
+    #[serde(default)]
+    forget: Vec<String>,
+    #[serde(default)]
+    forget_all: bool,
+}
+
+fn settings_patch_colors(input: Value, s: &mut Session) -> Run {
+    let i: PatchColorsInput = parse(input)?;
+    let before = s.patch_memory.len();
+    if i.forget_all {
+        s.patch_memory.clear();
+    }
+    for name in &i.forget {
+        s.patch_memory.forget(name);
+    }
+    let forgotten = before - s.patch_memory.len();
+    let file = if forgotten > 0 {
+        s.save_patch_colors()
+    } else {
+        s.colors_dir()
+            .map(|d| d.join(murmel_engine::patch_colors::FILE))
+    };
+    Ok(json!({
+        "colors": s.patch_memory.colors,
+        "forgotten": forgotten,
+        "file": file,
+    }))
 }
 
 fn settings_set_colors(mut input: Value, s: &mut Session) -> Run {
@@ -2732,6 +2854,7 @@ pub const JOURNALED: &[&str] = &[
     "region.clear",
     "display.mesh_look",
     "display.set_color",
+    "display.color_switch",
     "display.visibility",
     "clip.set",
     "clip.rotate",
@@ -2799,6 +2922,10 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
     ("settings.get", READS_ONLY),
     ("settings.set_theme", "settings are files, not undone"),
     ("settings.set_colors", "settings are files, not undone"),
+    (
+        "settings.patch_colors",
+        "the memory of patch colours is a file, not undone",
+    ),
     ("settings.set_view_cube", "settings are files, not undone"),
     ("settings.set_spacemouse", "settings are files, not undone"),
     ("spacemouse.status", READS_ONLY),
@@ -3484,6 +3611,27 @@ pub static TOOLS: &[Tool] = &[
         run: display_set_color,
     },
     Tool {
+        id: "display.color_switch",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-display-color-switch",
+        summary: "Switch the colours of patches off or on, so large patches such as the walls do not hide the small ones: a patch whose colour is off is drawn in the plain mesh colour (the mesh's own colour, else the solid colour) in colour modes patch and solid, and leaves the legend. Name the patches one way: items (patch:<name> ids), role (wall, inlet, outlet, symmetry, interface, unspecified: every patch of that role) or all; on true switches them on, false off, left out each one flips. Returns the display with color_off (the patches switched off) and patch_colors (each patch's colour in colour mode patch: its own, else the one it started from, by name from the surface or remembered, else the palette's).",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({
+                    "items": {"type": "array", "items": {"type": "string"}},
+                    "role": {"enum": ["wall", "inlet", "outlet", "symmetry", "interface", "unspecified"]},
+                    "all": {"type": "boolean"},
+                    "on": {"type": "boolean"}
+                }),
+                &[],
+            )
+        },
+        run: display_color_switch,
+    },
+    Tool {
         id: "display.visibility",
         version: 1,
         action: Action::Read,
@@ -4157,6 +4305,25 @@ pub static TOOLS: &[Tool] = &[
             )
         },
         run: settings_set_colors,
+    },
+    Tool {
+        id: "settings.patch_colors",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-settings-patch-colors",
+        summary: "List the patch colours remembered by patch name, which the patches of every mesh opened start from in colour mode patch (a surface model's patches and every colour set on a patch with display.set_color are remembered; a surface file carries its own and wins), and forget some (forget: names) or all (forget_all). The window keeps them in patch-colors.toml in the config folder; scripts and agents for the session only. Patches already open keep their colours.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({
+                    "forget": {"type": "array", "items": {"type": "string"}},
+                    "forget_all": {"type": "boolean"}
+                }),
+                &[],
+            )
+        },
+        run: settings_patch_colors,
     },
     Tool {
         id: "settings.set_view_cube",

@@ -20,7 +20,9 @@
 //! series (range `steps`, since 1.17), the category field and the
 //! exploded view (since 1.18), the statistics, vortex and
 //! intensity quantities of derived fields (since 1.19), the injector
-//! devices shown, their file read again on loading (since 1.20), the user's mesh
+//! devices shown, their file read again on loading (since 1.20), the
+//! colours the patches started from and the patches whose colour is
+//! switched off (since 1.21), the user's mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
@@ -53,7 +55,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.20";
+pub const SESSION_VERSION: &str = "1.21";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -114,6 +116,14 @@ pub struct DisplayState {
     pub selection: Vec<String>,
     /// Colours set on items (`display.set_color`), by item id.
     pub colors: BTreeMap<String, Rgb>,
+    /// The colours the patches started from (`Display::patch_colors`),
+    /// by item id (1.21); without them the patches start as when the
+    /// mesh opens.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub patch_colors: BTreeMap<String, Rgb>,
+    /// The patches whose colour is switched off (1.21).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub color_off: Vec<String>,
     /// The one clip plane of format 1.0 and 1.1; read, never written.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clip: Option<Clip>,
@@ -279,10 +289,13 @@ impl SessionFile {
                 None => Vec::new(),
             }
         };
-        let colors = match &s.mesh {
-            Some(m) => d.colors.iter().map(|(i, c)| (i.id(&m.mesh), *c)).collect(),
-            None => BTreeMap::new(),
+        let by_id = |colors: &BTreeMap<Item, Rgb>| -> BTreeMap<String, Rgb> {
+            match &s.mesh {
+                Some(m) => colors.iter().map(|(i, c)| (i.id(&m.mesh), *c)).collect(),
+                None => BTreeMap::new(),
+            }
         };
+        let colors = by_id(&d.colors);
         SessionFile {
             format: SESSION_FORMAT.into(),
             format_version: SESSION_VERSION.into(),
@@ -298,6 +311,8 @@ impl SessionFile {
                 isolated: ids(&mut d.isolated.iter()),
                 selection: ids(&mut d.selection.iter()),
                 colors,
+                patch_colors: by_id(&d.patch_colors),
+                color_off: ids(&mut d.color_off.iter()),
                 clip: None,
                 clips: if s.mesh.is_some() {
                     d.clips.clone()
@@ -708,6 +723,7 @@ impl Session {
         d.isolated.clear();
         d.selection.clear();
         d.colors.clear();
+        d.color_off.clear();
         d.clips.clear();
         d.views.clear();
         d.measurements.clear();
@@ -747,6 +763,20 @@ impl Session {
                 .colors
                 .iter()
                 .filter_map(|(id, c)| find(id).map(|i| (i, *c)))
+                .collect();
+            // The colours the patches started from when it was saved
+            // (the memory may have others by now); a patch the file does
+            // not name keeps the one it opened with.
+            for (id, c) in &s.patch_colors {
+                if let Some(i @ Item::Patch(_)) = find(id) {
+                    d.patch_colors.insert(i, *c);
+                }
+            }
+            d.color_off = s
+                .color_off
+                .iter()
+                .filter_map(&mut find)
+                .filter(|i| matches!(i, Item::Patch(_)))
                 .collect();
             d.clips = s.clips;
             // Clip planes the file selects but does not have.

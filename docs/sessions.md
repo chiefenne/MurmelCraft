@@ -121,6 +121,13 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   surface colour is in `colors` as `devices`. The devices are read from
   their file again on loading; a file that cannot be read is skipped as
   `devices:<path>`. A 1.19 file has none and loads unchanged.
+- **Patch colours** (format 1.21) are `display.patch_colors`, the colour
+  each patch started from (by name from its surface or the memory of
+  patch colours, else the palette), and `display.color_off`, the patches
+  whose colour is switched off (`display.color_switch`), both by tree id.
+  Loading puts them back, so the session looks as it did even when the
+  remembered colours changed since. A 1.20 file has neither: its patches
+  start as when the mesh opens, all switched on.
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the

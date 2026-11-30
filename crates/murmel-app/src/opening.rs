@@ -83,6 +83,7 @@ impl MurmelApp {
         // open builds it again if they change meanwhile.
         let display = self.session.display.clone();
         let tokens = self.session.tokens.clone();
+        let memory = self.session.patch_memory.clone();
         let from = path.clone();
         // A mesh opens before its files are hashed (the session hashes
         // them afterwards); a session file needs the digest at once, to
@@ -103,7 +104,7 @@ impl MurmelApp {
             profile::watch(watched, || {
                 let mut l = murmel_engine::load_checked(&from, hash, checked.as_deref(), fit)?;
                 profile::check()?;
-                l.prepare(&display, &tokens);
+                l.prepare(&display, &tokens, &memory);
                 Ok(l)
             })
         });

@@ -1,0 +1,6 @@
+[
+  {"tool": "mesh.open", "input": {"path": "test-fixtures/channel/foehncraft.vtu"}},
+  {"tool": "display.color_by", "input": {"by": "patch"}},
+  {"tool": "display.color_switch", "input": {"role": "wall", "on": false}},
+  {"tool": "export.image", "input": {"legend": true, "axes": false}}
+]

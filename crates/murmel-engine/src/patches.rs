@@ -772,13 +772,16 @@ struct Step {
     looks: Vec<Look>,
 }
 
-/// How a patch looked on the display: hidden, isolated, its colour.
+/// How a patch looked on the display: hidden, isolated, its colour (set,
+/// started from, switched off).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     id: u64,
     hidden: bool,
     isolated: bool,
     color: Option<crate::Rgb>,
+    start: Option<crate::Rgb>,
+    off: bool,
 }
 
 impl Editor {
@@ -1230,7 +1233,8 @@ pub fn editable(m: &crate::OpenMesh) -> bool {
 }
 
 /// Put `moves[i]` in place of `Item::Patch(i)` in the display's hidden
-/// and isolated items, colours and selection, dropping the patches that
+/// and isolated items, colours (set, started from and switched off) and
+/// selection, dropping the patches that
 /// no longer exist.
 fn remap(d: &mut crate::Display, moves: &[Option<u32>]) {
     use crate::Item;
@@ -1253,6 +1257,14 @@ fn remap(d: &mut crate::Display, moves: &[Option<u32>]) {
     d.colors = std::mem::take(&mut d.colors)
         .into_iter()
         .filter_map(|(i, c)| to(i).map(|i| (i, c)))
+        .collect();
+    d.patch_colors = std::mem::take(&mut d.patch_colors)
+        .into_iter()
+        .filter_map(|(i, c)| to(i).map(|i| (i, c)))
+        .collect();
+    d.color_off = std::mem::take(&mut d.color_off)
+        .into_iter()
+        .filter_map(to)
         .collect();
 }
 
@@ -1392,6 +1404,8 @@ impl crate::Session {
                     hidden: d.hidden.contains(&item),
                     isolated: d.isolated.contains(&item),
                     color: d.colors.get(&item).copied(),
+                    start: d.patch_colors.get(&item).copied(),
+                    off: d.color_off.contains(&item),
                 }
             })
             .collect();
@@ -1426,6 +1440,12 @@ impl crate::Session {
                     if let Some(c) = l.color {
                         d.colors.insert(item, c);
                     }
+                    if let Some(c) = l.start {
+                        d.patch_colors.insert(item, c);
+                    }
+                    if l.off {
+                        d.color_off.insert(item);
+                    }
                 }
             }
             None => {
@@ -1434,6 +1454,12 @@ impl crate::Session {
                 }
             }
         }
+        // A new patch takes the colour its name had, else a free one of
+        // the palette; the model's patches are remembered by name, for
+        // the volume mesh made of it.
+        let mesh = m.mesh.clone();
+        crate::patch_colors::fill_new(&mut d.patch_colors, &mesh, &self.tokens, &self.patch_memory);
+        self.remember_patch_colors(None);
         self.redraw();
     }
 }

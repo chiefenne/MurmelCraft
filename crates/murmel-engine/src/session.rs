@@ -840,12 +840,24 @@ fn ensure_quality(display: &mut Display, mesh: &Mesh) {
 /// are in the old mesh's coordinates); the colouring stays. The field
 /// colouring stays when the new mesh has the field (the next time step of
 /// the same case), else it falls back to solid.
-fn display_for_new_mesh(old: &Display, fields: &FieldSet) -> Display {
+///
+/// The patches start from the colours their names had before
+/// ([`crate::patch_colors::assign`]: the surface file's, else `memory`'s,
+/// else free palette colours), all switched on.
+fn display_for_new_mesh(
+    old: &Display,
+    mesh: &Mesh,
+    fields: &FieldSet,
+    tokens: &Tokens,
+    memory: &crate::patch_colors::Memory,
+) -> Display {
     let mut d = old.clone();
     d.hidden.clear();
     d.selection.clear();
     d.isolated.clear();
     d.colors.clear();
+    d.patch_colors = crate::patch_colors::assign(mesh, tokens, memory);
+    d.color_off.clear();
     d.clips.clear();
     d.threshold = None;
     d.quality = None;
@@ -1201,8 +1213,15 @@ pub fn load_checked(
 impl Loaded {
     /// Build in advance the surface the mesh opens with in a session of
     /// `display` and `tokens` (used if they are unchanged when it opens).
-    pub fn prepare(&mut self, display: &Display, tokens: &Tokens) {
-        let base = display_for_new_mesh(display, &self.fields);
+    /// `memory` is the session's [`Session::patch_memory`], which the
+    /// patches' colours start from.
+    pub fn prepare(
+        &mut self,
+        display: &Display,
+        tokens: &Tokens,
+        memory: &crate::patch_colors::Memory,
+    ) {
+        let base = display_for_new_mesh(display, &self.mesh, &self.fields, tokens, memory);
         let (display, surface) = prepare(
             base.clone(),
             &self.mesh,
@@ -1316,6 +1335,12 @@ pub struct Session {
     /// `config_dir`; the window). Off, opening leaves the list as it is,
     /// as scripts and agents expect.
     pub remember_recent: bool,
+    /// The patch colours remembered by patch name
+    /// ([`crate::patch_colors`]), which a mesh's patches start from.
+    pub patch_memory: crate::patch_colors::Memory,
+    /// Keep `patch_memory` in `patch-colors.toml` in `config_dir` (the
+    /// window). Off, the colours are remembered for the session only.
+    pub remember_colors: bool,
     /// Build the cut of a moving clip plane on a thread of its own (the
     /// window, the user's choice for the clip drag): a change of `display`
     /// that only moves or turns clip planes leaves the surface as it is
@@ -1430,6 +1455,8 @@ impl Session {
             hashing: None,
             remember_checked: false,
             remember_recent: false,
+            patch_memory: Default::default(),
+            remember_colors: false,
             defer_clips: false,
             preview: None,
             clip_base: None,
@@ -1728,7 +1755,13 @@ impl Session {
             let dir = self.checked_dir().map(Path::to_path_buf);
             self.hashing = Some(Hashing::start(l.mesh.files.clone(), dir, l.hash));
         }
-        let base = display_for_new_mesh(&self.display, &l.fields);
+        let base = display_for_new_mesh(
+            &self.display,
+            &l.mesh,
+            &l.fields,
+            &self.tokens,
+            &self.patch_memory,
+        );
         let (display, surface) = match l.prepared.take() {
             Some(p) if p.base == base && p.tokens == self.tokens => (p.display, p.surface),
             _ => prepare(base, &l.mesh, &l.fields, l.overview.as_ref(), &self.tokens),
@@ -1744,6 +1777,11 @@ impl Session {
             .overview
             .is_some()
             .then(|| Arc::new(murmel_mesh::vtkhdf::BlockFile::new(&l.path)));
+        // A surface model's patches are the definitions a volume mesh
+        // made of it takes its colours from.
+        if l.mesh.cell_count() == 0 && l.overview.is_none() && !l.mesh.boundary.is_empty() {
+            self.remember_names(&l.mesh, None);
+        }
         self.mesh.insert(OpenMesh {
             path: l.path,
             built_for: self.display.clone(),
@@ -1762,6 +1800,51 @@ impl Session {
         })
     }
 
+    /// Read the patch colours remembered in `config_dir`, when the
+    /// session keeps them there (`remember_colors`, the window).
+    pub fn load_patch_colors(&mut self) {
+        if let Some(dir) = self.colors_dir() {
+            self.patch_memory = crate::patch_colors::load(dir);
+        }
+    }
+
+    /// Where the patch colours are remembered, if anywhere.
+    pub fn colors_dir(&self) -> Option<&Path> {
+        self.config_dir.as_deref().filter(|_| self.remember_colors)
+    }
+
+    /// Remember, by name, the colour the open mesh's patches `only` (all
+    /// of them when `None`) show in colour mode patch, and write the
+    /// memory when the session keeps it in a file. A file that cannot be
+    /// written is left as it was: it is a convenience.
+    pub fn remember_patch_colors(&mut self, only: Option<&[u32]>) {
+        let Some(mesh) = self.mesh.as_ref().map(|m| m.mesh.clone()) else {
+            return;
+        };
+        self.remember_names(&mesh, only);
+    }
+
+    fn remember_names(&mut self, mesh: &Mesh, only: Option<&[u32]>) {
+        let mut changed = false;
+        for (i, p) in mesh.patches.iter().enumerate() {
+            if only.is_some_and(|o| !o.contains(&(i as u32))) {
+                continue;
+            }
+            let c = self.display.patch_color(&self.tokens, i as u32);
+            changed |= self.patch_memory.set(&p.name, c);
+        }
+        if changed {
+            self.save_patch_colors();
+        }
+    }
+
+    /// Write the memory of patch colours, when the session keeps it in a
+    /// file; the file's path.
+    pub fn save_patch_colors(&self) -> Option<PathBuf> {
+        let dir = self.colors_dir()?;
+        crate::patch_colors::save(dir, &self.patch_memory).ok()
+    }
+
     pub fn close(&mut self) {
         self.mesh = None;
         self.patches = None;
@@ -1776,6 +1859,8 @@ impl Session {
         self.display.selection.clear();
         self.display.isolated.clear();
         self.display.colors.clear();
+        self.display.patch_colors.clear();
+        self.display.color_off.clear();
         self.display.clips.clear();
         self.display.threshold = None;
         self.display.quality = None;
@@ -3889,7 +3974,7 @@ mod tests {
         // Marked, to tell the loaded mesh and its surface from a new read.
         let marked = |s: &Session| {
             let mut l = load_checked(&path, true, None, s.budget_fit()).unwrap();
-            l.prepare(&s.display, &s.tokens);
+            l.prepare(&s.display, &s.tokens, &s.patch_memory);
             if let Some(p) = &mut l.prepared {
                 p.surface.cells = 7;
             }

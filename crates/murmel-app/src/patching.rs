@@ -31,7 +31,7 @@
 
 use std::collections::HashMap;
 
-use egui::{Color32, Key, Modifiers, Pos2, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo};
+use egui::{Color32, Key, Modifiers, Pos2, Rect, RichText, Role, Stroke, Ui, WidgetInfo};
 use murmel_engine::defaults::Kind;
 use murmel_engine::patches::PickSettings;
 use murmel_engine::{Camera, Item};
@@ -1031,8 +1031,12 @@ impl MurmelApp {
         });
         match action {
             Some(("window.color", input)) => {
+                self.swatch_click = None;
                 let field = |k: &str| input[k].as_str().unwrap_or_default().to_string();
                 self.open_color_edit(&field("item"), &field("label"));
+            }
+            Some(("window.swatch_click", input)) => {
+                self.swatch_clicked(input["item"].as_str().unwrap_or_default());
             }
             Some((id, input)) => {
                 self.call(id, input);
@@ -1065,16 +1069,12 @@ impl MurmelApp {
         let mut action = None;
         let shift = ui.input(|i| i.modifiers.shift);
         ui.horizontal(|ui| {
-            if let Some(c) = swatch {
-                let (rect, resp) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), Sense::click());
-                ui.painter().rect_filled(rect, 2.0, color(c));
-                let tip = self
-                    .i18n
-                    .tr_args("patch-row-color", &[("name", name.clone().into())]);
-                resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, tip.clone()));
-                if resp.on_hover_text(&tip).clicked() {
-                    action = Some(("window.color", json!({"item": id, "label": name})));
-                }
+            // Click switches the colour off and on, double-click opens
+            // the colour picker, as in the model tree.
+            if let Some(c) = swatch
+                && let Some(a) = self.patch_swatch(ui, item, &name, c, 12.0, p)
+            {
+                action = Some(a);
             }
             let editing = self.patch_rename.as_ref().is_some_and(|(n, _)| *n == name);
             if editing {

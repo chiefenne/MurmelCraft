@@ -69,6 +69,7 @@ pages!(
     "saved-views",
     "render-mode",
     "color-by",
+    "patch-colors",
     "explode",
     "quality",
     "visibility",

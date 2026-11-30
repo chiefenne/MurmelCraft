@@ -154,6 +154,7 @@ impl MurmelApp {
                     (Kind::View, "render_mode") => Some("render-mode"),
                     (Kind::View, "projection") => Some("projection"),
                     (Kind::View, "mesh_look") => Some("mesh-look"),
+                    (Kind::View, "color_by") => Some("color-by"),
                     _ => None,
                 };
                 family

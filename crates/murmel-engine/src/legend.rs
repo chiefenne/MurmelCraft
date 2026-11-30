@@ -277,10 +277,12 @@ fn same_bar(a: &Legend, b: &Legend) -> bool {
 /// The swatches of colour modes other than quality, as the window has
 /// always listed them: in solid the mesh and every item with a colour of
 /// its own, in role the roles the patches have, in patch, cell type and
-/// zone the items of that kind; hidden items are left out.
+/// zone the items of that kind; hidden items and patches whose colour is
+/// switched off are left out.
 fn categories(mesh: &Mesh, d: &Display, t: &Tokens) -> Vec<Entry> {
     let shown = |i: Item| -> Option<Entry> {
-        if d.is_hidden(i) {
+        // A patch whose colour is switched off shows the mesh's colour.
+        if d.is_hidden(i) || d.is_color_off(i) {
             return None;
         }
         d.item_color(mesh, t, i).map(|color| Entry {

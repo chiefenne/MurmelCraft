@@ -255,11 +255,36 @@ impl MurmelApp {
                     });
                     // The patches node of a surface model: every patch
                     // back to the unassigned rest.
-                    if section == "tree-patches" && self.patch_surface() {
+                    // The patches node: the colours of all walls off, all
+                    // colours on; on a surface model also every patch back
+                    // to the unassigned rest.
+                    if section == "tree-patches" {
                         shown.header_response.context_menu(|ui| {
-                            if ui.button(self.i18n.tr("tree-patches-clear-all")).clicked() {
-                                action = Some(("patch.clear", json!({"all": true})));
-                                ui.close();
+                            for (key, cmd) in [
+                                ("cmd-color-off-walls", "display.color_switch:walls_off"),
+                                ("cmd-color-on-all", "display.color_switch:all_on"),
+                            ] {
+                                let input = self
+                                    .commands
+                                    .iter()
+                                    .find(|c| c.id == cmd)
+                                    .and_then(|c| c.input(&self.session));
+                                let b = ui.add_enabled(
+                                    input.is_some(),
+                                    egui::Button::new(self.i18n.tr(key))
+                                        .shortcut_text(self.key_of(cmd)),
+                                );
+                                if b.clicked() {
+                                    action = input;
+                                    ui.close();
+                                }
+                            }
+                            if self.patch_surface() {
+                                ui.separator();
+                                if ui.button(self.i18n.tr("tree-patches-clear-all")).clicked() {
+                                    action = Some(("patch.clear", json!({"all": true})));
+                                    ui.close();
+                                }
                             }
                         });
                     }
@@ -282,8 +307,12 @@ impl MurmelApp {
             });
         match action {
             Some(("window.color", input)) => {
+                self.swatch_click = None;
                 let field = |k: &str| input[k].as_str().unwrap_or_default().to_string();
                 self.open_color_edit(&field("item"), &field("label"));
+            }
+            Some(("window.swatch_click", input)) => {
+                self.swatch_clicked(input["item"].as_str().unwrap_or_default());
             }
             Some(("window.parcels_open", _)) => self.parcels_open_dialog(),
             Some(("window.devices_open", _)) => self.devices_open_dialog(),
@@ -297,6 +326,105 @@ impl MurmelApp {
             }
             None => {}
         }
+    }
+
+    /// A patch's colour swatch (the tree and the patch panel). In colour
+    /// modes patch and solid a click switches the patch's colour off
+    /// (a hollow swatch: the patch is drawn in the plain mesh colour) and
+    /// on again, a double-click opens the colour picker (the maintainer's
+    /// ask of 2026-11-30); in the other modes it only shows the colour.
+    pub(crate) fn patch_swatch(
+        &self,
+        ui: &mut Ui,
+        item: Item,
+        label: &str,
+        c: murmel_engine::Rgb,
+        size: f32,
+        p: &murmel_engine::theme::Palette,
+    ) -> Option<(&'static str, Value)> {
+        let m = self.session.mesh.as_ref()?;
+        let d = &self.session.display;
+        let switchable = matches!(
+            d.color_by,
+            murmel_engine::ColorBy::Patch | murmel_engine::ColorBy::Solid
+        );
+        let off = switchable && d.is_color_off(item);
+        let sense = if switchable {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size), sense);
+        let painter = ui.painter();
+        if off {
+            let stroke = egui::Stroke::new(1.5, color(c));
+            painter.rect_stroke(rect.shrink(0.75), 2.0, stroke, egui::StrokeKind::Inside);
+            painter.line_segment(
+                [rect.left_bottom(), rect.right_top()],
+                egui::Stroke::new(1.0, color(p.text_secondary)),
+            );
+        } else {
+            painter.rect_filled(rect, 2.0, color(c));
+        }
+        if resp.hovered() && switchable {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let name = self.i18n.tr_args(
+            if off {
+                "tree-swatch-off"
+            } else {
+                "tree-swatch-on"
+            },
+            &[("item", label.to_string().into())],
+        );
+        let switchable_name = name.clone();
+        resp.widget_info(|| {
+            WidgetInfo::labeled(
+                if switchable {
+                    Role::Button
+                } else {
+                    Role::Image
+                },
+                true,
+                switchable_name.clone(),
+            )
+        });
+        if !switchable {
+            resp.on_hover_text(name);
+            return None;
+        }
+        let tip = format!("{name}\n{}", self.i18n.tr("tree-swatch-tip"));
+        let resp = resp.on_hover_text(tip);
+        let id = item.id(&m.mesh);
+        if resp.double_clicked() {
+            return Some(("window.color", json!({"item": id, "label": label})));
+        }
+        if resp.clicked() {
+            return Some(("window.swatch_click", json!({"item": id})));
+        }
+        None
+    }
+
+    /// Remember a click on a patch's swatch; it switches the colour once
+    /// the double-click time has passed (a double-click cancels it).
+    pub(crate) fn swatch_clicked(&mut self, id: &str) {
+        self.swatch_click = Some((id.to_string(), self.now));
+    }
+
+    /// Switch the colour of the patch whose swatch was clicked once the
+    /// double-click time has passed with no second click.
+    pub(crate) fn settle_swatch_click(&mut self, ctx: &egui::Context) {
+        let Some((id, at)) = self.swatch_click.clone() else {
+            return;
+        };
+        let wait = ctx.options(|o| o.input_options.max_double_click_delay);
+        let left = at + wait - self.now;
+        if left > 0.0 {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+            return;
+        }
+        self.swatch_click = None;
+        self.call("display.color_switch", json!({"items": [id]}));
     }
 
     fn tree_row(
@@ -333,8 +461,14 @@ impl MurmelApp {
                 action = Some(("display.visibility", json!({"action": verb, "items": [id]})));
             }
             if let Some(c) = r.swatch {
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
-                ui.painter().rect_filled(rect, 2.0, color(c));
+                if let Item::Patch(_) = r.item {
+                    if let Some(a) = self.patch_swatch(ui, r.item, &r.label, c, 10.0, p) {
+                        action = Some(a);
+                    }
+                } else {
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
+                    ui.painter().rect_filled(rect, 2.0, color(c));
+                }
             }
             let text = if hidden {
                 RichText::new(&r.label).color(color(p.text_secondary))

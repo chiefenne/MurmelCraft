@@ -400,6 +400,90 @@ fn item_colours_reach_the_surface() {
     assert_eq!(e.diagnostics[0].code, "VIEW002");
 }
 
+/// Invariant: in colour mode patch every patch has a colour; one switched
+/// off (display.color_switch) is drawn in the plain mesh colour and on
+/// again in its own; a colour set on a patch is remembered by name, so
+/// the next mesh with that patch starts from it; settings.patch_colors
+/// lists and forgets the names. Breaks if the switch stops reaching the
+/// surface, a toggle without `on` stops flipping, or the memory stops
+/// carrying a colour from mesh to mesh.
+#[test]
+fn patch_colours_switch_off_and_carry_by_name() {
+    let mut s = session();
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    assert!(call("display.color_by", json!({"by": "patch"}), &mut s).ok());
+    let solid = murmel_engine::Rgb::linear(s.tokens.mesh.solid);
+    let colours = |s: &murmel_engine::Session| s.mesh.as_ref().unwrap().surface.colors.clone();
+    let plain = |s: &murmel_engine::Session| colours(s).iter().filter(|c| **c == solid).count();
+    assert_eq!(plain(&s), 0, "every patch has its own colour");
+    let e = call(
+        "display.color_switch",
+        json!({"items": ["patch:outlet"], "on": false}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["color_off"], json!(["patch:outlet"]));
+    assert!(e.result["patch_colors"]["patch:outlet"].is_string());
+    let off = plain(&s);
+    assert!(off > 0 && off < colours(&s).len());
+    // Without `on`, each flips: back on.
+    let e = call(
+        "display.color_switch",
+        json!({"items": ["patch:outlet"]}),
+        &mut s,
+    );
+    assert_eq!(e.result["color_off"], json!([]));
+    assert_eq!(plain(&s), 0);
+    // By role and all; only patches switch.
+    let e = call(
+        "display.color_switch",
+        json!({"all": true, "on": false}),
+        &mut s,
+    );
+    assert_eq!(colours(&s).iter().filter(|c| **c != solid).count(), 0);
+    assert!(e.result["switched"].as_u64().unwrap() > 1);
+    // Undo puts the colours back.
+    assert!(call("journal.undo", json!({}), &mut s).ok());
+    assert_eq!(plain(&s), 0);
+    for (bad, code) in [
+        (json!({"items": ["mesh"]}), "VIEW002"),
+        (json!({"role": "lava"}), "TOOL002"),
+        (json!({}), "TOOL002"),
+        (json!({"all": true, "role": "wall"}), "TOOL002"),
+    ] {
+        let e = call("display.color_switch", bad.clone(), &mut s);
+        assert_eq!(e.diagnostics[0].code, code, "{bad}");
+    }
+    // A colour set is remembered by the patch's name...
+    let e = call(
+        "display.set_color",
+        json!({"item": "patch:outlet", "color": "#123456"}),
+        &mut s,
+    );
+    assert!(e.ok());
+    let e = call("settings.patch_colors", json!({}), &mut s);
+    assert_eq!(e.result["colors"]["outlet"], "#123456");
+    assert!(e.result["file"].is_null(), "no file without the window");
+    // ...and the next mesh with that patch starts from it.
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    assert!(s.display.colors.is_empty());
+    let e = call(
+        "display.color_switch",
+        json!({"items": ["patch:outlet"], "on": true}),
+        &mut s,
+    );
+    assert_eq!(e.result["patch_colors"]["patch:outlet"], "#123456");
+    // Forgotten, by name.
+    let e = call(
+        "settings.patch_colors",
+        json!({"forget": ["outlet"]}),
+        &mut s,
+    );
+    assert_eq!(e.result["forgotten"], 1);
+    assert!(e.result["colors"].get("outlet").is_none());
+}
+
 /// Headless screenshot through the registry, as `murmel call` runs it.
 #[test]
 fn screenshot_writes_a_png() {
@@ -1201,6 +1285,10 @@ fn sessions_round_trip() {
         (
             "display.set_color",
             json!({"item": "patch:outlet", "color": "#123456"}),
+        ),
+        (
+            "display.color_switch",
+            json!({"items": ["patch:inlet"], "on": false}),
         ),
         (
             "clip.set",
