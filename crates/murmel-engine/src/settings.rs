@@ -15,6 +15,7 @@ use crate::defaults::Defaults;
 use crate::keys::KeyMap;
 use crate::memory::Memory;
 use crate::navigation::Navigation;
+use crate::spacemouse::SpaceMouse;
 use crate::theme::{MeshColors, Theme};
 
 pub const SETTINGS_FORMAT: &str = "murmelcraft.settings";
@@ -95,6 +96,9 @@ pub struct Settings {
     /// The printed page and the PDF page (`[page]`).
     #[serde(default, skip_serializing_if = "PageSetup::is_default")]
     pub page: PageSetup,
+    /// The SpaceMouse (`[spacemouse]`, [`crate::spacemouse`]).
+    #[serde(default, skip_serializing_if = "SpaceMouse::is_default")]
+    pub spacemouse: SpaceMouse,
 }
 
 /// `[help]` in settings.toml: how long the pointer rests on a control
@@ -278,6 +282,7 @@ impl Default for Settings {
             keys: KeyMap::new(),
             help: Help::default(),
             page: PageSetup::default(),
+            spacemouse: SpaceMouse::default(),
         }
     }
 }

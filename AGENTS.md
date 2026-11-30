@@ -85,7 +85,11 @@ The method is the ArtCraft Craft Anything method of KoflCraft and FoehnCraft:
 
 - **MUST NOT** present a partial or failed result as success in the CLI, the
   window or the docs. Say what was checked and how.
-- **MUST NOT** add `unsafe` (forbidden in the workspace). **SHOULD NOT** add
+- **MUST NOT** add `unsafe` (forbidden in the workspace). Two files are
+  the exceptions, each with every block commented: `crates/murmel-input/src/mac_driver.rs`
+  (calls the installed 3Dconnexion driver, the maintainer's card of
+  2026-11-29) and Kraxn's `hide_own_console`; a test keeps unsafe out of
+  every other file and crate. **SHOULD NOT** add
   `unwrap`, `expect` or `panic!` outside tests; return a diagnostic with a
   registered code instead (`MESH001`, `VIEW001`, …, listed by `diag.codes`).
 - **MUST** check counts a file declares against the file size before

@@ -63,6 +63,10 @@ pub fn key_text(key: &str) -> String {
             "Slash" => "/",
             other => other,
         })
+        .map(|p| match murmel_engine::keys::spacemouse_button(p) {
+            Some(n) => format!("SpaceMouse {n}"),
+            None => p.to_string(),
+        })
         .collect::<Vec<_>>()
         .join(" + ")
 }
@@ -132,6 +136,7 @@ impl MurmelApp {
                     self.focus_filter = true;
                 }
                 "window.settings" => self.settings_open = true,
+                "window.spacemouse" => self.spacemouse_open = true,
                 "window.save_view" => self.save_view(),
                 "window.zoom_box" => self.arm_zoom_box(!self.zoom_armed),
                 "window.edit_shortcuts" => self.open_bindings(crate::shortcuts::Tab::Keys),
@@ -227,6 +232,8 @@ impl MurmelApp {
 
     /// The keys of a command as shown (`W`, `Cmd + K`), joined; empty
     /// when it has none.
+    /// Keyboard keys only: a tip or a menu does not name SpaceMouse
+    /// buttons (the Shortcuts and SpaceMouse windows list them).
     pub(crate) fn key_of(&self, id: &str) -> String {
         self.commands
             .iter()
@@ -234,6 +241,7 @@ impl MurmelApp {
             .map(|c| {
                 c.keys
                     .iter()
+                    .filter(|k| !murmel_engine::keys::is_spacemouse(k))
                     .map(|k| key_text(k))
                     .collect::<Vec<_>>()
                     .join(", ")
@@ -595,12 +603,15 @@ mod tests {
     use super::*;
 
     /// Invariant: every key of the command table parses into an egui
-    /// shortcut, so no key in the sheet is dead in the window.
+    /// shortcut, so no key in the sheet is dead in the window, except the
+    /// SpaceMouse buttons, which are never taken for keyboard keys.
     #[test]
     fn every_key_parses() {
         for c in commands() {
             for k in &c.keys {
-                assert!(shortcut(k).is_some(), "{}: {k}", c.id);
+                // SpaceMouse buttons run through crate::puck instead.
+                let puck = murmel_engine::keys::is_spacemouse(k);
+                assert!(shortcut(k).is_some() != puck, "{}: {k}", c.id);
             }
         }
         let s = shortcut("Ctrl+Alt+1").unwrap();

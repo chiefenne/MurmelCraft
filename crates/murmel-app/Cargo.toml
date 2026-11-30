@@ -17,6 +17,7 @@ murmel-engine.workspace = true
 murmel-mesh.workspace = true
 murmel-render.workspace = true
 murmel-tools.workspace = true
+murmel-input.workspace = true
 png.workspace = true
 rfd = "0.18"
 serde_json.workspace = true

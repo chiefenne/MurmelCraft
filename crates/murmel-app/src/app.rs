@@ -52,6 +52,8 @@ pub struct MurmelApp {
     pub(crate) bindings: Option<crate::shortcuts::Editor>,
     pub(crate) palette: Option<crate::commands::Palette>,
     pub(crate) shortcuts_open: bool,
+    /// The SpaceMouse window (crates/murmel-app/src/puck.rs).
+    pub(crate) spacemouse_open: bool,
     /// Edit ▸ Undo history is open.
     pub(crate) history_open: bool,
     /// Help ▸ About is open.
@@ -106,6 +108,8 @@ pub struct MurmelApp {
     pub(crate) convert_remember: bool,
     /// Until when a run of wheel steps keeps its undo group open.
     wheel_until: f64,
+    /// The SpaceMouse (crates/murmel-app/src/puck.rs).
+    pub(crate) puck: crate::puck::Puck,
     /// A drag of a clip plane handle under way.
     pub(crate) clip_drag: Option<crate::clip_handle::ClipDrag>,
     /// Where the clip plane's handles were drawn last frame.
@@ -186,9 +190,12 @@ pub struct MurmelApp {
     pub(crate) patch_drag: Option<crate::patching::PatchDrag>,
     /// The patch being renamed in the panel: its name and the text typed.
     pub(crate) patch_rename: Option<(String, String)>,
-    /// Where the viewport was drawn last frame, for the window tests.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Where the viewport was drawn last frame (the SpaceMouse's cursor
+    /// point, the window tests).
     pub(crate) viewport_rect: egui::Rect,
+    /// The pointer over the viewport last frame, nothing in front of it
+    /// (the SpaceMouse turns and zooms about it).
+    pub(crate) viewport_hover: Option<egui::Pos2>,
 }
 
 /// A pause of the wheel this long (seconds) ends its undo step.
@@ -218,6 +225,7 @@ impl MurmelApp {
             session.theme = st.theme;
             session.navigation = nav;
             session.view_cube = st.view_cube;
+            session.spacemouse = st.spacemouse;
             session.agents = st.agents.enabled;
             session.defaults = st.defaults;
             session.formulas = st.formulas;
@@ -262,6 +270,7 @@ impl MurmelApp {
             bindings: None,
             palette: None,
             shortcuts_open: false,
+            spacemouse_open: false,
             history_open: false,
             about_open: false,
             page_setup_open: false,
@@ -287,6 +296,7 @@ impl MurmelApp {
             convert_offer: None,
             convert_remember: false,
             wheel_until: 0.0,
+            puck: crate::puck::Puck::default(),
             clip_drag: None,
             clip_spots: Vec::new(),
             rotation_plane: None,
@@ -325,6 +335,7 @@ impl MurmelApp {
             pick: None,
             patch_drag: None,
             viewport_rect: egui::Rect::NOTHING,
+            viewport_hover: None,
             logo: style::logo_rgba(128).map(|(w, h, rgba)| {
                 cc.egui_ctx.load_texture(
                     "murmelcraft-logo",
@@ -461,7 +472,8 @@ impl MurmelApp {
             self.wheel_until = self.now + WHEEL_PAUSE;
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(WHEEL_PAUSE));
         }
-        let want = held || self.now < self.wheel_until;
+        // A SpaceMouse gesture is one step too, until the cap rests.
+        let want = held || self.now < self.wheel_until || self.now < self.puck.until;
         if want != self.session.journal.group_open() {
             self.call("journal.group", json!({ "open": want }));
         }
@@ -1219,6 +1231,7 @@ impl MurmelApp {
                         .color(secondary),
                 );
                 self.agents_badge(ui, &mut said);
+                self.puck_badge(ui, &mut said);
                 if let Some(g) = &self.gpu {
                     ui.label(RichText::new(g.adapter.clone()).small().color(secondary));
                 }
@@ -1394,6 +1407,12 @@ impl MurmelApp {
                         }
                         if current == "custom" {
                             let _ = ui.radio(true, self.i18n.tr("preset-custom"));
+                        }
+                        if ui
+                            .small_button(self.i18n.tr("settings-spacemouse"))
+                            .clicked()
+                        {
+                            self.spacemouse_open = true;
                         }
                         let mut z = self.session.navigation.zoom_to_cursor;
                         if ui
@@ -1601,6 +1620,7 @@ impl eframe::App for MurmelApp {
         self.focus.begin(&ctx);
         self.apply_theme(&ctx);
         self.apply_tip_delay(&ctx);
+        self.puck(&ctx);
         self.group_steps(&ctx);
         self.serve_agents(&ctx);
         self.rebuild_commands();
@@ -1739,6 +1759,7 @@ impl eframe::App for MurmelApp {
                 self.viewport(ui, frame)
             });
         self.settings_window(&ctx);
+        self.spacemouse_window(&ctx);
         self.shortcuts_window(&ctx);
         self.history_window(&ctx);
         self.about_window(&ctx);

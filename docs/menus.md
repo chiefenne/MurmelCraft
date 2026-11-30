@@ -45,13 +45,13 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 
 ## View
 
-- Fit view `F` → `view.fit`
+- Fit view `F`, `SpaceMouse2` → `view.fit`
 - Fit the selection → `view.fit`
 - Zoom to box (rubber band) `W` → `view.zoom_box`
 - Zoom in `Plus`, `Equals` → `view.zoom`
 - Zoom out `Minus` → `view.zoom`
 - **Standard views** ▸
-  - Home view `Home` → `view.standard`
+  - Home view `Home`, `SpaceMouse1` → `view.standard`
   - Front `Alt + 1` → `view.standard`
   - Back `Ctrl + Alt + 1` → `view.standard`
   - Right `Alt + 3` → `view.standard`
@@ -239,6 +239,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Defaults: forget them all → `settings.reset_default`
 - Agents: let them drive this window (on or off) → `settings.set_agents`
 - Edit keyboard and mouse shortcuts… → `settings.set_keys`
+- SpaceMouse settings… → `settings.set_spacemouse`
 - Settings
 
 ## Window

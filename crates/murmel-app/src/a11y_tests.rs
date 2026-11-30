@@ -2803,9 +2803,16 @@ fn shortcut_editor_records_and_warns() {
     h.run_steps(2);
     h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F);
     h.run_steps(3);
-    assert_eq!(h.state().keys_of("view.fit"), ["F", "Shift+F"]);
+    // SpaceMouse2 is Fit view's too: the SpaceMouse's right button.
+    assert_eq!(
+        h.state().keys_of("view.fit"),
+        ["F", "SpaceMouse2", "Shift+F"]
+    );
     let (st, _, _) = murmel_engine::settings::load(&dir, false);
-    assert_eq!(st.keys.get("view.fit").unwrap(), &["F", "Shift+F"]);
+    assert_eq!(
+        st.keys.get("view.fit").unwrap(),
+        &["F", "SpaceMouse2", "Shift+F"]
+    );
     // The new key fits the view at once (the editor stays open).
     h.state_mut()
         .call("view.zoom", serde_json::json!({"factor": 0.3}));
@@ -2837,7 +2844,10 @@ fn shortcut_editor_records_and_warns() {
     assert_eq!(h.state().keys_of("window.zoom_box"), ["W"]);
     h.get_by_label("Replace").click();
     h.run_steps(3);
-    assert_eq!(h.state().keys_of("view.fit"), ["F", "Shift+F", "W"]);
+    assert_eq!(
+        h.state().keys_of("view.fit"),
+        ["F", "SpaceMouse2", "Shift+F", "W"]
+    );
     assert!(h.state().keys_of("window.zoom_box").is_empty());
     // Reset all puts the built-in keys back.
     h.get_by_label("Reset all keys").click();
@@ -3386,4 +3396,70 @@ fn patch_pick_tools_grow_and_box() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(h.state().patching.is_none(), "Esc stops the mode");
+}
+
+/// Invariant: the SpaceMouse window has a clean name for every control
+/// (each axis's switches say which axis), a click on an axis's Reversed
+/// box changes the setting through settings.set_spacemouse, the
+/// status bar's badge shows while a SpaceMouse is connected, and the
+/// shortcut editor records a SpaceMouse button as a key; a button's
+/// picker moves its key to the chosen command, or frees it. Breaks if
+/// the window's checkboxes lose their axis names (six "On" boxes a
+/// screen reader cannot tell apart) or stop calling the tool.
+#[test]
+fn spacemouse_window_names_and_switches() {
+    let dir = std::env::temp_dir().join(format!("murmel-puck-window-{}", std::process::id()));
+    let mut h = harness();
+    h.state_mut().session.config_dir = Some(dir.clone());
+    h.state_mut().session.spacemouse_device = Some(("driver".into(), String::new()));
+    h.state_mut().spacemouse_open = true;
+    h.run_steps(2);
+    assert_eq!(problems(&h), Vec::<String>::new(), "spacemouse window");
+    assert!(named(&h, "Twist, Reversed"));
+    assert!(named(
+        &h,
+        "SpaceMouse. A SpaceMouse is connected. Click for its settings."
+    ));
+    assert!(!h.state().session.spacemouse.ry.invert);
+    h.get_by_label("Twist, Reversed").click();
+    h.run_steps(2);
+    assert!(h.state().session.spacemouse.ry.invert);
+    assert!(named(&h, "Twist, speed"));
+    assert!(named(&h, "Button 1 (left)"));
+    // A button's picker moves its key from the command that had it.
+    h.state_mut().bind_button(1, Some("view.fit"));
+    h.run_steps(2);
+    assert_eq!(
+        h.state().keys_of("view.fit"),
+        ["F", "SpaceMouse2", "SpaceMouse1"]
+    );
+    assert_eq!(h.state().keys_of("view.standard:home"), ["Home"]);
+    h.state_mut().bind_button(1, None);
+    h.run_steps(2);
+    assert_eq!(h.state().keys_of("view.fit"), ["F", "SpaceMouse2"]);
+    assert_eq!(problems(&h), Vec::<String>::new(), "after rebinding");
+    // A SpaceMouse button pressed while the shortcut editor records is
+    // the key it records.
+    h.state_mut().open_bindings(crate::shortcuts::Tab::Keys);
+    h.run_steps(2);
+    h.get_by_label("Add a key to Fit view").click();
+    h.run_steps(2);
+    let ctx = h.ctx.clone();
+    for buttons in [0b100, 0] {
+        h.state_mut().puck_event(
+            &ctx,
+            murmel_input::Event::State {
+                source: murmel_input::Source::Driver,
+                raw: [0; 6],
+                buttons,
+            },
+            true,
+        );
+        h.run_steps(2);
+    }
+    assert_eq!(
+        h.state().keys_of("view.fit"),
+        ["F", "SpaceMouse2", "SpaceMouse3"]
+    );
+    let _ = std::fs::remove_dir_all(dir);
 }

@@ -1,0 +1,28 @@
+[package]
+name = "murmel-input"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Six-axis input devices (3Dconnexion SpaceMouse) for MurmelCraft: the HID decoder, the device readers and the guided probe"
+
+[dependencies]
+# Direct HID reads: MIT (the C hidapi it builds on macOS is used under its
+# BSD licence). No system library on Linux (basic-udev is pure Rust) or
+# Windows (windows-native); shared open on macOS so the device is not
+# taken from other programs.
+hidapi = { version = "2.6", default-features = false, features = ["linux-native-basic-udev", "macos-shared-device", "windows-native"] }
+# Loads the 3Dconnexion driver's client library the user installed, at run
+# time (src/mac_driver.rs): ISC. Nothing of 3Dconnexion ships with us.
+libloading = "0.9"
+
+# Not the workspace lints: they forbid unsafe, and calling the installed
+# 3Dconnexion driver needs it (the maintainer's card of 2026-11-29). Here
+# unsafe is denied, and only src/mac_driver.rs allows it; a test checks
+# that no other file or crate does.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"

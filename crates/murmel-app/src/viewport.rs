@@ -90,6 +90,7 @@ impl MurmelApp {
         self.draw_mesh(ui, frame, rect, dark, &cam);
         self.overlays(ui, rect, dark, &cam);
         let (hover_pos, alt) = ui.input(|i| (i.pointer.hover_pos(), i.modifiers.alt));
+        self.viewport_hover = hover_pos.filter(|_| resp.hovered());
         let pointer = hover_pos
             .filter(|_| resp.hovered() && self.drag.is_none())
             .map(|p| (p, alt));
@@ -365,7 +366,7 @@ impl MurmelApp {
     /// The point an orbit turns about (UI spec, Viewport): the point of
     /// the mesh under `at`, or the centre of the faces shown when the
     /// pointer is over empty space.
-    fn pivot_at(&mut self, at: Option<[f64; 2]>) -> Option<[f64; 3]> {
+    pub(crate) fn pivot_at(&mut self, at: Option<[f64; 2]>) -> Option<[f64; 3]> {
         if let Some(at) = at {
             let e = murmel_tools::call("inspect.at", json!({ "ndc": at }), &mut self.session);
             let p = &e.result["hit"]["point"];

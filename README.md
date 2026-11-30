@@ -229,6 +229,13 @@ change, and [changelog.d](changelog.d) the changes since the release.
   Replace or Cancel), through `settings.set_keys` and
   `settings.set_bindings`, or by hand in settings.toml (`[keys]`) and
   `navigation.toml`.
+- A 3Dconnexion SpaceMouse moves the model the way you push the cap
+  (object mode; camera mode moves the eye), one undo step per gesture.
+  Speeds, dead zone, dominant axis and each axis's switch and direction
+  are in Settings, SpaceMouse settings… (`settings.set_spacemouse`); the
+  side buttons are keys of the shortcut table (`SpaceMouse1` Home view,
+  `SpaceMouse2` Fit view). macOS for now, through the installed
+  3Dconnexion driver ([docs/spacemouse.md](docs/spacemouse.md)).
 - Title bar, toolbar, viewport with view note and axis triad, status bar.
 - Headless screenshots with `murmel call view.screenshot`, checked by
   render tests in CI.

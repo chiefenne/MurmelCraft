@@ -97,6 +97,7 @@ pub fn session() -> Result<Session, String> {
         s.theme = st.theme;
         s.navigation = nav;
         s.view_cube = st.view_cube;
+        s.spacemouse = st.spacemouse;
         s.agents = st.agents.enabled;
         s.defaults = st.defaults;
         s.formulas = st.formulas;

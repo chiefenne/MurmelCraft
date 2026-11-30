@@ -357,11 +357,21 @@ pub fn commands() -> Vec<Command> {
             &[],
             Window(Some("settings.set_keys")),
         ),
+        // The SpaceMouse page: speeds, axes, mode and the buttons.
+        cmd(
+            "window.spacemouse",
+            "cmd-spacemouse",
+            "settings",
+            &[],
+            Window(Some("settings.set_spacemouse")),
+        ),
         cmd(
             "view.fit",
             "cmd-fit",
             "view",
-            &["F"],
+            // The SpaceMouse's right side button (the maintainer's card of
+            // 2026-11-29: left Home, right Fit).
+            &["F", "SpaceMouse2"],
             Tool("view.fit", json!({})),
         ),
         // Arms the rubber band: the next drag in the viewport draws a box
@@ -378,7 +388,7 @@ pub fn commands() -> Vec<Command> {
             "view.standard:home",
             "cmd-home",
             "view",
-            &["Home"],
+            &["Home", "SpaceMouse1"],
             Tool("view.standard", json!({"view": "home"})),
         ),
     ];
@@ -1980,6 +1990,14 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
         "patch.at",
         "the pick mode's hover outlines the facet under the pointer",
     ),
+    (
+        "view.move6",
+        "the SpaceMouse itself calls it, every frame the cap moves",
+    ),
+    (
+        "spacemouse.status",
+        "the SpaceMouse page of Settings shows it",
+    ),
     ("patch.preview", "the pick mode's hover draws it"),
     ("patch.rename", "needs a name: the patch panel's rename"),
     (
@@ -2303,7 +2321,16 @@ mod tests {
         assert_eq!(keys.len(), n, "a key is bound twice");
         let key_of = |id: &str| all.iter().find(|c| c.id == id).map(|c| c.keys.clone());
         assert_eq!(key_of("window.palette"), Some(vec!["Ctrl+K".to_string()]));
-        assert_eq!(key_of("view.fit"), Some(vec!["F".to_string()]));
+        // The SpaceMouse's side buttons: left Home, right Fit (the
+        // maintainer's card of 2026-11-29).
+        assert_eq!(
+            key_of("view.fit"),
+            Some(vec!["F".to_string(), "SpaceMouse2".to_string()])
+        );
+        assert_eq!(
+            key_of("view.standard:home"),
+            Some(vec!["Home".to_string(), "SpaceMouse1".to_string()])
+        );
         assert_eq!(key_of("view.projection:next"), Some(vec!["5".to_string()]));
         assert_eq!(
             key_of("view.standard:front"),

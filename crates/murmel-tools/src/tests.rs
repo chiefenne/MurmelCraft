@@ -5269,3 +5269,86 @@ fn non_flat_patch_tools_on_a_cylinder() {
         assert!(!call("patch.preview", bad.clone(), &mut s).ok(), "{bad}");
     }
 }
+
+/// Invariant: the SpaceMouse goes through tools: `view.move6` moves the
+/// camera by the settings `settings.set_spacemouse` saved (object mode:
+/// a slide right moves the target left; camera mode the other way), each
+/// step is an undo step, a value out of range is refused without a change,
+/// the settings load back from settings.toml, and `spacemouse.status`
+/// lists the side buttons the command table binds (left Home, right Fit).
+/// Breaks if the window's per-frame call and the tool part ways, or the
+/// settings stop round-tripping; the engine tests check the motion alone.
+#[test]
+fn spacemouse_moves_through_tools_and_saves_its_settings() {
+    let dir = std::env::temp_dir().join(format!("murmel-spacemouse-{}", std::process::id()));
+    let mut s = session();
+    s.config_dir = Some(dir.clone());
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    let right = s.camera.basis().0.to_array();
+    let t0 = s.camera.target;
+    let along = |t: [f64; 3]| (0..3).map(|k| (t[k] - t0[k]) * right[k]).sum::<f64>();
+    let e = call(
+        "view.move6",
+        json!({"axes": [1, 0, 0, 0, 0, 0], "dt_s": 0.05}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["moved"], true);
+    assert!(along(s.camera.target) < 0.0, "the model went right");
+    assert!(call("journal.undo", json!({}), &mut s).ok());
+    assert_eq!(s.camera.target, t0);
+    let e = call(
+        "settings.set_spacemouse",
+        json!({"mode": "camera", "pivot": "centre", "speed": 2.0, "axes": {"rz": {"invert": true, "speed": 0.5}}}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    call(
+        "view.move6",
+        json!({"axes": [1, 0, 0, 0, 0, 0], "dt_s": 0.05}),
+        &mut s,
+    );
+    assert!(along(s.camera.target) > 0.0, "the eye went right");
+    for bad in [
+        json!({"speed": 50.0}),
+        json!({"axes": {"ux": {"invert": true}}}),
+        json!({"axes": {"rx": {"speed": 0.0}}}),
+        json!({"mode": "fly"}),
+        json!({"pivot": "eye"}),
+    ] {
+        let e = call("settings.set_spacemouse", bad.clone(), &mut s);
+        assert!(!e.ok(), "{bad}");
+    }
+    assert!(!call("view.move6", json!({"axes": [2, 0, 0, 0, 0, 0]}), &mut s).ok());
+    let off = json!({"axes": [0, 0, 1, 0, 0, 0], "cursor_ndc": [1.5, 0]});
+    assert!(!call("view.move6", off, &mut s).ok());
+    assert!(
+        !call(
+            "view.move6",
+            json!({"axes": [0, 0, 0, 0, 0, 0], "dt_s": 1}),
+            &mut s
+        )
+        .ok()
+    );
+    let (st, _, problems) = murmel_engine::settings::load(&dir, false);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(st.spacemouse, s.spacemouse);
+    assert_eq!(st.spacemouse.speed, 2.0);
+    assert!(st.spacemouse.rz.invert);
+    assert_eq!(st.spacemouse.rz.speed, 0.5);
+    assert_eq!(
+        st.spacemouse.pivot,
+        murmel_engine::spacemouse::Pivot::Centre
+    );
+    let e = call("spacemouse.status", json!({}), &mut s);
+    assert!(e.ok());
+    assert!(e.result["device"].is_null());
+    let b = &e.result["buttons"];
+    assert_eq!(b[0]["button"], 1);
+    assert_eq!(b[0]["commands"][0]["command"], "view.standard:home");
+    assert_eq!(b[1]["commands"][0]["command"], "view.fit");
+    assert!(call("settings.set_spacemouse", json!({"reset": true}), &mut s).ok());
+    assert!(s.spacemouse.is_default());
+    let _ = std::fs::remove_dir_all(dir);
+}
