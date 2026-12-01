@@ -1,5 +1,5 @@
 +++
-covers = ["window.spacemouse", "settings.set_spacemouse", "spacemouse.status", "view.move6"]
+covers = ["window.spacemouse", "settings.set_spacemouse", "spacemouse.status", "spacemouse.reconnect", "view.move6"]
 related = ["shortcuts", "views", "fit-zoom"]
 chapter = "navigation"
 +++
@@ -16,3 +16,5 @@ In **object mode** (the default) the model follows the cap: slide the cap right 
 Each button has a command picker in the same window. The buttons are keys of the shortcut table: `SpaceMouse1` is the left side button, `SpaceMouse2` the right one. In **Edit keyboard and mouse shortcuts…** you can also give them commands with modifiers (`Shift+SpaceMouse1`): click Add a key and press the button.
 
 On macOS MurmelCraft talks to the installed 3Dconnexion driver, which holds the device. Without the driver, the device is read directly. The settings in the 3Dconnexion panel do not change MurmelCraft; set it up here.
+
+If the SpaceMouse does not move the model (another program, such as a CAD tool, held the driver as MurmelCraft started), use **Settings ▸ Reconnect SpaceMouse** (Option+M unless you changed it) or **Reconnect** in the SpaceMouse settings: MurmelCraft connects to the driver again, as switching the SpaceMouse off and on does. It also tries again by itself a few times when the driver names no device after a connection, and each time you come back to its window before the SpaceMouse has answered.

@@ -14,6 +14,12 @@
 //! and clean up at the end. Each device state message carries the state
 //! record parsed by [`parse_state`].
 //!
+//! The library is loaded once and stays loaded: a reconnect
+//! ([`Client`] dropped, [`start`] again) only unregisters and registers,
+//! as switching the SpaceMouse off and on in Settings does. After
+//! registering, [`Client::device`] asks the driver for its device, so the
+//! window can tell a registration that took from one that did not.
+//!
 //! This is the only file of the workspace that allows `unsafe` (the
 //! maintainer's card of 2026-11-29): loading the library, calling it, and
 //! copying the record the driver points at. Every block says why it holds.
@@ -21,7 +27,7 @@
 
 use std::ffi::c_void;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use libloading::Library;
 
@@ -41,6 +47,9 @@ const MASK_ALL: u32 = 0x3FFF;
 const MASK_ALL_BUTTONS: u32 = 0xFFFF_FFFF;
 /// The message type of a device state.
 const MSG_DEVICE_STATE: u32 = u32::from_be_bytes(*b"3dSR");
+/// The control message asking for the device of the client: the result
+/// is the vendor (high 16 bits) and product (low 16 bits), zero for none.
+const CTL_GET_DEVICE_ID: u32 = u32::from_be_bytes(*b"3did");
 /// What changed, in a state record.
 pub const CMD_BUTTONS: u16 = 2;
 pub const CMD_AXIS: u16 = 3;
@@ -54,6 +63,7 @@ type Register = unsafe extern "C" fn(u32, *const u8, u16, u32) -> u16;
 type SetButtonMask = unsafe extern "C" fn(u16, u32);
 type Unregister = unsafe extern "C" fn(u16);
 type Cleanup = unsafe extern "C" fn();
+type ClientControl = unsafe extern "C" fn(u16, u32, i32, *mut i32) -> i16;
 
 /// One state record, the fields we use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,22 +165,88 @@ pub fn available() -> bool {
     Path::new(FRAMEWORK).exists()
 }
 
+/// The driver's calls, looked up once; the library stays loaded for the
+/// rest of the run (the driver may call our handlers until we clean up,
+/// and unloading a framework is not something macOS does reliably).
+struct Api {
+    set_handlers: SetHandlers,
+    register: Register,
+    button_mask: Option<SetButtonMask>,
+    unregister: Unregister,
+    cleanup: Cleanup,
+    control: Option<ClientControl>,
+    _lib: Library,
+}
+
+static API: OnceLock<Result<Api, String>> = OnceLock::new();
+
+fn api() -> Result<&'static Api, String> {
+    API.get_or_init(load).as_ref().map_err(Clone::clone)
+}
+
+fn load() -> Result<Api, String> {
+    // SAFETY: loading runs the library's initialisers; it is the
+    // driver's own client library at its fixed install path.
+    let lib = unsafe { Library::new(FRAMEWORK) }.map_err(|e| e.to_string())?;
+    // SAFETY: the types are the documented signatures of these calls;
+    // the copies stay valid while `lib` is loaded, which `Api` keeps in
+    // a static, so for the rest of the run.
+    unsafe {
+        Ok(Api {
+            set_handlers: *lib
+                .get::<SetHandlers>(b"SetConnexionHandlers\0")
+                .map_err(|e| e.to_string())?,
+            register: *lib
+                .get::<Register>(b"RegisterConnexionClient\0")
+                .map_err(|e| e.to_string())?,
+            button_mask: lib
+                .get::<SetButtonMask>(b"SetConnexionClientButtonMask\0")
+                .ok()
+                .map(|s| *s),
+            unregister: *lib
+                .get::<Unregister>(b"UnregisterConnexionClient\0")
+                .map_err(|e| e.to_string())?,
+            cleanup: *lib
+                .get::<Cleanup>(b"CleanupConnexionHandlers\0")
+                .map_err(|e| e.to_string())?,
+            control: lib
+                .get::<ClientControl>(b"ConnexionClientControl\0")
+                .ok()
+                .map(|s| *s),
+            _lib: lib,
+        })
+    }
+}
+
 /// A registered client; dropping it unregisters and stops the messages.
 pub struct Client {
     id: u16,
-    unregister: Unregister,
-    cleanup: Cleanup,
-    // Kept loaded while the driver may call us.
-    _lib: Library,
+    api: &'static Api,
+}
+
+impl Client {
+    /// The device the driver has for this client: `Some(vendor << 16 |
+    /// product)`, or `None` when it reports none or cannot be asked (an
+    /// older driver). A registration that the driver did not take shows
+    /// here as none.
+    pub fn device(&self) -> Option<u32> {
+        let control = self.api.control?;
+        let mut result: i32 = 0;
+        // SAFETY: `control` was looked up in the library, which stays
+        // loaded; `id` is the id the driver gave us, and `result` lives
+        // across the call.
+        let err = unsafe { control(self.id, CTL_GET_DEVICE_ID, 0, &mut result) };
+        (err == 0 && result != 0).then_some(result as u32)
+    }
 }
 
 impl Drop for Client {
     fn drop(&mut self) {
-        // SAFETY: both were looked up in `_lib`, which is still loaded,
+        // SAFETY: both were looked up in the library, which stays loaded,
         // and `id` is the id the driver gave us.
         unsafe {
-            (self.unregister)(self.id);
-            (self.cleanup)();
+            (self.api.unregister)(self.id);
+            (self.api.cleanup)();
         }
         if let Ok(mut g) = SHARED.lock() {
             *g = None;
@@ -191,11 +267,12 @@ fn pascal(name: &str) -> Vec<u8> {
 
 /// Register with the driver as `app_name` (the name of the program in
 /// front when the puck should drive it: the executable's name). One
-/// client at a time.
+/// client at a time: drop the last one first to reconnect.
 pub fn start(sink: Sink, app_name: &str) -> Result<Client, String> {
     if !available() {
         return Err(format!("{FRAMEWORK} is not installed"));
     }
+    let api = api()?;
     {
         let mut g = SHARED.lock().map_err(|e| e.to_string())?;
         if g.is_some() {
@@ -207,7 +284,7 @@ pub fn start(sink: Sink, app_name: &str) -> Result<Client, String> {
             buttons: 0,
         });
     }
-    let started = register(app_name);
+    let started = register(api, app_name);
     if started.is_err()
         && let Ok(mut g) = SHARED.lock()
     {
@@ -216,52 +293,28 @@ pub fn start(sink: Sink, app_name: &str) -> Result<Client, String> {
     started
 }
 
-fn register(app_name: &str) -> Result<Client, String> {
-    // SAFETY: loading runs the library's initialisers; it is the
-    // driver's own client library at its fixed install path.
-    let lib = unsafe { Library::new(FRAMEWORK) }.map_err(|e| e.to_string())?;
-    // SAFETY: the types are the documented signatures of these calls;
-    // the copies stay valid while `lib` is loaded, which `Client` keeps.
-    let (set_handlers, register, button_mask, unregister, cleanup) = unsafe {
-        (
-            *lib.get::<SetHandlers>(b"SetConnexionHandlers\0")
-                .map_err(|e| e.to_string())?,
-            *lib.get::<Register>(b"RegisterConnexionClient\0")
-                .map_err(|e| e.to_string())?,
-            lib.get::<SetButtonMask>(b"SetConnexionClientButtonMask\0")
-                .ok()
-                .map(|s| *s),
-            *lib.get::<Unregister>(b"UnregisterConnexionClient\0")
-                .map_err(|e| e.to_string())?,
-            *lib.get::<Cleanup>(b"CleanupConnexionHandlers\0")
-                .map_err(|e| e.to_string())?,
-        )
-    };
+fn register(api: &'static Api, app_name: &str) -> Result<Client, String> {
     let name = pascal(app_name);
-    // SAFETY: the handlers are `extern "C"` functions of this program
+    // SAFETY: the calls were looked up in the library, which stays
+    // loaded. The handlers are `extern "C"` functions of this program
     // that live as long as it; `name` outlives the call (the driver
     // copies it). The driver calls the handlers on a thread of its own.
     let id = unsafe {
-        let err = set_handlers(on_message, on_added, on_removed, true);
+        let err = (api.set_handlers)(on_message, on_added, on_removed, true);
         if err != 0 {
             return Err(format!("SetConnexionHandlers failed ({err})"));
         }
-        let id = register(SIGNATURE_WILDCARD, name.as_ptr(), MODE_TAKE_OVER, MASK_ALL);
+        let id = (api.register)(SIGNATURE_WILDCARD, name.as_ptr(), MODE_TAKE_OVER, MASK_ALL);
         if id == 0 {
-            cleanup();
+            (api.cleanup)();
             return Err("RegisterConnexionClient refused the client".into());
         }
-        if let Some(mask) = button_mask {
+        if let Some(mask) = api.button_mask {
             mask(id, MASK_ALL_BUTTONS);
         }
         id
     };
-    Ok(Client {
-        id,
-        unregister,
-        cleanup,
-        _lib: lib,
-    })
+    Ok(Client { id, api })
 }
 
 #[cfg(test)]
@@ -290,5 +343,6 @@ mod tests {
         assert_eq!(parse_state(&b).buttons, 2);
         assert_eq!(pascal("murmelcraft")[0], 11);
         assert_eq!(MSG_DEVICE_STATE, 0x3364_5352);
+        assert_eq!(CTL_GET_DEVICE_ID, 0x3364_6964);
     }
 }

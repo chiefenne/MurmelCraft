@@ -245,6 +245,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Agents: let them drive this window (on or off) → `settings.set_agents`
 - Edit keyboard and mouse shortcuts… → `settings.set_keys`
 - SpaceMouse settings… → `settings.set_spacemouse`
+- Reconnect SpaceMouse `Alt + M` → `spacemouse.reconnect`
 - Settings
 
 ## Window

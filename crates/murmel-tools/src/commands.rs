@@ -366,6 +366,15 @@ pub fn commands() -> Vec<Command> {
             &[],
             Window(Some("settings.set_spacemouse")),
         ),
+        // Connect again when the puck does not answer (another program
+        // held the driver, or the first connection did not take).
+        cmd(
+            "spacemouse.reconnect",
+            "cmd-spacemouse-reconnect",
+            "settings",
+            &["Alt+M"],
+            Tool("spacemouse.reconnect", json!({})),
+        ),
         cmd(
             "view.fit",
             "cmd-fit",

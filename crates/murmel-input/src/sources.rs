@@ -34,7 +34,14 @@ pub struct Sources {
     /// What started and what did not, for the status and the probe.
     pub started: Vec<(Source, Result<(), String>)>,
     _hid: Option<hid::Reader>,
-    _driver: Option<mac_driver::Client>,
+    driver: Option<mac_driver::Client>,
+}
+
+impl Sources {
+    /// The driver's client, while one is registered.
+    pub fn driver(&self) -> Option<&mac_driver::Client> {
+        self.driver.as_ref()
+    }
 }
 
 /// `wake` builds a fresh wake-up call for each source (or none).
@@ -74,6 +81,6 @@ pub fn start(which: Which, app_name: &str, wake: &dyn Fn() -> Option<Wake>) -> S
         rx,
         started,
         _hid: hid_reader,
-        _driver: driver,
+        driver,
     }
 }

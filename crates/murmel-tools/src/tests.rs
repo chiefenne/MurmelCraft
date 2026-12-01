@@ -5440,3 +5440,29 @@ fn spacemouse_moves_through_tools_and_saves_its_settings() {
     assert!(s.spacemouse.is_default());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Invariant: `spacemouse.reconnect` asks the window to connect again
+/// (the session's request, taken on the window's next frame) while the
+/// SpaceMouse is on, and refuses with a reason while it is off;
+/// `spacemouse.status` reports the link. Breaks if the tool stops setting
+/// the request (the shortcut would do nothing) or the status drops the
+/// link the window fills in.
+#[test]
+fn spacemouse_reconnect_asks_the_window_and_status_shows_the_link() {
+    let mut s = session();
+    s.config_dir = None;
+    s.spacemouse.enabled = true;
+    let e = call("spacemouse.reconnect", json!({}), &mut s);
+    assert!(e.ok());
+    assert_eq!(e.result["requested"], true);
+    assert!(s.spacemouse_reconnect);
+    s.spacemouse_reconnect = false;
+    s.spacemouse.enabled = false;
+    let e = call("spacemouse.reconnect", json!({}), &mut s);
+    assert_eq!(e.result["requested"], false);
+    assert!(!s.spacemouse_reconnect);
+    s.spacemouse_link.attempts = 2;
+    let e = call("spacemouse.status", json!({}), &mut s);
+    assert_eq!(e.result["link"]["attempts"], 2);
+    assert_eq!(e.result["link"]["heard"], false);
+}

@@ -2,7 +2,14 @@
 
 ## Unreleased
 
-Nothing yet.
+- SpaceMouse (macOS): the window connects to the 3Dconnexion driver once
+  it first has the focus, asks the driver for its device after
+  connecting, and connects again by itself (up to three times, further
+  apart each time, and whenever the window gets the focus back) while the
+  puck has not answered. New tool `spacemouse.reconnect` and command
+  Settings ▸ Reconnect SpaceMouse (Option+M, configurable), and a
+  Reconnect button in the SpaceMouse settings; `spacemouse.status` gives
+  `link` (attempts, source, heard, problem).
 
 ## Summary
 
