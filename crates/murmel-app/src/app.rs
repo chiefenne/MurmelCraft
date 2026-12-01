@@ -622,7 +622,7 @@ impl MurmelApp {
     }
 
     /// A file dialog titled `title`, in the folder of the open mesh.
-    fn file_dialog(&self, title: String) -> rfd::FileDialog {
+    pub(crate) fn file_dialog(&self, title: String) -> rfd::FileDialog {
         let d = rfd::FileDialog::new().set_title(title);
         match self.session.mesh.as_ref().and_then(|m| m.path.parent()) {
             Some(dir) => d.set_directory(dir),

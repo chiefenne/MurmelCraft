@@ -153,6 +153,9 @@ pub enum Item {
     Devices,
     /// Surface values, by index into `Display::surfaces` (`surface:1`).
     Surface(u32),
+    /// A geometry added beside the case's, by index into
+    /// `Display::added` (`geometry:1`; the case's is `geometry:case`).
+    Geometry(u32),
     /// The boxes of the blocks of a mesh open as an overview (`blocks`),
     /// when `Display::block_boxes` is set.
     Blocks,
@@ -188,6 +191,7 @@ impl Item {
             Item::Devices => "devices".into(),
             Item::Blocks => "blocks".into(),
             Item::Surface(i) => format!("surface:{}", i + 1),
+            Item::Geometry(i) => format!("geometry:{}", i + 1),
         }
     }
 
@@ -217,7 +221,12 @@ impl Item {
         let (area, name) = id.split_once(':')?;
         match area {
             // The case's geometry (`geometry:case`) is the mesh.
-            "geometry" => (name == crate::geometry::CASE).then_some(Item::Mesh),
+            "geometry" if name == crate::geometry::CASE => Some(Item::Mesh),
+            "geometry" => name
+                .parse::<u32>()
+                .ok()
+                .filter(|&n| n >= 1)
+                .map(|n| Item::Geometry(n - 1)),
             "zone" => mesh
                 .zones
                 .iter()
@@ -419,6 +428,9 @@ pub struct Display {
     /// Surface values (`surface.set`): the field shown on boundary
     /// patches, in the order they were added.
     pub surfaces: Vec<crate::surface_values::SurfaceValues>,
+    /// Geometries added beside the case's (`geometry.add`, plan stage
+    /// 4), in the order they were added; display only (card 1).
+    pub added: Vec<crate::geometry::Added>,
     /// Their traces, made when their seeds, field or limits change
     /// (`Session::redraw`); `None` while there are none.
     pub stream_traces: Option<Arc<Traces>>,
@@ -624,6 +636,11 @@ impl Display {
                 (Item::Surface(k), Some(on)) => {
                     if let Some(r) = self.surfaces.get_mut(k as usize) {
                         r.enabled = on;
+                    }
+                }
+                (Item::Geometry(k), Some(on)) => {
+                    if let Some(g) = self.added.get_mut(k as usize) {
+                        g.shown = on;
                     }
                 }
                 (Item::Measure(n), Some(on)) => {
@@ -915,6 +932,7 @@ impl Display {
             Item::Region(k) => (k as usize) < self.regions.len(),
             Item::Stream(k) => (k as usize) < self.streams.len(),
             Item::Surface(k) => (k as usize) < self.surfaces.len(),
+            Item::Geometry(k) => (k as usize) < self.added.len(),
             Item::Measure(n) => self.measurement(n).is_some(),
             Item::Probe(n) => self.probe(n).is_some(),
             _ => true,
@@ -963,19 +981,6 @@ impl Display {
             return None;
         }
         let c = self.isos.remove(k);
-        let colors: Vec<(u32, Rgb)> = self
-            .colors
-            .iter()
-            .filter_map(|(i, &rgb)| match *i {
-                Item::Iso(j) if j as usize != k => Some((j, rgb)),
-                _ => None,
-            })
-            .collect();
-        self.colors.retain(|i, _| !matches!(i, Item::Iso(_)));
-        for (j, rgb) in colors {
-            let j = if j as usize > k { j - 1 } else { j };
-            self.colors.insert(Item::Iso(j), rgb);
-        }
         self.forget(
             k as u32,
             |i| match i {
@@ -1017,19 +1022,6 @@ impl Display {
                 v.remove(k);
             }
             self.stream_traces = Some(Arc::new(Traces(v)));
-        }
-        let colors: Vec<(u32, Rgb)> = self
-            .colors
-            .iter()
-            .filter_map(|(i, &rgb)| match *i {
-                Item::Stream(j) if j as usize != k => Some((j, rgb)),
-                _ => None,
-            })
-            .collect();
-        self.colors.retain(|i, _| !matches!(i, Item::Stream(_)));
-        for (j, rgb) in colors {
-            let j = if j as usize > k { j - 1 } else { j };
-            self.colors.insert(Item::Stream(j), rgb);
         }
         self.forget(
             k as u32,
@@ -1099,7 +1091,12 @@ impl Display {
 
     /// The opacity result `item` is drawn at (1 unless set).
     pub fn opacity_of(&self, item: Item) -> f32 {
-        self.opacity.get(&item).copied().unwrap_or(1.0)
+        match item {
+            // An added geometry's opacity is its own (and counts only
+            // while it is see-through).
+            Item::Geometry(k) => self.added.get(k as usize).map_or(1.0, |g| g.alpha()),
+            _ => self.opacity.get(&item).copied().unwrap_or(1.0),
+        }
     }
 
     /// Set the opacity of `item` (1 forgets it).
@@ -1114,12 +1111,14 @@ impl Display {
 
     /// Whether anything is drawn see-through: the geometry or a result.
     pub fn any_see_through(&self) -> bool {
-        (self.see_through() && self.geometry_alpha() < 1.0) || !self.opacity.is_empty()
+        (self.see_through() && self.geometry_alpha() < 1.0)
+            || !self.opacity.is_empty()
+            || self.added.iter().any(|g| g.shown && g.alpha() < 1.0)
     }
 
     /// The selection forgets item `k` of the kind `index` reads, and the
-    /// items after it move up one (`make` names them again); so does the
-    /// opacity set on them.
+    /// items after it move up one (`make` names them again); so do the
+    /// opacity and the colour set on them.
     fn forget(&mut self, k: u32, index: impl Fn(Item) -> Option<u32>, make: fn(u32) -> Item) {
         self.selection.retain(|&i| index(i) != Some(k));
         for i in &mut self.selection {
@@ -1138,6 +1137,15 @@ impl Display {
             })
             .collect();
         self.opacity = moved.into_iter().collect();
+        let moved: Vec<(Item, Rgb)> = std::mem::take(&mut self.colors)
+            .into_iter()
+            .filter_map(|(i, c)| match index(i) {
+                Some(j) if j == k => None,
+                Some(j) if j > k => Some((make(j - 1), c)),
+                _ => Some((i, c)),
+            })
+            .collect();
+        self.colors = moved.into_iter().collect();
     }
 
     /// The slice tools and the handle act on: the one selected last, else
@@ -1199,6 +1207,35 @@ impl Display {
             Item::Surface,
         );
         Some(s)
+    }
+
+    /// Remove added geometry `k`; the selection, colours and opacities
+    /// after it move up.
+    pub fn remove_added(&mut self, k: usize) -> Option<crate::geometry::Added> {
+        if k >= self.added.len() {
+            return None;
+        }
+        let g = self.added.remove(k);
+        self.forget(
+            k as u32,
+            |i| match i {
+                Item::Geometry(j) => Some(j),
+                _ => None,
+            },
+            Item::Geometry,
+        );
+        Some(g)
+    }
+
+    /// Whether an added geometry is drawn.
+    pub fn added_shown(&self) -> bool {
+        self.added.iter().any(|g| g.shown && g.shape.is_some())
+    }
+
+    /// Whether the surface has extras to draw: results, arrows or added
+    /// geometries.
+    pub fn extras_shown(&self) -> bool {
+        self.extracts_shown() || self.arrows_shown() || self.added_shown()
     }
 
     /// The surface values tools act on: the one selected last, else the
@@ -1285,11 +1322,19 @@ impl Display {
     /// Whether the renderer draws faces (the mesh's, or slices,
     /// iso-surfaces and arrows, which always show theirs) and edge lines.
     pub fn draw_faces(&self) -> bool {
-        self.render_mode.faces() || self.extracts_shown() || self.arrows_shown()
+        self.render_mode.faces() || self.extras_shown()
     }
 
     pub fn draw_edges(&self) -> bool {
-        self.render_mode.edges() || self.outline_mesh()
+        // A see-through geometry keeps its feature edges in every render
+        // mode, as the outline does.
+        self.render_mode.edges()
+            || self.outline_mesh()
+            || self.see_through()
+            || self
+                .added
+                .iter()
+                .any(|g| g.shown && g.shape.is_some() && g.look != MeshLook::Faces)
     }
 
     /// Whether point `p` is kept by every clip plane that cuts.
@@ -1436,7 +1481,8 @@ impl Display {
             | Item::Blocks
             | Item::Region(_)
             | Item::Stream(_)
-            | Item::Surface(_) => false,
+            | Item::Surface(_)
+            | Item::Geometry(_) => false,
         }
     }
 
@@ -1507,6 +1553,15 @@ impl Display {
                     b.add(a.point);
                 }
                 return Some(padded(b, mesh));
+            }
+            // Its own box.
+            Some(Item::Geometry(i)) => {
+                return self
+                    .added
+                    .get(i as usize)?
+                    .shape
+                    .as_ref()
+                    .map(|s| s.0.bounds);
             }
             // The faces of the patches it paints.
             Some(Item::Surface(i)) => {

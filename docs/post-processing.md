@@ -144,6 +144,23 @@ also when the results go away. Hidden, the geometry draws nothing, but
 its cells still give the results; hiding a zone or a cell type, by
 contrast, leaves its cells out of the results too.
 
+More geometries can be drawn beside the case's, for display only: a
+car's STL around its flow, a part's surface file, another mesh.
+
+| What | Window | Tool |
+|---|---|---|
+| Add one (an STL, a surface file, a .vtu or .vtkhdf, an OpenFOAM case) | Shift + G; Geometry, Add geometry…; the tree's Add geometry… | `geometry.add` `{"path": "car.stl"}` |
+| Its eye, look and opacity | its row's eye and look, right-click its row | `geometry.set` `{"geometry": "geometry:1", "look": "see_through"}`, `display.opacity` |
+| Its colour | right-click its row, Colour… | `display.set_color` `{"item": "geometry:1", "color": "#C08040"}` |
+| Remove it | right-click its row; Geometry, Remove the added geometry | `geometry.remove` |
+
+An added geometry is drawn by its boundary faces, lit, in its own
+colour, with its feature edges (faces meeting at more than 35 degrees,
+and open borders) while it is see-through or an outline. It gives no
+results and no cells, but a click selects it, measurements land on it,
+and the clip planes cut it as they cut the case. Session files keep each
+by its file and read it again (format 1.25).
+
 ## 4. Slices
 
 A slice is a plane that cuts nothing away and draws the section of the

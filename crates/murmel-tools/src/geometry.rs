@@ -1,11 +1,15 @@
 //! The tools of the geometries drawn with the results
 //! ([`murmel_engine::geometry`], plan "Geometries, transparency and
-//! surface values", 2026-12-01): `geometry.set` and `geometry.list`.
-//! Stage 1 has the case's geometry (`geometry:case`, also `mesh`) only.
+//! surface values", 2026-12-01): `geometry.set`, `geometry.list`,
+//! `geometry.add` and `geometry.remove`. The case's geometry is
+//! `geometry:case` (also `mesh`); geometries added beside it (stage 4,
+//! display only) are `geometry:1` on.
 
-use murmel_engine::Session;
+use std::path::PathBuf;
+
 use murmel_engine::extract::MeshLook;
-use murmel_engine::geometry::CASE;
+use murmel_engine::geometry::{Added, CASE, MAX_ADDED};
+use murmel_engine::{Item, Session};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -19,7 +23,7 @@ pub(crate) fn geometries_json(s: &Session) -> Value {
     };
     let d = &s.display;
     let g = &d.geometry;
-    json!([{
+    let mut all = vec![json!({
         "id": format!("geometry:{CASE}"),
         "name": m.path.file_name().map(|n| n.to_string_lossy().into_owned()),
         "case": true,
@@ -30,18 +34,63 @@ pub(crate) fn geometries_json(s: &Session) -> Value {
         "opacity": g.opacity,
         "cells": m.mesh.cell_count(),
         "faces": m.mesh.boundary.len(),
-    }])
+    })];
+    all.extend((0..d.added.len()).map(|k| added_json(s, k)));
+    json!(all)
 }
 
-/// The geometry an input names: `case`, `geometry:case` or `mesh`
-/// (left out: the case's).
-fn named(id: Option<&str>) -> Result<(), Diagnostic> {
-    match id {
-        None => Ok(()),
-        Some(i) if i == CASE || i == "mesh" || i == format!("geometry:{CASE}") => Ok(()),
-        Some(i) => Err(Diagnostic::new(
+/// Added geometry `k` as the result lists it.
+pub(crate) fn added_json(s: &Session, k: usize) -> Value {
+    let Some(g) = s.display.added.get(k) else {
+        return Value::Null;
+    };
+    let shape = g.shape.as_ref().map(|x| &x.0);
+    json!({
+        "id": format!("geometry:{}", k + 1),
+        "name": g.name(),
+        "file": g.path,
+        "case": false,
+        "shown": g.shown,
+        "look": g.look,
+        "opacity": g.opacity,
+        "cells": shape.map(|x| x.cells),
+        "faces": shape.map(|x| x.faces),
+        "triangles": shape.map(|x| x.triangles.len()),
+        "feature_edges": shape.map(|x| x.features.len()),
+        "bounds": shape.filter(|x| !x.bounds.is_empty()).map(|x| [x.bounds.min, x.bounds.max]),
+    })
+}
+
+/// Which geometry an input names.
+#[derive(Clone, Copy, PartialEq)]
+enum Which {
+    Case,
+    Added(usize),
+}
+
+/// The geometry an input names: `case`, `geometry:case` or `mesh` for
+/// the case's, `geometry:<n>` (or `<n>`) for an added one (left out:
+/// the case's).
+fn named(s: &Session, id: Option<&str>) -> Result<Which, Diagnostic> {
+    let Some(i) = id else {
+        return Ok(Which::Case);
+    };
+    if i == CASE || i == "mesh" || i == format!("geometry:{CASE}") {
+        return Ok(Which::Case);
+    }
+    let n = i
+        .strip_prefix("geometry:")
+        .unwrap_or(i)
+        .parse::<usize>()
+        .ok();
+    match n {
+        Some(n) if n >= 1 && n <= s.display.added.len() => Ok(Which::Added(n - 1)),
+        _ => Err(Diagnostic::new(
             "GEOM001",
-            format!("no geometry {i}; geometry.list names them (the case's is geometry:case)"),
+            format!(
+                "no geometry {i}; geometry.list names them (the case's is geometry:case, {} added: geometry:1 on)",
+                s.display.added.len()
+            ),
         )),
     }
 }
@@ -62,8 +111,21 @@ struct GeometrySet {
 pub(crate) fn geometry_set(input: Value, s: &mut Session) -> Run {
     let i: GeometrySet = parse(input)?;
     need_mesh(s)?;
-    named(i.geometry.as_deref())?;
+    let which = named(s, i.geometry.as_deref())?;
     let d = &mut s.display;
+    if let Which::Added(k) = which {
+        let g = &mut d.added[k];
+        if let Some(on) = i.shown {
+            g.shown = on;
+        }
+        if let Some(x) = i.opacity {
+            g.opacity = murmel_engine::geometry::opacity(x);
+        }
+        if let Some(look) = i.look {
+            g.look = look;
+        }
+        return done(s);
+    }
     if let Some(on) = i.shown {
         d.geometry.shown = on;
     }
@@ -80,10 +142,108 @@ pub(crate) fn geometry_set(input: Value, s: &mut Session) -> Run {
             d.mesh_look = look;
         }
     }
+    done(s)
+}
+
+fn done(s: &mut Session) -> Run {
     s.redraw();
     let mut out = display_json(s);
     out["geometries"] = geometries_json(s);
     Ok(out)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GeometryAdd {
+    path: PathBuf,
+    #[serde(default)]
+    look: Option<MeshLook>,
+    #[serde(default)]
+    opacity: Option<f32>,
+}
+
+pub(crate) fn geometry_add(input: Value, s: &mut Session) -> Run {
+    let i: GeometryAdd = parse(input)?;
+    need_mesh(s)?;
+    if s.display.added.len() >= MAX_ADDED {
+        return Err(Diagnostic::new(
+            "GEOM002",
+            format!("{MAX_ADDED} added geometries are the most; geometry.remove takes one away"),
+        ));
+    }
+    let shape = murmel_engine::geometry::read_shape(&i.path)
+        .map_err(|e| Diagnostic::new(e.code, format!("{}: {}", i.path.display(), e.message)))?;
+    if shape.triangles.is_empty() {
+        return Err(Diagnostic::new(
+            "GEOM003",
+            format!("{} has no boundary faces to draw", i.path.display()),
+        ));
+    }
+    let mut g = Added::new(i.path, shape);
+    if let Some(look) = i.look {
+        g.look = look;
+    }
+    if let Some(x) = i.opacity {
+        g.opacity = murmel_engine::geometry::opacity(x);
+    }
+    s.display.added.push(g);
+    let k = s.display.added.len() - 1;
+    let mut out = done(s)?;
+    out["added"] = added_json(s, k);
+    Ok(out)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GeometryRemove {
+    #[serde(default)]
+    geometry: Option<String>,
+    #[serde(default)]
+    all: bool,
+}
+
+pub(crate) fn geometry_remove(input: Value, s: &mut Session) -> Run {
+    let i: GeometryRemove = parse(input)?;
+    need_mesh(s)?;
+    if i.all {
+        while !s.display.added.is_empty() {
+            s.display.remove_added(s.display.added.len() - 1);
+        }
+        return done(s);
+    }
+    // Left out: the one selected last, else the one added last.
+    let which = match i.geometry.as_deref() {
+        Some(id) => named(s, Some(id))?,
+        None => match current(s) {
+            Some(k) => Which::Added(k),
+            None => {
+                return Err(Diagnostic::new("GEOM001", "no added geometry to remove"));
+            }
+        },
+    };
+    match which {
+        Which::Added(k) => {
+            s.display.remove_added(k);
+            done(s)
+        }
+        Which::Case => Err(Diagnostic::new(
+            "GEOM004",
+            "the case's geometry stays with its mesh; hide it with geometry.set shown false",
+        )),
+    }
+}
+
+/// The added geometry selected last, else the one added last.
+fn current(s: &Session) -> Option<usize> {
+    let d = &s.display;
+    d.selection
+        .iter()
+        .rev()
+        .find_map(|&i| match i {
+            Item::Geometry(k) if (k as usize) < d.added.len() => Some(k as usize),
+            _ => None,
+        })
+        .or_else(|| d.added.len().checked_sub(1))
 }
 
 pub(crate) fn geometry_list(input: Value, s: &mut Session) -> Run {
@@ -102,6 +262,27 @@ pub(crate) fn geometry_set_schema() -> Value {
             "shown": {"type": "boolean"},
             "look": {"enum": ["see_through", "outline", "faces"]},
             "opacity": {"type": "number", "minimum": 0.05, "maximum": 1.0},
+        }),
+        &[],
+    )
+}
+
+pub(crate) fn geometry_add_schema() -> Value {
+    object(
+        json!({
+            "path": {"type": "string"},
+            "look": {"enum": ["see_through", "outline", "faces"]},
+            "opacity": {"type": "number", "minimum": 0.05, "maximum": 1.0},
+        }),
+        &["path"],
+    )
+}
+
+pub(crate) fn geometry_remove_schema() -> Value {
+    object(
+        json!({
+            "geometry": {"type": "string"},
+            "all": {"type": "boolean"},
         }),
         &[],
     )

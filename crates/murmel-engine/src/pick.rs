@@ -30,6 +30,9 @@ pub struct Hit {
     pub point: [f64; 3],
     /// Distance along the ray from its start.
     pub distance: f64,
+    /// The triangle hit, by its place in the surface's indices (over 3).
+    #[serde(skip)]
+    pub triangle: u32,
 }
 
 /// The nearest triangle of `surface` under `ndc` (-1..1, y up) seen
@@ -85,6 +88,7 @@ pub fn pick(surface: &Surface, camera: &Camera, ndc: [f64; 2], aspect: f64) -> O
         face: surface.tri_face.get(t).copied().unwrap_or(NO_CELL),
         point: point.to_array(),
         distance: d,
+        triangle: t as u32,
     })
 }
 

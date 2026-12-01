@@ -1016,6 +1016,108 @@ pub(crate) fn append_surfaces(
     }
 }
 
+/// Draw the geometries added beside the case's ([`crate::geometry`],
+/// plan stage 4): each shown one's triangles in its colour (the item's,
+/// else the `geometry` field colour), lit like the mesh, unless its look
+/// is the faint outline; its feature edges while it is see-through or an
+/// outline, or the render mode draws edges. The clip planes cut them as
+/// they cut the case: flat ones exactly, the others by each triangle's
+/// centre.
+pub(crate) fn append_added(s: &mut Surface, tokens: &Tokens, display: &Display) {
+    if !display.added_shown() {
+        return;
+    }
+    let flat: Vec<Bound> = display
+        .active_clips()
+        .filter(|c| c.mode == ClipMode::Flat)
+        .map(Bound::from)
+        .collect();
+    let crinkle: Vec<&Clip> = display
+        .active_clips()
+        .filter(|c| c.mode != ClipMode::Flat)
+        .collect();
+    let keeps = |p: [f64; 3]| crinkle.iter().all(|c| c.keeps(p));
+    let sel = tokens.mesh.selection;
+    let mix = tokens.mesh.selection_mix.clamp(0.0, 1.0);
+    let edge = tokens.mesh.field.outline.linear();
+    let o = s.origin;
+    let mut out = Out {
+        s,
+        span: Span(None),
+        seen: HashSet::new(),
+    };
+    for (k, g) in display.added.iter().enumerate() {
+        let Some(shape) = g.shape.as_ref().filter(|_| g.shown) else {
+            continue;
+        };
+        let shape = &shape.0;
+        let item = Item::Geometry(k as u32);
+        let picked = selected(display, item);
+        let rgb = display
+            .colors
+            .get(&item)
+            .copied()
+            .unwrap_or(tokens.mesh.field.geometry);
+        let paint = Paint {
+            color: if picked { mixed(rgb, sel, mix) } else { rgb }.linear(),
+            edge: None,
+            flat: None,
+            sel_mix: if picked { mix } else { 0.0 },
+            cell: NO_CELL,
+        };
+        if g.look != MeshLook::Outline {
+            let f0 = out.s.indices.len() as u32;
+            for (t, n) in shape.triangles.iter().zip(&shape.normals) {
+                let c = [0, 1, 2].map(|d| (t[0][d] + t[1][d] + t[2][d]) / 3.0);
+                if !keeps(c) {
+                    continue;
+                }
+                let verts = t
+                    .iter()
+                    .map(|&p| Vx {
+                        p,
+                        v: f64::NAN,
+                        n: *n,
+                        key: None,
+                        w: NO_VECTOR,
+                    })
+                    .collect();
+                out.poly(&clip_flat(verts, &flat, &[]), &paint);
+            }
+            let f1 = out.s.indices.len() as u32;
+            if f1 > f0 {
+                out.s.item_faces.push((item, f0..f1));
+            }
+        }
+        if g.look != MeshLook::Faces || display.render_mode.edges() {
+            let rel = |p: [f64; 3]| [0, 1, 2].map(|d| (p[d] - o[d]) as f32);
+            for &[a, b] in &shape.features {
+                let m = [0, 1, 2].map(|d| (a[d] + b[d]) / 2.0);
+                let Some([a, b]) = keeps(m).then(|| clip_segment(a, b, &flat)).flatten() else {
+                    continue;
+                };
+                let ec = if picked { sel.linear() } else { edge };
+                out.s.edge_positions.extend([rel(a), rel(b)]);
+                out.s.edge_colors.extend([ec, ec]);
+            }
+        }
+    }
+}
+
+/// The part of segment `a b` the flat planes keep, if any.
+fn clip_segment(mut a: [f64; 3], mut b: [f64; 3], planes: &[Bound]) -> Option<[[f64; 3]; 2]> {
+    for plane in planes {
+        let (da, db) = (plane.distance(a), plane.distance(b));
+        match (da <= 0.0, db <= 0.0) {
+            (true, true) => {}
+            (false, false) => return None,
+            (true, false) => b = lerp3(a, b, da / (da - db)),
+            (false, true) => a = lerp3(a, b, da / (da - db)),
+        }
+    }
+    Some([a, b])
+}
+
 pub(crate) fn mixed(a: Rgb, b: Rgb, mix: f32) -> Rgb {
     Rgb(std::array::from_fn(|k| {
         (a.0[k] as f32 * (1.0 - mix) + b.0[k] as f32 * mix).round() as u8
@@ -2611,5 +2713,72 @@ mod tests {
         assert_eq!(d.colors.get(&Item::Iso(1)), Some(&Rgb([1, 2, 3])));
         assert_eq!(d.current_slice(), Some(1));
         assert_eq!(d.isos[d.current_iso().unwrap()].value, 2.0);
+    }
+
+    /// Invariant (plan stage 4): an added geometry draws its own
+    /// triangles with the extras, in its colour, as item `geometry:1`,
+    /// whatever the case's geometry does; see-through, its vertices carry
+    /// its opacity and it keeps its feature edges; as an outline it draws
+    /// edges only; a flat clip plane through its middle leaves about half
+    /// its area; hidden, it draws nothing. Breaks if added geometries
+    /// stop drawing beside a hidden case, lose their opacity or ignore
+    /// the clip planes.
+    #[test]
+    fn added_geometries_draw_with_the_extras() {
+        let (m, set) = channel();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures");
+        let path = root.join("stl/cylinder.stl");
+        let shape = crate::geometry::read_shape(&path).unwrap();
+        let whole: f64 = shape.triangles.iter().map(area).sum();
+        let mid = shape.bounds.center();
+        let mut d = by_field(&m, &set, "pressure");
+        d.geometry.shown = false;
+        // Shaded, so faces draw no edges.
+        d.render_mode = crate::display::RenderMode::Shaded;
+        d.added.push(crate::geometry::Added::new(path, shape));
+        let s = build(&m, &set, &d);
+        let (item, faces) = s.item_faces.last().cloned().unwrap();
+        assert_eq!(item, Item::Geometry(0));
+        let a: f64 = extract_tris(&s)[faces.start as usize / 3..faces.end as usize / 3]
+            .iter()
+            .map(area)
+            .sum();
+        assert!((a - whole).abs() < 1e-3 * whole, "{a} vs {whole}");
+        assert!(s.alpha.is_empty());
+        let edges = s.edge_positions.len();
+        // See-through: its opacity on its vertices, its feature edges.
+        d.added[0].look = MeshLook::SeeThrough;
+        d.added[0].opacity = 0.4;
+        let s = build(&m, &set, &d);
+        let base = s.extras_at.vertices;
+        let i = s.indices[faces.start as usize] as usize;
+        assert_eq!(s.alpha[i - base], 0.4);
+        assert!(s.edge_positions.len() > edges);
+        assert!(d.any_see_through());
+        // Outline: edges only.
+        d.added[0].look = MeshLook::Outline;
+        let s = build(&m, &set, &d);
+        assert!(!s.item_faces.iter().any(|(i, _)| *i == Item::Geometry(0)));
+        assert!(s.edge_positions.len() > edges);
+        // A flat plane through its middle keeps about half.
+        d.added[0].look = MeshLook::Faces;
+        d.clips.push(Clip {
+            origin: mid,
+            normal: [0.0, 0.0, 1.0],
+            mode: ClipMode::Flat,
+            enabled: true,
+        });
+        let s = build(&m, &set, &d);
+        let (_, faces) = s.item_faces.last().cloned().unwrap();
+        let cut: f64 = extract_tris(&s)[faces.start as usize / 3..faces.end as usize / 3]
+            .iter()
+            .map(area)
+            .sum();
+        assert!(cut > 0.2 * whole && cut < 0.8 * whole, "{cut} of {whole}");
+        // Hidden: nothing.
+        d.clips.clear();
+        d.added[0].shown = false;
+        let s = build(&m, &set, &d);
+        assert!(!s.item_faces.iter().any(|(i, _)| *i == Item::Geometry(0)));
     }
 }

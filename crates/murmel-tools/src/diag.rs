@@ -124,7 +124,29 @@ const OWN: &[Code] = &[
         code: "GEOM001",
         severity: Severity::Error,
         meaning: "No geometry has the id given.",
-        fix: Some("Name one geometry.list lists; the case's mesh is geometry:case (or mesh)."),
+        fix: Some(
+            "Name one geometry.list lists; the case's mesh is geometry:case (or mesh), added ones geometry:1 on.",
+        ),
+    },
+    Code {
+        code: "GEOM002",
+        severity: Severity::Error,
+        meaning: "As many geometries as allowed are added already (8).",
+        fix: Some("Remove one with geometry.remove first."),
+    },
+    Code {
+        code: "GEOM003",
+        severity: Severity::Error,
+        meaning: "The file has no boundary faces to draw.",
+        fix: Some(
+            "Add a surface or a mesh with a boundary (an STL, a surface file, a volume mesh).",
+        ),
+    },
+    Code {
+        code: "GEOM004",
+        severity: Severity::Error,
+        meaning: "The case's geometry cannot be removed: it is the open mesh.",
+        fix: Some("Hide it with geometry.set shown false, or open another mesh."),
     },
     Code {
         code: "ARROW001",

@@ -815,6 +815,38 @@ pub fn rows(open: &OpenMesh, display: &Display, item: Item) -> Vec<Row> {
                 row("faces_boundary", painted),
             ]
         }
+        Item::Geometry(k) => {
+            let Some(g) = display.added.get(k as usize) else {
+                return Vec::new();
+            };
+            let mut v = vec![
+                row("id", format!("geometry:{}", k + 1)),
+                row("name", g.name()),
+                row("file", g.path.display().to_string()),
+                row("look", g.look.key()),
+                row("hidden", !g.shown),
+            ];
+            if g.look == crate::extract::MeshLook::SeeThrough {
+                v.push(row("opacity", f64::from(g.opacity)));
+            }
+            match &g.shape {
+                Some(s) => {
+                    let s = &s.0;
+                    v.push(row("cells", s.cells));
+                    v.push(row("faces_boundary", s.faces));
+                    v.push(row("triangles", s.triangles.len()));
+                    if !s.patches.is_empty() {
+                        v.push(row("patches", s.patches.join(", ")));
+                    }
+                    if !s.bounds.is_empty() {
+                        v.push(unit("bounds_min", vec3(s.bounds.min, 6), "m"));
+                        v.push(unit("bounds_max", vec3(s.bounds.max, 6), "m"));
+                    }
+                }
+                None => v.push(row("problem", "not read")),
+            }
+            v
+        }
         Item::Face(u) => face_rows(m, display, u as usize),
         Item::Measure(n) => display.measurement(n).map_or_else(Vec::new, measure_rows),
         Item::Probe(n) => {

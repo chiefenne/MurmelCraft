@@ -5721,3 +5721,94 @@ fn surface_values_tools() {
     assert!(call("surface.clear", json!({"all": true}), &mut s).ok());
     assert!(s.display.surfaces.is_empty());
 }
+
+/// Invariant (plan stage 4): geometry.add draws another mesh beside the
+/// case as geometry:1, listed by geometry.list after the case's; its
+/// eye, look and opacity are its own (geometry.set, display.opacity); a
+/// click on it selects it; a session keeps it by its file (1.25, read
+/// again on loading, the path relative to the session); geometry.remove
+/// takes it away, the case's cannot go (GEOM004), an unknown id is
+/// GEOM001 and a missing file the reader's error. Breaks if added
+/// geometries stop drawing, picking or saving.
+#[test]
+fn geometry_add_draws_picks_saves_and_removes() {
+    use murmel_engine::{Item, MeshLook};
+    let dir = scratch("geometry-add");
+    let mesh = channel_case(&dir);
+    let stl = dir.join("cylinder.stl");
+    std::fs::copy(root().join("test-fixtures/stl/cylinder.stl"), &stl).unwrap();
+    let mut s = session();
+    assert!(call("mesh.open", json!({ "path": mesh }), &mut s).ok());
+    let e = call("geometry.add", json!({ "path": stl }), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["added"]["id"], "geometry:1");
+    assert_eq!(e.result["added"]["name"], "cylinder.stl");
+    assert!(e.result["added"]["triangles"].as_u64().unwrap() > 0);
+    let e = call("geometry.list", json!({}), &mut s);
+    assert_eq!(e.result["geometries"][1]["id"], "geometry:1");
+    let faces = |s: &murmel_engine::Session| {
+        s.mesh
+            .as_ref()
+            .unwrap()
+            .surface
+            .item_faces
+            .iter()
+            .any(|(i, r)| *i == Item::Geometry(0) && !r.is_empty())
+    };
+    assert!(faces(&s));
+    // Its own look and opacity; the case's stay.
+    let e = call(
+        "geometry.set",
+        json!({"geometry": "geometry:1", "look": "see_through"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(
+        call(
+            "display.opacity",
+            json!({"item": "geometry:1", "opacity": 0.5}),
+            &mut s
+        )
+        .ok()
+    );
+    assert_eq!(s.display.added[0].look, MeshLook::SeeThrough);
+    assert_eq!(s.display.opacity_of(Item::Geometry(0)), 0.5);
+    assert_eq!(s.display.geometry.look, MeshLook::Faces);
+    // A click on it, with the case hidden, selects it.
+    assert!(call("geometry.set", json!({"shown": false}), &mut s).ok());
+    assert!(call("view.fit", json!({"item": "geometry:1"}), &mut s).ok());
+    let e = call("select.pick", json!({"ndc": [0.0, 0.0]}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["picked"], "geometry:1");
+    assert_eq!(e.result["hit"]["geometry"], "geometry:1");
+    // Saved and read again.
+    let file = dir.join("with-geometry.murmel");
+    assert!(call("session.save", json!({"path": file}), &mut s).ok());
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(saved["display"]["added"][0]["path"], "cylinder.stl");
+    let mut t = session();
+    let e = call("session.load", json!({"path": file}), &mut t);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["warnings"], json!([]));
+    assert_eq!(t.display.added.len(), 1);
+    assert!(t.display.added[0].shape.is_some());
+    assert_eq!(t.display.opacity_of(Item::Geometry(0)), 0.5);
+    assert!(faces(&t));
+    // Errors, then removal.
+    let e = call("geometry.set", json!({"geometry": "geometry:2"}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "GEOM001");
+    let e = call("geometry.remove", json!({"geometry": "case"}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "GEOM004");
+    let e = call(
+        "geometry.add",
+        json!({"path": dir.join("nowhere.stl")}),
+        &mut s,
+    );
+    assert!(!e.ok());
+    assert!(call("geometry.remove", json!({}), &mut s).ok());
+    assert!(s.display.added.is_empty());
+    assert!(!faces(&s));
+    let e = call("geometry.remove", json!({}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "GEOM001");
+}

@@ -89,6 +89,10 @@ change, and [changelog.d](changelog.d) the changes since the release.
   boundary patch, or the ones you tick, drawn whatever the geometry's
   look, with the file's own wall values (wall temperature, y+, wall
   shear, heat flux) where FoehnCraft wrote them.
+- More geometries (`geometry.add`, Shift + G): an STL, a surface file or
+  another mesh drawn beside the case for display only, each with its own
+  eye, look, opacity and colour, cut by the clip planes and kept in
+  sessions.
 - Vector arrows (`arrows.set`, Alt + V): shaded 3D arrows of the velocity
   (or another vector field) on every slice, on an even grid of 40 across
   each slice (a density setting), and on the mesh surface on request; as

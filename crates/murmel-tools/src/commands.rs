@@ -578,6 +578,33 @@ pub fn commands() -> Vec<Command> {
             Some(json!({ "look": look, "shown": true }))
         }),
     ));
+    // More geometries beside the case's (stage 4): add one from a file,
+    // remove the one selected or all.
+    v.push(cmd(
+        "window.geometry_add",
+        "cmd-geometry-add",
+        "geometry",
+        &["Shift+G"],
+        Window(Some("geometry.add")),
+    ));
+    v.push(cmd(
+        "geometry.remove",
+        "cmd-geometry-remove",
+        "geometry",
+        &[],
+        Dynamic("geometry.remove", |s| {
+            (!s.display.added.is_empty()).then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "geometry.remove:all",
+        "cmd-geometry-remove-all",
+        "geometry",
+        &[],
+        Dynamic("geometry.remove", |s| {
+            (!s.display.added.is_empty()).then(|| json!({"all": true}))
+        }),
+    ));
     v.push(cmd(
         "window.color_by",
         "cmd-color-by-menu",
@@ -2601,6 +2628,14 @@ mod tests {
             // for removing all.
             while s.display.surfaces.len() < 2 {
                 let e = crate::call("surface.set", json!({"new": true}), s);
+                assert!(e.ok(), "{:?}", e.diagnostics);
+            }
+            // Two added geometries, so removing one leaves one for
+            // removing all.
+            let stl = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../test-fixtures/stl/cylinder.stl");
+            while s.display.added.len() < 2 {
+                let e = crate::call("geometry.add", json!({"path": stl}), s);
                 assert!(e.ok(), "{:?}", e.diagnostics);
             }
             // A slice selected, so its settings can become the defaults.
