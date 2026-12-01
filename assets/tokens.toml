@@ -107,6 +107,10 @@ device_line = "#3F86E0"
 # take a clear yellow that stands out from the others on both viewports.
 block = "#8E86C4"
 block_read = "#E9CF4A"
+# Geometries added beside the case's (an STL, another mesh): a soft
+# steel blue, apart from the mesh's default green and the patch role
+# colours, lit like the mesh and readable on both viewports.
+geometry = "#8FA9C8"
 
 # Patch roles (UI spec, Colour by): wall grey, inlet blue, outlet orange,
 # symmetry green, interface violet, unspecified sand. Searched in OKLCH

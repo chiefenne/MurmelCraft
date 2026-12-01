@@ -1029,10 +1029,15 @@ fn display_opacity(input: Value, s: &mut Session) -> Run {
         | Item::Surface(_)
         | Item::Parcels
         | Item::Devices => s.display.set_opacity(it, i.opacity),
+        Item::Geometry(k) => {
+            if let Some(g) = s.display.added.get_mut(k as usize) {
+                g.opacity = murmel_engine::geometry::opacity(i.opacity);
+            }
+        }
         _ => {
             return Err(Diagnostic::new(
                 "VIEW002",
-                "only results (slices, iso-surfaces, arrows, streamlines, parcels, devices) and the geometry take an opacity",
+                "only results (slices, iso-surfaces, arrows, streamlines, surface values, parcels, devices) and the geometries take an opacity",
             ));
         }
     }
@@ -1205,8 +1210,10 @@ fn hit_json(
         .filter(|&b| b != none)
         .and_then(|b| mesh.boundary_patch.get(b as usize))
         .and_then(|&p| mesh.patches.get(p as usize));
+    let geometry = m.surface.geometry_at(hit.triangle).map(|i| i.id(mesh));
     let v = json!({
         "point": hit.point,
+        "geometry": geometry,
         "cell": cell.map(|c| format!("cell:{c}")),
         "kind": cell.and_then(|c| mesh.cell_kind.get(c)).map(|k| k.name()),
         "zone": cell.and_then(|c| mesh.cell_zone.get(c)).and_then(|&z| mesh.zones.get(z as usize)),
@@ -1236,7 +1243,11 @@ fn select_pick(input: Value, s: &mut Session) -> Run {
         _ if h.cell != none => Some(Item::Cell(h.cell)),
         // A surface without cells: the face.
         _ if h.face != none => Some(Item::Face(h.face)),
-        _ => None,
+        // An added geometry: itself.
+        _ => s
+            .mesh
+            .as_ref()
+            .and_then(|m| m.surface.geometry_at(h.triangle)),
     });
     match picked {
         Some(it) => s.display.select(it, i.add),
@@ -2132,6 +2143,10 @@ fn session_load(input: Value, s: &mut Session) -> Run {
     {
         v.path = p;
     }
+    let added = f.added_paths(&i.path);
+    for (g, p) in f.display.added.iter_mut().zip(added) {
+        g.path = p;
+    }
     let series = f.series.clone().zip(f.series_path(&i.path));
     let mut missing = s.restore(f);
     // The series walked, at the step shown (its files are open already).
@@ -2893,6 +2908,8 @@ pub const JOURNALED: &[&str] = &[
     "region.clear",
     "display.mesh_look",
     "geometry.set",
+    "geometry.add",
+    "geometry.remove",
     "display.set_color",
     "display.opacity",
     "display.color_switch",
@@ -3642,7 +3659,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-display-set-color",
-        summary: "Set the colour (#RRGGBB) of an item of the open mesh (mesh, zone:<name>, kind:<cell type>, patch:<name>, iso:<n>, arrows, stream:<n>), or null to go back to the colour mode's own; the mesh and zone colours show in solid, a zone colour also in zone, a patch colour in solid and patch, a cell-type colour in cell_type, an iso-surface's, the arrows' and a streamline set's colours when they are solid.",
+        summary: "Set the colour (#RRGGBB) of an item of the open mesh (mesh, zone:<name>, kind:<cell type>, patch:<name>, iso:<n>, arrows, stream:<n>, an added geometry:<n>), or null to go back to the colour mode's own; the mesh and zone colours show in solid, a zone colour also in zone, a patch colour in solid and patch, a cell-type colour in cell_type, an iso-surface's, the arrows' and a streamline set's colours when they are solid, an added geometry's always.",
         outputs: &[],
         reads: &[],
         input_schema: || {
@@ -4127,7 +4144,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-geometry-set",
-        summary: "Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: see_through (its faces at its opacity with its feature edges, so the results inside show), faces (as the render mode says) or outline (its feature edges, faint). opacity: how opaque its faces are while see-through, 0.05 to 1 (0.25 unless changed). A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye, look and opacity.",
+        summary: "Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's) or one added beside it (geometry:1 on, geometry.add). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: see_through (its faces at its opacity with its feature edges, so the results inside show), faces (as the render mode says) or outline (its feature edges, faint). opacity: how opaque its faces are while see-through, 0.05 to 1 (0.25 unless changed). A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye, look and opacity.",
         outputs: &[],
         reads: &[],
         input_schema: crate::geometry::geometry_set_schema,
@@ -4138,11 +4155,33 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-geometry-list",
-        summary: "List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces.",
+        summary: "List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces; then each geometry added beside it (geometry:1 on) with its name, file, eye, look, opacity, cells, boundary faces, triangles, feature edges and box.",
         outputs: &[],
         reads: &[],
         input_schema: crate::geometry::geometry_list_schema,
         run: crate::geometry::geometry_list,
+    },
+    Tool {
+        id: "geometry.add",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-geometry-add",
+        summary: "Add a geometry beside the case's, for display only: any mesh MurmelCraft reads (an STL, a surface .vtkhdf, a .vtu or .vtkhdf volume mesh, an OpenFOAM case), drawn by its boundary faces, lit, in its own colour (field colour geometry unless display.set_color gives it one), with its feature edges (faces meeting at more than 35 degrees, and open borders) while it is see-through or an outline or the render mode draws edges. A mesh must be open; up to 8 geometries. look: faces (the default), see_through or outline; opacity: while see-through, 0.05 to 1 (0.25 unless given). It gives no results and no cells, but clicks and measurements land on it, and the clip planes cut it as they cut the case. Its id is geometry:<n> in the order added; the result's added lists it. Saved in session files (1.25) and read again on loading.",
+        outputs: &[],
+        reads: &["path"],
+        input_schema: crate::geometry::geometry_add_schema,
+        run: crate::geometry::geometry_add,
+    },
+    Tool {
+        id: "geometry.remove",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-geometry-remove",
+        summary: "Remove an added geometry (geometry: geometry:<n>; left out, the one selected last, else the one added last), or all of them (all). The ones after it move up one, their ids with them. The case's geometry stays with its mesh (hide it with geometry.set).",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::geometry::geometry_remove_schema,
+        run: crate::geometry::geometry_remove,
     },
     Tool {
         id: "select.item",

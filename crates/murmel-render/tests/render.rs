@@ -483,6 +483,39 @@ fn field_surface_values_on_the_wall() {
     check_session("field-surface-values", &s);
 }
 
+/// Stage 4 of the plan of 2026-12-01: two STLs added beside the duct's
+/// see-through faces: a cylinder through its inlet corner, lit in the
+/// added-geometry colour, and a unit box see-through at 40 % with its
+/// feature edges. Added geometries that stop drawing, lose their colour,
+/// their edges or their opacity move pixels here.
+#[test]
+fn field_added_geometries() {
+    let mut s = field_session("pressure", murmel_mesh::Component::Magnitude);
+    s.display.geometry.look = murmel_engine::MeshLook::SeeThrough;
+    s.display.geometry.switched = true;
+    let stl = |name: &str| {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-fixtures/stl")
+            .join(name)
+    };
+    for (file, look, opacity) in [
+        ("cylinder.stl", murmel_engine::MeshLook::Faces, 1.0),
+        (
+            "koflcraft-unit-box.stl",
+            murmel_engine::MeshLook::SeeThrough,
+            0.4,
+        ),
+    ] {
+        let shape = murmel_engine::geometry::read_shape(&stl(file)).unwrap();
+        let mut g = murmel_engine::geometry::Added::new(stl(file), shape);
+        g.look = look;
+        g.opacity = opacity;
+        s.display.added.push(g);
+    }
+    s.redraw();
+    check_session("field-added-geometries", &s);
+}
+
 /// Stage 2 of the plan of 2026-12-01 (cards 2 to 4): the geometry
 /// see-through at its 25 % with its feature edges, the iso-surface of
 /// speed inside it opaque and the one of pressure at half opacity,

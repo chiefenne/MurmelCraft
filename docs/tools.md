@@ -40,7 +40,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `field.calculate` | 1 | read | Compute the field of a formula of your own from the open result's fields and add it to them, as field.derive does (saved in sessions as its formula and computed again on loading). name: the field it makes (a letter or _ first, then letters, digits and _; not a field of the file or of a derived quantity). formula: numbers, pi, the coordinates x, y, z and the position vector pos (of each cell centroid, node or face centre), field names bare or quoted ("p rgh"; a field wins over a built-in name), + - * / ^, the comparisons < <= > >= (1 or 0), components U.x U.y U.z, vectors [a, b, c], and the functions sqrt abs exp log log10 sin cos tan asin acos atan atan2 sinh cosh tanh sign floor ceil min max if(c, a, b) mag dot cross grad curl div (field.catalogue lists them with their arguments). The result is a scalar or a vector; it sits wherever every field it reads is (cells, nodes, boundary faces), in the cells when it takes a derivative (grad, curl and div are least-squares gradients, exact for linear fields) or when no one place has every field (node fields then as each cell's mean). Values that are not finite are no value (no_value counts them). formula left out: your formula of that name (settings.keep_formula). Computing a field again replaces it and computes every field made from it again (made_again); a formula reading its own field, or one made from it, is refused. remove: true removes it (refused while an item or another field is made from it). Errors say the column. |
 | `field.style` | 1 | read | Set how a field is drawn (the one chosen now, or `field`): mode flat (one colour per cell, the solver's values), smooth (node values rebuilt from the cells' least-squares gradients, the default) or banded (bands steps, 2 to 64, default 12); contour lines on or off (lines) and how many (line_count, 1 to 64, default 12, splitting the range into line_count + 1 even steps); the colour map (map: an id of field.list or auto, which takes rainbow_desaturated, or rainbow_uniform for a range centred on zero) and reverse; the colour range (range: field, the whole field's min to max, the default; shown, what is drawn now; symmetric, -max|v| to +max|v|; fixed, min to max, a bound left out keeping the range shown now). reset starts from the default style. Each field keeps its own style. |
 | `display.threshold` | 1 | read | Hide the cells whose quality metric is below value, so only the bad cells and the faces around them show; null shows them again. Switches the colouring to quality (and to metric, if given). |
-| `display.set_color` | 1 | read | Set the colour (#RRGGBB) of an item of the open mesh (mesh, zone:<name>, kind:<cell type>, patch:<name>, iso:<n>, arrows, stream:<n>), or null to go back to the colour mode's own; the mesh and zone colours show in solid, a zone colour also in zone, a patch colour in solid and patch, a cell-type colour in cell_type, an iso-surface's, the arrows' and a streamline set's colours when they are solid. |
+| `display.set_color` | 1 | read | Set the colour (#RRGGBB) of an item of the open mesh (mesh, zone:<name>, kind:<cell type>, patch:<name>, iso:<n>, arrows, stream:<n>, an added geometry:<n>), or null to go back to the colour mode's own; the mesh and zone colours show in solid, a zone colour also in zone, a patch colour in solid and patch, a cell-type colour in cell_type, an iso-surface's, the arrows' and a streamline set's colours when they are solid, an added geometry's always. |
 | `display.opacity` | 1 | read | Set how opaque a result is drawn, 0.05 to 1 (1 opaque, the default): slice:<n>, iso:<n>, surface:<n>, arrows, stream:<n> (its tubes and arrowheads; lines stay opaque), parcels or devices; geometry:case (or mesh) sets the geometry's see-through opacity (geometry.set). See-through results and the see-through geometry are blended without sorting (weighted blended order-independent transparency), so any number of them overlap. |
 | `display.color_switch` | 1 | read | Switch the colours of patches off or on, so large patches such as the walls do not hide the small ones: a patch whose colour is off is drawn in the plain mesh colour (the mesh's own colour, else the solid colour) in colour modes patch and solid, and leaves the legend. Name the patches one way: items (patch:<name> ids), role (wall, inlet, outlet, symmetry, interface, unspecified: every patch of that role) or all; on true switches them on, false off, left out each one flips. Returns the display with color_off (the patches switched off) and patch_colors (each patch's colour in colour mode patch: its own, else the one it started from, by name from the surface or remembered, else the palette's). |
 | `display.visibility` | 1 | read | Show, hide or isolate items by id (mesh, zone:<name>, kind:<cell type>, patch:<name>, cell:<n>, face:<n>; on an overview, blocks: the boxes of its blocks), or show all; isolating cells or faces shows only them. Returns the hidden and isolated items and the visible counts. |
@@ -78,8 +78,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `region.list` | 1 | read | The regions of interest: each with its shape, whether it is enabled, and what it takes (cells, halo cells, points and the size of that part of the mesh model in MiB); shown is what the enabled regions take together (null while none is enabled and the whole mesh shows). |
 | `blocks.make` | 1 | write-files | Write a mesh and its fields as a blocked VTKHDF file (docs/blocked-vtkhdf.md, layout 1), the layout from which MurmelCraft reads a region of a large mesh without reading it all: the cells sorted along a 3-D Hilbert curve and cut into blocks of block_cells owned cells (default 65536, 16384 to 1048576), each block a partition with its own points and one layer of ghost cells (the point neighbours), global point and cell ids, the bounds and field ranges of every block, and the boundary patches as PolyData with their owner cells. mesh: the mesh to convert (a .vtu, an OpenFOAM case or polyMesh folder, or a VTKHDF file; it is read, not opened); left out, the open mesh and its fields. The file is an ordinary VTKHDF 2.4 file that VTK 9.6 and later open (9.4 and 9.5, as in ParaView 6.0 and earlier, crash on its polyhedra); it opens whole with mesh.open. The result counts the blocks, ghost cells, linear cells and polyhedra written. |
 | `display.mesh_look` | 2 | read | The look the case's geometry takes the first time results (slices, iso-surfaces, streamlines, parcels, devices, block boxes) show: see_through (the default: its faces at the geometry's opacity, 25 % unless changed, with its feature edges, blended without sorting), outline (its feature edges only, faint; a click then picks the results) or faces (as the render mode says). It switches the geometry once; after that only geometry.set changes it, also when the results go away. While results show, the geometry takes this look at once too. A view default (settings.set_default kind view). |
-| `geometry.set` | 1 | read | Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: see_through (its faces at its opacity with its feature edges, so the results inside show), faces (as the render mode says) or outline (its feature edges, faint). opacity: how opaque its faces are while see-through, 0.05 to 1 (0.25 unless changed). A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye, look and opacity. |
-| `geometry.list` | 1 | read | List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces. |
+| `geometry.set` | 1 | read | Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's) or one added beside it (geometry:1 on, geometry.add). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: see_through (its faces at its opacity with its feature edges, so the results inside show), faces (as the render mode says) or outline (its feature edges, faint). opacity: how opaque its faces are while see-through, 0.05 to 1 (0.25 unless changed). A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye, look and opacity. |
+| `geometry.list` | 1 | read | List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces; then each geometry added beside it (geometry:1 on) with its name, file, eye, look, opacity, cells, boundary faces, triangles, feature edges and box. |
+| `geometry.add` | 1 | read | Add a geometry beside the case's, for display only: any mesh MurmelCraft reads (an STL, a surface .vtkhdf, a .vtu or .vtkhdf volume mesh, an OpenFOAM case), drawn by its boundary faces, lit, in its own colour (field colour geometry unless display.set_color gives it one), with its feature edges (faces meeting at more than 35 degrees, and open borders) while it is see-through or an outline or the render mode draws edges. A mesh must be open; up to 8 geometries. look: faces (the default), see_through or outline; opacity: while see-through, 0.05 to 1 (0.25 unless given). It gives no results and no cells, but clicks and measurements land on it, and the clip planes cut it as they cut the case. Its id is geometry:<n> in the order added; the result's added lists it. Saved in session files (1.25) and read again on loading. |
+| `geometry.remove` | 1 | read | Remove an added geometry (geometry: geometry:<n>; left out, the one selected last, else the one added last), or all of them (all). The ones after it move up one, their ids with them. The case's geometry stays with its mesh (hide it with geometry.set). |
 | `select.item` | 2 | read | Select an item by id (mesh, zone:<name>, kind:<cell type>, patch:<name>, cell:<n>, face:<n>); add puts it beside the selection (Shift; again takes it out). Its faces are tinted, a cell or face is outlined, and inspect.item shows the last one selected. |
 | `select.pick` | 1 | read | Select the cell (or, with target face, the face) under a screen point ndc (-1..1, y up), as drawn now (clip and hidden items included); add keeps the selection (Shift). A section of a flat cut picks its cell. Nothing under the point clears the selection unless add. Returns hit and picked. |
 | `select.filter` | 1 | read | Choose what a click in the viewport picks: cell (the default) or face. |
@@ -2860,6 +2862,53 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `geometry.add`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "look": {
+      "enum": [
+        "see_through",
+        "outline",
+        "faces"
+      ]
+    },
+    "opacity": {
+      "maximum": 1.0,
+      "minimum": 0.05,
+      "type": "number"
+    },
+    "path": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `geometry.remove`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "all": {
+      "type": "boolean"
+    },
+    "geometry": {
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
 ### `select.item`
 
 ```json
@@ -5467,7 +5516,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `ISO002` | error | The display has the most iso-surfaces it holds (8). | Remove one with iso.clear, or change one with iso.set. |
 | `SURF001` | error | No surface values have this number. | Surface values count from 1 (surface:1); the surfaces list of the result names them. |
 | `SURF002` | error | The display has the most surface values it holds (8). | Remove some with surface.clear, or change them with surface.set. |
-| `GEOM001` | error | No geometry has the id given. | Name one geometry.list lists; the case's mesh is geometry:case (or mesh). |
+| `GEOM001` | error | No geometry has the id given. | Name one geometry.list lists; the case's mesh is geometry:case (or mesh), added ones geometry:1 on. |
+| `GEOM002` | error | As many geometries as allowed are added already (8). | Remove one with geometry.remove first. |
+| `GEOM003` | error | The file has no boundary faces to draw. | Add a surface or a mesh with a boundary (an STL, a surface file, a volume mesh). |
+| `GEOM004` | error | The case's geometry cannot be removed: it is the open mesh. | Hide it with geometry.set shown false, or open another mesh. |
 | `ARROW001` | error | Arrows need a vector field (one with x, y and z components), and the field named or the open mesh has none. | Name a vector field (field.list shows each field's components), or open a result with velocity. |
 | `REGION001` | error | No region of interest has this number. | Regions count from 1 (region:1); region.list names them. |
 | `REGION002` | error | The region's shape is broken (a size, radius or thickness that is not positive, a zero normal, too many rings) or names a zone, patch or cell the mesh does not have. | mesh.info lists the zones and patches; cells count from 0 to the cell count minus one; sizes must be positive. |

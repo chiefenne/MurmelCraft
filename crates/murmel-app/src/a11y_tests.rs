@@ -782,6 +782,20 @@ fn slices_and_iso_surfaces_in_the_window() {
     assert_eq!(h.state().session.display.surfaces.len(), 1);
     assert!(named(&h, "Surface 1: all patches"), "surface values row");
     assert_eq!(problems(&h), Vec::<String>::new(), "surface values");
+
+    // An added geometry (stage 4): the tree offers to add one, and its
+    // row's eye hides it.
+    assert!(named(&h, "Add geometry…"), "add geometry button");
+    let stl = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/stl/cylinder.stl");
+    h.state_mut()
+        .call("geometry.add", serde_json::json!({ "path": stl }));
+    h.run_steps(3);
+    assert!(named(&h, "cylinder.stl"), "added geometry row");
+    assert_eq!(problems(&h), Vec::<String>::new(), "added geometry");
+    h.get_by_label("Hide cylinder.stl").click();
+    h.run_steps(3);
+    assert!(!h.state().session.display.added[0].shown);
 }
 
 /// Whether some text of the tree reads `text` (a label's text is its

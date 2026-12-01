@@ -869,6 +869,8 @@ fn display_for_new_mesh(
     d.arrows = None;
     d.streams.clear();
     d.stream_traces = None;
+    d.surfaces.clear();
+    d.added.clear();
     d.parcels = None;
     d.parcel_data = None;
     d.devices = None;

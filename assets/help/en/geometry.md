@@ -1,5 +1,5 @@
 +++
-covers = ["geometry.*", "display.mesh_look*", "display.opacity"]
+covers = ["geometry.*", "window.geometry_add", "display.mesh_look*", "display.opacity"]
 related = ["render-mode", "slices", "clip"]
 chapter = "display"
 +++
@@ -30,3 +30,7 @@ Every result has an opacity of its own: right-click a slice, an iso-surface, the
 ## When results first show
 
 The first time a slice, an iso-surface or another result shows, the geometry takes the look set under Geometry, Look when results first show (see-through unless you change it). It does so once: after that only you change the look, also when the results go away. Right-click the look in the tree to keep it as your default.
+
+## More geometries
+
+Geometry, **Add geometry…** (**Shift + G**) draws another mesh or surface beside the case: an STL, a surface file, a .vtu or .vtkhdf mesh. It is for display only: it gives no results and no cells, but clicks and measurements land on it and the clip planes cut it as they cut the case. Each has its own row under the case's name, with its eye, its look (faces, see-through or outline, with its own opacity) and its colour; right-click the row to change them, fit the view to it or remove it. Up to eight can be added, and session files keep them and read their files again.

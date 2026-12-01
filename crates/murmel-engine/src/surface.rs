@@ -808,7 +808,7 @@ impl Surface {
             cutter.as_ref(),
             explosion.as_ref(),
         );
-        let extras = display.extracts_shown() || display.arrows_shown();
+        let extras = display.extras_shown();
         let sel = tokens.mesh.selection;
         let _phase = murmel_mesh::profile::span("surface.extras");
         if extras {
@@ -1060,7 +1060,7 @@ impl Surface {
         let faint = display.outline_mesh();
         // Without its faces, the mesh gives no triangles (the renderer
         // draws faces for slices, iso-surfaces and arrows).
-        let extras = display.extracts_shown() || display.arrows_shown();
+        let extras = display.extras_shown();
         // A hidden geometry gives neither (its cells still give the
         // results; [`crate::geometry`]).
         let shown = display.geometry_shown();
@@ -1308,6 +1308,7 @@ impl Surface {
             crate::cut_blocks::append(self, tokens, display);
         }
         crate::extract::append_surfaces(self, mesh, tokens, display, shown);
+        crate::extract::append_added(self, tokens, display);
         // (an overview's lines are traced through its blocks)
         crate::stream::append(self, mesh, fields, tokens, display);
         // The devices before the parcels: the parcels draw over them.
@@ -1321,6 +1322,15 @@ impl Surface {
         self.item_faces.retain(|(_, r)| !r.is_empty());
         crate::block_boxes::append(self, tokens, display);
         self.alpha = self.extras_alpha(base, display);
+    }
+
+    /// The added geometry triangle `t` belongs to, if any.
+    pub fn geometry_at(&self, t: u32) -> Option<Item> {
+        let i = 3 * t;
+        self.item_faces
+            .iter()
+            .find(|(item, r)| matches!(item, Item::Geometry(_)) && r.contains(&i))
+            .map(|(item, _)| *item)
     }
 
     /// The opacity of each vertex of the extras from vertex `base` on:
@@ -1409,7 +1419,7 @@ impl Surface {
         display: &Display,
     ) -> Surface {
         let _phase = murmel_mesh::profile::span("surface.extras");
-        if display.extracts_shown() || display.arrows_shown() {
+        if display.extras_shown() {
             let shown = display.shown_cells(mesh);
             header.append_extras(mesh, fields, tokens, display, &shown);
         }
@@ -1499,12 +1509,21 @@ impl Surface {
 /// the results' from [`Surface::alpha`], made again by
 /// [`Surface::extras_alpha`].
 pub fn opacity_only(old: &Display, new: &Display) -> bool {
-    if old.geometry.opacity == new.geometry.opacity && old.opacity == new.opacity {
+    let added = |d: &Display| d.added.iter().map(|g| g.opacity).collect::<Vec<_>>();
+    if old.geometry.opacity == new.geometry.opacity
+        && old.opacity == new.opacity
+        && added(old) == added(new)
+    {
         return false;
     }
     let mut d = old.clone();
     d.geometry.opacity = new.geometry.opacity;
     d.opacity = new.opacity.clone();
+    if d.added.len() == new.added.len() {
+        for (a, b) in d.added.iter_mut().zip(&new.added) {
+            a.opacity = b.opacity;
+        }
+    }
     d == *new
 }
 
@@ -1525,11 +1544,12 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
                 | Item::Parcels
                 | Item::Blocks
                 | Item::Surface(_)
+                | Item::Geometry(_)
         )
     };
     let mesh_items =
         |d: &Display| -> Vec<Item> { d.selection.iter().copied().filter(|i| !extra(i)).collect() };
-    let any = |d: &Display| d.extracts_shown() || d.arrows_shown();
+    let any = |d: &Display| d.extras_shown();
     if any(old) != any(new)
         || old.outline_mesh() != new.outline_mesh()
         || old.mesh_faces() != new.mesh_faces()
@@ -1546,6 +1566,7 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
         streams: new.streams.clone(),
         stream_traces: new.stream_traces.clone(),
         surfaces: new.surfaces.clone(),
+        added: new.added.clone(),
         parcels: new.parcels.clone(),
         parcel_data: new.parcel_data.clone(),
         devices: new.devices.clone(),
@@ -1558,6 +1579,14 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
         ..old.clone()
     };
     d.geometry.opacity = new.geometry.opacity;
+    // An added geometry's colour is drawn with the extras.
+    d.colors.retain(|i, _| !extra(i));
+    d.colors.extend(
+        new.colors
+            .iter()
+            .filter(|(i, _)| extra(i))
+            .map(|(i, c)| (*i, *c)),
+    );
     // The pick target follows a click on a slice and changes nothing drawn.
     d.pick = new.pick;
     crate::session::same_display(&d, new)
@@ -2220,7 +2249,8 @@ fn selected(mesh: &Mesh, display: &Display, poly: &Poly) -> bool {
         | Item::Blocks
         | Item::Region(_)
         | Item::Stream(_)
-        | Item::Surface(_) => false,
+        | Item::Surface(_)
+        | Item::Geometry(_) => false,
     })
 }
 

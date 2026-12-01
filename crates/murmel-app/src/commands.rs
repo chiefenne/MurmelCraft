@@ -115,6 +115,7 @@ impl MurmelApp {
                 "window.import_stl" => self.import_stl_dialog(),
                 "window.parcels_open" => self.parcels_open_dialog(),
                 "window.devices_open" => self.devices_open_dialog(),
+                "window.geometry_add" => self.geometry_add_dialog(),
                 "window.series_open" => self.series_open_dialog(),
                 "window.charts_open" => self.charts_open_dialog(),
                 "window.charts_export" => self.charts_export_dialog(),

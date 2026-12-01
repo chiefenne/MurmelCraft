@@ -191,6 +191,10 @@ pub fn menus() -> Vec<Menu> {
                 Sub("menu-geometry-look", vec![Each("geometry.set:look-")]),
                 Sub("menu-geometry-on-results", vec![Each("display.mesh_look:")]),
                 S,
+                C("window.geometry_add"),
+                C("geometry.remove"),
+                C("geometry.remove:all"),
+                S,
                 Sub(
                     "menu-clip",
                     vec![

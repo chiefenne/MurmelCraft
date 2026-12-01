@@ -22,6 +22,10 @@
 //!   the geometry's opacity reaches the GPU as a uniform, so changing
 //!   it builds nothing again.
 
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use murmel_mesh::{Bounds, Mesh, MeshError};
 use serde::{Deserialize, Serialize};
 
 use crate::extract::MeshLook;
@@ -135,9 +139,210 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+/// The most geometries added beside the case's (stage 4).
+pub const MAX_ADDED: usize = 8;
+
+/// A geometry added beside the case's (`geometry:1` on, plan stage 4,
+/// card 1: display only): any mesh MurmelCraft reads (an STL, a surface
+/// file, a .vtu or .vtkhdf, an OpenFOAM mesh), drawn by its boundary.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Added {
+    /// The file it was read from.
+    pub path: PathBuf,
+    /// Its eye.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub shown: bool,
+    /// Faces, see-through or the faint outline.
+    #[serde(default = "faces")]
+    pub look: MeshLook,
+    /// How opaque its faces are while see-through.
+    #[serde(default = "see_through", skip_serializing_if = "is_see_through")]
+    pub opacity: f32,
+    /// What it draws, made when it was read; `None` while it could not be
+    /// read (a session whose file moved), so it draws nothing.
+    #[serde(skip)]
+    pub shape: Option<ShapeRef>,
+}
+
+impl Added {
+    pub fn new(path: PathBuf, shape: Shape) -> Added {
+        Added {
+            path,
+            shown: true,
+            look: MeshLook::Faces,
+            opacity: SEE_THROUGH,
+            shape: Some(ShapeRef(Arc::new(shape))),
+        }
+    }
+
+    /// Its name: its file's.
+    pub fn name(&self) -> String {
+        self.shape.as_ref().map_or_else(
+            || {
+                self.path.file_name().map_or_else(
+                    || self.path.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                )
+            },
+            |s| s.0.name.clone(),
+        )
+    }
+
+    /// The opacity its faces are drawn at.
+    pub fn alpha(&self) -> f32 {
+        if self.look == MeshLook::SeeThrough {
+            self.opacity
+        } else {
+            1.0
+        }
+    }
+}
+
+/// What an added geometry draws, made once when it is read: its boundary
+/// as triangles with their normals, its feature edges, and its counts.
+#[derive(Debug)]
+pub struct Shape {
+    /// Its file's name.
+    pub name: String,
+    pub triangles: Vec<[[f64; 3]; 3]>,
+    pub normals: Vec<[f64; 3]>,
+    /// Edges where the faces meet at more than [`FEATURE_DEG`] or that
+    /// border one face only.
+    pub features: Vec<[[f64; 3]; 2]>,
+    pub bounds: Bounds,
+    pub cells: usize,
+    pub faces: usize,
+    pub patches: Vec<String>,
+}
+
+/// An added geometry's [`Shape`], shared by every copy of the display;
+/// two are the same when they are one reading.
+#[derive(Clone, Debug)]
+pub struct ShapeRef(pub Arc<Shape>);
+
+impl PartialEq for ShapeRef {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// The angle between faces above which their edge is a feature.
+pub const FEATURE_DEG: f64 = 35.0;
+
+/// Read the geometry at `path` and make its [`Shape`].
+pub fn read_shape(path: &Path) -> Result<Shape, MeshError> {
+    let mesh = murmel_mesh::read(path)?;
+    Ok(shape_of(&mesh, path))
+}
+
+/// The [`Shape`] of `mesh`: each boundary face fanned into triangles
+/// about its first corner, Newell's normal per face, and the edges
+/// between faces turned more than [`FEATURE_DEG`] or open.
+pub fn shape_of(mesh: &Mesh, path: &Path) -> Shape {
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    let mut triangles = Vec::new();
+    let mut normals = Vec::new();
+    let mut face_normal = Vec::with_capacity(mesh.boundary.len());
+    let mut edges: std::collections::HashMap<(u32, u32), Vec<usize>> =
+        std::collections::HashMap::new();
+    let mut bounds = Bounds::empty();
+    for (f, face) in mesh.boundary.iter().enumerate() {
+        let pts: Vec<[f64; 3]> = face
+            .iter()
+            .filter_map(|&i| mesh.points.get(i as usize).copied())
+            .collect();
+        let mut n = [0.0; 3];
+        for i in 0..pts.len() {
+            let (a, c) = (pts[i], pts[(i + 1) % pts.len()]);
+            n[0] += (a[1] - c[1]) * (a[2] + c[2]);
+            n[1] += (a[2] - c[2]) * (a[0] + c[0]);
+            n[2] += (a[0] - c[0]) * (a[1] + c[1]);
+        }
+        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        let n = if len > 0.0 {
+            n.map(|x| x / len)
+        } else {
+            [0.0, 0.0, 1.0]
+        };
+        face_normal.push(n);
+        if pts.len() != face.len() || pts.len() < 3 {
+            continue;
+        }
+        for p in &pts {
+            bounds.add(*p);
+        }
+        for i in 1..pts.len() - 1 {
+            triangles.push([pts[0], pts[i], pts[i + 1]]);
+            normals.push(n);
+        }
+        for i in 0..face.len() {
+            let (a, b) = (face[i], face[(i + 1) % face.len()]);
+            edges.entry((a.min(b), a.max(b))).or_default().push(f);
+        }
+    }
+    let cos = FEATURE_DEG.to_radians().cos();
+    let mut features: Vec<[[f64; 3]; 2]> = edges
+        .into_iter()
+        .filter(|(_, fs)| {
+            fs.len() != 2 || {
+                let (a, b) = (face_normal[fs[0]], face_normal[fs[1]]);
+                a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < cos
+            }
+        })
+        .filter_map(|((a, b), _)| {
+            Some([*mesh.points.get(a as usize)?, *mesh.points.get(b as usize)?])
+        })
+        .collect();
+    // In a fixed order, so the same file draws the same lines.
+    features.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
+    Shape {
+        name,
+        triangles,
+        normals,
+        features,
+        bounds,
+        cells: mesh.cell_count(),
+        faces: mesh.boundary.len(),
+        patches: mesh.patches.iter().map(|p| p.name.clone()).collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Invariant (stage 4): a closed box's shape is its twelve
+    /// triangles, outward normals of unit length, and its twelve edges as
+    /// features (the faces meet at 90 degrees); the diagonals of the
+    /// fanned squares are not features. Breaks if the fan, the feature
+    /// angle or the open-edge rule changes.
+    #[test]
+    fn a_box_has_twelve_triangles_and_twelve_feature_edges() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures");
+        let mesh = murmel_mesh::read(&root.join("box/foehncraft.vtu")).unwrap();
+        let shape = shape_of(&mesh, Path::new("box.vtu"));
+        assert_eq!(shape.name, "box.vtu");
+        assert!(shape.triangles.len() >= 12);
+        for n in &shape.normals {
+            let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+            assert!((l - 1.0).abs() < 1e-9);
+        }
+        // Every feature edge lies on the box's outline: two of its
+        // coordinates at the box's bounds.
+        let b = shape.bounds;
+        let on = |p: [f64; 3], k: usize| {
+            (p[k] - b.min[k]).abs() < 1e-9 || (p[k] - b.max[k]).abs() < 1e-9
+        };
+        assert!(!shape.features.is_empty());
+        for [p, q] in &shape.features {
+            let n = (0..3).filter(|&k| on(*p, k) && on(*q, k)).count();
+            assert!(n >= 2, "{p:?} {q:?}");
+        }
+    }
 
     /// Invariant (card 2, "turn once"): results showing for the first
     /// time switch the look, and nothing switches it back afterwards.

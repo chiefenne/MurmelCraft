@@ -93,6 +93,7 @@ impl MurmelApp {
                 | Item::Blocks
                 | Item::Stream(_)
                 | Item::Surface(_)
+                | Item::Geometry(_)
                 | Item::Region(_) => {}
             }
         }
@@ -230,6 +231,9 @@ impl MurmelApp {
                         action = Some(a);
                     }
                 });
+                if let Some(a) = self.added_rows(ui, &p) {
+                    action = Some(a);
+                }
                 if let Some(note) = &overview {
                     ui.label(RichText::new(note).small().color(color(p.status_warn)));
                     let r = ui
@@ -329,6 +333,7 @@ impl MurmelApp {
             }
             Some(("window.parcels_open", _)) => self.parcels_open_dialog(),
             Some(("window.devices_open", _)) => self.devices_open_dialog(),
+            Some(("window.geometry_add", _)) => self.geometry_add_dialog(),
             Some(("window.open_whole", _)) => {
                 if let Some(path) = self.session.mesh.as_ref().map(|m| m.path.clone()) {
                     self.open_path_as(path, murmel_engine::OpenMode::Whole);
@@ -392,6 +397,129 @@ impl MurmelApp {
         b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
         b.clicked()
             .then(|| ("geometry.set", json!({ "shown": !shown })))
+    }
+
+    /// The rows of the geometries added beside the case's (plan stage
+    /// 4): eye, name, look; right-click for the looks, the opacity, the
+    /// colour, fit and remove; and the button that adds one.
+    fn added_rows(
+        &self,
+        ui: &mut Ui,
+        p: &murmel_engine::theme::Palette,
+    ) -> Option<(&'static str, Value)> {
+        use murmel_engine::MeshLook;
+        let m = self.session.mesh.as_ref()?;
+        let d = &self.session.display;
+        let secondary = color(p.text_secondary);
+        let mut action = None;
+        for (k, g) in d.added.iter().enumerate() {
+            let item = Item::Geometry(k as u32);
+            let id = item.id(&m.mesh);
+            let label = g.name();
+            ui.horizontal(|ui| {
+                if self.eye(ui, g.shown, &label, p).clicked() {
+                    action = Some(("geometry.set", json!({"geometry": id, "shown": !g.shown})));
+                }
+                let rgb = d
+                    .colors
+                    .get(&item)
+                    .copied()
+                    .unwrap_or(self.session.tokens.mesh.field.geometry);
+                let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
+                ui.painter().rect_filled(r, 2.0, color(rgb));
+                let selected = d.is_selected(item);
+                let text = if g.shown && g.shape.is_some() {
+                    RichText::new(&label)
+                } else {
+                    RichText::new(&label).color(secondary)
+                };
+                let r = ui.selectable_label(selected, text);
+                r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label.clone()));
+                let r = r.on_hover_text(self.i18n.tr_args(
+                    "tree-added-tip",
+                    &[("file", g.path.display().to_string().into())],
+                ));
+                if r.clicked() {
+                    action = Some(("select.item", json!({ "item": id })));
+                }
+                if r.double_clicked() {
+                    action = Some(("view.fit", json!({ "item": id })));
+                }
+                let look_menu = |ui: &mut Ui, action: &mut Option<(&'static str, Value)>| {
+                    for l in MeshLook::ALL {
+                        let text = self.i18n.tr(&format!("cmd-geometry-look-{}", l.key()));
+                        if ui.radio(g.look == l, text).clicked() {
+                            *action = Some(("geometry.set", json!({"geometry": id, "look": l})));
+                            ui.close();
+                        }
+                    }
+                    if g.look == MeshLook::SeeThrough
+                        && let Some(a) = self.opacity_row(ui, item)
+                    {
+                        *action = Some(a);
+                    }
+                    ui.separator();
+                    if ui.button(self.i18n.tr("tree-color-edit")).clicked() {
+                        *action = Some(("window.color", json!({"item": id, "label": label})));
+                        ui.close();
+                    }
+                    if ui.button(self.i18n.tr("tree-fit")).clicked() {
+                        *action = Some(("view.fit", json!({ "item": id })));
+                        ui.close();
+                    }
+                    if ui.button(self.i18n.tr("tree-added-remove")).clicked() {
+                        *action = Some(("geometry.remove", json!({ "geometry": id })));
+                        ui.close();
+                    }
+                };
+                r.context_menu(|ui| look_menu(ui, &mut action));
+                if g.shown {
+                    let text = self
+                        .i18n
+                        .tr(&format!("tree-geometry-look-{}", g.look.key()));
+                    let r = ui
+                        .add(
+                            egui::Button::new(RichText::new(&text).small().color(secondary))
+                                .frame(false),
+                        )
+                        .on_hover_text(self.i18n.tr("tree-added-look-tip"));
+                    let name = format!("{}: {text}", self.i18n.tr("tree-geometry-look"));
+                    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
+                    if r.clicked() {
+                        let other = match g.look {
+                            MeshLook::SeeThrough => MeshLook::Faces,
+                            MeshLook::Faces => MeshLook::Outline,
+                            MeshLook::Outline => MeshLook::SeeThrough,
+                        };
+                        action = Some(("geometry.set", json!({"geometry": id, "look": other})));
+                    }
+                    r.context_menu(|ui| look_menu(ui, &mut action));
+                }
+            });
+        }
+        if d.added.len() < murmel_engine::geometry::MAX_ADDED {
+            let b = ui
+                .small_button(self.i18n.tr("tree-added-new"))
+                .on_hover_text(self.i18n.tr("tree-added-new-tip"));
+            if b.clicked() {
+                action = Some(("window.geometry_add", json!({})));
+            }
+        }
+        action
+    }
+
+    /// Ask for a geometry to add beside the case's.
+    pub(crate) fn geometry_add_dialog(&mut self) {
+        let picked = self
+            .file_dialog(self.i18n.tr("cmd-geometry-add"))
+            .add_filter(
+                self.i18n.tr("open-filter-geometry"),
+                &["stl", "STL", "vtu", "vtkhdf", "hdf", "h5"],
+            )
+            .pick_file();
+        if let Some(p) = picked {
+            self.call("geometry.add", json!({ "path": p }));
+        }
     }
 
     /// The look of the case's geometry beside its name: faces or its

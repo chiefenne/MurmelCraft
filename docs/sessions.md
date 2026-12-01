@@ -150,6 +150,13 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   every patch; their opacity is in `display.opacity` as `surface:1`. A
   patch the mesh does not have is skipped as `patch:<name>`, and surface
   values left with none as `surface:<n>`.
+- **Added geometries** (format 1.25) are `display.added`: `[{"path":
+  "car.stl", "look": "see_through", "opacity": 0.4}]`, each path relative
+  to the session file's folder as the mesh's is, with the absolute paths
+  in `display.added_absolute` in the same order; `shown` is written only
+  when false. Loading reads each file again; one that cannot be read is
+  skipped as `geometry:<path>`. Their colours are in `display.colors` as
+  `geometry:1` on.
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the

@@ -26,7 +26,8 @@
 //! from the results (since 1.22; an older file's hidden `mesh` hides the
 //! geometry only), the look see-through, the geometry's opacity and
 //! the opacity of each result (since 1.23), the surface values (since
-//! 1.24), the user's mesh
+//! 1.24), the geometries added beside the case's, their files read
+//! again on loading (since 1.25), the user's mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
@@ -59,7 +60,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.24";
+pub const SESSION_VERSION: &str = "1.25";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -175,6 +176,13 @@ pub struct DisplayState {
     /// Surface values, in order (1.24).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub surfaces: Vec<crate::surface_values::SurfaceValues>,
+    /// The geometries added beside the case's, in order (1.25): their
+    /// paths relative to the session file's folder, the absolute ones
+    /// beside, in the same order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<crate::geometry::Added>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added_absolute: Vec<PathBuf>,
     /// The spray parcels shown (1.12): their path relative to the
     /// session file's folder (as the mesh's), the absolute one beside.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -415,6 +423,25 @@ impl SessionFile {
                     .as_ref()
                     .filter(|_| s.mesh.is_some())
                     .map(|v| absolute(&v.path)),
+                added: d
+                    .added
+                    .iter()
+                    .filter(|_| s.mesh.is_some())
+                    .map(|g| {
+                        let abs = absolute(&g.path);
+                        crate::geometry::Added {
+                            path: relative(&dir, &abs).unwrap_or(abs),
+                            shape: None,
+                            ..g.clone()
+                        }
+                    })
+                    .collect(),
+                added_absolute: d
+                    .added
+                    .iter()
+                    .filter(|_| s.mesh.is_some())
+                    .map(|g| absolute(&g.path))
+                    .collect(),
             },
             colors: s.colors.clone(),
             view_cube: s.view_cube.clone(),
@@ -679,6 +706,27 @@ impl SessionFile {
         })
     }
 
+    /// The files of the added geometries to read, in order: each
+    /// relative to `file`'s folder if that exists, else the absolute path
+    /// saved.
+    pub fn added_paths(&self, file: &Path) -> Vec<PathBuf> {
+        let Some(dir) = absolute(file).parent().map(Path::to_path_buf) else {
+            return Vec::new();
+        };
+        self.display
+            .added
+            .iter()
+            .enumerate()
+            .map(|(k, g)| {
+                let rel = absolute(&dir.join(&g.path));
+                match self.display.added_absolute.get(k) {
+                    Some(a) if !rel.exists() && a.exists() => a.clone(),
+                    _ => rel,
+                }
+            })
+            .collect()
+    }
+
     /// The series manifest or folder to read: relative to `file`'s folder
     /// if that exists, else the absolute path saved.
     pub fn series_path(&self, file: &Path) -> Option<PathBuf> {
@@ -769,6 +817,8 @@ impl Session {
         d.parcel_data = None;
         d.devices = None;
         d.device_data = None;
+        d.surfaces.clear();
+        d.added.clear();
         d.mesh_look = s.mesh_look;
         d.geometry = s.geometry.unwrap_or_default();
         d.show_blocks = s.show_blocks;
@@ -983,6 +1033,33 @@ impl Session {
                 d.selection.retain(|&i| i != Item::Devices);
                 d.colors.remove(&Item::Devices);
             }
+            // The added geometries, their files read again (the caller
+            // put the paths to read in place, `SessionFile::added_paths`);
+            // one that cannot be read goes, with its file.
+            let na = s.added.len();
+            d.selection.retain(|&i| match i {
+                Item::Geometry(k) => (k as usize) < na,
+                _ => true,
+            });
+            d.colors.retain(|&i, _| match i {
+                Item::Geometry(k) => (k as usize) < na,
+                _ => true,
+            });
+            d.added = s.added;
+            for k in (0..d.added.len()).rev() {
+                let g = &mut d.added[k];
+                g.opacity = crate::geometry::opacity(g.opacity);
+                match crate::geometry::read_shape(&g.path) {
+                    Ok(shape) => {
+                        g.shape = Some(crate::geometry::ShapeRef(std::sync::Arc::new(shape)));
+                    }
+                    Err(_) => {
+                        missing.push(format!("geometry:{}", g.path.display()));
+                        d.remove_added(k);
+                    }
+                }
+            }
+            d.added.truncate(crate::geometry::MAX_ADDED);
             let (ns, ni) = (d.slices.len(), d.isos.len());
             d.selection.retain(|&i| match i {
                 Item::Slice(k) => (k as usize) < ns,
