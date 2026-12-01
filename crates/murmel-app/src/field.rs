@@ -177,17 +177,13 @@ impl MurmelApp {
             .map(|f| f.names().iter().map(|n| n.to_string()).collect())
             .unwrap_or_default();
         let label = self.i18n.tr("color-by-field");
-        egui::ComboBox::from_id_salt("field-name")
-            .selected_text(&name)
-            .show_ui(ui, |ui| {
-                for n in &names {
-                    if ui.selectable_label(*n == name, n).clicked() && *n != name {
-                        calls.push(("display.color_by", json!({"by": "field", "field": n})));
-                    }
+        pick(ui, "field-name", &label, &name, |ui| {
+            for n in &names {
+                if ui.selectable_label(*n == name, n).clicked() && *n != name {
+                    calls.push(("display.color_by", json!({"by": "field", "field": n})));
                 }
-            })
-            .response
-            .widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, format!("{label}: {name}")));
+            }
+        });
         if ui.button(self.i18n.tr("cmd-derived")).clicked() {
             self.open_derived();
             ui.close();
@@ -301,24 +297,18 @@ impl MurmelApp {
         let label = self.i18n.tr("field-map");
         ui.label(RichText::new(&label).small());
         ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt("field-map")
-                .selected_text(&current)
-                .show_ui(ui, |ui| {
-                    if ui.selectable_label(st.map.is_none(), &auto_text).clicked() {
-                        calls.push(("field.style", json!({"map": "auto"})));
+            pick(ui, "field-map", &label, &current, |ui| {
+                if ui.selectable_label(st.map.is_none(), &auto_text).clicked() {
+                    calls.push(("field.style", json!({"map": "auto"})));
+                }
+                for id in murmel_engine::colormap::ids() {
+                    let on = st.map.as_deref() == Some(id);
+                    let text = self.i18n.tr(&format!("colormap-{id}"));
+                    if ui.selectable_label(on, text).clicked() && !on {
+                        calls.push(("field.style", json!({ "map": id })));
                     }
-                    for id in murmel_engine::colormap::ids() {
-                        let on = st.map.as_deref() == Some(id);
-                        let text = self.i18n.tr(&format!("colormap-{id}"));
-                        if ui.selectable_label(on, text).clicked() && !on {
-                            calls.push(("field.style", json!({ "map": id })));
-                        }
-                    }
-                })
-                .response
-                .widget_info(|| {
-                    WidgetInfo::labeled(Role::ComboBox, true, format!("{label}: {current}"))
-                });
+                }
+            });
             let mut rev = st.reverse;
             if ui
                 .checkbox(&mut rev, self.i18n.tr("field-reverse"))
@@ -328,50 +318,21 @@ impl MurmelApp {
             }
         });
         ui.separator();
-        // The range.
-        let label = self.i18n.tr("field-range");
-        ui.label(RichText::new(&label).small());
-        let current = self.i18n.tr(&format!("field-range-{}", st.range.key()));
-        egui::ComboBox::from_id_salt("field-range")
-            .selected_text(&current)
-            .show_ui(ui, |ui| {
-                // Over all steps while a time series is open (or chosen).
-                let steps = self.session.series.is_some() || st.range == RangeMode::Steps;
-                let keys: &[&str] = if steps {
-                    &["field", "shown", "symmetric", "fixed", "steps"]
-                } else {
-                    &["field", "shown", "symmetric", "fixed"]
-                };
-                for &k in keys {
-                    let on = st.range.key() == k;
-                    if ui
-                        .selectable_label(on, self.i18n.tr(&format!("field-range-{k}")))
-                        .clicked()
-                        && !on
-                    {
-                        calls.push(("field.style", json!({ "range": k })));
-                    }
-                }
-            })
-            .response
-            .widget_info(|| {
-                WidgetInfo::labeled(Role::ComboBox, true, format!("{label}: {current}"))
-            });
-        if let RangeMode::Fixed { min, max } = st.range {
-            let (mut lo, mut hi) = (min, max);
-            let speed = ((max - min).abs() / 200.0).max(f64::MIN_POSITIVE);
-            ui.horizontal(|ui| {
-                for (key, v) in [("field-range-min", &mut lo), ("field-range-max", &mut hi)] {
-                    let label = self.i18n.tr(key);
-                    ui.label(&label);
-                    let r = ui.add(egui::DragValue::new(v).speed(speed));
-                    r.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, label.clone()));
-                }
-            });
-            if (lo, hi) != (min, max) && lo < hi {
-                calls.push(("field.style", json!({"min": lo, "max": hi})));
-            }
-        }
+        // The range: every mode in view, Min and Max typed to fix it.
+        // Over all steps while a time series is open (or chosen).
+        let steps = self.session.series.is_some() || st.range == RangeMode::Steps;
+        let keys: &[&str] = if steps {
+            &["field", "shown", "symmetric", "fixed", "steps"]
+        } else {
+            &["field", "shown", "symmetric", "fixed"]
+        };
+        let modes: Vec<(&str, String)> = keys
+            .iter()
+            .map(|&k| (k, self.i18n.tr(&format!("field-range-{k}"))))
+            .collect();
+        range_rows(ui, &self.i18n, st.range, &modes, range, &mut |v| {
+            calls.push(("field.style", v));
+        });
         ui.separator();
         if ui.button(self.i18n.tr("field-reset")).clicked() {
             calls.push(("field.style", json!({"reset": true})));
@@ -432,5 +393,73 @@ pub(crate) fn paint_bar(painter: &egui::Painter, bar: Rect, ramp: &Ramp, line: C
             [Pos2::new(bar.left(), y), Pos2::new(bar.right(), y)],
             Stroke::new(1.0, line),
         );
+    }
+}
+
+/// A choice of one among many inside a menu: a submenu that lists them
+/// ("Colour map ▸"), since a pulldown cannot open inside a menu (egui
+/// keeps one popup open, so opening the pulldown closed the menu and
+/// its list never showed). Outside a menu it is a pulldown. `name` is
+/// the control's accessible name.
+pub(crate) fn pick<R>(
+    ui: &mut Ui,
+    id: &str,
+    name: &str,
+    current: &str,
+    add: impl FnOnce(&mut Ui) -> R,
+) {
+    let named = format!("{name}: {current}");
+    if egui::containers::menu::is_in_menu(ui) {
+        ui.menu_button(current, add)
+            .response
+            .widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, named.clone()));
+    } else {
+        egui::ComboBox::from_id_salt(id)
+            .selected_text(current)
+            .show_ui(ui, add)
+            .response
+            .widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, named.clone()));
+    }
+}
+
+/// The range of a colour bar: every mode in a list (`modes`: key and
+/// text), always in view, and Min and Max that show the range drawn now
+/// (`now`) and fix it when typed or dragged. Pushes the inputs of the
+/// owner's tool (`{"range": k}`, or `{"min", "max"}`, which fixes it).
+pub(crate) fn range_rows(
+    ui: &mut Ui,
+    i18n: &crate::i18n::I18n,
+    range: RangeMode,
+    modes: &[(&str, String)],
+    now: Option<(f64, f64)>,
+    push: &mut dyn FnMut(Value),
+) {
+    let label = i18n.tr("field-range");
+    ui.label(RichText::new(&label).small());
+    for (k, text) in modes {
+        let on = range.key() == *k;
+        if ui.radio(on, text).clicked() && !on {
+            push(json!({ "range": k }));
+        }
+    }
+    let shown = match range {
+        RangeMode::Fixed { min, max } => Some((min, max)),
+        _ => now,
+    };
+    let Some((min, max)) = shown else { return };
+    let (mut lo, mut hi) = (min, max);
+    let speed = ((max - min).abs() / 200.0).max(f64::MIN_POSITIVE);
+    ui.horizontal(|ui| {
+        for (key, v) in [("field-range-min", &mut lo), ("field-range-max", &mut hi)] {
+            let name = i18n.tr(key);
+            ui.label(&name);
+            let r = ui
+                .add(egui::DragValue::new(v).speed(speed))
+                .on_hover_text(i18n.tr("field-range-type-tip"));
+            r.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, name.clone()));
+        }
+    });
+    if (lo, hi) != (min, max) && lo < hi && lo.is_finite() && hi.is_finite() {
+        push(json!({"min": lo, "max": hi}));
     }
 }

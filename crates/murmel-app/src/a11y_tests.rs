@@ -3503,3 +3503,59 @@ fn spacemouse_window_names_and_switches() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Invariant (the maintainer's report of 2026-12-01: "I only saw the
+/// range pulldown, no other entries or manual setup"): the field
+/// settings menu shows every range mode at once, Min and Max of the
+/// range drawn now, and a colour map list that opens inside the menu.
+/// A pulldown inside a menu closed the menu (egui keeps one popup open),
+/// so its list never showed. Breaks when a choice inside a menu goes
+/// back to a pulldown, or the range rows lose their names.
+#[test]
+fn field_range_and_map_choices_inside_the_menu() {
+    let mut h = harness();
+    let result = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/vtkhdf/channel_fields.vtkhdf");
+    h.state_mut().open_path(result);
+    h.state_mut().call(
+        "display.color_by",
+        serde_json::json!({"by": "field", "field": "pressure"}),
+    );
+    h.run_steps(3);
+    h.get_by_label("Field settings: pressure").click();
+    h.run_steps(3);
+    for name in [
+        "Whole field",
+        "Shown cells",
+        "Symmetric about zero",
+        "Fixed",
+        "Min",
+        "Max",
+    ] {
+        assert!(named(&h, name), "{name} in view");
+    }
+    h.get_by_label("Fixed").click();
+    h.run_steps(3);
+    assert!(matches!(
+        h.state().session.field_style().range,
+        murmel_engine::RangeMode::Fixed { .. }
+    ));
+    assert!(named(&h, "Min"), "the menu stays open with Min and Max");
+    // The colour map list opens inside the menu.
+    let map = h
+        .root()
+        .children_recursive()
+        .filter_map(|n| n.accesskit_node().label())
+        .find(|l| l.starts_with("Colour map: "))
+        .expect("the colour map choice");
+    h.get_by_label(&map).click();
+    h.run_steps(3);
+    assert!(named(&h, "Inferno"), "the colour maps are listed");
+    h.get_by_label("Inferno").click();
+    h.run_steps(3);
+    assert_eq!(
+        h.state().session.field_style().map.as_deref(),
+        Some("inferno")
+    );
+    assert_eq!(problems(&h), Vec::<String>::new(), "range and map");
+}
