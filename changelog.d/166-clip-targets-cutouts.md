@@ -1,5 +1,0 @@
-### Added
-
-- **Clip plane targets.** Each clip plane cuts everything, only the geometries, only the results, or the items you tick (the plan's card 5): right-click a plane in the tree, Cuts, or click the tag beside it; `clip.set` takes `targets` (`all`, `geometry`, `results` or a list of ids). Results are built in groups, one per set of planes that cut them, so a plane through the duct can open the geometry while the slice stays whole.
-- **Cutouts.** A box, sphere or cylinder that takes the geometry away so you look into the domain onto the results (card 6): Alt + O, Geometry, Cutout, or the tree's Add cutout. It can cut the results too, or be inverted to keep only its inside; up to 8. The cut is open and made on the GPU, so moving one builds nothing again, and clicks pass through what it took away.
-- **Tools** `cutout.set` (`shape`, `centre`, `size`, `radius`, `length`, `axis`, `invert`, `targets`, `enabled`), `cutout.clear` and `cutout.list`; codes CUT001 to CUT004. Session format 1.26 keeps the cutouts and the planes' targets. Help page "Cutouts".
