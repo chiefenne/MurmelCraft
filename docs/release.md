@@ -55,6 +55,7 @@ attaches them to the release in about 15 minutes:
 | `kraxn-<kraxn version>-macos-universal.dmg` | `Kraxn.app`, the installer of all three programs ([kraxn.md](kraxn.md)) |
 | `kraxn-<kraxn version>-linux-x86_64.tar.gz`, `…-linux-aarch64.tar.gz` | `kraxn` |
 | `kraxn-<kraxn version>-windows-x86_64.exe` | Kraxn, one file |
+| `kraxn-macos-universal.dmg`, `kraxn-linux-x86_64.tar.gz`, `kraxn-linux-aarch64.tar.gz`, `kraxn-windows-x86_64.exe` | the same four Kraxn files without the version in the name, for the direct links `releases/latest/download/<name>` in the README and in [kraxn.md](kraxn.md) |
 | `SHA256SUMS.txt` | the SHA-256 of each file |
 
 To attach them to a release that exists already, run Executables by hand
