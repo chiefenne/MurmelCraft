@@ -380,8 +380,8 @@ pub fn venv_steps(
     }
     pip.extend(spec.pip.iter().cloned());
     a.push(run(&vpy, pip));
-    if admin {
-        a.push(Action::Readable { path: venv.clone() });
+    if layout.sets_perms() {
+        a.push(layout.readable(&venv));
     }
     vec![
         Step {
@@ -410,8 +410,8 @@ pub fn examples_step(layout: &Layout, p: &Product, version: &str, from: &Path) -
         from: from.to_path_buf(),
         to: to.clone(),
     }];
-    if admin {
-        a.push(Action::Readable { path: to.clone() });
+    if layout.sets_perms() {
+        a.push(layout.readable(&to));
     }
     Step {
         title: format!("Copy {}'s examples into {}", p.title, to.display()),

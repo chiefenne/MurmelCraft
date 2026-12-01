@@ -71,12 +71,36 @@ on a yes. After the install it starts each product's check
 
 | System | For you | For every user |
 |---|---|---|
-| macOS, Linux | `~/.local/opt/<Title>/<version>`, links in `~/.local/bin` | `/opt/<Title>/<version>`, links in `/usr/local/bin` |
+| macOS | `~/.local/opt/<Title>/<version>`, links in `~/.local/bin` | `/opt/<Title>/<version>`, links in `/usr/local/bin` |
+| Linux | `~/.local/opt/<Title>/<version>`, links in `~/.local/bin` | `/opt/foehncraft/<Title>/<version>`, links in `/usr/local/bin` |
 | Windows | `%LOCALAPPDATA%\Programs\Kraxn\<Title>\<version>`, links in `...\Kraxn\bin` | `%ProgramFiles%\Kraxn\<Title>\<version>`, links in `...\Kraxn\bin` |
 
 `<Title>` is `MurmelCraft`, `KoflCraft` or `Foehncraft`. Another root
 (`prefix` in a plan, or the folder question) puts everything below it,
-with the links in `<prefix>/bin`.
+with the links in `<prefix>/bin`. On Linux the system folder is the suite
+folder `/opt/foehncraft`, the same that `tools/install-shared.sh` uses;
+installs below `/opt/<Title>` made earlier are still found, listed,
+updated and removed.
+
+## Who may read the install (macOS and Linux)
+
+Kraxn sets the modes itself, so your `umask` (0007, say) never decides
+them, and root's neither. By default every user may read and run:
+folders and programs 755, files 644, for a system install also
+`/opt/foehncraft` and the product folders.
+
+| Choice (window, text mode) | Plan | Modes |
+|---|---|---|
+| Every user | `permissions = "everyone"` (default) | 755 / 644 |
+| One group | `permissions = "group"`, `group = "cfd"` | 750 / 640, owned by the group |
+| My own modes | `permissions = "custom"`, `dir_mode = "0750"`, `file_mode = "0640"` | yours (octal) |
+
+`dir_mode` and `file_mode` also change the modes of the group choice, and
+`group` goes with `custom`. Programs get the execute bits that fit the
+read bits of `file_mode`. Kraxn refuses modes any user could write
+(`o+w`), modes that lock out you (folders below 0700, files below 0600)
+and a group that does not exist (`KRX010`, `KRX008`). Windows keeps the
+access rules of its folders; the setting is not offered there.
 
 Each version folder holds `bin/` with the programs, `README.md`,
 `LICENSE` and `kraxn.toml` (what Kraxn installed: the release file, its
@@ -186,6 +210,16 @@ read and starts `kraxn admin-run` with the system's own prompt (`sudo` in
 a terminal, `pkexec` on a Linux desktop, the macOS password dialog,
 Windows UAC). Downloads, checks and unpacking never run elevated.
 
+On Linux the window stays yours, also for the system install: only
+`kraxn admin-run` runs as root, started through `/bin/sh` with umask 022
+(pkexec and sudo pass on the umask of the user, which with 0007 made
+folders nobody else could enter and a result file the window could not
+read). When no password window can open (no polkit agent in the session,
+or Wayland without one) or the request is refused, the window says which
+and gives the way out: `sudo /path/to/kraxn text` in a terminal. Starting
+the whole window as root (`pkexec kraxn`, `xhost +`, `ssh -X root@`) is
+not needed and Debian's desktop does not allow it.
+
 ## Checks
 
 Every file is checked against the release's `SHA256SUMS.txt` before
@@ -267,6 +301,10 @@ format_version = "1.0"
 scope = "system"            # user (default) or system
 # prefix = "/apps"          # another install root
 # offline_dir = "/srv/kraxn"
+# permissions = "group"     # everyone (default), group or custom (macOS, Linux)
+# group = "cfd"             # with group
+# dir_mode = "0750"         # octal; with custom, or to change a preset
+# file_mode = "0640"
 path = true                 # put the programs on the PATH (default)
 menu = true                 # MurmelCraft's menu entry (default)
 file_types = true           # .murmel, .vtu, .vtkhdf open in MurmelCraft (default)

@@ -159,6 +159,45 @@ impl<R: BufRead, W: Write> Text<'_, R, W> {
         Ok((scope, (!f.is_empty()).then(|| PathBuf::from(f))))
     }
 
+    /// Who may read a system install (macOS and Linux): the words of the
+    /// plan, asked again until they pass.
+    fn ask_perms(&mut self) -> io::Result<[Option<String>; 4]> {
+        let options = [
+            self.t.tr("perm-everyone"),
+            self.t.tr("perm-group"),
+            self.t.tr("perm-custom"),
+        ];
+        let title = self.t.tr("perm-title");
+        loop {
+            let k = self.choose(&title, &options, 0)?;
+            if k == 0 {
+                return Ok([None, None, None, None]);
+            }
+            let some = |s: String| Some(s).filter(|s| !s.trim().is_empty());
+            let gq = self.t.tr("perm-group-ask");
+            let group = some(self.line(&gq)?);
+            let (dir, file) = if k == 2 {
+                let (dq, fq) = (self.t.tr("perm-dir-ask"), self.t.tr("perm-file-ask"));
+                (some(self.line(&dq)?), some(self.line(&fq)?))
+            } else {
+                (None, None)
+            };
+            let kind = if k == 1 { "group" } else { "custom" }.to_string();
+            match kraxn_core::layout::Perms::resolve(
+                Some(&kind),
+                group.as_deref(),
+                dir.as_deref(),
+                file.as_deref(),
+            ) {
+                Ok(_) => return Ok([Some(kind), group, dir, file]),
+                Err(e) => {
+                    let m = self.t.tr_args("perm-bad", &[("why", e.message)]);
+                    self.say(&m)?;
+                }
+            }
+        }
+    }
+
     fn ask_source(&mut self) -> io::Result<Option<PathBuf>> {
         let options = [self.t.tr("source-online"), self.t.tr("source-folder")];
         let title = self.t.tr("source-title");
@@ -186,6 +225,11 @@ impl<R: BufRead, W: Write> Text<'_, R, W> {
 
     fn install(&mut self) -> io::Result<()> {
         let (scope, prefix) = self.ask_scope()?;
+        let perms = if scope == Scope::System && self.runner.platform.unix() {
+            self.ask_perms()?
+        } else {
+            [None, None, None, None]
+        };
         let offline = self.ask_source()?;
         let have = self.installed(scope, &prefix);
         let products = self.runner.catalogue.products.clone();
@@ -286,6 +330,10 @@ impl<R: BufRead, W: Write> Text<'_, R, W> {
         let mut plan = Plan {
             scope,
             prefix: prefix.clone(),
+            permissions: perms[0].clone(),
+            group: perms[1].clone(),
+            dir_mode: perms[2].clone(),
+            file_mode: perms[3].clone(),
             offline_dir: offline,
             build_env,
             ..Plan::default()

@@ -82,15 +82,41 @@ fn command(os: Os, gui: bool, exe: &Path, input: &Path, output: &Path) -> Comman
         }
         Os::Linux if gui && which("pkexec") => {
             let mut c = kraxn_core::proc::command("pkexec");
-            c.args([&e, "admin-run", &i, &o]);
+            c.args(UMASK_SH).args([&e, "admin-run", &i, &o]);
             c
         }
         _ => {
             let mut c = kraxn_core::proc::command("sudo");
-            c.args([&e, "admin-run", &i, &o]);
+            c.args(UMASK_SH).args([&e, "admin-run", &i, &o]);
             c
         }
     }
+}
+
+/// Starts Kraxn with umask 022 (`$0` is Kraxn, the rest its arguments):
+/// pkexec and sudo pass on the umask of the user, and with 0007 root would
+/// make folders nobody else can enter and a result file the user's Kraxn
+/// cannot read.
+const UMASK_SH: [&str; 3] = ["/bin/sh", "-c", "umask 022 && exec \"$0\" \"$@\""];
+
+/// What pkexec's exit status means, in words.
+fn pkexec_failure(code: Option<i32>, stderr: &str, exe: &Path) -> String {
+    let why = match code {
+        Some(126) => "the request was not authorized or the password window was closed",
+        Some(127) => "no password window could open (no polkit agent runs in this desktop session)",
+        _ => "pkexec could not start the step",
+    };
+    let err = stderr.trim();
+    format!(
+        "the steps that need administrator rights did not run: {why}{}. \
+         Run them in a terminal instead: sudo {} text",
+        if err.is_empty() {
+            String::new()
+        } else {
+            format!(" ({err})")
+        },
+        exe.display()
+    )
 }
 
 impl Elevator for SystemElevator {
@@ -107,13 +133,30 @@ impl Elevator for SystemElevator {
             serde_json::to_string(steps).map_err(|e| diag("KRX007", format!("steps: {e}")))?;
         std::fs::write(&input, text)
             .map_err(|e| diag("KRX007", format!("{}: {e}", input.display())))?;
-        let status = command(self.os, self.gui, &exe, &input, &output).status();
+        let mut cmd = command(self.os, self.gui, &exe, &input, &output);
+        let mut asked = None;
+        // pkexec has no terminal to explain itself on: keep what it says
+        let status = if self.os == Os::Linux && self.gui && cmd.get_program() == "pkexec" {
+            cmd.output().map(|o| {
+                asked = Some((
+                    o.status.code(),
+                    String::from_utf8_lossy(&o.stderr).to_string(),
+                ));
+                o.status
+            })
+        } else {
+            cmd.status()
+        };
         let read = std::fs::read_to_string(&output)
             .ok()
             .and_then(|t| serde_json::from_str::<Vec<Outcome>>(&t).ok());
         let _ = std::fs::remove_dir_all(&dir);
         match (read, status) {
             (Some(o), _) => Ok(o),
+            (None, Ok(_)) if asked.is_some() => {
+                let (code, err) = asked.unwrap_or_default();
+                Err(diag("KRX008", pkexec_failure(code, &err, &exe)))
+            }
             (None, Ok(s)) => Err(diag(
                 "KRX008",
                 format!(
@@ -137,7 +180,15 @@ pub fn admin_run(input: &Path, output: &Path) -> Res<()> {
         .map_err(|e| diag("KRX010", format!("{}: {e}", input.display())))?;
     let out = run_steps(&steps);
     let text = serde_json::to_string(&out).map_err(|e| diag("KRX007", e.to_string()))?;
-    std::fs::write(output, text).map_err(|e| diag("KRX007", format!("{}: {e}", output.display())))
+    std::fs::write(output, text)
+        .map_err(|e| diag("KRX007", format!("{}: {e}", output.display())))?;
+    // the user's Kraxn reads it, whatever the umask of root is
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(output, std::fs::Permissions::from_mode(0o644));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -157,7 +208,10 @@ mod tests {
         let c = command(Os::Linux, false, exe, i, o);
         assert_eq!(c.get_program(), "sudo");
         let args: Vec<_> = c.get_args().collect();
-        assert_eq!(args[1], "admin-run");
+        // sudo /bin/sh -c 'umask 022 && exec "$0" "$@"' KRAXN admin-run IN OUT
+        assert_eq!(args[0], "/bin/sh");
+        assert!(args[2].to_string_lossy().starts_with("umask 022"));
+        assert_eq!(args[4], "admin-run");
         let c = command(Os::Macos, true, exe, i, o);
         let script = c.get_args().nth(1).unwrap().to_string_lossy().to_string();
         assert!(
@@ -171,6 +225,19 @@ mod tests {
             !script.contains("kraxn") && script.contains("-Verb RunAs"),
             "{script}"
         );
+    }
+
+    /// Invariant: a refused or missing pkexec is explained in words with
+    /// the terminal fallback. Breaks if the window only says "cancelled".
+    #[test]
+    fn pkexec_failures_are_explained() {
+        let m = pkexec_failure(Some(127), "Error getting authority", Path::new("/x/kraxn"));
+        assert!(
+            m.contains("polkit agent") && m.contains("sudo /x/kraxn text"),
+            "{m}"
+        );
+        let m = pkexec_failure(Some(126), "", Path::new("/x/kraxn"));
+        assert!(m.contains("not authorized"), "{m}");
     }
 
     /// Invariant: `admin-run` runs the steps of its file and writes their

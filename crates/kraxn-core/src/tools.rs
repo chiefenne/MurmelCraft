@@ -245,7 +245,14 @@ fn layout_of(h: &Host, v: &Value) -> Res<Layout> {
         None => Scope::User,
     };
     let prefix = v.get("prefix").and_then(Value::as_str).map(PathBuf::from);
-    Layout::new(scope, h.platform, h.env, prefix.as_deref())
+    let text = |k: &str| v.get(k).and_then(Value::as_str);
+    let perms = crate::layout::Perms::resolve(
+        text("permissions"),
+        text("group"),
+        text("dir_mode"),
+        text("file_mode"),
+    )?;
+    Ok(Layout::new(scope, h.platform, h.env, prefix.as_deref())?.with_perms(perms))
 }
 
 fn ctx<'a>(h: &'a Host) -> Ctx<'a> {

@@ -105,12 +105,24 @@ struct Row {
     error: Option<String>,
 }
 
+/// Who may read the install (macOS and Linux).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PermChoice {
+    Everyone,
+    Group,
+    Custom,
+}
+
 pub struct KraxnApp {
     pub t: I18n,
     pub runner: Arc<Mutex<Runner>>,
     pub page: Page,
     pub scope: Scope,
     pub folder: String,
+    pub perm: PermChoice,
+    pub perm_group: String,
+    pub perm_dir: String,
+    pub perm_file: String,
     pub offline: bool,
     pub offline_dir: String,
     rows: Vec<Row>,
@@ -176,6 +188,10 @@ impl KraxnApp {
             page: Page::Welcome,
             scope: Scope::User,
             folder: String::new(),
+            perm: PermChoice::Everyone,
+            perm_group: String::new(),
+            perm_dir: "0755".into(),
+            perm_file: "0644".into(),
             offline: false,
             offline_dir: String::new(),
             rows,
@@ -219,9 +235,44 @@ impl KraxnApp {
             .unwrap_or_default()
     }
 
+    fn unix(&self) -> bool {
+        self.lock().platform.unix()
+    }
+
+    /// The permissions words of the plan.
+    fn perm_words(
+        &self,
+    ) -> (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) {
+        let t = |s: &String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
+        match self.perm {
+            PermChoice::Everyone => (None, None, None, None),
+            PermChoice::Group => (Some("group".into()), t(&self.perm_group), None, None),
+            PermChoice::Custom => (
+                Some("custom".into()),
+                t(&self.perm_group),
+                t(&self.perm_dir),
+                t(&self.perm_file),
+            ),
+        }
+    }
+
     /// The plan the pages describe.
     pub fn plan(&self) -> Plan {
+        let (permissions, group, dir_mode, file_mode) = if self.unix() {
+            self.perm_words()
+        } else {
+            (None, None, None, None)
+        };
         Plan {
+            permissions,
+            group,
+            dir_mode,
+            file_mode,
             scope: self.scope,
             prefix: self.prefix(),
             offline_dir: self.offline.then(|| PathBuf::from(self.offline_dir.trim())),
@@ -397,7 +448,9 @@ impl KraxnApp {
                 !self.loading()
                     && ((self.build_env && !self.offline) || self.rows.iter().any(|r| r.chosen))
             }
-            Page::Scope => self.prefix().is_none_or(|p| p.is_absolute()),
+            Page::Scope => {
+                self.prefix().is_none_or(|p| p.is_absolute()) && self.plan().perms().is_ok()
+            }
             _ => true,
         }
     }
@@ -658,6 +711,57 @@ impl KraxnApp {
                 self.folder = d.display().to_string();
             }
         });
+        if self.unix() {
+            self.permissions_ui(ui);
+        }
+    }
+
+    /// Who may read the install: everybody, a group or modes of your own.
+    fn permissions_ui(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(12.0);
+        ui.label(kit::bold(self.t.tr("win-perm-title")));
+        kit::choice(
+            ui,
+            &mut self.perm,
+            PermChoice::Everyone,
+            &self.t.tr("win-perm-everyone-title"),
+            &self.t.tr("win-perm-everyone-text"),
+        );
+        kit::choice(
+            ui,
+            &mut self.perm,
+            PermChoice::Group,
+            &self.t.tr("win-perm-group-title"),
+            &self.t.tr("win-perm-group-text"),
+        );
+        kit::choice(
+            ui,
+            &mut self.perm,
+            PermChoice::Custom,
+            &self.t.tr("win-perm-custom-title"),
+            &self.t.tr("win-perm-custom-text"),
+        );
+        if self.perm != PermChoice::Everyone {
+            let field = |ui: &mut egui::Ui, label: String, v: &mut String, w: f32| {
+                ui.horizontal(|ui| {
+                    let l = ui.label(label);
+                    ui.add(
+                        egui::TextEdit::singleline(v)
+                            .desired_width(w)
+                            .margin(egui::vec2(8.0, 6.0)),
+                    )
+                    .labelled_by(l.id);
+                });
+            };
+            field(ui, self.t.tr("win-perm-group"), &mut self.perm_group, 160.0);
+            if self.perm == PermChoice::Custom {
+                field(ui, self.t.tr("win-perm-dir"), &mut self.perm_dir, 80.0);
+                field(ui, self.t.tr("win-perm-file"), &mut self.perm_file, 80.0);
+            }
+            if let Err(e) = self.plan().perms() {
+                ui.colored_label(ui.visuals().error_fg_color, e.message);
+            }
+        }
     }
 
     fn source_page(&mut self, ui: &mut egui::Ui) {

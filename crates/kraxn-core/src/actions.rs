@@ -9,6 +9,15 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::diag::{Diagnostic, Res, diag};
+use crate::layout::Perms;
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
+}
 
 /// The lines that mark Kraxn's block in a shell start file.
 pub const BLOCK_BEGIN: &str = "# >>> kraxn >>>";
@@ -67,9 +76,16 @@ pub enum Action {
         machine: bool,
         add: bool,
     },
-    /// Makes a folder readable for everybody (`chmod -R a+rX`).
+    /// Sets who may read a folder and what is in it: folders get
+    /// `perms.dir`, files `perms.file` (programs with the execute bits),
+    /// and with a group everything belongs to that group. The default is
+    /// everybody (755/644). With `recursive: false` only `path` itself.
     Readable {
         path: PathBuf,
+        #[serde(default)]
+        perms: Perms,
+        #[serde(default = "yes", skip_serializing_if = "is_true")]
+        recursive: bool,
     },
     /// Downloads `url` to `to` (mode 0755); with `sha256_url`, the file
     /// must match the sum that URL gives (rustup's `.sha256` files).
@@ -400,7 +416,11 @@ pub fn run(a: &Action) -> Res<()> {
             Ok(())
         }
         Action::WindowsPath { dir, machine, add } => windows_path(dir, *machine, *add),
-        Action::Readable { path } => readable(path),
+        Action::Readable {
+            path,
+            perms,
+            recursive,
+        } => readable(path, perms, *recursive),
         Action::Download {
             url,
             sha256_url,
@@ -568,29 +588,58 @@ fn run_program(
 }
 
 #[cfg(unix)]
-fn readable(path: &Path) -> Res<()> {
+fn readable(path: &Path, perms: &Perms, recursive: bool) -> Res<()> {
+    perms.check()?;
+    set_perms(path, perms, recursive)?;
+    if let Some(g) = &perms.group {
+        let mut c = crate::proc::command("chgrp");
+        if recursive {
+            c.arg("-R");
+        }
+        let o = c
+            .args(["-h", g.as_str()])
+            .arg(path)
+            .output()
+            .map_err(|e| io(path, format!("chgrp: {e}")))?;
+        if !o.status.success() {
+            return Err(diag(
+                "KRX008",
+                format!(
+                    "cannot give {} to the group {g}: {} (does the group exist?)",
+                    path.display(),
+                    String::from_utf8_lossy(&o.stderr).trim()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn set_perms(path: &Path, perms: &Perms, recursive: bool) -> Res<()> {
     use std::os::unix::fs::PermissionsExt;
     let m = std::fs::symlink_metadata(path).map_err(|e| io(path, e))?;
     if m.file_type().is_symlink() {
         return Ok(());
     }
-    let mode = m.permissions().mode();
-    let add = if m.is_dir() || mode & 0o100 != 0 {
-        0o055
+    let mode = if m.is_dir() {
+        perms.dir
+    } else if m.permissions().mode() & 0o100 != 0 {
+        perms.exec()
     } else {
-        0o044
+        perms.file
     };
-    set_mode(path, (mode | add) & 0o7777)?;
-    if m.is_dir() {
+    set_mode(path, mode)?;
+    if m.is_dir() && recursive {
         for e in std::fs::read_dir(path).map_err(|e| io(path, e))? {
-            readable(&e.map_err(|e| io(path, e))?.path())?;
+            set_perms(&e.map_err(|e| io(path, e))?.path(), perms, true)?;
         }
     }
     Ok(())
 }
 
 #[cfg(not(unix))]
-fn readable(_path: &Path) -> Res<()> {
+fn readable(_path: &Path, _perms: &Perms, _recursive: bool) -> Res<()> {
     Ok(())
 }
 
@@ -655,7 +704,27 @@ pub fn describe(a: &Action) -> String {
             if *add { "to" } else { "from" },
             if *machine { "machine's" } else { "user's" }
         ),
-        Action::Readable { path } => format!("chmod -R a+rX {}", q(path)),
+        Action::Readable {
+            path,
+            perms,
+            recursive,
+        } => {
+            let r = if *recursive { "-R " } else { "" };
+            let mut t = if perms.is_default() {
+                format!("chmod {r}a+rX {}", q(path))
+            } else {
+                format!(
+                    "folders {:03o}, files {:03o} in {}",
+                    perms.dir,
+                    perms.file,
+                    q(path)
+                )
+            };
+            if let Some(g) = &perms.group {
+                t.push_str(&format!("; chgrp {r}{g} {}", q(path)));
+            }
+            t
+        }
     }
 }
 

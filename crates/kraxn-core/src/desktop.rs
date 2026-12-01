@@ -248,8 +248,8 @@ pub fn menu_steps(
                 target: exe.to_path_buf(),
                 link: c.join("MacOS").join(window),
             });
-            if admin {
-                a.push(Action::Readable { path: app.clone() });
+            if layout.sets_perms() {
+                a.push(layout.readable(&app));
             }
             // so that Finder and Spotlight see it at once
             a.push(run(

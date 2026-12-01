@@ -134,13 +134,24 @@ folder).
 
 ## Shared install on Linux
 
+Since December 2026 the default is the suite folder `/opt/foehncraft/MurmelCraft`
+(the three programs side by side under `/opt/foehncraft`, the same as Kraxn's
+system install). An install made earlier below `/opt/MurmelCraft` keeps working:
+give `--prefix /opt/MurmelCraft` to add or switch versions there.
+
+Who may read the install: the script sets the modes itself, so your `umask`
+(0007, say) does not matter. Default: folders 755, files 644, programs 755.
+`--group cfd` limits it to one group (750/640, owned by `cfd`);
+`--dir-mode` and `--file-mode` give your own octal modes. Modes any user
+could write, and modes that lock you out, are refused.
+
 For a machine (or several that mount the same folder) where an
-administrator installs MurmelCraft once, as root, under `/opt/MurmelCraft/<version>/`, and
+administrator installs MurmelCraft once, as root, under `/opt/foehncraft/MurmelCraft/<version>/`, and
 every user runs it. Several versions stay installed side by side; each user
 picks one. The layout is the same as for Foehncraft:
 
 ```
-/opt/MurmelCraft/
+/opt/foehncraft/MurmelCraft/
   0.6.0/bin/                 murmelcraft, murmel, murmel-mcp
   0.6.0/src/                 the source tree of v0.6.0, optional
   0.6.0/env.sh, env.csh      switch this version on (bash/zsh, csh/tcsh)
@@ -200,9 +211,9 @@ bash install-shared.sh --version 0.6.0 --build --install-rust --native
 Fedora, RHEL, Rocky and Alma: `dnf install gcc make git curl mesa-vulkan-drivers vulkan-loader`, then the same.
 
 - `--build` clones the tag into `<version>/src/` and runs
-  `cargo install --locked --root /opt/MurmelCraft/<version>` for each program; the
+  `cargo install --locked --root /opt/foehncraft/MurmelCraft/<version>` for each program; the
   build files go to a temporary folder that is removed at the end.
-- `--install-rust` installs Rust system-wide into `/opt/MurmelCraft/rust`
+- `--install-rust` installs Rust system-wide into `/opt/foehncraft/MurmelCraft/rust`
   (`RUSTUP_HOME` and `CARGO_HOME` there) when no `cargo` is on `PATH`;
   users never need it.
 - `--native` optimises for the build machine's CPU (`-C target-cpu=native`);
@@ -213,15 +224,15 @@ Fedora, RHEL, Rocky and Alma: `dnf install gcc make git curl mesa-vulkan-drivers
 Users switch in their shell:
 
 ```
-source /opt/MurmelCraft/use.sh        # once per shell, or at login
+source /opt/foehncraft/MurmelCraft/use.sh        # once per shell, or at login
 murmelcraft-use                       # list: 0.5.0, 0.6.0 (default) (active)
 murmelcraft-use 0.5.0                 # this shell now runs 0.5.0
 murmelcraft-use default               # back to the default
 ```
 
-or with Environment Modules or Lmod: `module use /opt/MurmelCraft/modulefiles`,
+or with Environment Modules or Lmod: `module use /opt/foehncraft/MurmelCraft/modulefiles`,
 `module load murmelcraft/0.5.0`, `module switch murmelcraft/0.6.0`. csh and tcsh:
-`source /opt/MurmelCraft/0.5.0/env.csh`.
+`source /opt/foehncraft/MurmelCraft/0.5.0/env.csh`.
 
 The administrator, as root:
 
@@ -229,11 +240,11 @@ The administrator, as root:
 bash install-shared.sh --version 0.6.0 --no-current      # next to the others, default unchanged
 bash install-shared.sh --list                           # installed versions
 bash install-shared.sh --activate 0.6.0                   # make 0.6.0 the default
-ln -s /opt/MurmelCraft/use.sh /etc/profile.d/murmelcraft.sh             # default version on at every login
+ln -s /opt/foehncraft/MurmelCraft/use.sh /etc/profile.d/murmelcraft.sh             # default version on at every login
 ```
 
-A version is removed by deleting `/opt/MurmelCraft/<version>` and
-`/opt/MurmelCraft/modulefiles/murmelcraft/<version>`.
+A version is removed by deleting `/opt/foehncraft/MurmelCraft/<version>` and
+`/opt/foehncraft/MurmelCraft/modulefiles/murmelcraft/<version>`.
 
 ## Update
 

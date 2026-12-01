@@ -7,6 +7,10 @@
 //! format_version = "1.0"
 //! scope = "system"              # user (default) or system
 //! # prefix = "/opt"             # another install root
+//! # permissions = "everyone"    # everyone (755/644), group (750/640) or custom
+//! # group = "cfd"               # with permissions = "group"
+//! # dir_mode = "0750"           # octal; with "custom" (or to change a preset)
+//! # file_mode = "0640"
 //! # offline_dir = "/srv/kraxn"  # install from downloaded files
 //! path = true                   # put the programs on the PATH
 //! menu = true                   # a menu entry for MurmelCraft's window
@@ -131,6 +135,20 @@ pub struct Plan {
     /// Another install root than the default of the scope.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefix: Option<PathBuf>,
+    /// Who may read the install (macOS and Linux): `everyone` (default,
+    /// folders 755, files 644), `group` (750/640, with `group`) or
+    /// `custom` (with `dir_mode` and `file_mode`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<String>,
+    /// The group the install belongs to (with `permissions = "group"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Octal mode of folders, such as `0750`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir_mode: Option<String>,
+    /// Octal mode of files, such as `0640` (programs get execute bits).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_mode: Option<String>,
     /// Install from this folder of downloaded release files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offline_dir: Option<PathBuf>,
@@ -176,6 +194,18 @@ pub struct Plan {
     pub installs: Vec<Want>,
 }
 
+impl Plan {
+    /// The permissions the plan asks for (checked).
+    pub fn perms(&self) -> Res<crate::layout::Perms> {
+        crate::layout::Perms::resolve(
+            self.permissions.as_deref(),
+            self.group.as_deref(),
+            self.dir_mode.as_deref(),
+            self.file_mode.as_deref(),
+        )
+    }
+}
+
 impl Default for Plan {
     fn default() -> Self {
         Self {
@@ -183,6 +213,10 @@ impl Default for Plan {
             format_version: format_version(),
             scope: Scope::User,
             prefix: None,
+            permissions: None,
+            group: None,
+            dir_mode: None,
+            file_mode: None,
             offline_dir: None,
             require_checksums: true,
             path: true,
@@ -277,6 +311,7 @@ impl Plan {
                 ));
             }
         }
+        self.perms()?;
         if let Some(p) = &self.prefix
             && !p.is_absolute()
         {

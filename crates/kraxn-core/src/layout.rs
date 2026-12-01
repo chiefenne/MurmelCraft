@@ -9,9 +9,11 @@
 //! <bin>/<program>                       links to the default's programs
 //! ```
 //!
-//! On Linux with the system scope this is the layout of
-//! `tools/install-shared.sh` (`/opt/<Title>/<version>`, env.sh, env.csh,
-//! module files, use.sh), so either one sees the other's versions.
+//! On Linux with the system scope the root is `/opt/foehncraft`, which is
+//! also the layout of `tools/install-shared.sh` (`<root>/<Title>/<version>`,
+//! env.sh, env.csh, module files, use.sh), so either one sees the other's
+//! versions; installs below `/opt/<Title>` (earlier versions of both) are
+//! still found.
 
 use std::path::{Path, PathBuf};
 
@@ -20,6 +22,9 @@ use serde::{Deserialize, Serialize};
 use crate::catalogue::Product;
 use crate::diag::{Res, diag};
 use crate::platform::{Os, Platform};
+
+/// The folder that holds the three products of a system install on Linux.
+pub const SUITE_ROOT: &str = "/opt/foehncraft";
 
 /// For you alone, or for every user of the computer (needs administrator
 /// rights for the copy into the system folders).
@@ -101,10 +106,145 @@ fn default_tool_dirs() -> Vec<PathBuf> {
     v
 }
 
+/// Who may read what Kraxn installs (macOS and Linux; Windows keeps the
+/// access rules of its folders): the mode of folders and of files, and
+/// optionally the group they belong to. Programs get the execute bits
+/// that match the read bits of `file`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Perms {
+    pub dir: u32,
+    pub file: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+}
+
+impl Default for Perms {
+    /// Everybody may read and run: folders 755, files 644.
+    fn default() -> Self {
+        Self {
+            dir: 0o755,
+            file: 0o644,
+            group: None,
+        }
+    }
+}
+
+impl Perms {
+    /// The permissions a plan asks for: `kind` is `everyone` (default),
+    /// `group` (750/640, needs `group`) or `custom` (needs both modes);
+    /// `dir_mode` and `file_mode` (octal text such as `0750`) override
+    /// the preset.
+    pub fn resolve(
+        kind: Option<&str>,
+        group: Option<&str>,
+        dir_mode: Option<&str>,
+        file_mode: Option<&str>,
+    ) -> Res<Self> {
+        let bad = |m: String| diag("KRX010", m);
+        let mode = |name: &str, t: &str| -> Res<u32> {
+            let d = t.trim().trim_start_matches("0o");
+            u32::from_str_radix(d, 8)
+                .ok()
+                .filter(|m| *m <= 0o777)
+                .ok_or_else(|| bad(format!("{name} {t:?} is not an octal mode such as 0755")))
+        };
+        let group = group.map(str::trim).filter(|g| !g.is_empty());
+        let mut p = match kind.unwrap_or("everyone") {
+            "everyone" => {
+                if group.is_some() {
+                    return Err(bad(
+                        "a group needs permissions = \"group\" (or \"custom\")".into()
+                    ));
+                }
+                Self::default()
+            }
+            "group" => {
+                if group.is_none() {
+                    return Err(bad("permissions = \"group\" needs a group name".into()));
+                }
+                Self {
+                    dir: 0o750,
+                    file: 0o640,
+                    group: None,
+                }
+            }
+            "custom" => {
+                if dir_mode.is_none() || file_mode.is_none() {
+                    return Err(bad(
+                        "permissions = \"custom\" needs dir_mode and file_mode".into()
+                    ));
+                }
+                Self::default()
+            }
+            other => {
+                return Err(bad(format!(
+                    "permissions {other:?} is not everyone, group or custom"
+                )));
+            }
+        };
+        if let Some(m) = dir_mode {
+            p.dir = mode("dir_mode", m)?;
+        }
+        if let Some(m) = file_mode {
+            p.file = mode("file_mode", m)?;
+        }
+        if let Some(g) = group {
+            if !g
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+                || g.starts_with('-')
+            {
+                return Err(bad(format!("{g:?} is not a group name")));
+            }
+            p.group = Some(g.to_string());
+        }
+        p.check()?;
+        Ok(p)
+    }
+
+    /// Refuses modes anybody could write, and modes that lock out the
+    /// user who installs.
+    pub fn check(&self) -> Res<()> {
+        let bad = |m: String| diag("KRX010", m);
+        for (what, m) in [("dir_mode", self.dir), ("file_mode", self.file)] {
+            if m & 0o002 != 0 {
+                return Err(bad(format!(
+                    "{what} {m:04o} lets every user write into the install; remove the last write bit"
+                )));
+            }
+        }
+        if self.dir & 0o700 != 0o700 {
+            return Err(bad(format!(
+                "dir_mode {:04o} locks out the owner; folders need at least 0700",
+                self.dir
+            )));
+        }
+        if self.file & 0o600 != 0o600 {
+            return Err(bad(format!(
+                "file_mode {:04o} locks out the owner; files need at least 0600",
+                self.file
+            )));
+        }
+        Ok(())
+    }
+
+    /// The mode of a file that runs: the read bits copied to execute.
+    pub fn exec(&self) -> u32 {
+        self.file | ((self.file & 0o444) >> 2)
+    }
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Layout {
     pub scope: Scope,
     pub platform: Platform,
+    /// Who may read the install (default: everybody).
+    #[serde(default)]
+    pub perms: Perms,
     /// The folder that holds one folder per product.
     pub root: PathBuf,
     /// The folder of program links that goes on the PATH.
@@ -127,6 +267,7 @@ impl Layout {
                 platform,
                 root: p.to_path_buf(),
                 bin: p.join("bin"),
+                perms: Perms::default(),
             });
         }
         let need = |v: &Option<PathBuf>, what: &str| {
@@ -152,13 +293,59 @@ impl Layout {
                 let h = need(&env.home, "HOME")?;
                 (h.join(".local").join("opt"), h.join(".local").join("bin"))
             }
+            // the programs are a suite: /opt/foehncraft/<Title>/<version>
+            (Os::Linux, Scope::System) => {
+                (PathBuf::from(SUITE_ROOT), PathBuf::from("/usr/local/bin"))
+            }
             (_, Scope::System) => (PathBuf::from("/opt"), PathBuf::from("/usr/local/bin")),
         };
         Ok(Self {
             scope,
             platform,
+            perms: Perms::default(),
             root,
             bin,
+        })
+    }
+
+    /// Whether the install needs its modes set: a system install (what
+    /// the copy made under root's umask) or modes of your own.
+    pub fn sets_perms(&self) -> bool {
+        self.platform.unix() && (self.scope == Scope::System || !self.perms.is_default())
+    }
+
+    /// The action that sets the modes (and group) of `path` and below.
+    pub fn readable(&self, path: &Path) -> crate::actions::Action {
+        crate::actions::Action::Readable {
+            path: path.to_path_buf(),
+            perms: self.perms.clone(),
+            recursive: true,
+        }
+    }
+
+    /// The same for `path` alone, without what is in it.
+    pub fn readable_dir(&self, path: &Path) -> crate::actions::Action {
+        crate::actions::Action::Readable {
+            path: path.to_path_buf(),
+            perms: self.perms.clone(),
+            recursive: false,
+        }
+    }
+
+    pub fn with_perms(mut self, perms: Perms) -> Self {
+        self.perms = perms;
+        self
+    }
+
+    /// The folders of Kraxn before the suite root (`/opt/<Title>`), to
+    /// find installs of an earlier Kraxn or of `install-shared.sh`.
+    pub fn legacy(&self) -> Option<Self> {
+        (self.scope == Scope::System
+            && self.platform.os == Os::Linux
+            && self.root == Path::new(SUITE_ROOT))
+        .then(|| Self {
+            root: PathBuf::from("/opt"),
+            ..self.clone()
         })
     }
 
@@ -222,7 +409,7 @@ mod tests {
     }
 
     /// Invariant: the system scope on Linux puts a version where
-    /// install-shared.sh puts it (/opt/<Title>/<version>), and the user
+    /// install-shared.sh puts it (/opt/foehncraft/<Title>/<version>), and the user
     /// scope under ~/.local/opt with links in ~/.local/bin. Breaks if the
     /// folders move, which would hide installs of the script from Kraxn
     /// and the other way round; no other test pins the folders.
@@ -234,15 +421,15 @@ mod tests {
         let sys = Layout::new(Scope::System, linux, &env(), None).unwrap();
         assert_eq!(
             sys.version_dir(foehn, "1.3.0"),
-            Path::new("/opt/Foehncraft/1.3.0")
+            Path::new("/opt/foehncraft/Foehncraft/1.3.0")
         );
         assert_eq!(
             sys.current_link(foehn),
-            Path::new("/opt/Foehncraft/current")
+            Path::new("/opt/foehncraft/Foehncraft/current")
         );
         assert_eq!(
             sys.modulefiles(foehn),
-            Path::new("/opt/Foehncraft/modulefiles/foehncraft")
+            Path::new("/opt/foehncraft/Foehncraft/modulefiles/foehncraft")
         );
         let user = Layout::new(Scope::User, linux, &env(), None).unwrap();
         assert_eq!(user.root, Path::new("/home/ann/.local/opt"));
@@ -263,5 +450,29 @@ mod tests {
         );
         let rel = Layout::new(Scope::User, linux, &env(), Some(Path::new("opt")));
         assert_eq!(rel.map_err(|d| d.code), Err("KRX010".into()));
+    }
+
+    /// Invariant: permissions are resolved from the plan's words, and
+    /// modes anybody could write or that lock out the owner are refused.
+    /// Breaks if a typo could make an install world-writable.
+    #[test]
+    fn permissions_resolve_and_refuse_bad_modes() {
+        assert_eq!(
+            Perms::resolve(None, None, None, None).unwrap(),
+            Perms::default()
+        );
+        let g = Perms::resolve(Some("group"), Some("cfd"), None, None).unwrap();
+        assert_eq!(
+            (g.dir, g.file, g.group.as_deref()),
+            (0o750, 0o640, Some("cfd"))
+        );
+        assert_eq!(g.exec(), 0o750);
+        let c = Perms::resolve(Some("custom"), None, Some("0775"), Some("0664")).unwrap();
+        assert_eq!((c.dir, c.file), (0o775, 0o664));
+        assert!(Perms::resolve(Some("custom"), None, Some("0777"), Some("0644")).is_err());
+        assert!(Perms::resolve(Some("custom"), None, Some("0055"), Some("0644")).is_err());
+        assert!(Perms::resolve(Some("group"), None, None, None).is_err());
+        assert!(Perms::resolve(None, Some("cfd"), None, None).is_err());
+        assert!(Perms::resolve(Some("group"), Some("-x; rm"), None, None).is_err());
     }
 }

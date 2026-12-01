@@ -53,7 +53,10 @@ pub struct Ctx<'a> {
 
 impl Ctx<'_> {
     pub fn layout(&self, plan: &Plan) -> Res<Layout> {
-        Layout::new(plan.scope, self.platform, self.env, plan.prefix.as_deref())
+        Ok(
+            Layout::new(plan.scope, self.platform, self.env, plan.prefix.as_deref())?
+                .with_perms(plan.perms()?),
+        )
     }
 
     pub fn source(&self, plan: &Plan) -> Source {
@@ -410,14 +413,14 @@ pub fn install_steps(
             text: envfiles::use_sh(p, &prefix),
             executable: false,
         });
-        if admin {
-            a.push(Action::Readable { path: dest.clone() });
-            a.push(Action::Readable {
-                path: prefix.join("modulefiles"),
-            });
-            a.push(Action::Readable {
-                path: prefix.join("use.sh"),
-            });
+        if layout.sets_perms() {
+            if layout.scope == Scope::System {
+                a.push(layout.readable_dir(&layout.root));
+            }
+            a.push(layout.readable_dir(&prefix));
+            a.push(layout.readable(&dest));
+            a.push(layout.readable(&prefix.join("modulefiles")));
+            a.push(layout.readable(&prefix.join("use.sh")));
         }
     }
     vec![Step {
