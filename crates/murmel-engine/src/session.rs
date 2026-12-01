@@ -1315,6 +1315,11 @@ pub struct Session {
     /// The SpaceMouse the window reads now, if any (`spacemouse.status`):
     /// the source and the device's name.
     pub spacemouse_device: Option<(String, String)>,
+    /// A reconnect asked for (`spacemouse.reconnect`); the window takes
+    /// it on its next frame, as switching the SpaceMouse off and on.
+    pub spacemouse_reconnect: bool,
+    /// How the window's link to the SpaceMouse went (`spacemouse.status`).
+    pub spacemouse_link: crate::spacemouse::Link,
     /// The undo and redo steps of the open mesh.
     pub journal: Journal,
     /// A mesh read in advance (the window reads a large one on a thread
@@ -1440,6 +1445,8 @@ impl Session {
             view_cube: CubeSettings::default(),
             spacemouse: Default::default(),
             spacemouse_device: None,
+            spacemouse_reconnect: false,
+            spacemouse_link: Default::default(),
             viewport: [1280.0, 720.0],
             surface_revision: 0,
             agents: true,

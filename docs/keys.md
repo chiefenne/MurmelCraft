@@ -25,6 +25,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Shift + F6` | Previous region | window |
 | `Ctrl + M` | Minimise the window | window |
 | `F11` | Full screen on or off | window |
+| `Alt + M` | Reconnect SpaceMouse | `spacemouse.reconnect` `{}` |
 | `F`, `SpaceMouse2` | Fit view | `view.fit` `{}` |
 | `W` | Zoom to box (rubber band) | window, then `view.zoom_box` |
 | `Home`, `SpaceMouse1` | Home view | `view.standard` `{"view":"home"}` |

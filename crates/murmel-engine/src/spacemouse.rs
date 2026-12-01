@@ -20,6 +20,23 @@ use serde::{Deserialize, Serialize};
 
 use crate::camera::Camera;
 
+/// How the window's link to the SpaceMouse went (`spacemouse.status`),
+/// so a puck that does not answer can be told from one that was never
+/// reached.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Link {
+    /// Connections made since the window started: the first, the
+    /// automatic retries and each `spacemouse.reconnect`.
+    pub attempts: u32,
+    /// The source of the last one (`driver` or `hid`), if it started.
+    pub source: Option<String>,
+    /// Whether the device has been heard from since the last one (an
+    /// event, or the driver naming its device).
+    pub heard: bool,
+    /// Why the last one failed, if it did.
+    pub problem: Option<String>,
+}
+
 /// Object mode or camera mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

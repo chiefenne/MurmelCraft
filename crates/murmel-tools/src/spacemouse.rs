@@ -1,6 +1,6 @@
 //! The SpaceMouse tools: `view.move6` (one step of the puck, the same call
-//! the window makes each frame the cap is moved), `spacemouse.status` and
-//! `settings.set_spacemouse`. The buttons are keys of the command table
+//! the window makes each frame the cap is moved), `spacemouse.status`,
+//! `spacemouse.reconnect` and `settings.set_spacemouse`. The buttons are keys of the command table
 //! (`SpaceMouse1`, …), set with `settings.set_keys`.
 
 use std::collections::BTreeMap;
@@ -127,7 +127,24 @@ pub(crate) fn spacemouse_status(_: Value, s: &mut Session) -> Run {
         "device": device,
         "settings": s.spacemouse,
         "buttons": buttons(s),
+        "link": s.spacemouse_link,
     }))
+}
+
+/// Ask the window to connect to the SpaceMouse again, as switching it off
+/// and on in its settings does: the driver's client is unregistered and
+/// registered anew (the direct read restarts). The window takes the
+/// request on its next frame; the CLI has no device, so nothing follows
+/// there.
+pub(crate) fn spacemouse_reconnect(_: Value, s: &mut Session) -> Run {
+    if !s.spacemouse.enabled {
+        return Ok(json!({
+            "requested": false,
+            "reason": "the SpaceMouse is off: settings.set_spacemouse with enabled true switches it on",
+        }));
+    }
+    s.spacemouse_reconnect = true;
+    Ok(json!({"requested": true}))
 }
 
 #[derive(Deserialize)]

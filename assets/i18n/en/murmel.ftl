@@ -599,6 +599,7 @@ tool-view-set-camera = Set camera
 tool-view-orbit = Orbit
 tool-view-move6 = SpaceMouse step
 tool-spacemouse-status = SpaceMouse status
+tool-spacemouse-reconnect = Reconnect SpaceMouse
 tool-settings-set-spacemouse = SpaceMouse settings
 tool-view-pan = Pan
 tool-view-zoom = Zoom
@@ -1696,6 +1697,7 @@ stats-dv10-dv90 = Dv10 / Dv90 (bins)
 ## The shortcut editor (keys and mouse)
 cmd-edit-shortcuts = Edit keyboard and mouse shortcuts…
 cmd-spacemouse = SpaceMouse settings…
+cmd-spacemouse-reconnect = Reconnect SpaceMouse
 bindings-title = Shortcuts
 bindings-tab-keys = Keyboard
 bindings-tab-mouse = Mouse
@@ -1975,6 +1977,14 @@ spacemouse-device = { $name }, through { $source }
 spacemouse-source-driver = the 3Dconnexion driver
 spacemouse-source-hid = a direct connection
 spacemouse-enabled = Use the SpaceMouse
+spacemouse-reconnect = Reconnect
+spacemouse-reconnecting = Connecting to the SpaceMouse again…
+spacemouse-reconnect-off = The SpaceMouse is off. Switch it on in SpaceMouse settings.
+spacemouse-link-waiting = Connected { $attempts ->
+    [one] once
+   *[other] { $attempts } times
+}, no answer from the SpaceMouse yet. Move the cap, or press Reconnect.
+spacemouse-link-problem = The last connection failed: { $problem }
 spacemouse-mode = Motion
 spacemouse-mode-object = Move the model (object mode)
 spacemouse-mode-camera = Move the camera (camera mode)

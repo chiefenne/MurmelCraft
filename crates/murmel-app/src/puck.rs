@@ -3,6 +3,15 @@
 //! window calls `view.move6` (one undo step per gesture, as one mouse
 //! drag), and a button pressed runs the command whose key it is
 //! (`SpaceMouse1`, `SpaceMouse2`, …, with the modifiers held).
+//!
+//! The connection: the sources start once the window first has the focus
+//! (registering with the 3Dconnexion driver while the program is still
+//! coming to the front did not always take on the maintainer's iMac), and
+//! while the driver has neither named its device nor sent a state, the
+//! window connects again, as switching the SpaceMouse off and on does: a
+//! few times, further apart each time, and whenever the window gets the
+//! focus back. `spacemouse.reconnect` (Settings ▸ Reconnect SpaceMouse,
+//! a key of its own) does the same by hand.
 
 use murmel_engine::spacemouse::Pivot;
 use murmel_input::sources::{self, Sources, Which};
@@ -15,6 +24,11 @@ use crate::app::MurmelApp;
 pub const PUCK_PAUSE: f64 = 0.25;
 /// A state older than this is taken as rest (a lost release).
 const STALE_S: f64 = 2.0;
+/// After a connection, the window asks the driver for its device this
+/// long later, then twice and four times as long after each retry.
+pub const RETRY_S: f64 = 1.5;
+/// Retries by the window itself after a connection that did not answer.
+pub const MAX_RETRIES: u32 = 3;
 
 /// The SpaceMouse's state in the window.
 #[derive(Default)]
@@ -39,6 +53,16 @@ pub struct Puck {
     /// The highest button pressed so far (the SpaceMouse window offers a
     /// row for each button up to it).
     pub highest_button: u32,
+    /// When the sources last started, and the window's own retries since
+    /// a start asked for (the first, a reconnect, the focus back).
+    started_at: f64,
+    pub retries: u32,
+    /// Whether the device has sent a state since the sources started, and
+    /// whether it was named (connected, or the driver's device query).
+    heard: bool,
+    named: bool,
+    /// Whether the window had the focus last frame.
+    was_focused: bool,
 }
 
 /// The name the 3Dconnexion driver knows this program by: its
@@ -68,18 +92,34 @@ impl MurmelApp {
     /// run pressed buttons and move the camera. Called once per frame.
     pub(crate) fn puck(&mut self, ctx: &egui::Context) {
         let enabled = self.session.spacemouse.enabled;
-        if enabled != self.puck.sources.is_some() {
-            if enabled {
-                let c = ctx.clone();
-                let wake = move || -> Option<Wake> {
-                    let c = c.clone();
-                    Some(Box::new(move || c.request_repaint()))
-                };
-                self.puck.sources = Some(sources::start(Which::Auto, &app_name(), &wake));
-            } else {
+        let focused = ctx.input(|i| i.focused);
+        let focus_back = focused && !self.puck.was_focused;
+        self.puck.was_focused = focused;
+        if !enabled {
+            if self.puck.sources.is_some() {
                 self.puck = crate::puck::Puck::default();
+                self.puck.was_focused = focused;
                 self.session.spacemouse_device = None;
             }
+            self.session.spacemouse_reconnect = false;
+        } else if std::mem::take(&mut self.session.spacemouse_reconnect) {
+            // By hand: a fresh round of retries.
+            self.puck.retries = 0;
+            self.puck_connect(ctx);
+            self.notice = Some(self.i18n.tr("spacemouse-reconnecting"));
+            self.notice_since = None;
+        } else if self.puck.sources.is_none() {
+            if focused {
+                self.puck_connect(ctx);
+            }
+        } else if focus_back && !self.puck.heard && self.puck_uses_driver() {
+            // Back in front with a puck that has not moved anything since
+            // the last connection: connect again (another program may
+            // have held the driver meanwhile).
+            self.puck.retries = 0;
+            self.puck_connect(ctx);
+        } else {
+            self.puck_watch(ctx, focused);
         }
         let mut events = Vec::new();
         if let Some(s) = &self.puck.sources {
@@ -87,17 +127,94 @@ impl MurmelApp {
                 events.push(e);
             }
         }
-        let focused = ctx.input(|i| i.focused);
         for e in events {
             self.puck_event(ctx, e, focused);
         }
+        self.session.spacemouse_link.heard = self.puck.heard || self.puck.named;
         self.puck_step(ctx, focused);
+    }
+
+    /// (Re)start the sources: the last ones stop first, so the driver's
+    /// client is unregistered before it registers again.
+    fn puck_connect(&mut self, ctx: &egui::Context) {
+        self.puck.sources = None;
+        self.session.spacemouse_device = None;
+        self.puck.axes = [0.0; 6];
+        self.puck.buttons = 0;
+        let c = ctx.clone();
+        let wake = move || -> Option<Wake> {
+            let c = c.clone();
+            Some(Box::new(move || c.request_repaint()))
+        };
+        let s = sources::start(Which::Auto, &app_name(), &wake);
+        let link = &mut self.session.spacemouse_link;
+        link.attempts += 1;
+        link.source = s
+            .started
+            .iter()
+            .find(|(_, r)| r.is_ok())
+            .map(|(src, _)| src.key().to_string());
+        link.problem = s
+            .started
+            .iter()
+            .find_map(|(_, r)| r.as_ref().err().cloned());
+        link.heard = false;
+        self.puck.sources = Some(s);
+        self.puck.started_at = self.now;
+        self.puck.heard = false;
+        self.puck.named = false;
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(self.puck_wait()));
+    }
+
+    /// Whether the 3Dconnexion driver is (or should be) the source.
+    fn puck_uses_driver(&self) -> bool {
+        self.puck
+            .sources
+            .as_ref()
+            .is_some_and(|s| s.started.iter().any(|(src, _)| *src == Source::Driver))
+    }
+
+    /// How long after a connection the next check comes.
+    fn puck_wait(&self) -> f64 {
+        RETRY_S * f64::from(1u32 << self.puck.retries.min(8))
+    }
+
+    /// While the driver has neither named its device nor sent a state,
+    /// ask it for the device once the wait is over, and connect again if
+    /// it names none (up to `MAX_RETRIES` times, further apart each time).
+    fn puck_watch(&mut self, ctx: &egui::Context, focused: bool) {
+        if self.puck.heard || self.puck.named || !self.puck_uses_driver() {
+            return;
+        }
+        let due = self.puck.started_at + self.puck_wait();
+        if self.now < due {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+                (due - self.now).max(0.05),
+            ));
+            return;
+        }
+        let device = self
+            .puck
+            .sources
+            .as_ref()
+            .and_then(|s| s.driver())
+            .and_then(|d| d.device());
+        if device.is_some() {
+            self.puck.named = true;
+            if self.session.spacemouse_device.is_none() {
+                self.session.spacemouse_device = Some((Source::Driver.key().into(), String::new()));
+            }
+        } else if focused && self.puck.retries < MAX_RETRIES {
+            self.puck.retries += 1;
+            self.puck_connect(ctx);
+        }
     }
 
     /// Take one event of a source (tests send their own).
     pub(crate) fn puck_event(&mut self, ctx: &egui::Context, e: Event, focused: bool) {
         match e {
             Event::Connected { source, name } => {
+                self.puck.named = true;
                 self.session.spacemouse_device = Some((source.key().into(), name));
             }
             Event::Disconnected { .. } => {
@@ -110,6 +227,7 @@ impl MurmelApp {
                 raw,
                 buttons,
             } => {
+                self.puck.heard = true;
                 if self.session.spacemouse_device.is_none() {
                     self.session.spacemouse_device = Some((source.key().into(), String::new()));
                 }
@@ -317,18 +435,41 @@ impl MurmelApp {
                     ("source", tr(&format!("spacemouse-source-{source}")).into()),
                 ],
             ),
-            None => tr("spacemouse-none"),
+            // Connected to the driver (or failing to) without an answer
+            // yet: say so, rather than that none is installed.
+            None => {
+                let link = &self.session.spacemouse_link;
+                let waiting =
+                    self.session.spacemouse.enabled && self.puck.sources.is_some() && !link.heard;
+                match &link.problem {
+                    Some(p) if waiting => self
+                        .i18n
+                        .tr_args("spacemouse-link-problem", &[("problem", p.clone().into())]),
+                    None if waiting && link.source.as_deref() == Some("driver") => {
+                        self.i18n.tr_args(
+                            "spacemouse-link-waiting",
+                            &[("attempts", link.attempts.into())],
+                        )
+                    }
+                    _ => tr("spacemouse-none"),
+                }
+            }
         };
         ui.label(device);
         ui.add_space(6.0);
         let m = self.session.spacemouse.clone();
         let mut enabled = m.enabled;
-        if ui
-            .checkbox(&mut enabled, tr("spacemouse-enabled"))
-            .changed()
-        {
-            changes.push(json!({ "enabled": enabled }));
-        }
+        let mut reconnect = false;
+        ui.horizontal(|ui| {
+            if ui
+                .checkbox(&mut enabled, tr("spacemouse-enabled"))
+                .changed()
+            {
+                changes.push(json!({ "enabled": enabled }));
+            }
+            let b = ui.add_enabled(m.enabled, egui::Button::new(tr("spacemouse-reconnect")));
+            reconnect = self.tip(b, "spacemouse.reconnect").clicked();
+        });
         ui.add_space(6.0);
         ui.label(egui::RichText::new(tr("spacemouse-mode")).strong());
         for mode in [Mode::Object, Mode::Camera] {
@@ -505,6 +646,9 @@ impl MurmelApp {
         });
         for c in changes {
             self.set_puck(c);
+        }
+        if reconnect {
+            self.call("spacemouse.reconnect", json!({}));
         }
         for (n, id) in rebind {
             self.bind_button(n, id.as_deref());

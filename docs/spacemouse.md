@@ -69,6 +69,30 @@ rested 0.25 s). Settings are `[spacemouse]` in settings.toml
 (`settings.set_spacemouse`); `spacemouse.status` reads the device, the
 settings and the bound buttons.
 
+## Connection
+
+Switching the SpaceMouse off and on in its settings sometimes was the
+only way to make it answer on the maintainer's iMac (2026-12-01, with
+Fusion 360 running too). So the window now:
+
+- starts the sources once it first has the focus, not on its very first
+  frame, while the program may still be coming to the front;
+- keeps the driver's library loaded for the whole run (a reconnect only
+  unregisters and registers again);
+- asks the driver for its device (`ConnexionClientControl` with `3did`)
+  1.5 s after connecting; when it names none and nothing has come, it
+  connects again, up to three times, 3 s and 6 s apart (`puck::RETRY_S`,
+  `MAX_RETRIES`);
+- connects again whenever it gets the focus back while the puck has sent
+  nothing since the last connection (another program may have held the
+  driver meanwhile);
+- offers `spacemouse.reconnect` by hand: Settings ▸ Reconnect SpaceMouse,
+  Option+M by default (the maintainer's card), and Reconnect in the
+  SpaceMouse settings.
+
+`spacemouse.status` gives `link`: the connections made, the source, whether
+the device answered since the last one, and the last problem.
+
 ## Buttons
 
 Button n is the key `SpaceMouse<n>` of the command table (with modifiers

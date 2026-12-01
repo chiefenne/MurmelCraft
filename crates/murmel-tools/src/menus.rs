@@ -344,6 +344,7 @@ pub fn menus() -> Vec<Menu> {
                 S,
                 C("window.edit_shortcuts"),
                 C("window.spacemouse"),
+                C("spacemouse.reconnect"),
                 C("window.settings"),
             ],
         },
