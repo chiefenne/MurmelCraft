@@ -116,6 +116,13 @@ iso-surfaces and spray parcels too.
 | Tilt it | drag a tilt arc; Alt + arrow keys | `clip.rotate` |
 | Crinkle (whole cells) or flat (cut cells) | the toolbar's Clip mode | `clip.set` `mode` |
 | Flip the side cut away | Shift + C, the toolbar's Flip | `clip.set` `flip` |
+| What it cuts: everything, the geometries, the results, or items ticked | right-click its row, Cuts; click the tag beside it | `clip.set` `{"targets": "geometry"}`, `{"targets": ["geometry:case", "slice:1"]}` |
+
+A plane cuts everything unless told otherwise. One that cuts only the
+geometries opens the duct while the slices and iso-surfaces inside stay
+whole; one that cuts only the results trims them and leaves the case.
+The results are built in groups, one per set of planes that cut them,
+so each is cut exactly; arrows on a slice are cut as that slice is.
 
 The model tree has two groups: **Geometry** (the case's mesh with its
 zones, cell types, patches and clip planes) and **Results** (slices,
@@ -160,6 +167,22 @@ and open borders) while it is see-through or an outline. It gives no
 results and no cells, but a click selects it, measurements land on it,
 and the clip planes cut it as they cut the case. Session files keep each
 by its file and read it again (format 1.25).
+
+A **cutout** takes a box, a sphere or a cylinder out of the geometry, so
+you look into the domain onto the results (the plan's card 6).
+
+| What | Window | Tool |
+|---|---|---|
+| Add one (a box about the middle, half the mesh each way; up to 8) | Alt + O; Geometry, Cutout; the tree's Add cutout | `cutout.set` `{"new": true, "shape": "sphere"}` |
+| Place and size it | — | `cutout.set` `centre`, `size` (one number or three), `radius`, `length`, `axis` |
+| Keep only the inside | right-click its row, Keep only the inside | `cutout.set` `{"invert": true}` |
+| What it cuts (the geometries unless set) | right-click its row, Cuts; click the tag beside it | `cutout.set` `{"targets": "results"}` |
+| Turn it off, remove it | its eye; right-click its row | `cutout.set` `enabled`, `cutout.clear` |
+
+The cut is open (no cap) and made on the GPU: the fragment shader drops
+what the shape holds, so moving or resizing a cutout builds nothing
+again, and clicks pass through what it took away. Session files keep
+the cutouts (format 1.26).
 
 ## 4. Slices
 

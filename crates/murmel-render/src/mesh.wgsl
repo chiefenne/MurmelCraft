@@ -33,14 +33,67 @@ struct Globals {
     clip_count: vec4<f32>,
     // x the opacity of the geometry's faces (1 unless see-through)
     alpha: vec4<f32>,
+    // What each preview plane cuts: 1 the geometries, 2 the results, 3
+    // both (four planes to a vector)
+    clip_kinds: array<vec4<f32>, 2>,
+    // The cutouts (murmel_engine::cutout), four vectors each: xyz the
+    // centre, w the shape (1 box, 2 sphere, 3 cylinder) + 4 inverted + 8
+    // cuts the geometries + 16 cuts the results; then the axes u, v and w
+    // with the half sizes along them in w. cutout_count.x in use.
+    cutouts: array<vec4<f32>, 32>,
+    cutout_count: vec4<f32>,
 };
 
-// Whether a preview plane cuts the point away.
-fn cut_away(p: vec3<f32>) -> bool {
+// The kind of what is drawn, as the planes' and cutouts' kinds count
+// it: 1 a geometry, 2 a result.
+const GEOMETRY: u32 = 1u;
+const RESULT: u32 = 2u;
+
+// Whether a preview plane that cuts `kind` cuts the point away.
+fn cut_away(p: vec3<f32>, kind: u32) -> bool {
     let n = u32(g.clip_count.x);
     for (var i = 0u; i < n; i = i + 1u) {
         let c = g.clip_planes[i];
-        if (dot(c.xyz, p) + c.w > 0.0) {
+        let cuts = u32(g.clip_kinds[i / 4u][i % 4u]);
+        if ((cuts & kind) != 0u && dot(c.xyz, p) + c.w > 0.0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether a cutout that cuts `kind` takes the point away: it lies
+// inside the shape (outside when inverted). An open cut: what the shape
+// holds is dropped, with no cap.
+fn cut_out(p: vec3<f32>, kind: u32) -> bool {
+    let n = min(u32(g.cutout_count.x), 8u);
+    for (var i = 0u; i < n; i = i + 1u) {
+        let a = g.cutouts[4u * i];
+        let flags = u32(a.w + 0.5);
+        if ((flags >> 3u) & kind) == 0u {
+            continue;
+        }
+        let u = g.cutouts[4u * i + 1u];
+        let v = g.cutouts[4u * i + 2u];
+        let w = g.cutouts[4u * i + 3u];
+        let d = p - a.xyz;
+        var inside = false;
+        switch (flags & 3u) {
+            case 2u: {
+                inside = dot(d, d) <= u.w * u.w;
+            }
+            case 3u: {
+                let along = dot(d, w.xyz);
+                let across = dot(d, d) - along * along;
+                inside = abs(along) <= w.w && across <= u.w * u.w;
+            }
+            default: {
+                inside = abs(dot(d, u.xyz)) <= u.w
+                    && abs(dot(d, v.xyz)) <= v.w
+                    && abs(dot(d, w.xyz)) <= w.w;
+            }
+        }
+        if (inside != ((flags & 4u) != 0u)) {
             return true;
         }
     }
@@ -116,6 +169,9 @@ struct FaceOut {
     // How opaque the face is: the geometry's (instances 0 and 1) or its
     // result's (the extras, instance 2).
     @location(5) @interpolate(flat) alpha: f32,
+    // GEOMETRY or RESULT: the mesh's faces and the added geometries' (+
+    // 512 in the values' w) are geometry.
+    @location(6) @interpolate(flat) kind: u32,
 };
 
 @vertex
@@ -126,9 +182,12 @@ fn vs_face(v: FaceIn, @builtin(instance_index) inst: u32) -> FaceOut {
     o.world = v.pos;
     o.normal = v.normal;
     o.color = v.color;
-    let q = floor(v.value.w * 0.5);
-    o.value = vec4<f32>(v.value.xyz, select(0.0, 1.0, v.value.w - 2.0 * q > 0.5));
+    let geo = v.value.w >= 511.5;
+    let vw = select(v.value.w, v.value.w - 512.0, geo);
+    let q = floor(vw * 0.5);
+    o.value = vec4<f32>(v.value.xyz, select(0.0, 1.0, vw - 2.0 * q > 0.5));
     o.alpha = select(g.alpha.x, 1.0 - q / 255.0, inst == 2u);
+    o.kind = select(RESULT, GEOMETRY, inst != 2u || geo);
     return o;
 }
 
@@ -182,7 +241,10 @@ fn face_rgb(f: FaceOut) -> vec3<f32> {
     let lines = g.field.w;
     let x = tn * (lines + 1.0);
     let w = fwidth(x);
-    if (f.uncut == 0u && cut_away(f.world)) {
+    if (f.uncut == 0u && cut_away(f.world, f.kind)) {
+        discard;
+    }
+    if (cut_out(f.world, f.kind)) {
         discard;
     }
     var color = f.color;
@@ -284,7 +346,7 @@ fn fs_slice(f: FaceOut) -> @location(0) vec4<f32> {
     if (colored && sv.z < 0.5) {
         discard;
     }
-    if (clipped(f.world, sg.clips, u32(sg.dims.w))) {
+    if (clipped(f.world, sg.clips, u32(sg.dims.w)) || cut_out(f.world, RESULT)) {
         discard;
     }
     var color = f.color;
@@ -370,7 +432,8 @@ fn fs_iso(f: BoxOut) -> IsoFrag {
             let b = s.x - level;
             if ((a <= 0.0) != (b <= 0.0)) {
                 let th = pt + (t - pt) * a / (a - b);
-                if (!clipped(o + d * th, ig.clips, u32(ig.dims.w))) {
+                let at = o + d * th;
+                if (!clipped(at, ig.clips, u32(ig.dims.w)) && !cut_out(at, RESULT)) {
                     hit = th;
                     break;
                 }
@@ -425,14 +488,27 @@ struct LineOut {
     @location(1) world: vec3<f32>,
     // 1 for the thin layer's edges (instance 1; see FaceOut.uncut).
     @location(2) @interpolate(flat) uncut: u32,
+    // GEOMETRY or RESULT (a result's line comes with its red as
+    // -(1 + red): murmel-render's line_pieces).
+    @location(3) @interpolate(flat) kind: u32,
 };
+
+// A line vertex's colour and kind from its encoded colour.
+fn line_color(c: vec3<f32>) -> vec4<f32> {
+    if (c.r < -0.5) {
+        return vec4<f32>(-c.r - 1.0, c.g, c.b, f32(RESULT));
+    }
+    return vec4<f32>(c, f32(GEOMETRY));
+}
 
 @vertex
 fn vs_line(v: LineIn, @builtin(instance_index) inst: u32) -> LineOut {
     var o: LineOut;
     o.uncut = inst;
     o.clip = g.view_proj * vec4<f32>(v.pos, 1.0);
-    o.color = v.color;
+    let c = line_color(v.color);
+    o.color = c.rgb;
+    o.kind = u32(c.w);
     o.world = v.pos;
     return o;
 }
@@ -457,7 +533,9 @@ fn vs_wide(v: WideIn, @builtin(vertex_index) i: u32) -> LineOut {
     var b = g.view_proj * vec4<f32>(v.p1, 1.0);
     var o: LineOut;
     o.uncut = 0u;
-    o.color = v.c0;
+    let c0 = line_color(v.c0);
+    o.color = c0.rgb;
+    o.kind = u32(c0.w);
     o.world = v.p0;
     if (a.z < 0.0 && b.z < 0.0) {
         // Wholly behind the camera: a degenerate triangle.
@@ -484,7 +562,7 @@ fn vs_wide(v: WideIn, @builtin(vertex_index) i: u32) -> LineOut {
     var c = a;
     if (end > 0.5) {
         c = b;
-        o.color = v.c1;
+        o.color = line_color(v.c1).rgb;
         o.world = v.p1;
     }
     let off = (n * sides[i] + d * (end * 2.0 - 1.0)) * half_width / half_size;
@@ -494,7 +572,7 @@ fn vs_wide(v: WideIn, @builtin(vertex_index) i: u32) -> LineOut {
 
 @fragment
 fn fs_line(f: LineOut) -> @location(0) vec4<f32> {
-    if (f.uncut == 0u && cut_away(f.world)) {
+    if ((f.uncut == 0u && cut_away(f.world, f.kind)) || cut_out(f.world, f.kind)) {
         discard;
     }
     return vec4<f32>(f.color, 1.0);

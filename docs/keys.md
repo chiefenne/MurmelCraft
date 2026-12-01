@@ -70,6 +70,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Alt + Right` | Tilt the clip plane right 5° | `clip.rotate` (input from the session) |
 | `Alt + Up` | Tilt the clip plane up 5° | `clip.rotate` (input from the session) |
 | `Alt + Down` | Tilt the clip plane down 5° | `clip.rotate` (input from the session) |
+| `Alt + O` | Add a cutout | `cutout.set` (input from the session) |
 | `Shift + X` | Slice normal to X | `slice.set` `{"axis":"x"}` |
 | `Shift + Y` | Slice normal to Y | `slice.set` `{"axis":"y"}` |
 | `Shift + Z` | Slice normal to Z | `slice.set` `{"axis":"z"}` |
@@ -231,6 +232,16 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Turn the clip plane on or off | `clip.set` (input from the session) |
 | palette | Remove the current clip plane | `clip.clear` (input from the session) |
 | palette | Remove all clip planes | `clip.clear` (input from the session) |
+| palette | Add a box cutout | `cutout.set` `{"new":true,"shape":"box"}` |
+| palette | Add a sphere cutout | `cutout.set` `{"new":true,"shape":"sphere"}` |
+| palette | Add a cylinder cutout | `cutout.set` `{"new":true,"shape":"cylinder"}` |
+| palette | Cutout: on or off | `cutout.set` (input from the session) |
+| palette | Cutout: keep only the inside | `cutout.set` (input from the session) |
+| palette | Cutout cuts everything | `cutout.set` (input from the session) |
+| palette | Cutout cuts the geometries | `cutout.set` (input from the session) |
+| palette | Cutout cuts the results | `cutout.set` (input from the session) |
+| palette | Remove the cutout | `cutout.clear` (input from the session) |
+| palette | Remove all cutouts | `cutout.clear` (input from the session) |
 | palette | Slice along the view direction | `slice.set` `{"axis":"view"}` |
 | palette | Slice: a series of 5 through the mesh | `slice.set` (input from the session) |
 | palette | Slice: one plane instead of a series | `slice.set` (input from the session) |

@@ -5812,3 +5812,112 @@ fn geometry_add_draws_picks_saves_and_removes() {
     let e = call("geometry.remove", json!({}), &mut s);
     assert_eq!(e.diagnostics[0].code, "GEOM001");
 }
+
+/// Invariant (plan of 2026-12-01, stage 5, cards 5 and 6): cutout.set
+/// adds a box about the mesh's middle that cuts the geometries, lists it
+/// as cutout:1 and moves it without building the surface again; a click
+/// passes through what it took away and lands again once it is inverted;
+/// clip.set takes targets (a word or a list of ids) and both read them
+/// back; a session keeps the cutouts and the targets (1.26); bad input
+/// is CUT001 to CUT004; cutout.clear takes them away. Breaks if cutouts
+/// stop cutting picks, rebuild on every move, or lose their state.
+#[test]
+fn cutout_set_cuts_picks_saves_and_clears() {
+    use murmel_engine::Item;
+    use murmel_engine::targets::Targets;
+    let dir = scratch("cutouts");
+    let mesh = channel_case(&dir);
+    let mut s = session();
+    assert!(call("mesh.open", json!({ "path": mesh }), &mut s).ok());
+    let e = call("cutout.set", json!({"new": true}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["cutout"]["id"], "cutout:1");
+    assert_eq!(e.result["cutout"]["shape"], "box");
+    assert_eq!(e.result["cutout"]["targets"], "geometry");
+    // Moving it builds nothing again.
+    let rev = s.surface_revision;
+    let e = call(
+        "cutout.set",
+        json!({"size": 1e3, "centre": s.mesh.as_ref().unwrap().mesh.bounds().center()}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(s.surface_revision, rev, "a cutout moved without a rebuild");
+    assert_eq!(s.mesh.as_ref().unwrap().surface.cutouts.len(), 1);
+    // The whole mesh is inside: a click finds nothing, until inverted.
+    assert!(call("view.fit", json!({}), &mut s).ok());
+    let e = call("select.pick", json!({"ndc": [0.0, 0.0]}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(e.result["picked"].is_null(), "{}", e.result);
+    assert!(call("cutout.set", json!({"invert": true}), &mut s).ok());
+    let e = call("select.pick", json!({"ndc": [0.0, 0.0]}), &mut s);
+    assert!(!e.result["picked"].is_null(), "{}", e.result);
+    // Clip targets: a word and a list.
+    let e = call(
+        "clip.set",
+        json!({"axis": "x", "targets": "results"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(s.display.clips[0].targets, Targets::Results);
+    let e = call(
+        "clip.set",
+        json!({"targets": ["geometry:case", "slice:2"]}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(s.display.clips[0].targets.cuts(Item::Mesh));
+    assert!(s.display.clips[0].targets.cuts(Item::Slice(1)));
+    assert!(!s.display.clips[0].targets.cuts(Item::Slice(0)));
+    let e = call("cutout.list", json!({}), &mut s);
+    assert_eq!(e.result["cutouts"][0]["invert"], true);
+    // Saved and read again.
+    let file = dir.join("cutouts.murmel");
+    assert!(call("session.save", json!({"path": file}), &mut s).ok());
+    let mut t = session();
+    let e = call("session.load", json!({"path": file}), &mut t);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(t.display.cutouts, s.display.cutouts);
+    assert_eq!(t.display.clips[0].targets, s.display.clips[0].targets);
+    // Errors.
+    let code = |e: &crate::Envelope| e.diagnostics[0].code;
+    assert_eq!(
+        code(&call("cutout.set", json!({"cutout": 5}), &mut s)),
+        "CUT001"
+    );
+    assert_eq!(
+        code(&call("cutout.set", json!({"targets": "bogus"}), &mut s)),
+        "CUT003"
+    );
+    assert_eq!(
+        code(&call("clip.set", json!({"targets": ["cutout:1"]}), &mut s)),
+        "CUT003"
+    );
+    assert_eq!(
+        code(&call("cutout.set", json!({"size": 0.0}), &mut s)),
+        "CUT004"
+    );
+    for _ in 1..murmel_engine::cutout::MAX_CUTOUTS {
+        assert!(
+            call(
+                "cutout.set",
+                json!({"new": true, "shape": "sphere"}),
+                &mut s
+            )
+            .ok()
+        );
+    }
+    assert_eq!(
+        code(&call("cutout.set", json!({"new": true}), &mut s)),
+        "CUT002"
+    );
+    // Removed.
+    assert!(call("cutout.clear", json!({"cutout": 1}), &mut s).ok());
+    assert_eq!(
+        s.display.cutouts.len(),
+        murmel_engine::cutout::MAX_CUTOUTS - 1
+    );
+    assert!(call("cutout.clear", json!({"all": true}), &mut s).ok());
+    assert!(s.display.cutouts.is_empty());
+    assert_eq!(code(&call("cutout.clear", json!({}), &mut s)), "CUT001");
+}

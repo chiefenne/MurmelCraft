@@ -77,6 +77,7 @@ pub const GROUPS: &[&str] = &[
     "geometry",
     "field",
     "clip",
+    "cutout",
     "slice",
     "region",
     "patch",
@@ -885,6 +886,80 @@ pub fn commands() -> Vec<Command> {
         &[],
         Dynamic("clip.clear", |s| {
             (!s.display.clips.is_empty()).then(|| json!({"all": true}))
+        }),
+    ));
+    // Cutouts (plan stage 5): Alt + O adds a box about the mesh's centre;
+    // the others add a shape, turn the current one off and on, invert it
+    // or remove it.
+    v.push(cmd(
+        "cutout.set:new",
+        "cmd-cutout-new",
+        "cutout",
+        &["Alt+O"],
+        Dynamic("cutout.set", |s| {
+            (s.mesh.is_some() && s.display.cutouts.len() < murmel_engine::cutout::MAX_CUTOUTS)
+                .then(|| json!({"new": true}))
+        }),
+    ));
+    for sh in murmel_engine::cutout::Shape::ALL {
+        v.push(cmd(
+            format!("cutout.set:new-{}", sh.key()),
+            format!("cmd-cutout-new-{}", sh.key()),
+            "cutout",
+            &[],
+            Tool("cutout.set", json!({"new": true, "shape": sh})),
+        ));
+    }
+    v.push(cmd(
+        "cutout.set:toggle",
+        "cmd-cutout-toggle",
+        "cutout",
+        &[],
+        Dynamic("cutout.set", |s| {
+            let k = s.display.current_cutout()?;
+            Some(json!({"cutout": k + 1, "enabled": !s.display.cutouts[k].enabled}))
+        }),
+    ));
+    v.push(cmd(
+        "cutout.set:invert",
+        "cmd-cutout-invert",
+        "cutout",
+        &[],
+        Dynamic("cutout.set", |s| {
+            let k = s.display.current_cutout()?;
+            Some(json!({"cutout": k + 1, "invert": !s.display.cutouts[k].invert}))
+        }),
+    ));
+    let targets: [(&str, InputOf); 3] = [
+        ("all", |s| cutout_targets(s, "all")),
+        ("geometry", |s| cutout_targets(s, "geometry")),
+        ("results", |s| cutout_targets(s, "results")),
+    ];
+    for (t, f) in targets {
+        v.push(cmd(
+            format!("cutout.set:targets-{t}"),
+            format!("cmd-cutout-targets-{t}"),
+            "cutout",
+            &[],
+            Dynamic("cutout.set", f),
+        ));
+    }
+    v.push(cmd(
+        "cutout.clear",
+        "cmd-cutout-clear",
+        "cutout",
+        &[],
+        Dynamic("cutout.clear", |s| {
+            (!s.display.cutouts.is_empty()).then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "cutout.clear:all",
+        "cmd-cutout-clear-all",
+        "cutout",
+        &[],
+        Dynamic("cutout.clear", |s| {
+            (!s.display.cutouts.is_empty()).then(|| json!({"all": true}))
         }),
     ));
     // Slices are placed like clip planes (decided 2026-11-24): Shift +
@@ -2150,7 +2225,20 @@ fn new_stream(s: &Session, kind: &str) -> Option<Value> {
 
 /// Tools no command calls, and why: they answer questions whose answers
 /// the window already shows, or need an input only a panel can give.
+/// A command's input read from the session.
+type InputOf = fn(&Session) -> Option<Value>;
+
+/// Set what the current cutout cuts to `t`.
+fn cutout_targets(s: &Session, t: &str) -> Option<Value> {
+    let k = s.display.current_cutout()?;
+    Some(json!({"cutout": k + 1, "targets": t}))
+}
+
 pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
+    (
+        "cutout.list",
+        "the model tree's Geometry group shows the cutouts",
+    ),
     (
         "geometry.list",
         "the model tree's Geometry group shows the geometries",

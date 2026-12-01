@@ -143,6 +143,34 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "CUT001",
+        severity: Severity::Error,
+        meaning: "No cutout has the number given, or there is none.",
+        fix: Some(
+            "Name one cutout.list lists (cutout:1 is the first), or add one with cutout.set new.",
+        ),
+    },
+    Code {
+        code: "CUT002",
+        severity: Severity::Error,
+        meaning: "As many cutouts as allowed are set already (8).",
+        fix: Some("Remove one with cutout.clear first."),
+    },
+    Code {
+        code: "CUT003",
+        severity: Severity::Error,
+        meaning: "The targets name something that cannot be cut.",
+        fix: Some(
+            "Give all, geometry, results or a list of ids: geometry:case, geometry:<n>, slice:<n>, iso:<n>, surface:<n>, stream:<n>, arrows, parcels, devices.",
+        ),
+    },
+    Code {
+        code: "CUT004",
+        severity: Severity::Error,
+        meaning: "The cutout's size or axis makes no shape.",
+        fix: Some("Give sizes above zero and an axis that is not zero."),
+    },
+    Code {
         code: "GEOM004",
         severity: Severity::Error,
         meaning: "The case's geometry cannot be removed: it is the open mesh.",

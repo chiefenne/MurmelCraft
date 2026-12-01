@@ -511,6 +511,7 @@ mod tests {
         v.diameter = None;
         assert_eq!(kept(&v, &p, &d), vec![1, 2]);
         d.clips.push(crate::clip::Clip {
+            targets: Default::default(),
             origin: [0.7, 0.0, 0.0],
             normal: [1.0, 0.0, 0.0],
             mode: crate::clip::ClipMode::Crinkle,

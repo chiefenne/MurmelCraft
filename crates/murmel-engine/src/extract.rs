@@ -102,6 +102,7 @@ impl Slice {
     /// (offsets, the handles' pivot and turns).
     pub fn plane(&self) -> Clip {
         Clip {
+            targets: Default::default(),
             origin: self.origin,
             normal: self.normal,
             mode: ClipMode::Flat,
@@ -622,6 +623,7 @@ pub fn append(
         let normal = unit(slice.normal);
         for origin in slice.plane_origins() {
             let plane = Clip {
+                targets: Default::default(),
                 origin,
                 normal,
                 mode: ClipMode::Flat,
@@ -1090,6 +1092,7 @@ pub(crate) fn append_added(s: &mut Surface, tokens: &Tokens, display: &Display) 
             }
         }
         if g.look != MeshLook::Faces || display.render_mode.edges() {
+            let e0 = out.s.edge_positions.len() as u32;
             let rel = |p: [f64; 3]| [0, 1, 2].map(|d| (p[d] - o[d]) as f32);
             for &[a, b] in &shape.features {
                 let m = [0, 1, 2].map(|d| (a[d] + b[d]) / 2.0);
@@ -1099,6 +1102,10 @@ pub(crate) fn append_added(s: &mut Surface, tokens: &Tokens, display: &Display) 
                 let ec = if picked { sel.linear() } else { edge };
                 out.s.edge_positions.extend([rel(a), rel(b)]);
                 out.s.edge_colors.extend([ec, ec]);
+            }
+            let e1 = out.s.edge_positions.len() as u32;
+            if e1 > e0 {
+                out.s.geometry_edges.push(e0..e1);
             }
         }
     }
@@ -1672,6 +1679,7 @@ mod tests {
         ];
         d.arrows = Some(crate::glyph::Arrows::new("U"));
         d.clips = vec![Clip {
+            targets: Default::default(),
             origin: c,
             normal: [0.0, 0.0, 1.0],
             mode: ClipMode::Flat,
@@ -2000,6 +2008,7 @@ mod tests {
         d.slices.push(Slice::new(b.center(), [0.0, 1.0, 0.0]));
         let c = b.center();
         d.clips.push(Clip {
+            targets: Default::default(),
             origin: c,
             normal: [1.0, 0.0, 0.0],
             mode: ClipMode::Flat,
@@ -2387,6 +2396,7 @@ mod tests {
         d.arrows = Some(a.clone());
         let s = build(&m, &set, &d);
         let plane = Clip {
+            targets: Default::default(),
             origin: slice.origin,
             normal: slice.normal,
             mode: ClipMode::Flat,
@@ -2532,6 +2542,7 @@ mod tests {
         let h = a.plane_spacing(
             &m,
             &Clip {
+                targets: Default::default(),
                 origin: slice.origin,
                 normal: slice.normal,
                 mode: ClipMode::Flat,
@@ -2763,6 +2774,7 @@ mod tests {
         // A flat plane through its middle keeps about half.
         d.added[0].look = MeshLook::Faces;
         d.clips.push(Clip {
+            targets: Default::default(),
             origin: mid,
             normal: [0.0, 0.0, 1.0],
             mode: ClipMode::Flat,
@@ -2780,5 +2792,78 @@ mod tests {
         d.added[0].shown = false;
         let s = build(&m, &set, &d);
         assert!(!s.item_faces.iter().any(|(i, _)| *i == Item::Geometry(0)));
+    }
+
+    /// Invariant (plan of 2026-12-01, card 5): a clip plane cuts what its
+    /// targets name. Through the middle of a slice, one that cuts the
+    /// geometries leaves the slice whole and cuts the case's faces; one
+    /// that cuts the results halves the slice and leaves the case whole;
+    /// a list naming the slice does as the results; arrows on the slice
+    /// are cut with it. Breaks if results are grouped by the wrong mask
+    /// or the case is built from the whole display.
+    #[test]
+    fn clip_targets_cut_what_they_name() {
+        use crate::targets::{ItemSet, Targets};
+        let (m, set) = channel();
+        let mut d = by_field(&m, &set, "pressure");
+        let b = m.bounds();
+        let mid = b.center();
+        d.slices = vec![crate::Slice::new(mid, [0.0, 0.0, 1.0])];
+        d.arrows = Some(crate::Arrows::new("velocity"));
+        // The case's faces drawn, not the outline results first bring.
+        d.geometry.look = MeshLook::Faces;
+        d.geometry.switched = true;
+        // The slice's triangles as `indices` holds them (the case's come
+        // first when drawn).
+        let slice_area = |s: &Surface| -> f64 {
+            s.slice_parts
+                .iter()
+                .flat_map(|p| s.indices[p.faces.start as usize..p.faces.end as usize].chunks(3))
+                .map(|t| area(&[0, 1, 2].map(|k| s.positions[t[k] as usize].map(f64::from))))
+                .sum()
+        };
+        // Grouped by planes, the arrows are in item_faces.
+        let arrow_tris = |s: &Surface| {
+            s.arrow_faces.len()
+                + s.item_faces
+                    .iter()
+                    .filter(|(i, _)| *i == Item::Arrows)
+                    .map(|(_, r)| r.len())
+                    .sum::<usize>()
+        };
+        let whole = build(&m, &set, &d);
+        let (slice, mesh, arrows) = (
+            slice_area(&whole),
+            whole.extras_at.indices,
+            arrow_tris(&whole),
+        );
+        assert!(slice > 0.0 && arrows > 0);
+        let plane = |targets| Clip {
+            targets,
+            origin: mid,
+            normal: [1.0, 0.0, 0.0],
+            mode: ClipMode::Flat,
+            enabled: true,
+        };
+        d.clips = vec![plane(Targets::Geometry)];
+        let s = build(&m, &set, &d);
+        assert!((slice_area(&s) - slice).abs() < 1e-9 * slice.max(1.0));
+        assert!(s.extras_at.indices != mesh, "the case was not cut");
+        assert_eq!(arrow_tris(&s), arrows);
+        d.clips = vec![plane(Targets::Results)];
+        let s = build(&m, &set, &d);
+        let half = slice_area(&s);
+        assert!(
+            half > 0.3 * slice && half < 0.7 * slice,
+            "{half} of {slice}"
+        );
+        assert_eq!(s.extras_at.indices, mesh, "the case was cut");
+        assert!(arrow_tris(&s) < arrows);
+        d.clips = vec![plane(Targets::Items(
+            ItemSet::of(&[Item::Slice(0)]).unwrap(),
+        ))];
+        let s = build(&m, &set, &d);
+        assert!((slice_area(&s) - half).abs() < 1e-9 * slice.max(1.0));
+        assert_eq!(s.extras_at.indices, mesh);
     }
 }

@@ -619,6 +619,7 @@ pub fn rows(open: &OpenMesh, display: &Display, item: Item) -> Vec<Row> {
                 row("name", format!("{}", k + 1)),
                 row("mode", c.mode.key()),
                 row("enabled", c.enabled),
+                row("targets", crate::targets::text(&c.targets)),
                 unit("origin", vec3(c.origin, 6), "m"),
                 row("normal", vec3(c.normal, 4)),
                 unit("offset", round(offset, 6), "m"),
@@ -845,6 +846,24 @@ pub fn rows(open: &OpenMesh, display: &Display, item: Item) -> Vec<Row> {
                 }
                 None => v.push(row("problem", "not read")),
             }
+            v
+        }
+        Item::Cutout(k) => {
+            let Some(c) = display.cutouts.get(k as usize) else {
+                return Vec::new();
+            };
+            let mut v = vec![
+                row("id", format!("cutout:{}", k + 1)),
+                row("shape", c.shape.key()),
+                unit("centre", vec3(c.centre, 6), "m"),
+                unit("size", vec3(c.size, 6), "m"),
+            ];
+            if c.shape != crate::cutout::Shape::Sphere {
+                v.push(row("axis", vec3(c.axis, 4)));
+            }
+            v.push(row("invert", c.invert));
+            v.push(row("targets", crate::targets::text(&c.targets)));
+            v.push(row("enabled", c.enabled));
             v
         }
         Item::Face(u) => face_rows(m, display, u as usize),

@@ -1351,6 +1351,9 @@ struct ClipSet {
     /// Add a plane instead of changing one.
     #[serde(default)]
     new: bool,
+    /// What it cuts (all, geometry, results or a list of ids).
+    #[serde(default)]
+    targets: Option<Value>,
 }
 
 /// The index of plane `n` (counted from 1), or of the current plane.
@@ -1410,6 +1413,7 @@ fn clip_set(input: Value, s: &mut Session) -> Run {
             s,
             murmel_engine::defaults::Kind::Clip,
             Clip {
+                targets: Default::default(),
                 origin: bounds.center(),
                 normal: [1.0, 0.0, 0.0],
                 mode: ClipMode::Crinkle,
@@ -1459,6 +1463,9 @@ fn clip_set(input: Value, s: &mut Session) -> Run {
     }
     if let Some(e) = i.enabled {
         c.enabled = e;
+    }
+    if let Some(t) = &i.targets {
+        c.targets = crate::cutout::targets_input(t)?;
     }
     match at {
         Some(k) => s.display.clips[k] = c,
@@ -2910,6 +2917,8 @@ pub const JOURNALED: &[&str] = &[
     "geometry.set",
     "geometry.add",
     "geometry.remove",
+    "cutout.set",
+    "cutout.clear",
     "display.set_color",
     "display.opacity",
     "display.color_switch",
@@ -2927,6 +2936,7 @@ pub const JOURNALED: &[&str] = &[
 pub const NOT_JOURNALED: &[(&str, &str)] = &[
     ("system.info", READS_ONLY),
     ("geometry.list", READS_ONLY),
+    ("cutout.list", READS_ONLY),
     ("system.commands", READS_ONLY),
     ("diag.codes", READS_ONLY),
     ("mesh.open", "a new mesh starts a new journal"),
@@ -3737,7 +3747,7 @@ pub static TOOLS: &[Tool] = &[
         version: 2,
         action: Action::Read,
         label_key: "tool-clip-set",
-        summary: "Set a clip plane (plane: its number, clip:1 is the first; left out: the current plane, the one selected last or else added last; new: add one, up to 8): its normal by axis (x, y, z or view; the half nearer the eye is cut away, so the cut faces the camera) or as a vector, its place by origin or by offset along the normal from the centre of the mesh, the mode (crinkle keeps whole cells, flat slices them), flip (swap the side cut away) and enabled. The side the normal points to is cut away; fields left out keep their value (a new plane: x through the centre, crinkle). A cell shows when every enabled plane keeps it; flat planes slice in the order they were added.",
+        summary: "Set a clip plane (plane: its number, clip:1 is the first; left out: the current plane, the one selected last or else added last; new: add one, up to 8): its normal by axis (x, y, z or view; the half nearer the eye is cut away, so the cut faces the camera) or as a vector, its place by origin or by offset along the normal from the centre of the mesh, the mode (crinkle keeps whole cells, flat slices them), flip (swap the side cut away) and enabled, and what it cuts (targets: all, the default; geometry, the case's and the added geometries; results, slices, iso-surfaces, surface values, arrows, streamlines, parcels and devices; or a list of ids such as [\"geometry:case\", \"slice:2\"]; arrows on a slice are cut as the slice). The side the normal points to is cut away; fields left out keep their value (a new plane: x through the centre, crinkle). A cell shows when every enabled plane keeps it; flat planes slice in the order they were added.",
         outputs: &[],
         reads: &[],
         input_schema: || {
@@ -3751,7 +3761,8 @@ pub static TOOLS: &[Tool] = &[
                     "flip": {"type": "boolean"},
                     "enabled": {"type": "boolean"},
                     "plane": {"type": "integer", "minimum": 1},
-                    "new": {"type": "boolean"}
+                    "new": {"type": "boolean"},
+                    "targets": crate::cutout::targets_schema()
                 }),
                 &[],
             )
@@ -4171,6 +4182,39 @@ pub static TOOLS: &[Tool] = &[
         reads: &["path"],
         input_schema: crate::geometry::geometry_add_schema,
         run: crate::geometry::geometry_add,
+    },
+    Tool {
+        id: "cutout.set",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-cutout-set",
+        summary: "Add or change a cutout (cutout: its number, cutout:1 is the first; left out: the one selected last, else added last; new: add one, up to 8): a box, sphere or cylinder that takes away what lies inside it, so you look into the domain onto the results. shape: box (the default), sphere or cylinder; centre; size: one number or three (a box's lengths across its axis and along it; a sphere's diameter; a cylinder's diameter and, third, its length), or radius and length; axis: a box's or cylinder's main axis (z unless given); invert: keep only the inside; targets: what it cuts, geometry (the default: the case's and the added geometries), results, all, or a list of ids (a list cuts the kinds it names); enabled: its eye. A new one is a box half the mesh's size about its centre. The cut is open and made on the GPU: moving it builds nothing again, clicks pass through its hole. The result's cutout lists it.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::cutout::cutout_set_schema,
+        run: crate::cutout::cutout_set,
+    },
+    Tool {
+        id: "cutout.clear",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-cutout-clear",
+        summary: "Remove a cutout (cutout: its number; left out, the one selected last, else added last) or all of them (all); the ones after it move up one.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::cutout::cutout_clear_schema,
+        run: crate::cutout::cutout_clear,
+    },
+    Tool {
+        id: "cutout.list",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-cutout-list",
+        summary: "List the cutouts: id, shape, centre, size, axis, invert, targets and enabled.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::cutout::cutout_list_schema,
+        run: crate::cutout::cutout_list,
     },
     Tool {
         id: "geometry.remove",

@@ -508,9 +508,15 @@ impl MurmelApp {
         // by them on the GPU, and the thin layer of the cells they cross
         // over it, until the exact cut is in place.
         let drawn = self.session.drawn();
-        let (surface, revision, planes, layer) = match &drawn {
-            Some(d) => (Some(d.surface), d.revision, d.planes.as_slice(), d.layer),
-            None => (None, self.session.surface_revision, &[][..], None),
+        let (surface, revision, planes, kinds, layer) = match &drawn {
+            Some(d) => (
+                Some(d.surface),
+                d.revision,
+                d.planes.as_slice(),
+                d.kinds.as_slice(),
+                d.layer,
+            ),
+            None => (None, self.session.surface_revision, &[][..], &[][..], None),
         };
         let layer_key = layer.map(|(_, r)| r);
         // During a slice drag: the moving slices drawn from the field's
@@ -553,8 +559,9 @@ impl MurmelApp {
             None => {}
         }
         let edges = display.draw_edges() && !moving.hide;
+        let cutouts: Vec<_> = display.active_cutouts().copied().collect();
         let key = format!(
-            "{cam:?}|{revision}|{planes:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}",
+            "{cam:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}",
             display.render_mode,
             display.geometry_alpha()
         );
@@ -576,6 +583,8 @@ impl MurmelApp {
                     field: field.as_ref(),
                     scale: ppp,
                     clip_planes: planes,
+                    clip_kinds: kinds,
+                    cutouts: &cutouts,
                     layer,
                     slice: slice.as_ref(),
                     iso: iso.as_ref(),

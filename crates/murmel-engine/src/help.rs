@@ -88,6 +88,7 @@ pages!(
     "regions",
     "geometry",
     "surface-values",
+    "cutout",
     "measure",
     "probes",
     "patches",

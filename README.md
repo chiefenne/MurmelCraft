@@ -93,6 +93,11 @@ change, and [changelog.d](changelog.d) the changes since the release.
   another mesh drawn beside the case for display only, each with its own
   eye, look, opacity and colour, cut by the clip planes and kept in
   sessions.
+- Clip targets and cutouts (`clip.set` `targets`, `cutout.set`, Alt + O):
+  each clip plane cuts everything, the geometries, the results or the
+  items you tick; a box, sphere or cylinder cutout takes the geometry
+  away (or, inverted, all but its inside) so you look into the domain
+  onto the slices, cut open on the GPU so moving it is instant.
 - Vector arrows (`arrows.set`, Alt + V): shaded 3D arrows of the velocity
   (or another vector field) on every slice, on an even grid of 40 across
   each slice (a density setting), and on the mesh surface on request; as
