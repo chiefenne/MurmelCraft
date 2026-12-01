@@ -76,8 +76,8 @@ mod tests {
         }
         assert!(seen > 30, "{seen}");
         assert_eq!(
-            t.tr_args("app-line", &[("version", "0.1.0".into())]),
-            "Kraxn 0.1.0 installs MurmelCraft, KoflCraft and FoehnCraft."
+            t.tr_args("app-line", &[("version", "0.2.0".into())]),
+            "Kraxn 0.2.0 installs MurmelCraft, KoflCraft and FoehnCraft."
         );
     }
 }
