@@ -129,6 +129,7 @@ field-range-fixed = Fixed
 field-range-steps = All time steps
 field-range-min = Min
 field-range-max = Max
+field-range-type-tip = Type or drag a value to fix the range there; pick another range above to let it follow the field again
 field-settings = Field settings
 props-fields = Field values
 field-settings-name = Field settings: { $field }

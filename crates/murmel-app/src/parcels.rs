@@ -7,7 +7,6 @@
 
 use egui::{Rect, RichText, Role, Sense, Ui, WidgetInfo};
 use murmel_engine::Item;
-use murmel_engine::field::RangeMode;
 use murmel_engine::legend::{Body, Legend, Owner};
 use murmel_engine::parcel::{DIAMETER, MAX_SCALE, Size};
 use serde_json::{Value, json};
@@ -178,27 +177,21 @@ impl MurmelApp {
                 .tr_args("field-map-auto", &[("map", String::new().into())]),
         };
         ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt("parcels-map")
-                .selected_text(&current)
-                .show_ui(ui, |ui| {
-                    if ui
-                        .selectable_label(v.map.is_none(), self.i18n.tr("parcels-map-auto"))
-                        .clicked()
-                    {
-                        calls.push(set(json!({"map": "auto"})));
+            crate::field::pick(ui, "parcels-map", &label, &current, |ui| {
+                if ui
+                    .selectable_label(v.map.is_none(), self.i18n.tr("parcels-map-auto"))
+                    .clicked()
+                {
+                    calls.push(set(json!({"map": "auto"})));
+                }
+                for id in murmel_engine::colormap::ids() {
+                    let on = v.map.as_deref() == Some(id);
+                    let text = self.i18n.tr(&format!("colormap-{id}"));
+                    if ui.selectable_label(on, text).clicked() && !on {
+                        calls.push(set(json!({"map": id})));
                     }
-                    for id in murmel_engine::colormap::ids() {
-                        let on = v.map.as_deref() == Some(id);
-                        let text = self.i18n.tr(&format!("colormap-{id}"));
-                        if ui.selectable_label(on, text).clicked() && !on {
-                            calls.push(set(json!({"map": id})));
-                        }
-                    }
-                })
-                .response
-                .widget_info(|| {
-                    WidgetInfo::labeled(Role::ComboBox, true, format!("{label}: {current}"))
-                });
+                }
+            });
             let mut rev = v.reverse;
             if ui
                 .checkbox(&mut rev, self.i18n.tr("field-reverse"))
@@ -207,43 +200,22 @@ impl MurmelApp {
                 calls.push(set(json!({"reverse": rev})));
             }
         });
-        let label = self.i18n.tr("field-range");
-        ui.label(RichText::new(&label).small());
-        let current = self.i18n.tr(&format!("field-range-{}", v.range.key()));
-        egui::ComboBox::from_id_salt("parcels-range")
-            .selected_text(&current)
-            .show_ui(ui, |ui| {
-                for k in ["field", "shown", "symmetric", "fixed"] {
-                    let on = v.range.key() == k;
-                    let text = if k == "field" {
-                        self.i18n.tr("parcels-range-file")
-                    } else {
-                        self.i18n.tr(&format!("field-range-{k}"))
-                    };
-                    if ui.selectable_label(on, text).clicked() && !on {
-                        calls.push(set(json!({"range": k})));
-                    }
-                }
+        // The range: every mode in view, Min and Max typed to fix it.
+        let modes: Vec<(&str, String)> = ["field", "shown", "symmetric", "fixed"]
+            .into_iter()
+            .map(|k| {
+                let text = if k == "field" {
+                    self.i18n.tr("parcels-range-file")
+                } else {
+                    self.i18n.tr(&format!("field-range-{k}"))
+                };
+                (k, text)
             })
-            .response
-            .widget_info(|| {
-                WidgetInfo::labeled(Role::ComboBox, true, format!("{label}: {current}"))
-            });
-        if let RangeMode::Fixed { min, max } = v.range {
-            let (mut lo, mut hi) = (min, max);
-            let speed = ((max - min).abs() / 200.0).max(f64::MIN_POSITIVE);
-            ui.horizontal(|ui| {
-                for (key, x) in [("field-range-min", &mut lo), ("field-range-max", &mut hi)] {
-                    let name = self.i18n.tr(key);
-                    ui.label(&name);
-                    let r = ui.add(egui::DragValue::new(x).speed(speed));
-                    r.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, name.clone()));
-                }
-            });
-            if (lo, hi) != (min, max) && lo < hi {
-                calls.push(set(json!({"min": lo, "max": hi})));
-            }
-        }
+            .collect();
+        let now = murmel_engine::parcel::color_range(d, None);
+        crate::field::range_rows(ui, &self.i18n, v.range, &modes, now, &mut |x| {
+            calls.push(set(x));
+        });
     }
 
     /// The parcels' row in the tree, and the button that opens them.

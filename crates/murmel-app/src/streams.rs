@@ -401,25 +401,19 @@ impl MurmelApp {
             }
         };
         let label = self.i18n.tr("tree-stream-color-by");
-        egui::ComboBox::from_id_salt("stream-field")
-            .selected_text(&choice.name)
-            .show_ui(ui, |ui| {
-                for n in &names {
-                    if ui.selectable_label(*n == choice.name, n).clicked() && *n != choice.name {
-                        each(calls, json!({ "color_field": n }));
-                    }
+        crate::field::pick(ui, "stream-field", &label, &choice.name, |ui| {
+            for n in &names {
+                if ui.selectable_label(*n == choice.name, n).clicked() && *n != choice.name {
+                    each(calls, json!({ "color_field": n }));
                 }
-                if ui
-                    .selectable_label(false, self.i18n.tr("tree-stream-solid"))
-                    .clicked()
-                {
-                    each(calls, json!({ "color": "solid" }));
-                }
-            })
-            .response
-            .widget_info(|| {
-                WidgetInfo::labeled(Role::ComboBox, true, format!("{label}: {}", choice.name))
-            });
+            }
+            if ui
+                .selectable_label(false, self.i18n.tr("tree-stream-solid"))
+                .clicked()
+            {
+                each(calls, json!({ "color": "solid" }));
+            }
+        });
         if vector {
             ui.horizontal(|ui| {
                 for c in Component::ALL {
