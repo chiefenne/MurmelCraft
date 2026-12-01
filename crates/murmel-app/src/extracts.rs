@@ -203,6 +203,109 @@ impl MurmelApp {
         action
     }
 
+    /// The label of datum surface `k`: its shape or the geometry it is
+    /// on.
+    pub(crate) fn datum_label(&self, k: usize) -> String {
+        let (Some(x), Some(m)) = (self.session.display.datums.get(k), &self.session.mesh) else {
+            return String::new();
+        };
+        let on = match x.added() {
+            Some(a) => self.i18n.tr_args(
+                "tree-datum-on",
+                &[(
+                    "geometry",
+                    self.session
+                        .display
+                        .added
+                        .get(a)
+                        .map_or_else(|| Item::Geometry(a as u32).id(&m.mesh), |g| g.name())
+                        .into(),
+                )],
+            ),
+            None => self.i18n.tr(&format!("cutout-shape-{}", x.shape.key())),
+        };
+        self.i18n.tr_args(
+            "tree-datum-label",
+            &[("n", (k + 1).into()), ("shape", on.into())],
+        )
+    }
+
+    /// A row per datum surface: the eye, the label (a click selects, a
+    /// double-click fits), and a context menu with its shape or
+    /// geometry, the opacity and removing it.
+    fn datum_rows(
+        &self,
+        ui: &mut Ui,
+        p: &murmel_engine::theme::Palette,
+    ) -> Option<(&'static str, Value)> {
+        use murmel_engine::cutout::Shape;
+        let m = self.session.mesh.as_ref()?;
+        let d = &self.session.display;
+        let secondary = color(p.text_secondary);
+        let mut action = None;
+        for (k, x) in d.datums.iter().enumerate() {
+            let item = Item::Datum(k as u32);
+            let id = item.id(&m.mesh);
+            let n = k + 1;
+            let label = self.datum_label(k);
+            ui.horizontal(|ui| {
+                if self.eye(ui, x.enabled, &label, p).clicked() {
+                    action = Some(("datum.set", json!({"datum": n, "enabled": !x.enabled})));
+                }
+                let selected = d.is_selected(item);
+                let text = if x.enabled {
+                    RichText::new(&label)
+                } else {
+                    RichText::new(&label).color(secondary)
+                };
+                let r = ui.selectable_label(selected, text);
+                r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label.clone()));
+                let r = r.on_hover_text(self.i18n.tr("tree-datum-tip"));
+                if r.clicked() {
+                    action = Some(("select.item", json!({ "item": id })));
+                }
+                if r.double_clicked() {
+                    action = Some(("view.fit", json!({ "item": id })));
+                }
+                r.context_menu(|ui| {
+                    for sh in Shape::ALL {
+                        let text = self.i18n.tr(&format!("cutout-shape-{}", sh.key()));
+                        let on = x.geometry.is_none() && x.shape == sh;
+                        if ui.radio(on, text).clicked() {
+                            action = Some(("datum.set", json!({"datum": n, "shape": sh})));
+                            ui.close();
+                        }
+                    }
+                    for (a, g) in d.added.iter().enumerate() {
+                        let gid = format!("geometry:{}", a + 1);
+                        let on = x.added() == Some(a);
+                        let text = self
+                            .i18n
+                            .tr_args("tree-datum-on", &[("geometry", g.name().into())]);
+                        if ui.radio(on, text).clicked() {
+                            action = Some(("datum.set", json!({"datum": n, "geometry": gid})));
+                            ui.close();
+                        }
+                    }
+                    ui.separator();
+                    if let Some(a) = self.opacity_row(ui, item) {
+                        action = Some(a);
+                    }
+                    ui.separator();
+                    if ui.button(self.i18n.tr("tree-fit")).clicked() {
+                        action = Some(("view.fit", json!({ "item": id })));
+                        ui.close();
+                    }
+                    if ui.button(self.i18n.tr("tree-datum-remove")).clicked() {
+                        action = Some(("datum.clear", json!({ "datum": n })));
+                        ui.close();
+                    }
+                });
+            });
+        }
+        action
+    }
+
     /// The label of iso-surface `k`: its field and value.
     pub(crate) fn iso_label(&self, k: usize) -> String {
         let (Some(c), Some(m)) = (self.session.display.isos.get(k), &self.session.mesh) else {
@@ -660,6 +763,9 @@ impl MurmelApp {
             if let Some(a) = self.surface_rows(ui, p) {
                 action = Some(a);
             }
+            if let Some(a) = self.datum_rows(ui, p) {
+                action = Some(a);
+            }
             // One button per line, indented like the rows' labels.
             let adds = [
                 (
@@ -679,6 +785,12 @@ impl MurmelApp {
                     "tree-surface-new",
                     "tree-surface-new-tip",
                     ("surface.set", json!({"new": true})),
+                ),
+                (
+                    d.datums.len() < murmel_engine::datum::MAX_DATUMS,
+                    "tree-datum-new",
+                    "cmd-datum-new",
+                    ("datum.set", json!({"new": true})),
                 ),
                 (
                     has_vector && d.arrows.is_none(),

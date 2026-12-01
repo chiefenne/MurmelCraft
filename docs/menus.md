@@ -211,6 +211,15 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Show or hide the current surface values → `surface.set`
   - Remove the current surface values → `surface.clear`
   - Remove all surface values → `surface.clear`
+- **Datum surface** ▸
+  - Add a datum surface `Alt + D` → `datum.set`
+  - Add a box datum surface → `datum.set`
+  - Add a sphere datum surface → `datum.set`
+  - Add a cylinder datum surface → `datum.set`
+  - Datum surface on the added geometry → `datum.set`
+  - Datum surface: show or hide → `datum.set`
+  - Remove the datum surface → `datum.clear`
+  - Remove all datum surfaces → `datum.clear`
 - **Vector arrows** ▸
   - Vector arrows: show or hide `Alt + V` → `arrows.set`
   - Vector arrows: on the surface too, or not → `arrows.set`

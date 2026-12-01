@@ -77,6 +77,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Alt + S` | Add a slice | `slice.set` (input from the session) |
 | `Alt + I` | Add an iso-surface | `iso.set` (input from the session) |
 | `Alt + U` | Add surface values (the field on every patch) | `surface.set` (input from the session) |
+| `Alt + D` | Add a datum surface | `datum.set` (input from the session) |
 | `Alt + V` | Vector arrows: show or hide | `arrows.set` (input from the session) |
 | `Space` | Play or pause the time series | `series.play` (input from the session) |
 | `Period` | Next time step | `series.go` (input from the session) |
@@ -256,6 +257,13 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Show or hide the current surface values | `surface.set` (input from the session) |
 | palette | Remove the current surface values | `surface.clear` (input from the session) |
 | palette | Remove all surface values | `surface.clear` (input from the session) |
+| palette | Add a box datum surface | `datum.set` `{"new":true,"shape":"box"}` |
+| palette | Add a sphere datum surface | `datum.set` `{"new":true,"shape":"sphere"}` |
+| palette | Add a cylinder datum surface | `datum.set` `{"new":true,"shape":"cylinder"}` |
+| palette | Datum surface on the added geometry | `datum.set` (input from the session) |
+| palette | Datum surface: show or hide | `datum.set` (input from the session) |
+| palette | Remove the datum surface | `datum.clear` (input from the session) |
+| palette | Remove all datum surfaces | `datum.clear` (input from the session) |
 | palette | Vector arrows: on the surface too, or not | `arrows.set` (input from the session) |
 | palette | Vector arrows: only the part in the slice, or all of it | `arrows.set` (input from the session) |
 | palette | Vector arrows: more of them | `arrows.set` (input from the session) |

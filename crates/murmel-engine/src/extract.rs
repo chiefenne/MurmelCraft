@@ -1111,6 +1111,285 @@ pub(crate) fn append_added(s: &mut Surface, tokens: &Tokens, display: &Display) 
     }
 }
 
+/// Draw the datum surfaces of `display` ([`crate::datum`]) into `s`: a
+/// shape's where its signed distance is zero in the cells shown, by the
+/// marching tetrahedra of slices, cut by the flat clip planes; one on an
+/// added geometry its triangles, each point with the field of the case's
+/// cell holding it. Coloured by the field shown, else in their colour.
+pub(crate) fn append_datums(
+    s: &mut Surface,
+    mesh: &Mesh,
+    fields: Option<&FieldSet>,
+    tokens: &Tokens,
+    display: &Display,
+    shown: &[bool],
+) {
+    if !display.datums_shown() {
+        return;
+    }
+    let flat: Vec<Bound> = display
+        .active_clips()
+        .filter(|c| c.mode == ClipMode::Flat)
+        .map(Bound::from)
+        .collect();
+    let crinkle: Vec<&Clip> = display
+        .active_clips()
+        .filter(|c| c.mode != ClipMode::Flat)
+        .collect();
+    let field = display.field_values();
+    let sel = tokens.mesh.selection;
+    let mix = tokens.mesh.selection_mix.clamp(0.0, 1.0);
+    let mut out = Out {
+        s,
+        span: Span(None),
+        seen: HashSet::new(),
+    };
+    for (k, d) in display.datums.iter().enumerate() {
+        if !d.enabled {
+            continue;
+        }
+        let item = Item::Datum(k as u32);
+        let picked = selected(display, item);
+        let rgb = if field.is_some() {
+            tokens.mesh.field.none
+        } else {
+            display
+                .colors
+                .get(&item)
+                .copied()
+                .unwrap_or(tokens.mesh.field.datum)
+        };
+        let face = if picked { mixed(rgb, sel, mix) } else { rgb };
+        let paint = |cell: u32| Paint {
+            color: face.linear(),
+            edge: None,
+            flat: field.map(|f| {
+                if cell == NO_CELL {
+                    f64::NAN
+                } else {
+                    f.flat(cell, NO_CELL)
+                }
+            }),
+            sel_mix: if picked { mix } else { 0.0 },
+            cell,
+        };
+        let f0 = out.s.indices.len() as u32;
+        match d.added() {
+            None => {
+                let shape = d.shape_of();
+                // The cut points lie on the linear pieces of the distance
+                // within each tetrahedron: put each on the shape itself
+                // (a Newton step along the distance's slope, twice) and
+                // shade it by the shape's normal there, so a sphere in
+                // coarse cells is round and smooth, not faceted. The
+                // values stay those of the cut point, a short step away.
+                let h = 1e-6
+                    * shape
+                        .size
+                        .iter()
+                        .fold(0.0_f64, |a, &x| a.max(x.abs()))
+                        .max(1e-12);
+                let slope = |p: [f64; 3]| {
+                    [0, 1, 2].map(|k| {
+                        let (mut a, mut b) = (p, p);
+                        a[k] += h;
+                        b[k] -= h;
+                        (shape.distance(a) - shape.distance(b)) / (2.0 * h)
+                    })
+                };
+                let onto = |mut p: [f64; 3]| {
+                    for _ in 0..2 {
+                        let g = slope(p);
+                        let gg = dot(g, g);
+                        if gg < 1e-12 {
+                            break;
+                        }
+                        let dist = shape.distance(p);
+                        p = [0, 1, 2].map(|k| p[k] - dist * g[k] / gg);
+                    }
+                    (p, unit(slope(p)))
+                };
+                // Large cells give large pieces: each is split into
+                // triangles about a sixth of the shape's smallest half
+                // size across before its points go onto the shape, so
+                // the shape stays round in coarse cells.
+                let used: &[usize] = match shape.shape {
+                    crate::cutout::Shape::Sphere => &[0],
+                    crate::cutout::Shape::Cylinder => &[0, 2],
+                    crate::cutout::Shape::Box => &[0, 1, 2],
+                };
+                let step = used
+                    .iter()
+                    .map(|&k| 0.5 * shape.size[k].abs())
+                    .fold(f64::INFINITY, f64::min)
+                    / 6.0;
+                let mix = |a: &Vx, b: &Vx, c: &Vx, u: f64, v: f64| {
+                    let w = 1.0 - u - v;
+                    let (p, n) = onto([0, 1, 2].map(|k| w * a.p[k] + u * b.p[k] + v * c.p[k]));
+                    Vx {
+                        p,
+                        v: w * a.v + u * b.v + v * c.v,
+                        n,
+                        key: None,
+                        w: [0, 1, 2].map(|k| w * a.w[k] + u * b.w[k] + v * c.w[k]),
+                    }
+                };
+                for t in level_set(mesh, fields, Level::Shape(&shape), field, None, shown) {
+                    let paint = paint(t.cell);
+                    let v = &t.verts;
+                    let len = |a: &Vx, b: &Vx| dot(sub(a.p, b.p), sub(a.p, b.p)).sqrt();
+                    let longest = len(&v[0], &v[1])
+                        .max(len(&v[1], &v[2]))
+                        .max(len(&v[2], &v[0]));
+                    let n = if step > 0.0 && step.is_finite() {
+                        ((longest / step).ceil() as usize).clamp(1, 16)
+                    } else {
+                        1
+                    };
+                    let at = |i: usize, j: usize| {
+                        mix(
+                            &v[0],
+                            &v[1],
+                            &v[2],
+                            i as f64 / n as f64,
+                            j as f64 / n as f64,
+                        )
+                    };
+                    for i in 0..n {
+                        for j in 0..n - i {
+                            let mut tris = vec![[at(i, j), at(i + 1, j), at(i, j + 1)]];
+                            if i + j + 1 < n {
+                                tris.push([at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]);
+                            }
+                            for tri in tris {
+                                out.poly(&clip_flat(tri.to_vec(), &flat, &[]), &paint);
+                            }
+                        }
+                    }
+                }
+            }
+            Some(a) => {
+                let Some(g) = display.added.get(a).and_then(|g| g.shape.as_ref()) else {
+                    continue;
+                };
+                let g = &g.0;
+                let keeps = |p: [f64; 3]| crinkle.iter().all(|c| c.keeps(p));
+                // Each point once, located in the case's cells on all
+                // threads.
+                let mut at: HashMap<[u64; 3], usize> = HashMap::new();
+                let mut points: Vec<[f64; 3]> = Vec::new();
+                for t in &g.triangles {
+                    for p in t {
+                        at.entry(p.map(f64::to_bits)).or_insert_with(|| {
+                            points.push(*p);
+                            points.len() - 1
+                        });
+                    }
+                }
+                let found: Vec<(u32, f64)> = match (fields, field) {
+                    (Some(set), Some(f)) if mesh.cell_count() > 0 => {
+                        let grid = set.cell_grid(mesh);
+                        murmel_mesh::par::collect(points.len(), 256, |r| {
+                            r.map(|i| sample_at(mesh, grid, f, points[i])).collect()
+                        })
+                    }
+                    _ => vec![(NO_CELL, f64::NAN); points.len()],
+                };
+                let of = |p: &[f64; 3]| found[at[&p.map(f64::to_bits)]];
+                for (t, n) in g.triangles.iter().zip(&g.normals) {
+                    let c = [0, 1, 2].map(|j| (t[0][j] + t[1][j] + t[2][j]) / 3.0);
+                    if !keeps(c) {
+                        continue;
+                    }
+                    let verts: Vec<Vx> = t
+                        .iter()
+                        .map(|p| Vx {
+                            p: *p,
+                            v: of(p).1,
+                            n: *n,
+                            key: None,
+                            w: NO_VECTOR,
+                        })
+                        .collect();
+                    // Flat colours: the cell of the first corner inside.
+                    let cell = t.iter().map(|p| of(p).0).find(|&c| c != NO_CELL);
+                    out.poly(
+                        &clip_flat(verts, &flat, &[]),
+                        &paint(cell.unwrap_or(NO_CELL)),
+                    );
+                }
+            }
+        }
+        let f1 = out.s.indices.len() as u32;
+        if f1 > f0 {
+            out.s.item_faces.push((item, f0..f1));
+        }
+    }
+    if let Some((lo, hi)) = out.span.0 {
+        s.field_range = Some(match s.field_range {
+            Some((a, b)) => (a.min(lo), b.max(hi)),
+            None => (lo, hi),
+        });
+    }
+}
+
+/// The cell of `mesh` holding `p` and the field `f` there (its node
+/// values weighted by inverse distance, as a probe reads them): from the
+/// cell whose centroid is nearest, it and the cells around it are tested
+/// by winding number. `(NO_CELL, NaN)` outside the mesh.
+fn sample_at(
+    mesh: &Mesh,
+    grid: &crate::stream::CellGrid,
+    f: &FieldValues,
+    p: [f64; 3],
+) -> (u32, f64) {
+    let none = (NO_CELL, f64::NAN);
+    let Some(start) = grid.nearest(p) else {
+        return none;
+    };
+    // The nearest cell and two rings of its neighbours.
+    let mut near = vec![start];
+    let mut ring = vec![start];
+    for _ in 0..2 {
+        let mut next = Vec::new();
+        for &c in &ring {
+            for face in mesh.cell(c as usize) {
+                if (face.id as usize) < mesh.face_owner.len() {
+                    let o = mesh.across(face.id as usize, c);
+                    if o != NO_CELL && !near.contains(&o) {
+                        near.push(o);
+                        next.push(o);
+                    }
+                }
+            }
+        }
+        ring = next;
+    }
+    let best = near
+        .iter()
+        .map(|&c| (c, crate::measure::winding_number(mesh, c as usize, p).abs()))
+        .filter(|&(_, w)| w >= 0.25)
+        .min_by(|a, b| (1.0 - a.1).abs().total_cmp(&(1.0 - b.1).abs()));
+    let Some((c, _)) = best else {
+        return none;
+    };
+    let (mut sum, mut wsum) = (0.0, 0.0);
+    for n in mesh.cell_points(c as usize) {
+        let v = crate::tets::node_value(f, n);
+        let d = sub(mesh.points[n as usize], p);
+        let dd = dot(d, d);
+        if !v.is_finite() {
+            continue;
+        }
+        if dd < 1e-300 {
+            return (c, v);
+        }
+        sum += v / dd;
+        wsum += 1.0 / dd;
+    }
+    (c, if wsum > 0.0 { sum / wsum } else { f64::NAN })
+}
+
 /// The part of segment `a b` the flat planes keep, if any.
 fn clip_segment(mut a: [f64; 3], mut b: [f64; 3], planes: &[Bound]) -> Option<[[f64; 3]; 2]> {
     for plane in planes {
@@ -1147,11 +1426,24 @@ struct Tri {
 }
 
 /// What a level set is of: where a field takes a value (an
-/// iso-surface), or a plane (a slice: where the distance to it is 0).
+/// iso-surface), a plane (a slice: where the distance to it is 0), or a
+/// shape (a datum surface: where its signed distance is 0).
 #[derive(Clone, Copy)]
 enum Level<'a> {
     Field(&'a FieldValues, f64),
     Plane(&'a Clip),
+    Shape(&'a crate::cutout::Cutout),
+}
+
+impl Level<'_> {
+    /// The distance of `p` from a plane or a shape (0 for a field).
+    fn distance(&self, p: [f64; 3]) -> f64 {
+        match self {
+            Level::Field(..) => 0.0,
+            Level::Plane(c) => c.distance(p),
+            Level::Shape(c) => c.distance(p),
+        }
+    }
 }
 
 /// The level set `level` in the cells shown, by marching tetrahedra on
@@ -1178,7 +1470,7 @@ fn level_set(
     ];
     let iso = match level {
         Level::Field(_, v) => v,
-        Level::Plane(_) => 0.0,
+        Level::Plane(_) | Level::Shape(_) => 0.0,
     };
     if !iso.is_finite() {
         return Vec::new();
@@ -1186,7 +1478,7 @@ fn level_set(
     let node_of = crate::tets::node_value;
     let node_level = |n: u32| match level {
         Level::Field(v, _) => node_of(v, n),
-        Level::Plane(p) => p.distance(mesh.points[n as usize]),
+        Level::Plane(_) | Level::Shape(_) => level.distance(mesh.points[n as usize]),
     };
     // An iso-surface's normals follow the field's slope ([`crate::
     // gradient`]) where it has one, so the shading is smooth across the
@@ -1222,6 +1514,19 @@ fn level_set(
             }
             // A plane's distance is linear: the nodes bound it.
             Level::Plane(_) => 0.5 * (lo + hi),
+            // A shape's is not: its tetrahedra's corners are the nodes,
+            // the face centres and the centroid, so those bound it.
+            Level::Shape(_) => {
+                let vc = level.distance(crate::tets::centroid(mesh, fields, c));
+                for f in mesh.cell(c) {
+                    if f.len() >= 3 {
+                        let d = level.distance(crate::tets::face_centre(mesh, f.nodes));
+                        lo = lo.min(d);
+                        hi = hi.max(d);
+                    }
+                }
+                vc
+            }
         };
         lo = lo.min(vc);
         hi = hi.max(vc);
@@ -1259,6 +1564,8 @@ fn level_set(
         let bins = set.bins(mesh);
         match level {
             Level::Plane(p) => bins.near_plane(|x| p.distance(x)),
+            // A shape's distance changes no faster than a plane's.
+            Level::Shape(c) => bins.near_plane(|x| c.distance(x)),
             Level::Field(v, iso) => {
                 let spans = v.spans.get_or_init(|| {
                     bins.spans(|c| {
@@ -1437,13 +1744,13 @@ fn cut_cell(
     };
     let node_level = |n: u32| match level {
         Level::Field(v, _) => node_of(v, n),
-        Level::Plane(p) => p.distance(mesh.points[n as usize]),
+        Level::Plane(_) | Level::Shape(_) => level.distance(mesh.points[n as usize]),
     };
     let node_slope =
         |n: u32| slope.map_or([0.0; 3], |(v, set)| set.node_gradient(mesh, &v.grad, n));
     let centre = crate::tets::centroid(mesh, fields, c);
     let vc = match level {
-        Level::Plane(p) => p.distance(centre),
+        Level::Plane(_) | Level::Shape(_) => level.distance(centre),
         Level::Field(..) => vc,
     };
     let cc = chans.map(|ch| ch.map_or(f64::NAN, |f| f.cell.get(c).copied().unwrap_or(f64::NAN)));
@@ -1455,7 +1762,7 @@ fn cut_cell(
         let fc = crate::tets::face_centre(mesh, f.nodes);
         let vf = match level {
             Level::Field(v, _) => face_value(v, u, f.nodes, fc),
-            Level::Plane(p) => p.distance(fc),
+            Level::Plane(_) | Level::Shape(_) => level.distance(fc),
         };
         let cf = chans.map(|ch| ch.map_or(f64::NAN, |cv| face_value(cv, u, f.nodes, fc)));
         // A face without a distinct id (should not happen) is made
@@ -2865,5 +3172,94 @@ mod tests {
         let s = build(&m, &set, &d);
         assert!((slice_area(&s) - half).abs() < 1e-9 * slice.max(1.0));
         assert_eq!(s.extras_at.indices, mesh);
+    }
+
+    /// Invariant (plan of 2026-12-01, stage 6, card 7): a sphere datum
+    /// surface is drawn where its signed distance is zero, every point
+    /// near the sphere and coloured by the field shown within its range;
+    /// one on an added geometry takes the field where its points lie in
+    /// the case and none outside it; off or on a missing geometry it
+    /// draws nothing. Breaks if the shape's level set, the point lookup
+    /// or the datum's faces in item_faces go wrong.
+    #[test]
+    fn datum_surfaces_draw_the_field_on_a_shape_and_a_geometry() {
+        use crate::cutout::Shape;
+        use crate::datum::Datum;
+        let (m, set) = channel();
+        let mut d = by_field(&m, &set, "pressure");
+        let b = m.bounds();
+        let c = b.center();
+        let r = 0.3
+            * (0..3)
+                .map(|k| b.max[k] - b.min[k])
+                .fold(f64::INFINITY, f64::min);
+        d.datums = vec![Datum::new(Shape::Sphere, c, [2.0 * r; 3])];
+        let s = build(&m, &set, &d);
+        let faces = |s: &Surface, item| {
+            s.item_faces
+                .iter()
+                .find(|(i, _)| *i == item)
+                .map(|(_, r)| r.clone())
+                .unwrap_or(0..0)
+        };
+        let f = faces(&s, Item::Datum(0));
+        assert!(f.len() > 30, "{f:?}");
+        let (lo, hi) = s.field_range.unwrap();
+        let vo = s.value_origin;
+        for &i in &s.indices[f.start as usize..f.end as usize] {
+            let p = s.positions[i as usize];
+            let p = [0, 1, 2].map(|k| p[k] as f64 + s.origin[k]);
+            let dist = (0..3).map(|k| (p[k] - c[k]).powi(2)).sum::<f64>().sqrt();
+            // On the sphere: every point is put on it.
+            assert!((dist - r).abs() < 1e-6 * r, "{dist} vs {r}");
+            let v = s.values[i as usize];
+            assert_eq!(v[3], 1.0, "a value");
+            let node = v[1] as f64 + vo;
+            assert!(node >= lo - 1e-6 && node <= hi + 1e-6);
+        }
+        // On a geometry: one triangle inside the case, one outside.
+        let inside = [
+            c,
+            [c[0] + 0.3 * r, c[1], c[2]],
+            [c[0], c[1] + 0.3 * r, c[2]],
+        ];
+        let far = [0, 1, 2].map(|k| b.max[k] + 10.0 * r);
+        let outside = [
+            far,
+            [far[0] + r, far[1], far[2]],
+            [far[0], far[1] + r, far[2]],
+        ];
+        let mut bounds = murmel_mesh::Bounds::empty();
+        inside.iter().chain(&outside).for_each(|&p| bounds.add(p));
+        let shape = crate::geometry::Shape {
+            name: "two.stl".into(),
+            triangles: vec![inside, outside],
+            normals: vec![[0.0, 0.0, 1.0]; 2],
+            features: Vec::new(),
+            bounds,
+            cells: 0,
+            faces: 2,
+            patches: Vec::new(),
+        };
+        d.added
+            .push(crate::geometry::Added::new("two.stl".into(), shape));
+        d.added[0].shown = false;
+        let mut on = Datum::new(Shape::Box, c, [1.0; 3]);
+        on.geometry = Some(1);
+        d.datums = vec![on];
+        let s = build(&m, &set, &d);
+        let f = faces(&s, Item::Datum(0));
+        assert_eq!(f.len(), 6, "both triangles drawn");
+        let valued: Vec<f32> = s.indices[f.start as usize..f.end as usize]
+            .iter()
+            .map(|&i| s.values[i as usize][3])
+            .collect();
+        assert_eq!(valued, [1.0, 1.0, 1.0, 0.0, 0.0, 0.0]);
+        // Off, or on a geometry removed: nothing.
+        d.datums[0].enabled = false;
+        assert!(faces(&build(&m, &set, &d), Item::Datum(0)).is_empty());
+        d.datums[0].enabled = true;
+        d.remove_added(0);
+        assert!(d.datums.is_empty(), "the datum went with its geometry");
     }
 }

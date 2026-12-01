@@ -1132,6 +1132,75 @@ pub fn commands() -> Vec<Command> {
             (!s.display.surfaces.is_empty()).then(|| json!({"all": true}))
         }),
     ));
+    // Datum surfaces (plan stage 6): Alt + D adds a sphere about the
+    // mesh's middle; the others add a box or a cylinder, the field on the
+    // added geometry selected (else the last), and switch or remove one.
+    v.push(cmd(
+        "datum.set:new",
+        "cmd-datum-new",
+        "slice",
+        &["Alt+D"],
+        Dynamic("datum.set", |s| {
+            (s.mesh.is_some() && s.display.datums.len() < murmel_engine::datum::MAX_DATUMS)
+                .then(|| json!({"new": true}))
+        }),
+    ));
+    for sh in murmel_engine::cutout::Shape::ALL {
+        v.push(cmd(
+            format!("datum.set:new-{}", sh.key()),
+            format!("cmd-datum-new-{}", sh.key()),
+            "slice",
+            &[],
+            Tool("datum.set", json!({"new": true, "shape": sh})),
+        ));
+    }
+    v.push(cmd(
+        "datum.set:on-geometry",
+        "cmd-datum-on-geometry",
+        "slice",
+        &[],
+        Dynamic("datum.set", |s| {
+            let k = s
+                .display
+                .selection
+                .iter()
+                .rev()
+                .find_map(|i| match i {
+                    murmel_engine::Item::Geometry(k) => Some(*k as usize),
+                    _ => None,
+                })
+                .or_else(|| s.display.added.len().checked_sub(1))?;
+            Some(json!({"new": true, "geometry": format!("geometry:{}", k + 1)}))
+        }),
+    ));
+    v.push(cmd(
+        "datum.set:toggle",
+        "cmd-datum-toggle",
+        "slice",
+        &[],
+        Dynamic("datum.set", |s| {
+            let k = s.display.current_datum()?;
+            Some(json!({"datum": k + 1, "enabled": !s.display.datums[k].enabled}))
+        }),
+    ));
+    v.push(cmd(
+        "datum.clear",
+        "cmd-datum-clear",
+        "slice",
+        &[],
+        Dynamic("datum.clear", |s| {
+            s.display.current_datum().map(|_| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "datum.clear:all",
+        "cmd-datum-clear-all",
+        "slice",
+        &[],
+        Dynamic("datum.clear", |s| {
+            (!s.display.datums.is_empty()).then(|| json!({"all": true}))
+        }),
+    ));
     // Vector arrows: Alt + V shows them (on the slices; the field shown
     // if it is a vector, else the file's first) or hides them again.
     v.push(cmd(
@@ -2238,6 +2307,10 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
     (
         "cutout.list",
         "the model tree's Geometry group shows the cutouts",
+    ),
+    (
+        "datum.list",
+        "the model tree's Results group shows the datum surfaces",
     ),
     (
         "geometry.list",

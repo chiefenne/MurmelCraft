@@ -184,6 +184,27 @@ what the shape holds, so moving or resizing a cutout builds nothing
 again, and clicks pass through what it took away. Session files keep
 the cutouts (format 1.26).
 
+A **datum surface** draws the field shown on a box, a sphere or a
+cylinder, the way a slice draws it on a plane, or on a geometry added
+beside the case (the plan's card 7, the "datum cut").
+
+| What | Window | Tool |
+|---|---|---|
+| Add one (a sphere about the middle; up to 8) | Alt + D; Results, Datum surface; the tree's Add datum surface | `datum.set` `{"new": true, "shape": "box"}` |
+| Place and size it | — | `datum.set` `centre`, `size`, `radius`, `length`, `axis` |
+| On an added geometry | Results, Datum surface, Datum surface on the added geometry; right-click its row | `datum.set` `{"geometry": "geometry:1"}` |
+| Opacity, colour, remove it | right-click its row | `display.opacity`, `display.set_color`, `datum.clear` |
+
+A shape is cut through the cells' tetrahedra where its signed distance
+is zero, as slices are cut, so the values match a slice's; the pieces
+are then split finely and put on the shape itself, so a sphere stays
+round in coarse cells. On a geometry each point takes the field of the
+case's cell holding it (inverse distance weighted from the cell's
+corners, as a probe reads it); points outside the case stay
+uncoloured. Flat clip planes cut datum surfaces as they cut slices.
+Session files keep them (format 1.27). A mesh open as an overview draws
+none yet.
+
 ## 4. Slices
 
 A slice is a plane that cuts nothing away and draws the section of the

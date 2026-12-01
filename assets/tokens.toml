@@ -111,6 +111,9 @@ block_read = "#E9CF4A"
 # steel blue, apart from the mesh's default green and the patch role
 # colours, lit like the mesh and readable on both viewports.
 geometry = "#8FA9C8"
+# Datum surfaces with no field to show: a warm sand, apart from the
+# geometry's steel blue and the iso-surfaces' colours.
+datum = "#C9AE7E"
 
 # Patch roles (UI spec, Colour by): wall grey, inlet blue, outlet orange,
 # symmetry green, interface violet, unspecified sand. Searched in OKLCH

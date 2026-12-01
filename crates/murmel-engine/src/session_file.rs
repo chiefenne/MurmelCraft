@@ -28,7 +28,8 @@
 //! the opacity of each result (since 1.23), the surface values (since
 //! 1.24), the geometries added beside the case's, their files read
 //! again on loading (since 1.25), what each clip plane cuts and the
-//! cutouts (since 1.26), the user's mesh
+//! cutouts (since 1.26), the datum surfaces (since 1.27), the user's
+//! mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
@@ -61,7 +62,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.26";
+pub const SESSION_VERSION: &str = "1.27";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -187,6 +188,9 @@ pub struct DisplayState {
     /// The cutouts, in order (1.26).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cutouts: Vec<crate::cutout::Cutout>,
+    /// The datum surfaces, in order (1.27).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub datums: Vec<crate::datum::Datum>,
     /// The spray parcels shown (1.12): their path relative to the
     /// session file's folder (as the mesh's), the absolute one beside.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -448,6 +452,11 @@ impl SessionFile {
                     .collect(),
                 cutouts: if s.mesh.is_some() {
                     d.cutouts.clone()
+                } else {
+                    Vec::new()
+                },
+                datums: if s.mesh.is_some() {
+                    d.datums.clone()
                 } else {
                     Vec::new()
                 },
@@ -829,6 +838,7 @@ impl Session {
         d.surfaces.clear();
         d.added.clear();
         d.cutouts.clear();
+        d.datums.clear();
         d.mesh_look = s.mesh_look;
         d.geometry = s.geometry.unwrap_or_default();
         d.show_blocks = s.show_blocks;
@@ -1084,6 +1094,23 @@ impl Session {
                 Item::Cutout(k) => (k as usize) < nc,
                 _ => true,
             });
+            // The datum surfaces; one that makes no sense, or on a
+            // geometry that is not there, goes with its id.
+            let na = d.added.len();
+            d.datums = s.datums;
+            d.datums.truncate(crate::datum::MAX_DATUMS);
+            for k in (0..d.datums.len()).rev() {
+                let x = d.datums[k];
+                if x.problem().is_some() || x.added().is_some_and(|a| a >= na) {
+                    d.remove_datum(k);
+                    missing.push(format!("datum:{}", k + 1));
+                }
+            }
+            let nd = d.datums.len();
+            d.selection.retain(|&i| match i {
+                Item::Datum(k) => (k as usize) < nd,
+                _ => true,
+            });
             let (ns, ni) = (d.slices.len(), d.isos.len());
             d.selection.retain(|&i| match i {
                 Item::Slice(k) => (k as usize) < ns,
@@ -1108,6 +1135,7 @@ impl Session {
                 Item::Iso(k) => (k as usize) < ni,
                 Item::Stream(k) => (k as usize) < nst,
                 Item::Surface(k) => (k as usize) < nsv,
+                Item::Datum(k) => (k as usize) < nd,
                 Item::Arrows => arrows,
                 Item::Parcels => parcels,
                 Item::Devices => devices,

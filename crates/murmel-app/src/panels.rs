@@ -95,6 +95,7 @@ impl MurmelApp {
                 | Item::Surface(_)
                 | Item::Geometry(_)
                 | Item::Cutout(_)
+                | Item::Datum(_)
                 | Item::Region(_) => {}
             }
         }

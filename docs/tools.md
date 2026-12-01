@@ -83,6 +83,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `geometry.add` | 1 | read | Add a geometry beside the case's, for display only: any mesh MurmelCraft reads (an STL, a surface .vtkhdf, a .vtu or .vtkhdf volume mesh, an OpenFOAM case), drawn by its boundary faces, lit, in its own colour (field colour geometry unless display.set_color gives it one), with its feature edges (faces meeting at more than 35 degrees, and open borders) while it is see-through or an outline or the render mode draws edges. A mesh must be open; up to 8 geometries. look: faces (the default), see_through or outline; opacity: while see-through, 0.05 to 1 (0.25 unless given). It gives no results and no cells, but clicks and measurements land on it, and the clip planes cut it as they cut the case. Its id is geometry:<n> in the order added; the result's added lists it. Saved in session files (1.25) and read again on loading. |
 | `cutout.set` | 1 | read | Add or change a cutout (cutout: its number, cutout:1 is the first; left out: the one selected last, else added last; new: add one, up to 8): a box, sphere or cylinder that takes away what lies inside it, so you look into the domain onto the results. shape: box (the default), sphere or cylinder; centre; size: one number or three (a box's lengths across its axis and along it; a sphere's diameter; a cylinder's diameter and, third, its length), or radius and length; axis: a box's or cylinder's main axis (z unless given); invert: keep only the inside; targets: what it cuts, geometry (the default: the case's and the added geometries), results, all, or a list of ids (a list cuts the kinds it names); enabled: its eye. A new one is a box half the mesh's size about its centre. The cut is open and made on the GPU: moving it builds nothing again, clicks pass through its hole. The result's cutout lists it. |
 | `cutout.clear` | 1 | read | Remove a cutout (cutout: its number; left out, the one selected last, else added last) or all of them (all); the ones after it move up one. |
+| `datum.set` | 1 | read | Add or change a datum surface (datum: its number, datum:1 is the first; left out: the one selected last, else added last; new: add one, up to 8): the field shown drawn on a shape, the way a slice draws it on a plane, or on a geometry added beside the case. shape: sphere (a new one's default), box or cylinder, with centre, size (one number or three: a box's lengths across its axis and along it; a sphere's diameter; a cylinder's diameter and, third, its length), or radius and length, and axis (z unless given): cut through the cells' tetrahedra where the shape's signed distance is zero, by the marching tetrahedra slices use, so its values match theirs. geometry: an added geometry's id (geometry:<n>) to draw the field on its faces instead, each point with the field of the case's cell holding it (inverse distance weighted node values, as a probe reads them; points outside the case have none), or null for the shape again; giving a shape, centre or size goes back to the shape too. A new one is a sphere a quarter of the mesh's smallest side across, about its centre. Flat clip planes cut it as they cut slices; it is a result for the clip planes' and cutouts' targets. Coloured by the field shown on its colour bar, else in its own colour (display.set_color on datum:<n>, field colour datum); display.opacity sees through it. enabled: its eye. Not drawn on a mesh open as an overview yet. The result's datum lists it with its triangles. |
+| `datum.clear` | 1 | read | Remove a datum surface (datum: its number; left out, the one selected last, else added last) or all of them (all); the ones after it move up one. |
+| `datum.list` | 1 | read | List the datum surfaces: id, shape, centre, size and axis (or the geometry it lies on), enabled, opacity and triangles drawn. |
 | `cutout.list` | 1 | read | List the cutouts: id, shape, centre, size, axis, invert, targets and enabled. |
 | `geometry.remove` | 1 | read | Remove an added geometry (geometry: geometry:<n>; left out, the one selected last, else the one added last), or all of them (all). The ones after it move up one, their ids with them. The case's geometry stays with its mesh (hide it with geometry.set). |
 | `select.item` | 2 | read | Select an item by id (mesh, zone:<name>, kind:<cell type>, patch:<name>, cell:<n>, face:<n>); add puts it beside the selection (Shift; again takes it out). Its faces are tinted, a cell or face is outlined, and inspect.item shows the last one selected. |
@@ -3021,6 +3024,111 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `datum.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "axis": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "centre": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "datum": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "geometry": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "length": {
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "new": {
+      "type": "boolean"
+    },
+    "radius": {
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "shape": {
+      "enum": [
+        "box",
+        "sphere",
+        "cylinder"
+      ]
+    },
+    "size": {
+      "oneOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      ]
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `datum.clear`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "all": {
+      "type": "boolean"
+    },
+    "datum": {
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `datum.list`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
 ### `cutout.list`
 
 ```json
@@ -5664,6 +5772,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `CUT002` | error | As many cutouts as allowed are set already (8). | Remove one with cutout.clear first. |
 | `CUT003` | error | The targets name something that cannot be cut. | Give all, geometry, results or a list of ids: geometry:case, geometry:<n>, slice:<n>, iso:<n>, surface:<n>, stream:<n>, arrows, parcels, devices. |
 | `CUT004` | error | The cutout's size or axis makes no shape. | Give sizes above zero and an axis that is not zero. |
+| `DATUM001` | error | No datum surface has the number given, or there is none. | Name one datum.list lists (datum:1 is the first), or add one with datum.set new. |
+| `DATUM002` | error | As many datum surfaces as allowed are set already (8). | Remove one with datum.clear first. |
+| `DATUM003` | error | The geometry named is not one added beside the case. | Name one geometry.list lists as geometry:<n>, or add one with geometry.add. |
+| `DATUM004` | error | The datum surface's size or axis makes no shape. | Give sizes above zero and an axis that is not zero. |
 | `GEOM004` | error | The case's geometry cannot be removed: it is the open mesh. | Hide it with geometry.set shown false, or open another mesh. |
 | `ARROW001` | error | Arrows need a vector field (one with x, y and z components), and the field named or the open mesh has none. | Name a vector field (field.list shows each field's components), or open a result with velocity. |
 | `REGION001` | error | No region of interest has this number. | Regions count from 1 (region:1); region.list names them. |

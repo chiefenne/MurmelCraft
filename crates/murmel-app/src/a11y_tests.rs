@@ -814,6 +814,20 @@ fn slices_and_iso_surfaces_in_the_window() {
     h.get_by_label("Hide Cutout 1: box").click();
     h.run_steps(3);
     assert!(!h.state().session.display.cutouts[0].enabled);
+
+    // A datum surface (stage 6): the Results group offers to add one
+    // (below the fold of the tree by now, so added by its tool); its row
+    // is named after its shape and its eye hides it.
+    assert!(named(&h, "Add datum surface (Alt + D)"), "add datum button");
+    h.state_mut()
+        .call("datum.set", serde_json::json!({ "new": true }));
+    h.run_steps(3);
+    assert_eq!(h.state().session.display.datums.len(), 1);
+    assert!(named(&h, "Datum 1: sphere"), "datum row");
+    assert_eq!(problems(&h), Vec::<String>::new(), "datum");
+    h.get_by_label("Hide Datum 1: sphere").click();
+    h.run_steps(3);
+    assert!(!h.state().session.display.datums[0].enabled);
 }
 
 /// Whether some text of the tree reads `text` (a label's text is its

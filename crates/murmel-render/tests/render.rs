@@ -521,6 +521,38 @@ fn field_added_geometries() {
     check_session("field-added-geometries", &s);
 }
 
+/// Stage 6 of the plan of 2026-12-01 (card 7): a sphere datum surface
+/// in the middle of the duct, coloured by the pressure on its shape
+/// (the field cut through the cells' tetrahedra where the sphere's
+/// distance is zero), beside a cylinder datum along the duct, inside
+/// the faint outline. A datum drawn off its shape, uncoloured or with
+/// its normals turned inside out (dark lit side) moves pixels here.
+#[test]
+fn field_datum_surfaces() {
+    use murmel_engine::cutout::Shape;
+    use murmel_engine::datum::Datum;
+    let mut s = field_session("pressure", murmel_mesh::Component::Magnitude);
+    let b = s.mesh.as_ref().unwrap().mesh.bounds();
+    let c = b.center();
+    let side = [0, 1, 2].map(|k| b.max[k] - b.min[k]);
+    let small = side.iter().copied().fold(f64::INFINITY, f64::min);
+    let mut ball = Datum::new(
+        Shape::Sphere,
+        [c[0] - 0.2 * side[0], c[1], c[2]],
+        [0.8 * small; 3],
+    );
+    ball.enabled = true;
+    let mut tube = Datum::new(
+        Shape::Cylinder,
+        [c[0] + 0.2 * side[0], c[1], c[2]],
+        [0.6 * small, 0.0, 0.3 * side[0]],
+    );
+    tube.axis = [1.0, 0.0, 0.0];
+    s.display.datums = vec![ball, tube];
+    s.redraw();
+    check_session("field-datum-surfaces", &s);
+}
+
 /// Stage 5 of the plan of 2026-12-01 (card 6): a box cutout over the
 /// duct's near half takes the opaque geometry away there and leaves the
 /// pressure slice through the middle whole, the cut open (no cap), and a

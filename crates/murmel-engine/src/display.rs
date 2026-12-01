@@ -158,6 +158,8 @@ pub enum Item {
     Geometry(u32),
     /// A cutout, by index into `Display::cutouts` (`cutout:1`).
     Cutout(u32),
+    /// A datum surface, by index into `Display::datums` (`datum:1`).
+    Datum(u32),
     /// The boxes of the blocks of a mesh open as an overview (`blocks`),
     /// when `Display::block_boxes` is set.
     Blocks,
@@ -195,6 +197,7 @@ impl Item {
             Item::Surface(i) => format!("surface:{}", i + 1),
             Item::Geometry(i) => format!("geometry:{}", i + 1),
             Item::Cutout(i) => format!("cutout:{}", i + 1),
+            Item::Datum(i) => format!("datum:{}", i + 1),
         }
     }
 
@@ -302,6 +305,11 @@ impl Item {
                 .ok()
                 .filter(|&n| n >= 1)
                 .map(|n| Item::Cutout(n - 1)),
+            "datum" => name
+                .parse::<u32>()
+                .ok()
+                .filter(|&n| n >= 1)
+                .map(|n| Item::Datum(n - 1)),
             _ => None,
         }
     }
@@ -442,6 +450,9 @@ pub struct Display {
     /// Cutouts (`cutout.set`, plan stage 5): shapes that take away what
     /// lies inside them, on the GPU, in the order they were added.
     pub cutouts: Vec<crate::cutout::Cutout>,
+    /// Datum surfaces (`datum.set`, plan stage 6): the field on a shape
+    /// or on an added geometry, in the order they were added.
+    pub datums: Vec<crate::datum::Datum>,
     /// Their traces, made when their seeds, field or limits change
     /// (`Session::redraw`); `None` while there are none.
     pub stream_traces: Option<Arc<Traces>>,
@@ -656,6 +667,11 @@ impl Display {
                 }
                 (Item::Cutout(k), Some(on)) => {
                     if let Some(c) = self.cutouts.get_mut(k as usize) {
+                        c.enabled = on;
+                    }
+                }
+                (Item::Datum(k), Some(on)) => {
+                    if let Some(c) = self.datums.get_mut(k as usize) {
                         c.enabled = on;
                     }
                 }
@@ -950,6 +966,7 @@ impl Display {
             Item::Surface(k) => (k as usize) < self.surfaces.len(),
             Item::Geometry(k) => (k as usize) < self.added.len(),
             Item::Cutout(k) => (k as usize) < self.cutouts.len(),
+            Item::Datum(k) => (k as usize) < self.datums.len(),
             Item::Measure(n) => self.measurement(n).is_some(),
             Item::Probe(n) => self.probe(n).is_some(),
             _ => true,
@@ -1226,6 +1243,43 @@ impl Display {
             || self.devices_shown()
             || self.blocks_shown()
             || self.surfaces_shown()
+            || self.datums_shown()
+    }
+
+    /// Whether datum surfaces are drawn.
+    pub fn datums_shown(&self) -> bool {
+        self.datums.iter().any(|d| d.enabled)
+    }
+
+    /// Remove datum surface `k`; the selection, colours and opacities
+    /// after it move up.
+    pub fn remove_datum(&mut self, k: usize) -> Option<crate::datum::Datum> {
+        if k >= self.datums.len() {
+            return None;
+        }
+        let d = self.datums.remove(k);
+        self.forget(
+            k as u32,
+            |i| match i {
+                Item::Datum(j) => Some(j),
+                _ => None,
+            },
+            Item::Datum,
+        );
+        Some(d)
+    }
+
+    /// The datum surface tools act on: the one selected last, else the
+    /// one added last.
+    pub fn current_datum(&self) -> Option<usize> {
+        self.selection
+            .iter()
+            .rev()
+            .find_map(|&i| match i {
+                Item::Datum(k) if (k as usize) < self.datums.len() => Some(k as usize),
+                _ => None,
+            })
+            .or_else(|| self.datums.len().checked_sub(1))
     }
 
     /// Whether surface values are drawn.
@@ -1258,6 +1312,17 @@ impl Display {
             return None;
         }
         let g = self.added.remove(k);
+        // The datum surfaces on it go with it; those on the ones after
+        // it follow them.
+        for j in (0..self.datums.len()).rev() {
+            match self.datums[j].added() {
+                Some(a) if a == k => {
+                    self.remove_datum(j);
+                }
+                Some(a) if a > k => self.datums[j].geometry = Some(a as u32),
+                _ => {}
+            }
+        }
         self.forget(
             k as u32,
             |i| match i {
@@ -1472,6 +1537,13 @@ impl Display {
                 .map(Item::Surface),
         );
         v.extend(
+            self.datums
+                .iter()
+                .enumerate()
+                .filter_map(|(k, x)| on(k, x.enabled))
+                .map(Item::Datum),
+        );
+        v.extend(
             self.streams
                 .iter()
                 .enumerate()
@@ -1501,6 +1573,9 @@ impl Display {
         }
         for (k, x) in self.surfaces.iter_mut().enumerate() {
             x.enabled &= keep(Item::Surface(k as u32));
+        }
+        for (k, x) in self.datums.iter_mut().enumerate() {
+            x.enabled &= keep(Item::Datum(k as u32));
         }
         for (k, x) in self.streams.iter_mut().enumerate() {
             x.enabled &= keep(Item::Stream(k as u32));
@@ -1662,7 +1737,8 @@ impl Display {
             | Item::Stream(_)
             | Item::Surface(_)
             | Item::Geometry(_)
-            | Item::Cutout(_) => false,
+            | Item::Cutout(_)
+            | Item::Datum(_) => false,
         }
     }
 
@@ -1735,6 +1811,13 @@ impl Display {
                 return Some(padded(b, mesh));
             }
             Some(Item::Cutout(i)) => return Some(self.cutouts.get(i as usize)?.bounds()),
+            Some(Item::Datum(i)) => {
+                let d = self.datums.get(i as usize)?;
+                return match d.added() {
+                    Some(a) => self.added.get(a)?.shape.as_ref().map(|s| s.0.bounds),
+                    None => Some(d.shape_of().bounds()),
+                };
+            }
             // Its own box.
             Some(Item::Geometry(i)) => {
                 return self
