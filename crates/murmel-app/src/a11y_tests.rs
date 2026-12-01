@@ -3632,3 +3632,135 @@ fn field_range_and_map_choices_inside_the_menu() {
     );
     assert_eq!(problems(&h), Vec::<String>::new(), "range and map");
 }
+
+/// Invariant: a plain S opens the search without typing an S into it,
+/// a typed command with a typo runs its tool with its values, and the
+/// line is remembered for arrow up; S typed in another text field stays
+/// text there. Breaks if S stopped opening the search, leaked into the
+/// field, ran while typing elsewhere, or `slice z 0.3` stopped making a
+/// slice (the maintainer's cards of 2026-12-01).
+#[test]
+fn s_opens_search_and_a_typed_command_runs() {
+    let mut h = harness();
+    h.key_press(egui::Key::S);
+    h.run_steps(3);
+    assert!(h.state().palette.is_some(), "S opens the search");
+    assert_eq!(h.state().palette.as_ref().unwrap().query, "");
+    h.get_by_role_and_label(Role::SearchInput, "Search")
+        .type_text("slcie z 0.3");
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert!(
+        h.state().palette.is_none(),
+        "Enter ran it and closed the search"
+    );
+    let slices = &h.state().session.display.slices;
+    assert_eq!(slices.len(), 1, "a slice was made");
+    assert_eq!(h.state().search_history.lines, ["slcie z 0.3"]);
+    // Arrow up on the empty field brings the line back.
+    h.key_press(egui::Key::S);
+    h.run_steps(3);
+    h.key_press(egui::Key::ArrowUp);
+    h.run_steps(2);
+    assert_eq!(h.state().palette.as_ref().unwrap().query, "slcie z 0.3");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().palette.is_none(), "Esc closes");
+    // S in the tree's filter is a letter, not the search.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::F);
+    h.run_steps(3);
+    h.key_press(egui::Key::S);
+    h.run_steps(2);
+    assert!(h.state().palette.is_none(), "S while typing is text");
+}
+
+/// Invariant: a patch found by name offers its actions, and Enter on
+/// one runs it; the search's rows have names and no glyphs. Breaks if
+/// tree items left the search or its rows lost their names.
+#[test]
+fn search_finds_a_patch_and_hides_it() {
+    let mut h = harness();
+    h.state_mut().open_palette(String::new());
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::SearchInput, "Search")
+        .type_text("inlet");
+    h.run_steps(2);
+    assert_eq!(problems(&h), Vec::<String>::new(), "search rows");
+    let rows: Vec<String> = h
+        .root()
+        .children_recursive()
+        .map(|n| n.accesskit_node())
+        .filter(|n| n.role() == Role::ListBoxOption)
+        .filter_map(|n| n.label())
+        .take(5)
+        .collect();
+    assert_eq!(
+        rows.first().map(String::as_str),
+        Some("inlet"),
+        "the patch first: {rows:?}"
+    );
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    let pal = h.state().palette.as_ref().expect("its actions are listed");
+    assert_eq!(pal.item.as_ref().map(|i| i.0.as_str()), Some("patch:inlet"));
+    h.get_by_role_and_label(Role::SearchInput, "Search")
+        .type_text("hide");
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert!(h.state().palette.is_none());
+    let m = h.state().session.mesh.as_ref().unwrap();
+    let inlet = murmel_engine::Item::parse("patch:inlet", &m.mesh).unwrap();
+    assert!(
+        h.state().session.display.is_hidden(inlet),
+        "inlet is hidden"
+    );
+}
+
+/// Invariant: Tab opens the form of the row's tool, a needed field left
+/// empty is named, and Enter runs it with the values typed. Breaks if
+/// the form lost its fields or ran without a needed one.
+#[test]
+fn tab_opens_the_form_and_enter_runs_it() {
+    let mut h = harness();
+    h.state_mut().open_palette(String::new());
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::SearchInput, "Search")
+        .type_text("threshold 1");
+    h.run_steps(2);
+    h.key_press(egui::Key::Tab);
+    h.run_steps(3);
+    let form = h.state().palette.as_ref().and_then(|p| p.form.as_ref());
+    assert_eq!(form.map(|f| f.tool), Some("display.threshold"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "form");
+    // Clear the value: the needed field is named, nothing runs.
+    h.state_mut()
+        .palette
+        .as_mut()
+        .unwrap()
+        .form
+        .as_mut()
+        .unwrap()
+        .texts
+        .insert("value".into(), String::new());
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    let note = h.state().palette.as_ref().and_then(|p| p.note.clone());
+    assert_eq!(note.as_deref(), Some("value is needed."));
+    assert!(h.state().session.display.threshold.is_none());
+    h.get_by_role_and_label(Role::TextInput, "value *").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::TextInput, "value *")
+        .type_text("40");
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    let left = h
+        .state()
+        .palette
+        .as_ref()
+        .map(|p| (p.note.clone(), p.form.as_ref().map(|f| f.texts.clone())));
+    assert!(left.is_none(), "it ran: {left:?}");
+    assert_eq!(h.state().session.display.threshold, Some(40.0));
+}

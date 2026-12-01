@@ -38,6 +38,7 @@ mod menus;
 mod movie_dialog;
 mod opening;
 mod own_bars;
+mod palette;
 mod panels;
 mod parcels;
 mod patching;

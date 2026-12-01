@@ -115,7 +115,7 @@ impl MurmelApp {
 
     /// The Agents section of the Settings window.
     pub(crate) fn agents_settings(&mut self, ui: &mut Ui) {
-        ui.heading(self.i18n.tr("settings-agents"));
+        self.settings_heading(ui, "settings-agents");
         let mut on = self.session.agents;
         if ui
             .checkbox(&mut on, self.i18n.tr("settings-agents-allow"))

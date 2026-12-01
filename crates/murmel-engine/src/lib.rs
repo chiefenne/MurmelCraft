@@ -50,6 +50,7 @@ pub mod probe_blocks;
 pub mod quality;
 pub mod recent;
 pub mod region;
+pub mod search_history;
 pub mod series;
 pub mod session;
 pub mod session_file;

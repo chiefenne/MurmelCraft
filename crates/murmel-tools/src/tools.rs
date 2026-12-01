@@ -3019,6 +3019,11 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
     ("journal.group", "groups the steps"),
     ("journal.list", READS_ONLY),
     ("recent.list", READS_ONLY),
+    ("search.history", READS_ONLY),
+    (
+        "search.clear_history",
+        "the palette's history is a file, not undone",
+    ),
     ("help.get", READS_ONLY),
     ("settings.set_help", "settings are files, not undone"),
     (
@@ -3149,6 +3154,22 @@ fn recent_list(_: Value, s: &mut Session) -> Run {
 fn recent_clear(_: Value, s: &mut Session) -> Run {
     let dir = config_dir(s)?;
     let path = murmel_engine::recent::save(&dir, &[]).map_err(|e| Diagnostic::new("SET001", e))?;
+    Ok(json!({ "files": [path] }))
+}
+
+fn search_history(_: Value, s: &mut Session) -> Run {
+    let h = s
+        .config_dir
+        .as_deref()
+        .map(murmel_engine::search_history::load)
+        .unwrap_or_default();
+    Ok(json!({ "lines": h.lines, "used": h.used }))
+}
+
+fn search_clear_history(_: Value, s: &mut Session) -> Run {
+    let dir = config_dir(s)?;
+    let path = murmel_engine::search_history::save(&dir, &Default::default())
+        .map_err(|e| Diagnostic::new("SET001", e))?;
     Ok(json!({ "files": [path] }))
 }
 
@@ -4475,6 +4496,28 @@ pub static TOOLS: &[Tool] = &[
         reads: &[],
         input_schema: no_input,
         run: recent_clear,
+    },
+    Tool {
+        id: "search.history",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-search-history",
+        summary: "What the window's search remembers (search-history.toml in the config folder): `lines`, the typed commands that ran (slice z 0.3), and `used`, the ids of the entries chosen (commands, items, help pages), the latest first, up to 200 each. Empty without a config folder, and over the agent bridge.",
+        outputs: &[],
+        reads: &[],
+        input_schema: no_input,
+        run: search_history,
+    },
+    Tool {
+        id: "search.clear_history",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-search-clear-history",
+        summary: "Forget what the window's search remembers: writes an empty search-history.toml in the config folder.",
+        outputs: &[],
+        reads: &[],
+        input_schema: no_input,
+        run: search_clear_history,
     },
     Tool {
         id: "settings.get",

@@ -25,16 +25,16 @@ pub struct PropsCache {
 }
 
 /// A tree row: what it names, its label, count and swatch.
-struct Row {
-    item: Item,
-    label: String,
+pub(crate) struct Row {
+    pub(crate) item: Item,
+    pub(crate) label: String,
     count: usize,
     swatch: Option<murmel_engine::Rgb>,
     tip: Option<String>,
 }
 
 impl MurmelApp {
-    fn rows(&self) -> Vec<(&'static str, Vec<Row>)> {
+    pub(crate) fn rows(&self) -> Vec<(&'static str, Vec<Row>)> {
         let Some(m) = &self.session.mesh else {
             return Vec::new();
         };
