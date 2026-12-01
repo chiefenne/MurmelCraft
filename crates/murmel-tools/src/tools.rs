@@ -1027,6 +1027,7 @@ fn display_opacity(input: Value, s: &mut Session) -> Run {
         | Item::Arrows
         | Item::Stream(_)
         | Item::Surface(_)
+        | Item::Datum(_)
         | Item::Parcels
         | Item::Devices => s.display.set_opacity(it, i.opacity),
         Item::Geometry(k) => {
@@ -1037,7 +1038,7 @@ fn display_opacity(input: Value, s: &mut Session) -> Run {
         _ => {
             return Err(Diagnostic::new(
                 "VIEW002",
-                "only results (slices, iso-surfaces, arrows, streamlines, surface values, parcels, devices) and the geometries take an opacity",
+                "only results (slices, iso-surfaces, arrows, streamlines, surface values, datum surfaces, parcels, devices) and the geometries take an opacity",
             ));
         }
     }
@@ -2919,6 +2920,8 @@ pub const JOURNALED: &[&str] = &[
     "geometry.remove",
     "cutout.set",
     "cutout.clear",
+    "datum.set",
+    "datum.clear",
     "display.set_color",
     "display.opacity",
     "display.color_switch",
@@ -2937,6 +2940,7 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
     ("system.info", READS_ONLY),
     ("geometry.list", READS_ONLY),
     ("cutout.list", READS_ONLY),
+    ("datum.list", READS_ONLY),
     ("system.commands", READS_ONLY),
     ("diag.codes", READS_ONLY),
     ("mesh.open", "a new mesh starts a new journal"),
@@ -4204,6 +4208,39 @@ pub static TOOLS: &[Tool] = &[
         reads: &[],
         input_schema: crate::cutout::cutout_clear_schema,
         run: crate::cutout::cutout_clear,
+    },
+    Tool {
+        id: "datum.set",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-datum-set",
+        summary: "Add or change a datum surface (datum: its number, datum:1 is the first; left out: the one selected last, else added last; new: add one, up to 8): the field shown drawn on a shape, the way a slice draws it on a plane, or on a geometry added beside the case. shape: sphere (a new one's default), box or cylinder, with centre, size (one number or three: a box's lengths across its axis and along it; a sphere's diameter; a cylinder's diameter and, third, its length), or radius and length, and axis (z unless given): cut through the cells' tetrahedra where the shape's signed distance is zero, by the marching tetrahedra slices use, so its values match theirs. geometry: an added geometry's id (geometry:<n>) to draw the field on its faces instead, each point with the field of the case's cell holding it (inverse distance weighted node values, as a probe reads them; points outside the case have none), or null for the shape again; giving a shape, centre or size goes back to the shape too. A new one is a sphere a quarter of the mesh's smallest side across, about its centre. Flat clip planes cut it as they cut slices; it is a result for the clip planes' and cutouts' targets. Coloured by the field shown on its colour bar, else in its own colour (display.set_color on datum:<n>, field colour datum); display.opacity sees through it. enabled: its eye. Not drawn on a mesh open as an overview yet. The result's datum lists it with its triangles.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::datum::datum_set_schema,
+        run: crate::datum::datum_set,
+    },
+    Tool {
+        id: "datum.clear",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-datum-clear",
+        summary: "Remove a datum surface (datum: its number; left out, the one selected last, else added last) or all of them (all); the ones after it move up one.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::datum::datum_clear_schema,
+        run: crate::datum::datum_clear,
+    },
+    Tool {
+        id: "datum.list",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-datum-list",
+        summary: "List the datum surfaces: id, shape, centre, size and axis (or the geometry it lies on), enabled, opacity and triangles drawn.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::datum::datum_list_schema,
+        run: crate::datum::datum_list,
     },
     Tool {
         id: "cutout.list",

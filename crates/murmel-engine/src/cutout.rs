@@ -150,6 +150,34 @@ impl Cutout {
         }
     }
 
+    /// The signed distance of `p` from the shape's surface: negative
+    /// inside (the exact distance of a box, sphere or capped cylinder, so
+    /// it changes by at most the step from one point to the next).
+    pub fn distance(&self, p: [f64; 3]) -> f64 {
+        let d = [0, 1, 2].map(|k| p[k] - self.centre[k]);
+        let h = self.size.map(|x| 0.5 * x.abs());
+        // A box's distance from its sides' distances `q`.
+        let boxed = |q: &[f64]| {
+            let out = q.iter().map(|x| x.max(0.0).powi(2)).sum::<f64>().sqrt();
+            let inside = q.iter().copied().fold(f64::NEG_INFINITY, f64::max).min(0.0);
+            out + inside
+        };
+        match self.shape {
+            Shape::Sphere => dot(d, d).sqrt() - h[0],
+            Shape::Box => {
+                let f = self.frame();
+                let q: Vec<f64> = (0..3).map(|k| dot(d, f[k]).abs() - h[k]).collect();
+                boxed(&q)
+            }
+            Shape::Cylinder => {
+                let w = self.frame()[2];
+                let along = dot(d, w);
+                let across = (dot(d, d) - along * along).max(0.0).sqrt();
+                boxed(&[across - h[0], along.abs() - h[2]])
+            }
+        }
+    }
+
     /// Whether it takes `p` away (inside, or outside when inverted).
     pub fn removes(&self, p: [f64; 3]) -> bool {
         self.enabled && self.holds(p) != self.invert
@@ -230,5 +258,29 @@ mod tests {
                 .problem()
                 .is_some()
         );
+    }
+
+    /// Invariant: the signed distance is negative inside, zero on the
+    /// surface and the true distance outside, for each shape; the datum
+    /// surfaces are its zero level. Breaks if a half size or the
+    /// cylinder's caps go wrong.
+    #[test]
+    fn distance_is_signed_and_exact() {
+        let b = Cutout::new(Shape::Box, [0.0; 3], [2.0, 4.0, 6.0]);
+        assert!((b.distance([0.0; 3]) + 1.0).abs() < 1e-12);
+        assert!((b.distance([2.0, 0.0, 0.0]) - 1.0).abs() < 1e-12);
+        assert!((b.distance([2.0, 3.0, 0.0]) - 2f64.sqrt()).abs() < 1e-12);
+        let s = Cutout::new(Shape::Sphere, [1.0, 0.0, 0.0], [2.0; 3]);
+        assert!(s.distance([2.0, 0.0, 0.0]).abs() < 1e-12);
+        assert!((s.distance([4.0, 0.0, 0.0]) - 2.0).abs() < 1e-12);
+        let c = Cutout::new(Shape::Cylinder, [0.0; 3], [2.0, 0.0, 4.0]);
+        assert!((c.distance([0.0, 0.0, 3.0]) - 1.0).abs() < 1e-12);
+        assert!((c.distance([3.0, 0.0, 0.0]) - 2.0).abs() < 1e-12);
+        assert!((c.distance([0.5, 0.0, 0.0]) + 0.5).abs() < 1e-12);
+        for p in [[0.3, 0.2, 0.1], [5.0, 1.0, -2.0], [0.9, 0.0, 1.9]] {
+            for x in [b, s, c] {
+                assert_eq!(x.distance(p) <= 0.0, x.holds(p), "{:?} {p:?}", x.shape);
+            }
+        }
     }
 }

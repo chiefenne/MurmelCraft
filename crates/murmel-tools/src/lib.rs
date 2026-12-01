@@ -18,6 +18,7 @@ mod blocks;
 pub mod charts;
 pub mod commands;
 mod cutout;
+mod datum;
 mod defaults;
 mod derive;
 mod device;

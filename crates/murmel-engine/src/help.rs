@@ -89,6 +89,7 @@ pages!(
     "geometry",
     "surface-values",
     "cutout",
+    "datum",
     "measure",
     "probes",
     "patches",

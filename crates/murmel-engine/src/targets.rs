@@ -5,13 +5,15 @@
 //!
 //! The geometries are the case's (`geometry:case`) and those added
 //! beside it (`geometry:<n>`); the results are the slices, iso-surfaces,
-//! surface values, arrows, streamlines, parcels and devices. A list is a
+//! surface values, datum surfaces, arrows, streamlines, parcels and
+//! devices. A list is a
 //! set of bits, one per item that can be cut, so a plane stays a plain
 //! value (`Copy`); it reads and writes the items' ids.
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::datum::MAX_DATUMS;
 use crate::display::Item;
 use crate::extract::{MAX_ISOS, MAX_SLICES};
 use crate::geometry::MAX_ADDED;
@@ -99,6 +101,7 @@ pub fn is_result(item: Item) -> bool {
         Item::Slice(_)
             | Item::Iso(_)
             | Item::Surface(_)
+            | Item::Datum(_)
             | Item::Arrows
             | Item::Stream(_)
             | Item::Parcels
@@ -117,7 +120,8 @@ const SLICES: u32 = ADDED + MAX_ADDED as u32;
 const ISOS: u32 = SLICES + MAX_SLICES as u32;
 const SURFACES: u32 = ISOS + MAX_ISOS as u32;
 const STREAMS: u32 = SURFACES + MAX_SURFACES as u32;
-const ARROWS: u32 = STREAMS + MAX_STREAMS as u32;
+const DATUMS: u32 = STREAMS + MAX_STREAMS as u32;
+const ARROWS: u32 = DATUMS + MAX_DATUMS as u32;
 const PARCELS: u32 = ARROWS + 1;
 const DEVICES: u32 = PARCELS + 1;
 const _: () = assert!(DEVICES < 64);
@@ -131,6 +135,7 @@ fn bit(item: Item) -> Option<u32> {
         Item::Iso(k) => within(k, ISOS, MAX_ISOS),
         Item::Surface(k) => within(k, SURFACES, MAX_SURFACES),
         Item::Stream(k) => within(k, STREAMS, MAX_STREAMS),
+        Item::Datum(k) => within(k, DATUMS, MAX_DATUMS),
         Item::Arrows => Some(ARROWS),
         Item::Parcels => Some(PARCELS),
         Item::Devices => Some(DEVICES),
@@ -146,7 +151,8 @@ fn item_of(b: u32) -> Option<Item> {
         b if b < ISOS => Item::Slice(k(SLICES)),
         b if b < SURFACES => Item::Iso(k(ISOS)),
         b if b < STREAMS => Item::Surface(k(SURFACES)),
-        b if b < ARROWS => Item::Stream(k(STREAMS)),
+        b if b < DATUMS => Item::Stream(k(STREAMS)),
+        b if b < ARROWS => Item::Datum(k(DATUMS)),
         ARROWS => Item::Arrows,
         PARCELS => Item::Parcels,
         DEVICES => Item::Devices,
@@ -211,6 +217,7 @@ pub fn id(item: Item) -> String {
         Item::Iso(k) => format!("iso:{}", k + 1),
         Item::Surface(k) => format!("surface:{}", k + 1),
         Item::Stream(k) => format!("stream:{}", k + 1),
+        Item::Datum(k) => format!("datum:{}", k + 1),
         Item::Arrows => "arrows".into(),
         Item::Parcels => "parcels".into(),
         Item::Devices => "devices".into(),
@@ -238,6 +245,7 @@ pub fn parse(id: &str) -> Option<Item> {
                     "iso" => Item::Iso(k),
                     "surface" => Item::Surface(k),
                     "stream" => Item::Stream(k),
+                    "datum" => Item::Datum(k),
                     _ => return None,
                 }
             }
@@ -282,6 +290,7 @@ mod tests {
         all.extend((0..MAX_ISOS as u32).map(Item::Iso));
         all.extend((0..MAX_SURFACES as u32).map(Item::Surface));
         all.extend((0..MAX_STREAMS as u32).map(Item::Stream));
+        all.extend((0..MAX_DATUMS as u32).map(Item::Datum));
         all.extend([Item::Arrows, Item::Parcels, Item::Devices]);
         let set = ItemSet::of(&all).unwrap();
         assert_eq!(set.items(), all);

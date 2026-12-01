@@ -286,6 +286,18 @@ pub fn menus() -> Vec<Menu> {
                     ],
                 ),
                 Sub(
+                    "menu-datum",
+                    vec![
+                        C("datum.set:new"),
+                        Each("datum.set:new-"),
+                        C("datum.set:on-geometry"),
+                        S,
+                        C("datum.set:toggle"),
+                        C("datum.clear"),
+                        C("datum.clear:all"),
+                    ],
+                ),
+                Sub(
                     "menu-arrows",
                     vec![
                         C("arrows.set:toggle"),

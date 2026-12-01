@@ -122,6 +122,8 @@ pub struct FieldTokens {
     pub block_read: Rgb,
     /// Geometries added beside the case's.
     pub geometry: Rgb,
+    /// Datum surfaces without a field to show.
+    pub datum: Rgb,
 }
 
 /// Colours of the patch roles.
@@ -336,7 +338,7 @@ pub struct MeshColors {
     pub measure: UserGizmo,
     /// Field colouring and the colours of what draws inside the mesh
     /// (`none`, `edge`, `line`, `outline`, `arrow`, `stream`, `parcel`,
-    /// `device`, `device_line`, `block`, `block_read`, `geometry`) to a
+    /// `device`, `device_line`, `block`, `block_read`, `geometry`, `datum`) to a
     /// colour.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub field: BTreeMap<String, Rgb>,
@@ -472,6 +474,7 @@ impl Tokens {
                 "block" => &mut f.block,
                 "block_read" => &mut f.block_read,
                 "geometry" => &mut f.geometry,
+                "datum" => &mut f.datum,
                 _ => return Err(format!("unknown field colour {name}")),
             } = rgb;
         }

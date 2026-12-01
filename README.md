@@ -98,6 +98,9 @@ change, and [changelog.d](changelog.d) the changes since the release.
   items you tick; a box, sphere or cylinder cutout takes the geometry
   away (or, inverted, all but its inside) so you look into the domain
   onto the slices, cut open on the GPU so moving it is instant.
+- Datum surfaces (`datum.set`, Alt + D): the field shown on a box,
+  sphere or cylinder, cut through the cells as slices are, or on an
+  added geometry (a sensor or a car body inside the domain).
 - Vector arrows (`arrows.set`, Alt + V): shaded 3D arrows of the velocity
   (or another vector field) on every slice, on an even grid of 40 across
   each slice (a density setting), and on the mesh surface on request; as

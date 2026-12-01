@@ -5921,3 +5921,87 @@ fn cutout_set_cuts_picks_saves_and_clears() {
     assert!(s.display.cutouts.is_empty());
     assert_eq!(code(&call("cutout.clear", json!({}), &mut s)), "CUT001");
 }
+
+/// Invariant (plan of 2026-12-01, stage 6, card 7): datum.set adds a
+/// sphere about the mesh's middle that draws the field shown, lists it
+/// as datum:1 with its triangles; it moves onto an added geometry and
+/// back to a shape; a session keeps it (1.27); bad input is DATUM001 to
+/// DATUM004; removing its geometry removes it; datum.clear takes them
+/// away. Breaks if datum surfaces stop drawing, saving or following
+/// their geometry.
+#[test]
+fn datum_set_draws_moves_saves_and_clears() {
+    let dir = scratch("datums");
+    let mesh = channel_case(&dir);
+    let stl = dir.join("cylinder.stl");
+    std::fs::copy(root().join("test-fixtures/stl/cylinder.stl"), &stl).unwrap();
+    let mut s = session();
+    assert!(call("mesh.open", json!({ "path": mesh }), &mut s).ok());
+    let e = call("datum.set", json!({"new": true}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["datum"]["id"], "datum:1");
+    assert_eq!(e.result["datum"]["shape"], "sphere");
+    assert!(
+        e.result["datum"]["triangles"].as_u64().unwrap() > 0,
+        "{}",
+        e.result
+    );
+    // Onto an added geometry, then back to a box.
+    assert!(call("geometry.add", json!({ "path": stl }), &mut s).ok());
+    let e = call("datum.set", json!({"geometry": "geometry:1"}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["datum"]["geometry"], "geometry:1");
+    assert!(e.result["datum"]["triangles"].as_u64().unwrap() > 0);
+    let e = call("datum.set", json!({"shape": "box"}), &mut s);
+    assert!(e.result["datum"]["geometry"].is_null(), "{}", e.result);
+    assert!(call("datum.set", json!({"geometry": "geometry:1"}), &mut s).ok());
+    assert!(
+        call(
+            "datum.set",
+            json!({"new": true, "shape": "cylinder"}),
+            &mut s
+        )
+        .ok()
+    );
+    let e = call("datum.list", json!({}), &mut s);
+    assert_eq!(e.result["datums"].as_array().unwrap().len(), 2);
+    // Saved and read again.
+    let file = dir.join("datums.murmel");
+    assert!(call("session.save", json!({"path": file}), &mut s).ok());
+    let mut t = session();
+    let e = call("session.load", json!({"path": file}), &mut t);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(t.display.datums, s.display.datums);
+    // Errors.
+    let code = |e: &crate::Envelope| e.diagnostics[0].code;
+    assert_eq!(
+        code(&call("datum.set", json!({"datum": 9}), &mut s)),
+        "DATUM001"
+    );
+    assert_eq!(
+        code(&call(
+            "datum.set",
+            json!({"geometry": "geometry:4"}),
+            &mut s
+        )),
+        "DATUM003"
+    );
+    assert_eq!(
+        code(&call("datum.set", json!({"size": 0.0}), &mut s)),
+        "DATUM004"
+    );
+    for _ in 2..murmel_engine::datum::MAX_DATUMS {
+        assert!(call("datum.set", json!({"new": true}), &mut s).ok());
+    }
+    assert_eq!(
+        code(&call("datum.set", json!({"new": true}), &mut s)),
+        "DATUM002"
+    );
+    // Its geometry gone, the first goes too.
+    assert!(call("geometry.remove", json!({"geometry": "geometry:1"}), &mut s).ok());
+    assert_eq!(s.display.datums.len(), murmel_engine::datum::MAX_DATUMS - 1);
+    assert!(call("datum.clear", json!({"datum": 1}), &mut s).ok());
+    assert!(call("datum.clear", json!({"all": true}), &mut s).ok());
+    assert!(s.display.datums.is_empty());
+    assert_eq!(code(&call("datum.clear", json!({}), &mut s)), "DATUM001");
+}

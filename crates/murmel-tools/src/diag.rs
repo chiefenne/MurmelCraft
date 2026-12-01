@@ -171,6 +171,32 @@ const OWN: &[Code] = &[
         fix: Some("Give sizes above zero and an axis that is not zero."),
     },
     Code {
+        code: "DATUM001",
+        severity: Severity::Error,
+        meaning: "No datum surface has the number given, or there is none.",
+        fix: Some(
+            "Name one datum.list lists (datum:1 is the first), or add one with datum.set new.",
+        ),
+    },
+    Code {
+        code: "DATUM002",
+        severity: Severity::Error,
+        meaning: "As many datum surfaces as allowed are set already (8).",
+        fix: Some("Remove one with datum.clear first."),
+    },
+    Code {
+        code: "DATUM003",
+        severity: Severity::Error,
+        meaning: "The geometry named is not one added beside the case.",
+        fix: Some("Name one geometry.list lists as geometry:<n>, or add one with geometry.add."),
+    },
+    Code {
+        code: "DATUM004",
+        severity: Severity::Error,
+        meaning: "The datum surface's size or axis makes no shape.",
+        fix: Some("Give sizes above zero and an axis that is not zero."),
+    },
+    Code {
         code: "GEOM004",
         severity: Severity::Error,
         meaning: "The case's geometry cannot be removed: it is the open mesh.",

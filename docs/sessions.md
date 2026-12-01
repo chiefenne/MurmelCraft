@@ -165,6 +165,12 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   `invert` written only when true and `targets` only when it is not
   `"geometry"`. A cutout whose size or axis is unusable is skipped as
   `cutout:<n>`.
+- **Datum surfaces** (format 1.27) are `display.datums`: `[{"shape":
+  "sphere", "centre": [0, 0, 0], "size": [1, 1, 1], "axis": [0, 0, 1],
+  "enabled": true}]`, with `"geometry": 1` for one on `geometry:1`
+  (its shape then unused). One whose shape is unusable, or whose
+  geometry is not there, is skipped as `datum:<n>`; their opacity is in
+  `display.opacity` as `datum:1`.
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the

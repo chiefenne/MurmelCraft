@@ -866,6 +866,28 @@ pub fn rows(open: &OpenMesh, display: &Display, item: Item) -> Vec<Row> {
             v.push(row("enabled", c.enabled));
             v
         }
+        Item::Datum(k) => {
+            let Some(d) = display.datums.get(k as usize) else {
+                return Vec::new();
+            };
+            let mut v = vec![row("id", format!("datum:{}", k + 1))];
+            match d.geometry {
+                Some(n) => v.push(row("geometry", format!("geometry:{n}"))),
+                None => {
+                    v.push(row("shape", d.shape.key()));
+                    v.push(unit("centre", vec3(d.centre, 6), "m"));
+                    v.push(unit("size", vec3(d.size, 6), "m"));
+                    if d.shape != crate::cutout::Shape::Sphere {
+                        v.push(row("axis", vec3(d.axis, 4)));
+                    }
+                }
+            }
+            if let Some(f) = &display.field {
+                v.push(row("field", f.name.clone()));
+            }
+            v.push(row("enabled", d.enabled));
+            v
+        }
         Item::Face(u) => face_rows(m, display, u as usize),
         Item::Measure(n) => display.measurement(n).map_or_else(Vec::new, measure_rows),
         Item::Probe(n) => {
