@@ -15,7 +15,9 @@ name: Executables
 # kraxn-<v>-linux-<arch>.tar.gz and kraxn-<v>-windows-x86_64.exe, <v>
 # being Kraxn's own version. KoflCraft's and FoehnCraft's releases attach
 # the same files, taken from MurmelCraft's latest release. Kraxn needs
-# nothing else on the computer (README, "Quick install with Kraxn"): the
+# nothing else on the computer (README, "Quick install with Kraxn"; every
+# kraxn-<v>-<system> file is also attached as kraxn-<system> for the
+# releases/latest/download links): the
 # Windows .exe links the C runtime in like the programs, and on Linux it
 # is built in the same manylinux container (glibc 2.28).
 #
@@ -330,6 +332,17 @@ jobs:
           pattern: pkg-*
           merge-multiple: true
           path: dist
+      - name: Kraxn without the version in its name
+        run: |
+          # kraxn-<v>-macos-universal.dmg is also kraxn-macos-universal.dmg, so that
+          # releases/latest/download/<name> (README, docs/kraxn.md) never goes stale
+          set -euo pipefail
+          cd dist
+          for f in kraxn-[0-9]*; do
+            n="$(printf '%s' "$f" | sed 's/^kraxn-[0-9][0-9.]*-/kraxn-/')"
+            [ "$n" != "$f" ] && cp -- "$f" "$n"
+          done
+          ls -l kraxn-*
       - name: Checksums
         run: |
           set -euo pipefail

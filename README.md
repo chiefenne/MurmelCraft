@@ -311,6 +311,9 @@ change, and [changelog.d](changelog.d) the changes since the release.
 
 ### Quick install with Kraxn
 
+> **Download Kraxn, latest release:** [macOS](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-macos-universal.dmg) · [Windows](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-windows-x86_64.exe) · [Linux x86-64](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-linux-x86_64.tar.gz) · [Linux ARM](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-linux-aarch64.tar.gz)  
+> macOS 11 or newer (Apple silicon and Intel), Windows 10 or 11, Linux with glibc 2.28 or newer. All files and checksums: [releases](https://github.com/chiefenne/MurmelCraft/releases/latest).
+
 **Kraxn** is the installer of MurmelCraft, KoflCraft and FoehnCraft: one
 file for your system that needs nothing else on the computer (no Rust, no
 Python, no package manager). It downloads the programs from the releases,
@@ -321,8 +324,10 @@ examples, the MCP servers of your AI assistants, and the build environment
 for building from source (Rust, a C compiler, CMake, on the Mac Apple's
 Command Line Tools).
 
-1. Download Kraxn from the
-   [latest release](https://github.com/chiefenne/MurmelCraft/releases/latest):
+1. Download Kraxn with the links above, or from the
+   [latest release](https://github.com/chiefenne/MurmelCraft/releases/latest)
+   (the files there carry the version, `kraxn-<v>-…`; the links use the same
+   files without it):
 
    | System | File |
    |---|---|
