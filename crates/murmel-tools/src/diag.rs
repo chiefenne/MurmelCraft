@@ -107,6 +107,20 @@ const OWN: &[Code] = &[
         fix: Some("Remove one with iso.clear, or change one with iso.set."),
     },
     Code {
+        code: "SURF001",
+        severity: Severity::Error,
+        meaning: "No surface values have this number.",
+        fix: Some(
+            "Surface values count from 1 (surface:1); the surfaces list of the result names them.",
+        ),
+    },
+    Code {
+        code: "SURF002",
+        severity: Severity::Error,
+        meaning: "The display has the most surface values it holds (8).",
+        fix: Some("Remove some with surface.clear, or change them with surface.set."),
+    },
+    Code {
         code: "GEOM001",
         severity: Severity::Error,
         meaning: "No geometry has the id given.",

@@ -41,7 +41,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `field.style` | 1 | read | Set how a field is drawn (the one chosen now, or `field`): mode flat (one colour per cell, the solver's values), smooth (node values rebuilt from the cells' least-squares gradients, the default) or banded (bands steps, 2 to 64, default 12); contour lines on or off (lines) and how many (line_count, 1 to 64, default 12, splitting the range into line_count + 1 even steps); the colour map (map: an id of field.list or auto, which takes rainbow_desaturated, or rainbow_uniform for a range centred on zero) and reverse; the colour range (range: field, the whole field's min to max, the default; shown, what is drawn now; symmetric, -max|v| to +max|v|; fixed, min to max, a bound left out keeping the range shown now). reset starts from the default style. Each field keeps its own style. |
 | `display.threshold` | 1 | read | Hide the cells whose quality metric is below value, so only the bad cells and the faces around them show; null shows them again. Switches the colouring to quality (and to metric, if given). |
 | `display.set_color` | 1 | read | Set the colour (#RRGGBB) of an item of the open mesh (mesh, zone:<name>, kind:<cell type>, patch:<name>, iso:<n>, arrows, stream:<n>), or null to go back to the colour mode's own; the mesh and zone colours show in solid, a zone colour also in zone, a patch colour in solid and patch, a cell-type colour in cell_type, an iso-surface's, the arrows' and a streamline set's colours when they are solid. |
-| `display.opacity` | 1 | read | Set how opaque a result is drawn, 0.05 to 1 (1 opaque, the default): slice:<n>, iso:<n>, arrows, stream:<n> (its tubes and arrowheads; lines stay opaque), parcels or devices; geometry:case (or mesh) sets the geometry's see-through opacity (geometry.set). See-through results and the see-through geometry are blended without sorting (weighted blended order-independent transparency), so any number of them overlap. |
+| `display.opacity` | 1 | read | Set how opaque a result is drawn, 0.05 to 1 (1 opaque, the default): slice:<n>, iso:<n>, surface:<n>, arrows, stream:<n> (its tubes and arrowheads; lines stay opaque), parcels or devices; geometry:case (or mesh) sets the geometry's see-through opacity (geometry.set). See-through results and the see-through geometry are blended without sorting (weighted blended order-independent transparency), so any number of them overlap. |
 | `display.color_switch` | 1 | read | Switch the colours of patches off or on, so large patches such as the walls do not hide the small ones: a patch whose colour is off is drawn in the plain mesh colour (the mesh's own colour, else the solid colour) in colour modes patch and solid, and leaves the legend. Name the patches one way: items (patch:<name> ids), role (wall, inlet, outlet, symmetry, interface, unspecified: every patch of that role) or all; on true switches them on, false off, left out each one flips. Returns the display with color_off (the patches switched off) and patch_colors (each patch's colour in colour mode patch: its own, else the one it started from, by name from the surface or remembered, else the palette's). |
 | `display.visibility` | 1 | read | Show, hide or isolate items by id (mesh, zone:<name>, kind:<cell type>, patch:<name>, cell:<n>, face:<n>; on an overview, blocks: the boxes of its blocks), or show all; isolating cells or faces shows only them. Returns the hidden and isolated items and the visible counts. |
 | `clip.set` | 2 | read | Set a clip plane (plane: its number, clip:1 is the first; left out: the current plane, the one selected last or else added last; new: add one, up to 8): its normal by axis (x, y, z or view; the half nearer the eye is cut away, so the cut faces the camera) or as a vector, its place by origin or by offset along the normal from the centre of the mesh, the mode (crinkle keeps whole cells, flat slices them), flip (swap the side cut away) and enabled. The side the normal points to is cut away; fields left out keep their value (a new plane: x through the centre, crinkle). A cell shows when every enabled plane keeps it; flat planes slice in the order they were added. |
@@ -56,6 +56,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `arrows.clear` | 1 | read | Remove the vector arrows and their settings. |
 | `stream.set` | 1 | read | Add or change a set of streamlines (stream: its number, stream:1 is the first; left out: the current set, the one selected last or else added last; new: add one, up to 8). The lines follow a vector field (field: left out, the set's own, else the field shown if it is a vector, else the file's first vector) through the cells' tetrahedra (the field slices show) by fourth-order Runge-Kutta in arc length, a quarter of a cell per step, forward, backward or both ways from each seed (direction, both by default), and stop where they leave the mesh (or the regions shown), where the speed falls below 0.1 % of the field's largest, at max_length (a length, or null for three mesh diagonals) or after 10 000 steps. seed: line (from, to: count seeds evenly, ends included; a new line lies across the mesh near the low end of its longest side), sphere (centre, radius: its centre and Halton points through the ball), patch (patch: a boundary patch's name, its faces thinned evenly to about count; a new one takes the first inlet), plane (origin, normal: an even grid of about count points inside the mesh). Values of another shape than the set's are refused unless seed names that shape. count: seeds wanted, 1 to 1000 (50 by default); seeds outside the mesh are left out. look: lines (thin lines, the default) or tubes (shaded, tube_radius a length or null for 1/400 of the mesh diagonal); arrowheads: cones pointing downstream along the lines. color: field (the default: color_field and component, left out the traced field's magnitude, with a colour bar of its own in that field's style, field.style) or solid (display.set_color on stream:<n>). enabled false keeps the settings and draws none. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). On a mesh open as an overview (no region's cells shown) the lines are traced through the blocks of the file, each read with its halo the first time a line reaches it, at most as many as a quarter of the memory budget holds (a line reaching another ends there, ended.unread, BLOCK006); the blocks gone through stay for the next trace (traced.blocks), and in the window the lines are traced on a thread of their own (tracing true meanwhile). The result's stream says how many seeds were placed and how the lines ended. |
 | `stream.clear` | 1 | read | Remove a set of streamlines (stream: its number; left out: the current set), or all of them (all); those after it move up one. |
+| `surface.set` | 1 | read | Add or change surface values (surface: its number, surface:1 is the first; left out: the current one, the one selected last or else added last; new: add one, up to 8): the field shown painted on the boundary patches named (patches: patch names; [] or left out on a new one: every patch), drawn whatever the geometry's eye and look, a hair outside its faces. Each face takes the file's own boundary value where it has one (wall temperature, y+, wall shear, heat flux) and the wall cell's value elsewhere, in the field's style and on its colour bar; field and component switch the field shown (colour mode field; left out while another colour mode shows, the field shown last or the file's first). Flat clip planes and regions cut it as they cut slices. enabled false keeps it and draws none. On a mesh open as an overview it draws from the boundary the overview holds. The result's surface gives its id, patches, faces and opacity (display.opacity). |
+| `surface.clear` | 1 | read | Remove surface values (surface: its number; left out: the current one), or all of them (all); those after it move up one. |
 | `parcels.open` | 1 | read | Show the spray parcels of a parcel file with the open mesh: FoehnCraft's spray/parcels_<step>.vtkhdf (VTKHDF PolyData: points with velocity, diameter, droplets, age, parcel_id and later temperature and injector as point data; time and step as attributes) or any VTKHDF PolyData of points. Each parcel is a small shaded sphere. A file opened while parcels show keeps their settings (the next file of a run looks the same); the first one is coloured by diameter (else its first field) with a colour bar of its own. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). The result's parcels lists the file's time, step, count, the parcels drawn and each field's range. |
 | `parcels.set` | 1 | read | Change how the parcels show. color: a parcel field (component: magnitude, x, y or z of a vector) or solid (display.set_color on parcels); its colour bar keeps its own map (map: a colour map id or auto), reverse and range (field: all parcels of the file, the default; shown: the parcels drawn; symmetric; fixed with min and max), apart from the gas field of the same name. size: fixed (every parcel 1/400 of the mesh diagonal times scale) or diameter (the largest droplet diameter that size, the others in proportion); scale above 0 up to 100. Filters: diameter [min, max] in metres and injector (a number, needs the file's injector field), null for all. Parcels on the cut-away side of a clip plane are left out. At most 200 000 are drawn, thinned evenly beyond (capped in the result). enabled false keeps the settings and draws none. A field the file lacks is refused with the list of its fields. |
 | `parcels.clear` | 1 | read | Remove the parcels and their settings. |
@@ -2049,6 +2051,64 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "type": "boolean"
     },
     "stream": {
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `surface.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "component": {
+      "enum": [
+        "magnitude",
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "field": {
+      "type": "string"
+    },
+    "new": {
+      "type": "boolean"
+    },
+    "patches": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "surface": {
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `surface.clear`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "all": {
+      "type": "boolean"
+    },
+    "surface": {
       "minimum": 1,
       "type": "integer"
     }
@@ -5405,6 +5465,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `SLICE003` | error | A series has a count outside 1 to 64 or a spacing that is not positive. | Give count 1 to 64, and a positive spacing or none (the planes then spread through the mesh). |
 | `ISO001` | error | No iso-surface has this number. | Iso-surfaces count from 1 (iso:1); the isos list of the result names them. |
 | `ISO002` | error | The display has the most iso-surfaces it holds (8). | Remove one with iso.clear, or change one with iso.set. |
+| `SURF001` | error | No surface values have this number. | Surface values count from 1 (surface:1); the surfaces list of the result names them. |
+| `SURF002` | error | The display has the most surface values it holds (8). | Remove some with surface.clear, or change them with surface.set. |
 | `GEOM001` | error | No geometry has the id given. | Name one geometry.list lists; the case's mesh is geometry:case (or mesh). |
 | `ARROW001` | error | Arrows need a vector field (one with x, y and z components), and the field named or the open mesh has none. | Name a vector field (field.list shows each field's components), or open a result with velocity. |
 | `REGION001` | error | No region of interest has this number. | Regions count from 1 (region:1); region.list names them. |

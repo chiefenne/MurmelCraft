@@ -989,6 +989,47 @@ pub fn commands() -> Vec<Command> {
             (!s.display.isos.is_empty()).then(|| json!({"all": true}))
         }),
     ));
+    // Surface values (plan of 2026-12-01, stage 3): Alt + U adds the
+    // field shown on every patch.
+    v.push(cmd(
+        "surface.set:new",
+        "cmd-surface-new",
+        "slice",
+        &["Alt+U"],
+        Dynamic("surface.set", |s| {
+            let fields = s.mesh.as_ref().map(|m| !m.fields.is_empty())?;
+            (fields && s.display.surfaces.len() < murmel_engine::surface_values::MAX_SURFACES)
+                .then(|| json!({"new": true}))
+        }),
+    ));
+    v.push(cmd(
+        "surface.set:toggle",
+        "cmd-surface-toggle",
+        "slice",
+        &[],
+        Dynamic("surface.set", |s| {
+            let k = s.display.current_surface()?;
+            Some(json!({"surface": k + 1, "enabled": !s.display.surfaces[k].enabled}))
+        }),
+    ));
+    v.push(cmd(
+        "surface.clear",
+        "cmd-surface-clear",
+        "slice",
+        &[],
+        Dynamic("surface.clear", |s| {
+            s.display.current_surface().map(|_| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "surface.clear:all",
+        "cmd-surface-clear-all",
+        "slice",
+        &[],
+        Dynamic("surface.clear", |s| {
+            (!s.display.surfaces.is_empty()).then(|| json!({"all": true}))
+        }),
+    ));
     // Vector arrows: Alt + V shows them (on the slices; the field shown
     // if it is a vector, else the file's first) or hides them again.
     v.push(cmd(
@@ -2556,6 +2597,12 @@ mod tests {
             let run = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../test-fixtures/spray-run");
             assert!(crate::call("charts.open", json!({"path": run}), s).ok());
+            // Two surface values, so removing the current one leaves one
+            // for removing all.
+            while s.display.surfaces.len() < 2 {
+                let e = crate::call("surface.set", json!({"new": true}), s);
+                assert!(e.ok(), "{:?}", e.diagnostics);
+            }
             // A slice selected, so its settings can become the defaults.
             assert!(crate::call("select.item", json!({"item": "slice:1", "add": true}), s).ok());
             assert!(crate::call("select.item", json!({"item": "measure:1", "add": true}), s).ok());

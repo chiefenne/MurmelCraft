@@ -85,6 +85,10 @@ change, and [changelog.d](changelog.d) the changes since the release.
   (`display.opacity`); the geometry's own eye (G) hides it while the
   results stay (`geometry.set`), the model tree keeping the geometry and
   the results in groups of their own.
+- Surface values (`surface.set`, Alt + U): the field shown on every
+  boundary patch, or the ones you tick, drawn whatever the geometry's
+  look, with the file's own wall values (wall temperature, y+, wall
+  shear, heat flux) where FoehnCraft wrote them.
 - Vector arrows (`arrows.set`, Alt + V): shaded 3D arrows of the velocity
   (or another vector field) on every slice, on an even grid of 40 across
   each slice (a density setting), and on the mesh surface on request; as

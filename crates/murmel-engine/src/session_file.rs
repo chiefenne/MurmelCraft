@@ -25,7 +25,8 @@
 //! switched off (since 1.21), the case geometry's eye and look apart
 //! from the results (since 1.22; an older file's hidden `mesh` hides the
 //! geometry only), the look see-through, the geometry's opacity and
-//! the opacity of each result (since 1.23), the user's mesh
+//! the opacity of each result (since 1.23), the surface values (since
+//! 1.24), the user's mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
@@ -58,7 +59,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.23";
+pub const SESSION_VERSION: &str = "1.24";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -171,6 +172,9 @@ pub struct DisplayState {
     /// Sets of streamlines, in order (1.9).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub streams: Vec<Stream>,
+    /// Surface values, in order (1.24).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub surfaces: Vec<crate::surface_values::SurfaceValues>,
     /// The spray parcels shown (1.12): their path relative to the
     /// session file's folder (as the mesh's), the absolute one beside.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -379,6 +383,11 @@ impl SessionFile {
                 },
                 streams: if s.mesh.is_some() {
                     d.streams.clone()
+                } else {
+                    Vec::new()
+                },
+                surfaces: if s.mesh.is_some() {
+                    d.surfaces.clone()
                 } else {
                     Vec::new()
                 },
@@ -891,6 +900,26 @@ impl Session {
             // Streamlines of a field this result does not have (or not a
             // vector), or seeded on a patch this mesh does not have, go
             // with their ids.
+            // Surface values keep the patches this mesh has; one left
+            // with none goes, with its id.
+            d.surfaces = s.surfaces;
+            for k in (0..d.surfaces.len()).rev() {
+                let gone = d.surfaces[k].missing(&m.mesh);
+                if gone.is_empty() {
+                    continue;
+                }
+                for name in &gone {
+                    let id = format!("patch:{name}");
+                    if !missing.contains(&id) {
+                        missing.push(id);
+                    }
+                }
+                d.surfaces[k].patches.retain(|n| !gone.contains(n));
+                if d.surfaces[k].patches.is_empty() {
+                    d.remove_surface(k);
+                    missing.push(format!("surface:{}", k + 1));
+                }
+            }
             let nst = s.streams.len();
             d.streams = s.streams;
             d.selection.retain(|&i| match i {
@@ -966,12 +995,18 @@ impl Session {
                 _ => true,
             });
             let nst = d.streams.len();
+            let nsv = d.surfaces.len();
+            d.selection.retain(|&i| match i {
+                Item::Surface(k) => (k as usize) < nsv,
+                _ => true,
+            });
             let (arrows, parcels, devices) =
                 (d.arrows.is_some(), d.parcels.is_some(), d.devices.is_some());
             d.opacity.retain(|&i, _| match i {
                 Item::Slice(k) => (k as usize) < ns,
                 Item::Iso(k) => (k as usize) < ni,
                 Item::Stream(k) => (k as usize) < nst,
+                Item::Surface(k) => (k as usize) < nsv,
                 Item::Arrows => arrows,
                 Item::Parcels => parcels,
                 Item::Devices => devices,

@@ -460,6 +460,29 @@ fn field_iso_surfaces() {
     check_session("field-iso-surfaces", &s);
 }
 
+/// Stage 3 of the plan of 2026-12-01 (card 8): y+ as surface values on
+/// the duct's wall patch only, from the file's own wall values, over the
+/// faint outline of the geometry; the inlet and outlet stay open.
+/// Surface values that lose the wall values (the
+/// cells' y+ is empty), paint every patch, or sink into the geometry
+/// move pixels here.
+#[test]
+fn field_surface_values_on_the_wall() {
+    let mut s = field_session("y_plus", murmel_mesh::Component::Magnitude);
+    let m = &s.mesh.as_ref().unwrap().mesh;
+    let wall = m
+        .patches
+        .iter()
+        .find(|p| p.name.contains("wall"))
+        .map_or_else(|| m.patches[0].name.clone(), |p| p.name.clone());
+    s.display.surfaces = vec![murmel_engine::surface_values::SurfaceValues {
+        patches: vec![wall],
+        enabled: true,
+    }];
+    s.redraw();
+    check_session("field-surface-values", &s);
+}
+
 /// Stage 2 of the plan of 2026-12-01 (cards 2 to 4): the geometry
 /// see-through at its 25 % with its feature edges, the iso-surface of
 /// speed inside it opaque and the one of pressure at half opacity,

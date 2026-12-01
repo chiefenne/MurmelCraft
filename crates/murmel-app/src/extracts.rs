@@ -99,6 +99,110 @@ impl MurmelApp {
         }
     }
 
+    /// The label of surface values `k`: its patches.
+    pub(crate) fn surface_label(&self, k: usize) -> String {
+        let Some(sv) = self.session.display.surfaces.get(k) else {
+            return String::new();
+        };
+        let patches = if sv.patches.is_empty() {
+            self.i18n.tr("tree-surface-all")
+        } else {
+            sv.patches.join(", ")
+        };
+        self.i18n.tr_args(
+            "tree-surface-label",
+            &[("n", (k + 1).into()), ("patches", patches.into())],
+        )
+    }
+
+    /// A row per surface values: the eye, the label (a click selects,
+    /// a double-click fits), and a context menu with the patches to
+    /// paint, the opacity, saving defaults and removing it.
+    fn surface_rows(
+        &self,
+        ui: &mut Ui,
+        p: &murmel_engine::theme::Palette,
+    ) -> Option<(&'static str, Value)> {
+        let m = self.session.mesh.as_ref()?;
+        let d = &self.session.display;
+        let secondary = color(p.text_secondary);
+        let mut action = None;
+        for (k, sv) in d.surfaces.iter().enumerate() {
+            let item = Item::Surface(k as u32);
+            let id = item.id(&m.mesh);
+            let n = k + 1;
+            let label = self.surface_label(k);
+            ui.horizontal(|ui| {
+                if self.eye(ui, sv.enabled, &label, p).clicked() {
+                    action = Some(("surface.set", json!({"surface": n, "enabled": !sv.enabled})));
+                }
+                let selected = d.is_selected(item);
+                let text = if sv.enabled {
+                    RichText::new(&label)
+                } else {
+                    RichText::new(&label).color(secondary)
+                };
+                let r = ui.selectable_label(selected, text);
+                r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label.clone()));
+                let r = r.on_hover_text(self.i18n.tr("tree-surface-tip"));
+                if r.clicked() {
+                    action = Some(("select.item", json!({ "item": id })));
+                }
+                if r.double_clicked() {
+                    action = Some(("view.fit", json!({ "item": id })));
+                }
+                r.context_menu(|ui| {
+                    ui.label(RichText::new(self.i18n.tr("tree-surface-patches")).small());
+                    let all = sv.patches.is_empty();
+                    if ui.radio(all, self.i18n.tr("tree-surface-all")).clicked() && !all {
+                        action = Some(("surface.set", json!({"surface": n, "patches": []})));
+                    }
+                    for patch in &m.mesh.patches {
+                        let mut on = all || sv.patches.contains(&patch.name);
+                        if ui.checkbox(&mut on, &patch.name).changed() {
+                            let names: Vec<String> = m
+                                .mesh
+                                .patches
+                                .iter()
+                                .filter(|q| {
+                                    if q.name == patch.name {
+                                        on
+                                    } else {
+                                        all || sv.patches.contains(&q.name)
+                                    }
+                                })
+                                .map(|q| q.name.clone())
+                                .collect();
+                            let names = if names.len() == m.mesh.patches.len() {
+                                Vec::new()
+                            } else {
+                                names
+                            };
+                            if !names.is_empty() || on {
+                                action =
+                                    Some(("surface.set", json!({"surface": n, "patches": names})));
+                            }
+                        }
+                    }
+                    ui.separator();
+                    if let Some(a) = self.opacity_row(ui, item) {
+                        action = Some(a);
+                    }
+                    ui.separator();
+                    if ui.button(self.i18n.tr("tree-fit")).clicked() {
+                        action = Some(("view.fit", json!({ "item": id })));
+                        ui.close();
+                    }
+                    if ui.button(self.i18n.tr("tree-surface-remove")).clicked() {
+                        action = Some(("surface.clear", json!({ "surface": n })));
+                        ui.close();
+                    }
+                });
+            });
+        }
+        action
+    }
+
     /// The label of iso-surface `k`: its field and value.
     pub(crate) fn iso_label(&self, k: usize) -> String {
         let (Some(c), Some(m)) = (self.session.display.isos.get(k), &self.session.mesh) else {
@@ -553,6 +657,9 @@ impl MurmelApp {
             if let Some(a) = self.device_rows(ui, p) {
                 action = Some(a);
             }
+            if let Some(a) = self.surface_rows(ui, p) {
+                action = Some(a);
+            }
             // One button per line, indented like the rows' labels.
             let adds = [
                 (
@@ -566,6 +673,12 @@ impl MurmelApp {
                     "tree-iso-new",
                     "tree-iso-new-tip",
                     ("iso.set", json!({"new": true})),
+                ),
+                (
+                    has_fields && d.surfaces.len() < murmel_engine::surface_values::MAX_SURFACES,
+                    "tree-surface-new",
+                    "tree-surface-new-tip",
+                    ("surface.set", json!({"new": true})),
                 ),
                 (
                     has_vector && d.arrows.is_none(),

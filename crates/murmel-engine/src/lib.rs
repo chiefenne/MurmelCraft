@@ -58,6 +58,7 @@ pub mod steps_range;
 pub mod stream;
 pub mod stream_blocks;
 pub mod surface;
+pub mod surface_values;
 mod tets;
 pub mod theme;
 pub mod turbo;

@@ -151,6 +151,8 @@ pub enum Item {
     Parcels,
     /// The injector devices (`devices`), when `Display::devices` is set.
     Devices,
+    /// Surface values, by index into `Display::surfaces` (`surface:1`).
+    Surface(u32),
     /// The boxes of the blocks of a mesh open as an overview (`blocks`),
     /// when `Display::block_boxes` is set.
     Blocks,
@@ -185,6 +187,7 @@ impl Item {
             Item::Parcels => "parcels".into(),
             Item::Devices => "devices".into(),
             Item::Blocks => "blocks".into(),
+            Item::Surface(i) => format!("surface:{}", i + 1),
         }
     }
 
@@ -277,6 +280,11 @@ impl Item {
                 .ok()
                 .filter(|&n| n >= 1)
                 .map(|n| Item::Stream(n - 1)),
+            "surface" => name
+                .parse::<u32>()
+                .ok()
+                .filter(|&n| n >= 1)
+                .map(|n| Item::Surface(n - 1)),
             _ => None,
         }
     }
@@ -408,6 +416,9 @@ pub struct Display {
     pub arrows: Option<Arrows>,
     /// Sets of streamlines (`stream.set`), in the order they were added.
     pub streams: Vec<Stream>,
+    /// Surface values (`surface.set`): the field shown on boundary
+    /// patches, in the order they were added.
+    pub surfaces: Vec<crate::surface_values::SurfaceValues>,
     /// Their traces, made when their seeds, field or limits change
     /// (`Session::redraw`); `None` while there are none.
     pub stream_traces: Option<Arc<Traces>>,
@@ -607,6 +618,11 @@ impl Display {
                 }
                 (Item::Stream(k), Some(on)) => {
                     if let Some(r) = self.streams.get_mut(k as usize) {
+                        r.enabled = on;
+                    }
+                }
+                (Item::Surface(k), Some(on)) => {
+                    if let Some(r) = self.surfaces.get_mut(k as usize) {
                         r.enabled = on;
                     }
                 }
@@ -898,6 +914,7 @@ impl Display {
             Item::Blocks => self.block_boxes.is_some(),
             Item::Region(k) => (k as usize) < self.regions.len(),
             Item::Stream(k) => (k as usize) < self.streams.len(),
+            Item::Surface(k) => (k as usize) < self.surfaces.len(),
             Item::Measure(n) => self.measurement(n).is_some(),
             Item::Probe(n) => self.probe(n).is_some(),
             _ => true,
@@ -1158,6 +1175,43 @@ impl Display {
             || self.parcels_shown()
             || self.devices_shown()
             || self.blocks_shown()
+            || self.surfaces_shown()
+    }
+
+    /// Whether surface values are drawn.
+    pub fn surfaces_shown(&self) -> bool {
+        self.surfaces.iter().any(|s| s.enabled)
+    }
+
+    /// Remove surface values `k`; the selection and opacities after it
+    /// move up.
+    pub fn remove_surface(&mut self, k: usize) -> Option<crate::surface_values::SurfaceValues> {
+        if k >= self.surfaces.len() {
+            return None;
+        }
+        let s = self.surfaces.remove(k);
+        self.forget(
+            k as u32,
+            |i| match i {
+                Item::Surface(j) => Some(j),
+                _ => None,
+            },
+            Item::Surface,
+        );
+        Some(s)
+    }
+
+    /// The surface values tools act on: the one selected last, else the
+    /// one added last.
+    pub fn current_surface(&self) -> Option<usize> {
+        self.selection
+            .iter()
+            .rev()
+            .find_map(|&i| match i {
+                Item::Surface(k) if (k as usize) < self.surfaces.len() => Some(k as usize),
+                _ => None,
+            })
+            .or_else(|| self.surfaces.len().checked_sub(1))
     }
 
     /// Whether the boxes of an overview's blocks are drawn.
@@ -1381,7 +1435,8 @@ impl Display {
             | Item::Devices
             | Item::Blocks
             | Item::Region(_)
-            | Item::Stream(_) => false,
+            | Item::Stream(_)
+            | Item::Surface(_) => false,
         }
     }
 
@@ -1452,6 +1507,24 @@ impl Display {
                     b.add(a.point);
                 }
                 return Some(padded(b, mesh));
+            }
+            // The faces of the patches it paints.
+            Some(Item::Surface(i)) => {
+                let sv = self.surfaces.get(i as usize)?;
+                for (f, face) in mesh.boundary.iter().enumerate() {
+                    if mesh
+                        .boundary_patch
+                        .get(f)
+                        .is_some_and(|&p| sv.keeps(mesh, p))
+                    {
+                        for &n in face {
+                            if let Some(&p) = mesh.points.get(n as usize) {
+                                b.add(p);
+                            }
+                        }
+                    }
+                }
+                return (!b.is_empty()).then_some(b);
             }
             // The traced lines, else the seeds' shape.
             Some(Item::Stream(i)) => {

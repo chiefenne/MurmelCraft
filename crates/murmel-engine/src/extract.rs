@@ -880,6 +880,142 @@ pub fn append(
     }
 }
 
+/// Draw the surface values of `display` ([`crate::surface_values`]):
+/// each boundary face of the patches chosen, of a shown cell (or of no
+/// cell read, on an overview), cut by the flat clip planes and regions
+/// as slices are, coloured by the field shown (the file's boundary
+/// value where it has one, else the wall cell's; the nodes' values
+/// between) or else in its patch's colour. Each face lies a hair outside
+/// the geometry's own, away from its cell.
+pub(crate) fn append_surfaces(
+    s: &mut Surface,
+    mesh: &Mesh,
+    tokens: &Tokens,
+    display: &Display,
+    shown: &[bool],
+) {
+    if !display.surfaces_shown() {
+        return;
+    }
+    let flat: Vec<Bound> = display
+        .active_clips()
+        .filter(|c| c.mode == ClipMode::Flat)
+        .map(Bound::from)
+        .collect();
+    let regions = display
+        .region_cells
+        .as_deref()
+        .filter(|rc| rc.cuts_flat() && rc.regions == display.regions);
+    let borders = |c: u32| regions.map_or(&[][..], |rc| rc.borders_of(c as usize));
+    let field = display.field_values();
+    let sel = tokens.mesh.selection;
+    let mix = tokens.mesh.selection_mix.clamp(0.0, 1.0);
+    let lift = 2e-4 * mesh.bounds().radius();
+    // Planes that cut whole cells (crinkle) leave out faces whose cell
+    // they hide; an overview has no cells to ask.
+    let crinkle: Vec<&crate::clip::Clip> = display
+        .active_clips()
+        .filter(|c| c.mode != ClipMode::Flat)
+        .collect();
+    let mut out = Out {
+        s,
+        span: Span(None),
+        seen: HashSet::new(),
+    };
+    for (k, sv) in display.surfaces.iter().enumerate() {
+        if !sv.enabled {
+            continue;
+        }
+        let picked = selected(display, Item::Surface(k as u32));
+        let f0 = out.s.indices.len() as u32;
+        for (b, face) in mesh.boundary.iter().enumerate() {
+            let Some(&p) = mesh.boundary_patch.get(b) else {
+                continue;
+            };
+            if !sv.keeps(mesh, p) || face.len() < 3 {
+                continue;
+            }
+            let cell = mesh.boundary_owner.get(b).copied().unwrap_or(NO_CELL);
+            let has_cell = cell != NO_CELL && (cell as usize) < mesh.cell_count();
+            if has_cell && !shown.get(cell as usize).copied().unwrap_or(true) {
+                continue;
+            }
+            let pts: Vec<[f64; 3]> = face
+                .iter()
+                .filter_map(|&i| mesh.points.get(i as usize).copied())
+                .collect();
+            if pts.len() != face.len() {
+                continue;
+            }
+            let k3 = pts.len() as f64;
+            let centre = [0, 1, 2].map(|d| pts.iter().map(|q| q[d]).sum::<f64>() / k3);
+            if !crinkle.is_empty() && !has_cell && !crinkle.iter().all(|c| c.keeps(centre)) {
+                continue;
+            }
+            // Newell's normal, turned away from the cell.
+            let mut n = [0.0; 3];
+            for i in 0..pts.len() {
+                let (a, c) = (pts[i], pts[(i + 1) % pts.len()]);
+                n[0] += (a[1] - c[1]) * (a[2] + c[2]);
+                n[1] += (a[2] - c[2]) * (a[0] + c[0]);
+                n[2] += (a[0] - c[0]) * (a[1] + c[1]);
+            }
+            let mut n = unit(n);
+            if has_cell {
+                let cc = crate::inspect::cell_centroid(mesh, cell as usize);
+                let out_of = sub(centre, cc);
+                if n[0] * out_of[0] + n[1] * out_of[1] + n[2] * out_of[2] < 0.0 {
+                    n = n.map(|x| -x);
+                }
+            }
+            let verts: Vec<Vx> = face
+                .iter()
+                .zip(&pts)
+                .map(|(&i, &q)| Vx {
+                    p: [0, 1, 2].map(|d| q[d] + lift * n[d]),
+                    v: field.map_or(f64::NAN, |f| {
+                        f.node.get(i as usize).copied().unwrap_or(f64::NAN)
+                    }),
+                    n,
+                    key: None,
+                    w: NO_VECTOR,
+                })
+                .collect();
+            let verts = if has_cell {
+                clip_flat(verts, &flat, borders(cell))
+            } else {
+                clip_flat(verts, &flat, &[])
+            };
+            let rgb = if field.is_some() {
+                tokens.mesh.field.none
+            } else {
+                display.patch_color(tokens, p)
+            };
+            out.poly(
+                &verts,
+                &Paint {
+                    color: if picked { mixed(rgb, sel, mix) } else { rgb }.linear(),
+                    edge: None,
+                    flat: field.map(|f| f.flat(cell, b as u32)),
+                    sel_mix: if picked { mix } else { 0.0 },
+                    cell,
+                },
+            );
+        }
+        let f1 = out.s.indices.len() as u32;
+        if f1 > f0 {
+            out.s.item_faces.push((Item::Surface(k as u32), f0..f1));
+        }
+    }
+    let span = out.span.0;
+    if let Some((lo, hi)) = span {
+        s.field_range = Some(match s.field_range {
+            Some((a, b)) => (a.min(lo), b.max(hi)),
+            None => (lo, hi),
+        });
+    }
+}
+
 pub(crate) fn mixed(a: Rgb, b: Rgb, mix: f32) -> Rgb {
     Rgb(std::array::from_fn(|k| {
         (a.0[k] as f32 * (1.0 - mix) + b.0[k] as f32 * mix).round() as u8
@@ -1566,6 +1702,84 @@ mod tests {
         assert!(build(&m, &set, &d).tri_face.iter().all(|&f| f == NO_CELL));
         d.geometry.shown = true;
         assert!(build(&m, &set, &d).tri_face.iter().any(|&f| f != NO_CELL));
+    }
+
+    /// Invariant (stage 3 of the plan of 2026-12-01, card 8): surface
+    /// values paint every patch by default, or the ones named: their
+    /// area is the patches' area, they draw while the geometry is hidden
+    /// or its outline, each face takes the file's own boundary value
+    /// where it has one (y+ is written on the walls only) and lies a hair
+    /// outside the cell. Breaks if surface values follow the geometry's
+    /// eye or look, lose the boundary twin, or face inwards; no other
+    /// test draws them.
+    #[test]
+    fn surface_values_paint_the_patches_chosen() {
+        let (m, set) = channel();
+        let patch_area = |keep: &dyn Fn(u32) -> bool| -> f64 {
+            (0..m.boundary.len())
+                .filter(|&b| keep(m.boundary_patch[b]))
+                .map(|b| {
+                    let pts: Vec<[f64; 3]> = m
+                        .boundary
+                        .get(b)
+                        .iter()
+                        .map(|&i| m.points[i as usize])
+                        .collect();
+                    (1..pts.len() - 1)
+                        .map(|i| area(&[pts[0], pts[i], pts[i + 1]]))
+                        .sum::<f64>()
+                })
+                .sum()
+        };
+        let mut d = by_field(&m, &set, "pressure");
+        d.surfaces
+            .push(crate::surface_values::SurfaceValues::default());
+        d.geometry.shown = false;
+        let s = build(&m, &set, &d);
+        let a: f64 = extract_tris(&s).iter().map(area).sum();
+        let all = patch_area(&|_| true);
+        assert!((a - all).abs() < 1e-4 * all, "{a} vs {all}");
+        assert_eq!(s.item_faces[0].0, Item::Surface(0));
+        assert!(s.field_range.is_some());
+        // One patch named: its area alone; y+ on it from the walls.
+        let wall = m
+            .patches
+            .iter()
+            .position(|p| p.name.contains("wall"))
+            .unwrap_or(0) as u32;
+        d.surfaces[0].patches = vec![m.patches[wall as usize].name.clone()];
+        d.geometry.shown = true;
+        d.field = Some(FieldChoice {
+            name: "y_plus".into(),
+            component: Component::Magnitude,
+        });
+        crate::field::ensure_field(&mut d, &m, &set);
+        let s = build(&m, &set, &d);
+        let a: f64 = extract_tris(&s).iter().map(area).sum();
+        let one = patch_area(&|p| p == wall);
+        assert!((a - one).abs() < 1e-4 * one, "{a} vs {one}");
+        let y = d.field_values.clone().unwrap();
+        let first_wall_face = (0..m.boundary.len())
+            .find(|&b| m.boundary_patch[b] == wall)
+            .unwrap();
+        let want = y.boundary[first_wall_face] - s.value_origin;
+        let base = s.extras_at.vertices;
+        assert!(
+            s.values[base..]
+                .iter()
+                .any(|v| v[3] == 1.0 && ((v[0] as f64) - want).abs() < 1e-3 * want.abs().max(1.0)),
+            "the wall's own y+"
+        );
+        // Outside the box of the mesh's points, never inside a cell.
+        let b = m.bounds();
+        let (lo, hi) = (b.min, b.max);
+        let outside = s.positions[base..].iter().any(|p| {
+            (0..3).any(|k| {
+                let x = p[k] as f64 + s.origin[k];
+                x < lo[k] - 1e-9 || x > hi[k] + 1e-9
+            })
+        });
+        assert!(outside, "lifted outwards");
     }
 
     /// Invariant: a slice shows a cell's own value inside it, not only

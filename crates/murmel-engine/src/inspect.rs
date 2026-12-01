@@ -796,6 +796,25 @@ pub fn rows(open: &OpenMesh, display: &Display, item: Item) -> Vec<Row> {
             v
         }
         Item::Stream(k) => stream_rows(open, display, k as usize),
+        Item::Surface(k) => {
+            let Some(sv) = display.surfaces.get(k as usize) else {
+                return Vec::new();
+            };
+            let painted = (0..m.boundary.len())
+                .filter(|&b| m.boundary_patch.get(b).is_some_and(|&p| sv.keeps(m, p)))
+                .count();
+            let patches = if sv.patches.is_empty() {
+                "all".to_string()
+            } else {
+                sv.patches.join(", ")
+            };
+            vec![
+                row("name", format!("{}", k + 1)),
+                row("enabled", sv.enabled),
+                row("patches", patches),
+                row("faces_boundary", painted),
+            ]
+        }
         Item::Face(u) => face_rows(m, display, u as usize),
         Item::Measure(n) => display.measurement(n).map_or_else(Vec::new, measure_rows),
         Item::Probe(n) => {

@@ -716,6 +716,7 @@ pub(crate) fn display_json(s: &Session) -> Value {
         "arrows": crate::extract::arrows_json(s),
         "regions": crate::region::regions_json(s),
         "streams": (0..d.streams.len()).map(|k| crate::stream::stream_json(s, k)).collect::<Vec<_>>(),
+        "surfaces": (0..d.surfaces.len()).map(|k| crate::surface_values::surface_json(s, k)).collect::<Vec<_>>(),
     })
 }
 
@@ -1025,6 +1026,7 @@ fn display_opacity(input: Value, s: &mut Session) -> Run {
         | Item::Iso(_)
         | Item::Arrows
         | Item::Stream(_)
+        | Item::Surface(_)
         | Item::Parcels
         | Item::Devices => s.display.set_opacity(it, i.opacity),
         _ => {
@@ -2879,6 +2881,8 @@ pub const JOURNALED: &[&str] = &[
     "arrows.clear",
     "stream.set",
     "stream.clear",
+    "surface.set",
+    "surface.clear",
     "parcels.open",
     "parcels.set",
     "parcels.clear",
@@ -3657,7 +3661,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-display-opacity",
-        summary: "Set how opaque a result is drawn, 0.05 to 1 (1 opaque, the default): slice:<n>, iso:<n>, arrows, stream:<n> (its tubes and arrowheads; lines stay opaque), parcels or devices; geometry:case (or mesh) sets the geometry's see-through opacity (geometry.set). See-through results and the see-through geometry are blended without sorting (weighted blended order-independent transparency), so any number of them overlap.",
+        summary: "Set how opaque a result is drawn, 0.05 to 1 (1 opaque, the default): slice:<n>, iso:<n>, surface:<n>, arrows, stream:<n> (its tubes and arrowheads; lines stay opaque), parcels or devices; geometry:case (or mesh) sets the geometry's see-through opacity (geometry.set). See-through results and the see-through geometry are blended without sorting (weighted blended order-independent transparency), so any number of them overlap.",
         outputs: &[],
         reads: &[],
         input_schema: || {
@@ -3875,6 +3879,28 @@ pub static TOOLS: &[Tool] = &[
         reads: &[],
         input_schema: crate::stream::stream_clear_schema,
         run: crate::stream::stream_clear,
+    },
+    Tool {
+        id: "surface.set",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-surface-set",
+        summary: "Add or change surface values (surface: its number, surface:1 is the first; left out: the current one, the one selected last or else added last; new: add one, up to 8): the field shown painted on the boundary patches named (patches: patch names; [] or left out on a new one: every patch), drawn whatever the geometry's eye and look, a hair outside its faces. Each face takes the file's own boundary value where it has one (wall temperature, y+, wall shear, heat flux) and the wall cell's value elsewhere, in the field's style and on its colour bar; field and component switch the field shown (colour mode field; left out while another colour mode shows, the field shown last or the file's first). Flat clip planes and regions cut it as they cut slices. enabled false keeps it and draws none. On a mesh open as an overview it draws from the boundary the overview holds. The result's surface gives its id, patches, faces and opacity (display.opacity).",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::surface_values::surface_set_schema,
+        run: crate::surface_values::surface_set,
+    },
+    Tool {
+        id: "surface.clear",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-surface-clear",
+        summary: "Remove surface values (surface: its number; left out: the current one), or all of them (all); those after it move up one.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::surface_values::surface_clear_schema,
+        run: crate::surface_values::surface_clear,
     },
     Tool {
         id: "parcels.open",

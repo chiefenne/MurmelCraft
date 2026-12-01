@@ -74,6 +74,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Shift + Z` | Slice normal to Z | `slice.set` `{"axis":"z"}` |
 | `Alt + S` | Add a slice | `slice.set` (input from the session) |
 | `Alt + I` | Add an iso-surface | `iso.set` (input from the session) |
+| `Alt + U` | Add surface values (the field on every patch) | `surface.set` (input from the session) |
 | `Alt + V` | Vector arrows: show or hide | `arrows.set` (input from the session) |
 | `Space` | Play or pause the time series | `series.play` (input from the session) |
 | `Period` | Next time step | `series.go` (input from the session) |
@@ -238,6 +239,9 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Iso-surface: show or hide | `iso.set` (input from the session) |
 | palette | Remove the iso-surface | `iso.clear` (input from the session) |
 | palette | Remove all iso-surfaces | `iso.clear` (input from the session) |
+| palette | Show or hide the current surface values | `surface.set` (input from the session) |
+| palette | Remove the current surface values | `surface.clear` (input from the session) |
+| palette | Remove all surface values | `surface.clear` (input from the session) |
 | palette | Vector arrows: on the surface too, or not | `arrows.set` (input from the session) |
 | palette | Vector arrows: only the part in the slice, or all of it | `arrows.set` (input from the session) |
 | palette | Vector arrows: more of them | `arrows.set` (input from the session) |

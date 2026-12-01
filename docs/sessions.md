@@ -145,6 +145,11 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   unless it is `outline`, so a file before 1.23 without it still means
   the outline, and a new session's results turn the geometry
   see-through.
+- **Surface values** (format 1.24) are `display.surfaces`:
+  `[{"patches": ["wall"], "enabled": true}]`, `patches` left out for
+  every patch; their opacity is in `display.opacity` as `surface:1`. A
+  patch the mesh does not have is skipped as `patch:<name>`, and surface
+  values left with none as `surface:<n>`.
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the
