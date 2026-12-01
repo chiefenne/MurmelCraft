@@ -1,6 +1,88 @@
 # Changelog
 
-## Unreleased
+## Summary
+
+| Version | Milestone | Highlights |
+|---|---|---|
+| 0.9.0 (2026-12-01) | V0.1 to V0.6 done, V1.0 in progress | The geometry apart from the results (Geometry and Results groups, see-through geometry, more geometries beside the case, clip targets and cutouts), the field on boundary patches and on box, sphere, cylinder or geometry surfaces, colour bars with every range mode in view, the SpaceMouse reconnecting by itself, and Kraxn on Linux: the system install from the window into `/opt/foehncraft` with permissions you choose, and direct download links. Session format 1.27. |
+| 0.8.0 (2026-11-30) | V0.1 to V0.6 done, V1.0 in progress | Naming the boundary patches of an STL in the window (Define patches, Shift + B) with five pick tools (Flat, Smooth, Normal, Box, Brush), a patch panel, its own undo, the surface file and an STL with named solids plus KoflCraft's patch map; every mesh coloured by patch, colours switched off per patch and kept by name; native SpaceMouse support on macOS, turning about the cursor; non-orthogonality over interior faces as in checkMesh. Session format 1.21, `mesh.open` 7. |
+| 0.7.2 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | Kraxn, the installer of MurmelCraft, KoflCraft and FoehnCraft, on the release: one file per system that needs nothing else, with a window and a text mode, versions side by side, PATH, menu entry, Python and Gmsh, ffmpeg, examples, the AI assistants' MCP servers, source builds and the build environment; "Quick install with Kraxn" in the README; Linux ARM downloads. No change to the viewer or its file formats. |
+| 0.7.1 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | A patch on 0.7.0: the README shows how to connect an AI assistant (Claude Code, Claude Desktop, ChatGPT through Codex, Gemini CLI and other MCP hosts) to `murmel mcp`, with two example prompts and troubleshooting. No change to the programs or the file formats. |
+| 0.7.0 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | Foehncraft's injector devices drawn with the spray at every step; statistics, helicity, swirling strength, turbulence intensities, mean-flow and wall heat quantities of Foehncraft; exploded view and colour by block of KoflCraft's block meshes; ready-to-run programs for macOS (.app in a .dmg), Linux (glibc 2.28 or newer) and Windows; shared install on Linux; example chats of an assistant driving MurmelCraft; **slices through a 10 M cell file on a NAS in 48 s instead of 56 s.** Released with Foehncraft 1.3.0 and KoflCraft 0.3.0 at 10:00 Vienna. |
+| 0.6.0 (2026-11-26) | V0.1 to V0.6 of the UI spec done, V1.0 in progress | First release. The desktop viewer of KoflCraft meshes and FoehnCraft results: model tree, picking, properties, view cube, clip planes with handles, regions of interest, cell quality, measurements and probes; fields with slices, smooth iso-surfaces, vector arrows, streamlines, derived fields and a field calculator; spray parcels, time series and run charts; OpenFOAM and VTK import, an own HDF5 reader for VTKHDF, blocked files and overviews of meshes larger than memory; sessions, undo, pictures, movies, print and PDF; one tool registry for the window, the command line and an MCP server that can also drive the open window. **A 1 million cell ascii `.vtu` opens in 3.3 s instead of 12.8 s; at 4 million cells a flat clip cut builds in 0.66 s and the cell quality in 2.1 s on 4 threads.** |
+
+## 0.9.0 (2026-12-01) – geometry beside the results, surface and datum values, Kraxn on Linux
+
+**In one paragraph.** MurmelCraft 0.9.0 separates the geometry from the
+results. The case's mesh, its zones, patches and cut planes sit in a
+Geometry group of the model tree with an eye and a look of their own
+(faces, see-through, outline), the first result makes the geometry
+see-through, and results are blended without sorting. More geometries
+(an STL, a surface, another mesh) can be drawn beside the case, clip
+planes choose what they cut, and box, sphere and cylinder cutouts open
+the geometry. The field can be shown on the boundary patches (surface
+values) and on a box, sphere, cylinder or added geometry (datum
+surfaces). The range of every colour bar can be set by hand, and the
+SpaceMouse reconnects by itself on macOS. Kraxn, the installer, runs the
+Linux system install from the window (umask-proof, into
+`/opt/foehncraft`, with permissions you choose) and has direct download
+links. Session files are format 1.27.
+
+### Highlights
+
+- **Geometry and results apart**: a Geometry group and a Results group,
+  the geometry see-through once the first result appears (Alt + T), more
+  geometries beside the case, cutouts and clip targets.
+- **Surface values and datum surfaces**: the field on chosen boundary
+  patches, and on a box, sphere, cylinder or geometry.
+- **Colour bars with every range mode in view**, Min and Max always typed.
+- **Kraxn on Linux**: the system install from the window, permissions of
+  your choice (every user, one group, own modes), direct links to the
+  latest download.
+
+### Known limits
+
+- The SpaceMouse works on macOS only; Windows and Linux follow.
+- The Kraxn download links work from this release on; older releases
+  have only the file names with a version.
+- The programs are not signed: macOS asks once before the first start
+  (System Settings ▸ Privacy & Security ▸ Open Anyway), Windows
+  SmartScreen under More info ▸ Run anyway.
+
+### All changes
+
+### Geometry and results
+
+- **Geometry apart from the results.** The model tree has a Geometry group (the case's mesh with its zones, cell types, patches and clip planes) and a Results group (slices, iso-surfaces, arrows, streamlines, parcels, devices). The geometry has an eye of its own: G, the eye beside the mesh's name, or Geometry, Show or hide the geometry hides its faces and edges while the slices and iso-surfaces stay (hiding a zone or a cell type still leaves its cells out of the results). Its look, faces or the faint outline, sits beside its name and in the new Geometry menu, which also holds the clip planes now.
+- **The outline comes once.** The first results shown still turn the geometry into its faint outline, but only once: afterwards it keeps the look you give it, also when the results go away. Geometry, Look when results first show (`display.mesh_look`, a view default) sets that look. The "Show the mesh faces" tick under the slices is gone.
+- **Tools** `geometry.set` (`geometry`, `shown`, `look`) and `geometry.list`; `display.visibility` on `mesh` (also `geometry:case`) now hides the geometry only. Code GEOM001. Session format 1.22 keeps the geometry's eye and look; a 1.21 file's hidden `mesh` hides the geometry, not its slices.
+- **See-through geometry.** The first slice, iso-surface or other result now turns the geometry see-through once: its faces at 25 % with its feature edges, so what is inside shows. Its look (see-through, faces, faint outline) is beside its name, in Geometry, Look, and on Alt + T; right-click the look for the opacity slider and to keep it as your default (`view.geometry_opacity`).
+- **Results see-through.** Every slice, iso-surface, the arrows, each streamline set (tubes and arrowheads), the parcels and the devices take an opacity of their own: right-click the result in the tree, Opacity.
+- **Order-independent transparency.** See-through faces are blended without sorting by weighted blended order-independent transparency (McGuire and Bavoil, JCGT 2013) in the renderer, so any number may overlap; changing an opacity builds nothing again.
+- **Tools** `display.opacity` (`item`, `opacity` 0.05 to 1), `geometry.set` `look: see_through` and `opacity`, `display.mesh_look` `see_through`. Session format 1.23 keeps the look, the geometry's opacity and the results' opacities.
+- **More geometries.** Draw an STL, a surface file or another mesh beside the case, for display only (the plan's card 1): Shift + G, Geometry, Add geometry…, or the tree's Add geometry…. Each is drawn by its boundary faces, lit in its own colour (the new field colour `geometry`, or one you give it), with its feature edges while it is see-through or an outline; it has its own eye, look (faces, see-through, outline) and opacity, a row under the case's name, and is cut by the clip planes. A click selects it and measurements land on it; up to 8.
+- **Tools** `geometry.add` (`path`, `look`, `opacity`) and `geometry.remove` (`geometry`, `all`); `geometry.set` and `display.opacity` take `geometry:<n>`; `geometry.list` lists them; `inspect.at` names the geometry hit. Codes GEOM002 to GEOM004. Session format 1.25 keeps them by their files.
+- Removing a slice, iso-surface, streamline set or surface values now moves the colours set on the ones after it with them, as the selection and opacity already did.
+- **Clip plane targets.** Each clip plane cuts everything, only the geometries, only the results, or the items you tick (the plan's card 5): right-click a plane in the tree, Cuts, or click the tag beside it; `clip.set` takes `targets` (`all`, `geometry`, `results` or a list of ids). Results are built in groups, one per set of planes that cut them, so a plane through the duct can open the geometry while the slice stays whole.
+- **Cutouts.** A box, sphere or cylinder that takes the geometry away so you look into the domain onto the results (card 6): Alt + O, Geometry, Cutout, or the tree's Add cutout. It can cut the results too, or be inverted to keep only its inside; up to 8. The cut is open and made on the GPU, so moving one builds nothing again, and clicks pass through what it took away.
+- **Tools** `cutout.set` (`shape`, `centre`, `size`, `radius`, `length`, `axis`, `invert`, `targets`, `enabled`), `cutout.clear` and `cutout.list`; codes CUT001 to CUT004. Session format 1.26 keeps the cutouts and the planes' targets. Help page "Cutouts".
+
+### Surface and datum values
+
+- **Surface values.** A result of its own: the field shown on the domain's surface, on every boundary patch or the ones you tick (right-click its row). It draws whatever the geometry's look (see-through, outline, hidden), a hair outside its faces, with the file's own wall values (wall temperature, y+, wall shear, heat flux) where FoehnCraft wrote them and the wall cell's value elsewhere, in the field's style and on its colour bar. Alt + U, Results, Surface values, or the tree's Add surface values; up to 8, each with its own opacity. Works on overviews from the boundary they hold.
+- **Tools** `surface.set` (`surface`, `new`, `patches`, `enabled`, `field`, `component`) and `surface.clear`; tree id `surface:<n>`; codes SURF001 and SURF002. Session format 1.24 keeps them.
+- **Datum surfaces.** The field shown on a box, a sphere or a cylinder, the way a slice draws it on a plane, or on a geometry added beside the case (the plan's card 7, the "datum cut"): Alt + D, Results, Datum surface, or the tree's Add datum surface. A shape is cut through the cells' tetrahedra where its signed distance is zero, then split finely and put on the shape so it stays round in coarse cells; on a geometry each point takes the field of the case's cell holding it. Each has its eye, opacity and colour; flat clip planes cut it; up to 8.
+- **Tools** `datum.set` (`shape`, `centre`, `size`, `radius`, `length`, `axis`, `geometry`, `enabled`), `datum.clear` and `datum.list`; codes DATUM001 to DATUM004. Session format 1.27 keeps them. Help page "Datum surfaces". New field colour `datum`.
+
+### Fixed
+
+- Opening another mesh now also clears the cutouts.
+
+### Colour bars
+
+- **Colour range you can set by hand.** The settings menus of the colour bars (field, arrows, streamlines, parcels) list every range mode at once (whole field, shown cells, symmetric about zero, fixed, all time steps) and always show Min and Max of the range drawn; typing or dragging either fixes the range there. Before, the Range and Colour map pulldowns closed their menu when clicked, so only the current entry was ever seen. The colour map and field choices in these menus now open as submenus.
+
+### SpaceMouse
 
 - SpaceMouse (macOS): the window connects to the 3Dconnexion driver once
   it first has the focus, asks the driver for its device after
@@ -11,15 +93,18 @@
   Reconnect button in the SpaceMouse settings; `spacemouse.status` gives
   `link` (attempts, source, heard, problem).
 
-## Summary
+### Kraxn
 
-| Version | Milestone | Highlights |
-|---|---|---|
-| 0.8.0 (2026-11-30) | V0.1 to V0.6 done, V1.0 in progress | Naming the boundary patches of an STL in the window (Define patches, Shift + B) with five pick tools (Flat, Smooth, Normal, Box, Brush), a patch panel, its own undo, the surface file and an STL with named solids plus KoflCraft's patch map; every mesh coloured by patch, colours switched off per patch and kept by name; native SpaceMouse support on macOS, turning about the cursor; non-orthogonality over interior faces as in checkMesh. Session format 1.21, `mesh.open` 7. |
-| 0.7.2 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | Kraxn, the installer of MurmelCraft, KoflCraft and FoehnCraft, on the release: one file per system that needs nothing else, with a window and a text mode, versions side by side, PATH, menu entry, Python and Gmsh, ffmpeg, examples, the AI assistants' MCP servers, source builds and the build environment; "Quick install with Kraxn" in the README; Linux ARM downloads. No change to the viewer or its file formats. |
-| 0.7.1 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | A patch on 0.7.0: the README shows how to connect an AI assistant (Claude Code, Claude Desktop, ChatGPT through Codex, Gemini CLI and other MCP hosts) to `murmel mcp`, with two example prompts and troubleshooting. No change to the programs or the file formats. |
-| 0.7.0 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | Foehncraft's injector devices drawn with the spray at every step; statistics, helicity, swirling strength, turbulence intensities, mean-flow and wall heat quantities of Foehncraft; exploded view and colour by block of KoflCraft's block meshes; ready-to-run programs for macOS (.app in a .dmg), Linux (glibc 2.28 or newer) and Windows; shared install on Linux; example chats of an assistant driving MurmelCraft; **slices through a 10 M cell file on a NAS in 48 s instead of 56 s.** Released with Foehncraft 1.3.0 and KoflCraft 0.3.0 at 10:00 Vienna. |
-| 0.6.0 (2026-11-26) | V0.1 to V0.6 of the UI spec done, V1.0 in progress | First release. The desktop viewer of KoflCraft meshes and FoehnCraft results: model tree, picking, properties, view cube, clip planes with handles, regions of interest, cell quality, measurements and probes; fields with slices, smooth iso-surfaces, vector arrows, streamlines, derived fields and a field calculator; spray parcels, time series and run charts; OpenFOAM and VTK import, an own HDF5 reader for VTKHDF, blocked files and overviews of meshes larger than memory; sessions, undo, pictures, movies, print and PDF; one tool registry for the window, the command line and an MCP server that can also drive the open window. **A 1 million cell ascii `.vtu` opens in 3.3 s instead of 12.8 s; at 4 million cells a flat clip cut builds in 0.66 s and the cell quality in 2.1 s on 4 threads.** |
+- Kraxn, Linux system install: the default folder is the suite folder
+  `/opt/foehncraft/<Title>/<version>` (earlier installs below
+  `/opt/<Title>` are still found); the root step runs with umask 022 so a
+  user umask such as 0007 no longer breaks the result file or the folders;
+  a missing polkit agent or a refused request is explained, with
+  `sudo kraxn text` as the way out. Who may read the install is set by
+  Kraxn, not by the umask: every user (755/644, default), one group
+  (750/640) or modes of your own, in the window, in text mode and in the
+  plan (`permissions`, `group`, `dir_mode`, `file_mode`); macOS and Linux.
+- Kraxn download: the README ("Quick install with Kraxn") and `docs/kraxn.md` start with one line of direct links to the latest release for macOS, Windows, Linux x86-64 and Linux ARM. Every release carries each Kraxn file a second time without the version in its name (`kraxn-macos-universal.dmg`, `kraxn-windows-x86_64.exe`, `kraxn-linux-x86_64.tar.gz`, `kraxn-linux-aarch64.tar.gz`), so the links never go stale; the links work from the next release on.
 
 ## 0.8.0 (2026-11-30) – patch picking, SpaceMouse, patch colours
 
