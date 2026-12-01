@@ -86,7 +86,7 @@ pages!(
     "series",
     "charts",
     "regions",
-    "mesh-look",
+    "geometry",
     "measure",
     "probes",
     "patches",

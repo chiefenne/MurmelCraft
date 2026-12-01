@@ -877,6 +877,7 @@ fn display_for_new_mesh(
     d.regions.clear();
     d.region_cells = None;
     d.probe_findings = None;
+    d.geometry = crate::geometry::Geometry::default();
     keep_field(&mut d, fields);
     d
 }
@@ -1906,6 +1907,13 @@ impl Session {
     /// [`Session::defer_clips`], a change that only moves or turns clip
     /// planes starts a [`ClipPreview`] instead and returns at once.
     pub fn redraw(&mut self) {
+        // The first results shown set the geometry's look, once
+        // ([`crate::geometry`]).
+        let results = self.display.extracts_shown();
+        let on_results = self.display.mesh_look;
+        self.display
+            .geometry
+            .switch_for_results(results, on_results);
         self.redraw_surface();
         self.prefetch_grids();
     }

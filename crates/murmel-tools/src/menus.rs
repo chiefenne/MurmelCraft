@@ -169,6 +169,28 @@ pub fn menus() -> Vec<Menu> {
                 C("display.visibility:show_all"),
                 S,
                 Sub(
+                    "menu-region",
+                    vec![
+                        C("region.set:toggle"),
+                        C("region.set:cut"),
+                        C("region.set:picked"),
+                        C("region.set:zone"),
+                        C("region.set:patch"),
+                        S,
+                        C("region.clear"),
+                        C("region.clear:all"),
+                    ],
+                ),
+            ],
+        },
+        Menu {
+            id: "geometry",
+            entries: vec![
+                C("geometry.set:toggle"),
+                Sub("menu-geometry-look", vec![Each("geometry.set:look-")]),
+                Sub("menu-geometry-on-results", vec![Each("display.mesh_look:")]),
+                S,
+                Sub(
                     "menu-clip",
                     vec![
                         C("clip.set:new"),
@@ -185,19 +207,6 @@ pub fn menus() -> Vec<Menu> {
                         S,
                         C("clip.clear"),
                         C("clip.clear:all"),
-                    ],
-                ),
-                Sub(
-                    "menu-region",
-                    vec![
-                        C("region.set:toggle"),
-                        C("region.set:cut"),
-                        C("region.set:picked"),
-                        C("region.set:zone"),
-                        C("region.set:patch"),
-                        S,
-                        C("region.clear"),
-                        C("region.clear:all"),
                     ],
                 ),
             ],

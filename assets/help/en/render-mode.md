@@ -1,6 +1,6 @@
 +++
 covers = ["display.render_mode*"]
-related = ["color-by", "mesh-look"]
+related = ["color-by", "geometry"]
 chapter = "display"
 picture = "render-mode.png"
 shot = "shots/render-mode.json"

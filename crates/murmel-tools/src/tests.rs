@@ -2197,7 +2197,7 @@ fn field_sessions_round_trip() {
 /// the field shown and the middle of its range by default, refuses a
 /// mesh without fields (FIELD001), an unknown field (FIELD002), a ninth
 /// iso-surface (ISO002) and an unknown one (ISO001); display.mesh_look
-/// switches the faint outline; each is one undo step, and the clear
+/// switches the geometry's faint outline while they show; each is one undo step, and the clear
 /// tools remove one or all. A front end that called these with bad
 /// input would otherwise draw nothing and report success.
 #[test]
@@ -2332,7 +2332,9 @@ fn slice_and_iso_tools() {
     assert_eq!(e.result["isos"][0]["field"], "velocity");
     let e = call("iso.clear", json!({"all": true}), &mut s);
     assert!(e.result["isos"].as_array().unwrap().is_empty());
-    assert!(!s.display.outline_mesh());
+    // The geometry took the outline once and keeps it (card of
+    // 2026-12-01: "turn once").
+    assert!(s.display.outline_mesh());
 }
 
 /// Invariant: arrows.set takes the field shown when it is a vector (else
@@ -3096,8 +3098,8 @@ fn parcel_tools() {
     let e = call("parcels.set", json!({"enabled": false}), &mut s);
     assert_eq!(e.result["parcels"]["drawn"], 0);
     assert!(
-        !s.display.outline_mesh(),
-        "hidden parcels show the mesh's faces"
+        s.display.outline_mesh(),
+        "the geometry keeps the outline it took once (card of 2026-12-01)"
     );
     let e = call(
         "parcels.set",
@@ -5465,4 +5467,100 @@ fn spacemouse_reconnect_asks_the_window_and_status_shows_the_link() {
     let e = call("spacemouse.status", json!({}), &mut s);
     assert_eq!(e.result["link"]["attempts"], 2);
     assert_eq!(e.result["link"]["heard"], false);
+}
+
+/// Invariant (plan of 2026-12-01, cards 1 and 2): the case's geometry
+/// has an eye and a look apart from the results. The first slice turns
+/// it to the faint outline once, and clearing the slices leaves it so;
+/// hidden (geometry.set, G, or the eye of `mesh`), it draws no lines,
+/// its cells still give the slice, nothing goes into `hidden`, and undo
+/// shows it again. geometry.list names it geometry:case; another id is
+/// GEOM001. A session keeps the eye and look (1.22), and a 1.21 file's
+/// hidden `mesh` hides the geometry only, so its slices still show.
+#[test]
+fn geometry_tools_hide_and_restyle_the_case() {
+    use murmel_engine::MeshLook;
+    use serde_json::Value;
+    let mut s = session();
+    let path = root().join("test-fixtures/vtkhdf/channel_fields.vtkhdf");
+    assert!(call("mesh.open", json!({ "path": path }), &mut s).ok());
+    let e = call("geometry.list", json!({}), &mut s);
+    let g = &e.result["geometries"][0];
+    assert_eq!(g["id"], "geometry:case");
+    assert_eq!(
+        (g["shown"].clone(), g["look"].clone()),
+        (json!(true), json!("faces"))
+    );
+    // The first slice switches the look once.
+    assert!(call("slice.set", json!({"axis": "x"}), &mut s).ok());
+    assert_eq!(s.display.geometry.look, MeshLook::Outline);
+    assert!(s.display.geometry.switched);
+    assert!(call("slice.clear", json!({"all": true}), &mut s).ok());
+    assert!(
+        s.display.outline_mesh(),
+        "the look stays after the results go"
+    );
+    assert!(call("geometry.set", json!({"look": "faces"}), &mut s).ok());
+    assert!(call("slice.set", json!({"new": true, "axis": "x"}), &mut s).ok());
+    assert!(s.display.mesh_faces(), "a look you set stays");
+    // Hidden: no mesh lines or faces, the slice stays.
+    let before = s.journal.undo.len();
+    let e = call(
+        "geometry.set",
+        json!({"geometry": "case", "shown": false}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["geometries"][0]["shown"], false);
+    assert_eq!(s.journal.undo.len(), before + 1);
+    let surface = &s.mesh.as_ref().unwrap().surface;
+    assert!(surface.tri_face.iter().all(|&f| f == murmel_mesh::NO_CELL));
+    assert!(
+        !surface.indices.is_empty(),
+        "the slice went with the geometry"
+    );
+    assert!(s.display.hidden.is_empty());
+    assert!(call("journal.undo", json!({}), &mut s).ok());
+    assert!(s.display.geometry.shown);
+    // G and the eye of `mesh` do the same.
+    let g = crate::commands::commands()
+        .into_iter()
+        .find(|c| c.id == "geometry.set:toggle")
+        .unwrap();
+    assert_eq!(g.keys, ["G"]);
+    let (tool, input) = g.input(&s).unwrap();
+    assert!(call(tool, input, &mut s).ok());
+    assert!(!s.display.geometry.shown);
+    let show = json!({"action": "show", "items": ["mesh"]});
+    assert!(call("display.visibility", show, &mut s).ok());
+    assert!(s.display.geometry.shown);
+    let hide = json!({"action": "hide", "items": ["geometry:case"]});
+    assert!(call("display.visibility", hide, &mut s).ok());
+    assert!(!s.display.geometry.shown && s.display.hidden.is_empty());
+    assert!(!s.mesh.as_ref().unwrap().surface.indices.is_empty());
+    let e = call(
+        "geometry.set",
+        json!({"geometry": "geometry:2", "shown": true}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "GEOM001");
+    // Sessions keep the eye and the look.
+    let dir = scratch("geometry-session");
+    let file = dir.join("geometry.murmel");
+    assert!(call("session.save", json!({ "path": file }), &mut s).ok());
+    let mut t = session();
+    assert!(call("session.load", json!({ "path": file }), &mut t).ok());
+    assert_eq!(t.display.geometry, s.display.geometry);
+    // A 1.21 file: its hidden mesh hides the geometry, not the slices.
+    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    v["format_version"] = "1.21".into();
+    v["display"].as_object_mut().unwrap().remove("geometry");
+    v["display"]["hidden"] = json!(["mesh"]);
+    std::fs::write(&file, serde_json::to_string(&v).unwrap()).unwrap();
+    let mut u = session();
+    let e = call("session.load", json!({ "path": file }), &mut u);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(!u.display.geometry.shown && u.display.hidden.is_empty());
+    assert_eq!(u.display.slices.len(), 1);
+    assert!(!u.mesh.as_ref().unwrap().surface.indices.is_empty());
 }

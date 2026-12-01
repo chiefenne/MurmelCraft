@@ -213,6 +213,8 @@ impl Item {
 
         let (area, name) = id.split_once(':')?;
         match area {
+            // The case's geometry (`geometry:case`) is the mesh.
+            "geometry" => (name == crate::geometry::CASE).then_some(Item::Mesh),
             "zone" => mesh
                 .zones
                 .iter()
@@ -382,8 +384,12 @@ pub struct Display {
     pub slices: Vec<Slice>,
     /// Iso-surfaces (`iso.set`), in the order they were added.
     pub isos: Vec<Iso>,
-    /// What the mesh looks like while slices or iso-surfaces show.
+    /// The look the case's geometry takes the first time results show
+    /// (`display.mesh_look`, a view default; [`crate::geometry`]).
     pub mesh_look: MeshLook,
+    /// The case's geometry: its eye and look ([`crate::geometry`],
+    /// `geometry.set`).
+    pub geometry: crate::geometry::Geometry,
     /// Regions of interest (`region.set`), in the order they were added.
     /// While one is enabled, only the cells of the enabled regions show
     /// and the filters compute only there.
@@ -554,6 +560,9 @@ impl Display {
                 Visibility::ShowAll => None,
             };
             match (i, on) {
+                // The case's geometry: its eye, not its cells (hidden, its
+                // cells still give the results).
+                (Item::Mesh, Some(on)) => self.geometry.shown = on,
                 (Item::Clip(k), Some(on)) => {
                     if let Some(c) = self.clips.get_mut(k as usize) {
                         c.enabled = on;
@@ -609,6 +618,7 @@ impl Display {
             }
         }
         if v == Visibility::ShowAll {
+            self.geometry.shown = true;
             for m in &mut self.measurements {
                 m.visible = true;
             }
@@ -620,20 +630,21 @@ impl Display {
             .iter()
             .copied()
             .filter(|i| {
-                !matches!(
-                    i,
-                    Item::Clip(_)
-                        | Item::Measure(_)
-                        | Item::Probe(_)
-                        | Item::Slice(_)
-                        | Item::Iso(_)
-                        | Item::Arrows
-                        | Item::Parcels
-                        | Item::Devices
-                        | Item::Blocks
-                        | Item::Region(_)
-                        | Item::Stream(_)
-                )
+                !(v == Visibility::Hide && *i == Item::Mesh)
+                    && !matches!(
+                        i,
+                        Item::Clip(_)
+                            | Item::Measure(_)
+                            | Item::Probe(_)
+                            | Item::Slice(_)
+                            | Item::Iso(_)
+                            | Item::Arrows
+                            | Item::Parcels
+                            | Item::Devices
+                            | Item::Blocks
+                            | Item::Region(_)
+                            | Item::Stream(_)
+                    )
             })
             .collect();
         let items = kept.as_slice();
@@ -1138,15 +1149,26 @@ impl Display {
         self.parcels.as_ref().is_some_and(|p| p.enabled) && self.parcel_data.is_some()
     }
 
-    /// Whether the mesh draws as its faint outline (slices, iso-surfaces
-    /// or streamlines show, and the user did not ask for its faces).
+    /// The look of the case's geometry now: its own, or until results
+    /// first set it, the look results ask for while they show.
+    pub fn geometry_look(&self) -> MeshLook {
+        self.geometry
+            .look_now(self.extracts_shown(), self.mesh_look)
+    }
+
+    /// Whether the case's geometry is drawn at all (its eye).
+    pub fn geometry_shown(&self) -> bool {
+        self.geometry.shown
+    }
+
+    /// Whether the mesh draws as its faint outline.
     pub fn outline_mesh(&self) -> bool {
-        self.mesh_look == MeshLook::Outline && self.extracts_shown()
+        self.geometry.shown && self.geometry_look() == MeshLook::Outline
     }
 
     /// Whether the mesh's own faces are drawn.
     pub fn mesh_faces(&self) -> bool {
-        self.render_mode.faces() && !self.outline_mesh()
+        self.geometry.shown && self.render_mode.faces() && !self.outline_mesh()
     }
 
     /// Whether vector arrows are drawn.

@@ -24,6 +24,7 @@ pub mod display;
 pub mod extract;
 pub mod field;
 pub mod foehn;
+pub mod geometry;
 pub mod glyph;
 mod gradient;
 pub mod help;

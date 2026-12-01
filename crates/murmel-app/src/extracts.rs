@@ -12,7 +12,7 @@
 
 use egui::{Align, Layout, Pos2, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo};
 use murmel_engine::Item;
-use murmel_engine::extract::{IsoColor, MAX_ISOS, MAX_SLICES, MeshLook};
+use murmel_engine::extract::{IsoColor, MAX_ISOS, MAX_SLICES};
 use murmel_engine::glyph::{ArrowColor, Length, MAX_DENSITY, MAX_SCALE, MIN_DENSITY};
 use murmel_engine::legend::{Body, Legend, Owner, Ramp};
 use serde_json::{Value, json};
@@ -537,27 +537,6 @@ impl MurmelApp {
             }
             if let Some(a) = self.stream_add(ui) {
                 action = Some(a);
-            }
-            if d.extracts_shown() {
-                ui.horizontal(|ui| {
-                    ui.add_space(24.0);
-                    let mut faces = d.mesh_look == MeshLook::Faces;
-                    let r = ui
-                        .checkbox(
-                            &mut faces,
-                            RichText::new(self.i18n.tr("tree-mesh-faces")).small(),
-                        )
-                        .on_hover_text(self.i18n.tr("tree-mesh-faces-tip"));
-                    if r.changed() {
-                        let look = if faces { "faces" } else { "outline" };
-                        action = Some(("display.mesh_look", json!({ "look": look })));
-                    }
-                    r.context_menu(|ui| {
-                        if let Some(a) = self.view_default_entries(ui, "mesh_look") {
-                            action = Some(a);
-                        }
-                    });
-                });
             }
         });
         action
