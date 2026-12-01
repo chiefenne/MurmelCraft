@@ -168,6 +168,14 @@ pub struct Surface {
     /// ([`crate::display::Display::opacity_of`]); empty when every
     /// result is opaque.
     pub alpha: Vec<f32>,
+    /// Where the added geometries' feature edges are in
+    /// `edge_positions` (the renderer's cutouts tell geometry from
+    /// results by them).
+    pub geometry_edges: Vec<std::ops::Range<u32>>,
+    /// The cutouts that cut now (set with every build and when only they
+    /// change: [`crate::surface::cutouts_only`]); picking skips what they
+    /// take away, as the renderer does.
+    pub cutouts: Vec<crate::cutout::Cutout>,
 }
 
 /// An iso-surface in a surface's buffers.
@@ -780,6 +788,15 @@ impl Surface {
             ..Surface::default()
         };
         let phase = murmel_mesh::profile::span("surface.polygons");
+        // The case's faces see only the planes that cut it (stage 5).
+        let all = display;
+        let view;
+        let display = if all.clips_uniform() {
+            all
+        } else {
+            view = all.cut_view(all.clip_mask(Item::Mesh));
+            &view
+        };
         let cutter = Cutter::new(mesh, display);
         let shown = display.shown_cells(mesh);
         s.cells = shown.iter().filter(|&&v| v).count();
@@ -808,11 +825,11 @@ impl Surface {
             cutter.as_ref(),
             explosion.as_ref(),
         );
-        let extras = display.extras_shown();
+        let extras = all.extras_shown();
         let sel = tokens.mesh.selection;
         let _phase = murmel_mesh::profile::span("surface.extras");
         if extras {
-            s.append_extras(mesh, fields, tokens, display, &shown);
+            s.append_extras(mesh, fields, tokens, all, &shown);
         }
         s.outline_color = sel.linear();
         for (a, b) in outline(mesh, display) {
@@ -824,6 +841,7 @@ impl Surface {
         drop(_phase);
         let _phase = murmel_mesh::profile::span("surface.boxes");
         s.tri_boxes = tri_boxes(&s.positions, &s.indices);
+        s.cutouts = all.active_cutouts().copied().collect();
         s
     }
 
@@ -849,6 +867,14 @@ impl Surface {
         display: &Display,
         moving: &[usize],
     ) -> Surface {
+        // The case's faces see only the planes that cut it (stage 5).
+        let view;
+        let display = if display.clips_uniform() {
+            display
+        } else {
+            view = display.cut_view(display.clip_mask(Item::Mesh));
+            &view
+        };
         let bounds = mesh.bounds();
         let mut s = Surface {
             origin: bounds.center(),
@@ -1296,6 +1322,74 @@ impl Surface {
         shown: &[bool],
     ) {
         let base = self.positions.len();
+        if display.clips_uniform() {
+            self.append_results(mesh, fields, tokens, display, shown);
+        } else {
+            // The planes cut results apart (stage 5): each group of
+            // results cut by the same planes is drawn on its own, in a
+            // view of the display with only those planes, from the
+            // cells those planes leave. Arrows stand on the slices, so
+            // they are drawn with each slice's group (cut as it is);
+            // on the surface, with their own.
+            let drawn = display.results_drawn();
+            let arrows_mask = display.clip_mask(Item::Arrows);
+            let mut masks: Vec<u8> = drawn
+                .iter()
+                .filter(|&&i| i != Item::Arrows)
+                .map(|&i| display.clip_mask(i))
+                .collect();
+            if drawn.contains(&Item::Arrows) {
+                masks.push(arrows_mask);
+            }
+            masks.sort_unstable();
+            masks.dedup();
+            let (mut arrows, mut capped) = (0, false);
+            for m in masks {
+                let mut d = display.cut_view(m);
+                let has_slice = drawn
+                    .iter()
+                    .any(|&i| matches!(i, Item::Slice(_)) && display.clip_mask(i) == m);
+                d.keep_results(|i| {
+                    if i == Item::Arrows {
+                        has_slice || arrows_mask == m
+                    } else {
+                        display.clip_mask(i) == m
+                    }
+                });
+                if let Some(a) = &mut d.arrows {
+                    a.surface &= arrows_mask == m;
+                }
+                let shown = d.shown_cells(mesh);
+                self.arrows = 0;
+                self.arrow_faces = 0..0;
+                self.append_results(mesh, fields, tokens, &d, &shown);
+                arrows += self.arrows;
+                capped |= self.arrows_capped;
+                if !self.arrow_faces.is_empty() {
+                    self.item_faces
+                        .push((Item::Arrows, self.arrow_faces.clone()));
+                }
+            }
+            self.arrows = arrows;
+            self.arrows_capped = capped;
+            self.arrow_faces = 0..0;
+        }
+        crate::extract::append_added(self, tokens, display);
+        self.item_faces.retain(|(_, r)| !r.is_empty());
+        crate::block_boxes::append(self, tokens, display);
+        self.alpha = self.extras_alpha(base, display);
+    }
+
+    /// The results of `display` (slices, iso-surfaces, arrows, surface
+    /// values, streamlines, devices, parcels) from the cells `shown`.
+    fn append_results(
+        &mut self,
+        mesh: &Mesh,
+        fields: Option<&FieldSet>,
+        tokens: &Tokens,
+        display: &Display,
+        shown: &[bool],
+    ) {
         // An overview has no cells: what cuts through the volume draws
         // on its preview grid, until its exact faces are cut through the
         // blocks of the file.
@@ -1308,7 +1402,6 @@ impl Surface {
             crate::cut_blocks::append(self, tokens, display);
         }
         crate::extract::append_surfaces(self, mesh, tokens, display, shown);
-        crate::extract::append_added(self, tokens, display);
         // (an overview's lines are traced through its blocks)
         crate::stream::append(self, mesh, fields, tokens, display);
         // The devices before the parcels: the parcels draw over them.
@@ -1319,9 +1412,20 @@ impl Surface {
         let end = self.indices.len() as u32;
         self.item_faces.push((Item::Devices, at..mid));
         self.item_faces.push((Item::Parcels, mid..end));
-        self.item_faces.retain(|(_, r)| !r.is_empty());
-        crate::block_boxes::append(self, tokens, display);
-        self.alpha = self.extras_alpha(base, display);
+    }
+
+    /// Whether a cutout takes away point `p` of triangle `t`: geometry
+    /// (the case's faces and the added geometries) or a result, as the
+    /// renderer tells them apart.
+    pub fn cut_away(&self, t: u32, p: [f64; 3]) -> bool {
+        if self.cutouts.is_empty() {
+            return false;
+        }
+        let geometry = (3 * t as usize) < self.extras_at.indices || self.geometry_at(t).is_some();
+        self.cutouts.iter().any(|c| {
+            let (g, r) = c.targets.kinds();
+            (if geometry { g } else { r }) && c.removes(p)
+        })
     }
 
     /// The added geometry triangle `t` belongs to, if any.
@@ -1420,7 +1524,13 @@ impl Surface {
     ) -> Surface {
         let _phase = murmel_mesh::profile::span("surface.extras");
         if display.extras_shown() {
-            let shown = display.shown_cells(mesh);
+            // The cells shown are the results' only while every plane
+            // cuts everything; else each group finds its own.
+            let shown = if display.clips_uniform() {
+                display.shown_cells(mesh)
+            } else {
+                Vec::new()
+            };
             header.append_extras(mesh, fields, tokens, display, &shown);
         }
         header
@@ -1493,6 +1603,11 @@ impl Surface {
             .map(|(i, r)| (i, r.start + i0..r.end + i0))
             .collect();
         self.alpha = part.alpha;
+        self.geometry_edges = part
+            .geometry_edges
+            .into_iter()
+            .map(|r| r.start + e0..r.end + e0)
+            .collect();
         let _phase = murmel_mesh::profile::span("surface.boxes");
         // The pick boxes of the runs from the first the extras touch.
         let first = at.indices / 3 / PICK_RUN;
@@ -1525,6 +1640,29 @@ pub fn opacity_only(old: &Display, new: &Display) -> bool {
         }
     }
     d == *new
+}
+
+/// Whether displays `old` and `new` differ in their cutouts alone (or in
+/// which cutouts are selected): the renderer takes them as uniforms, so
+/// nothing is built again.
+pub fn cutouts_only(old: &Display, new: &Display) -> bool {
+    if old.cutouts == new.cutouts && old.selection == new.selection {
+        return false;
+    }
+    let mut d = old.clone();
+    d.cutouts = new.cutouts.clone();
+    // The pick target follows a click and changes nothing drawn; a
+    // cutout selected changes nothing drawn either.
+    d.selection = new.selection.clone();
+    d.pick = new.pick;
+    let geometry_items = |d: &Display| -> Vec<Item> {
+        d.selection
+            .iter()
+            .copied()
+            .filter(|i| !matches!(i, Item::Cutout(_)))
+            .collect()
+    };
+    geometry_items(old) == geometry_items(new) && d == *new
 }
 
 /// Whether a surface built for display `old` becomes the surface of
@@ -2250,7 +2388,8 @@ fn selected(mesh: &Mesh, display: &Display, poly: &Poly) -> bool {
         | Item::Region(_)
         | Item::Stream(_)
         | Item::Surface(_)
-        | Item::Geometry(_) => false,
+        | Item::Geometry(_)
+        | Item::Cutout(_) => false,
     })
 }
 
@@ -2607,12 +2746,14 @@ mod tests {
             let n = [0.48f64, 0.6, -0.64];
             let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
             let moving = Clip {
+                targets: Default::default(),
                 origin: [c[0] + 0.07 * (b.max[0] - b.min[0]), c[1], c[2]],
                 normal: n.map(|x| x / len),
                 mode: ClipMode::Crinkle,
                 enabled: true,
             };
             let still = Clip {
+                targets: Default::default(),
                 origin: [c[0], b.min[1] + 0.8 * (b.max[1] - b.min[1]), c[2]],
                 normal: [0.0, 1.0, 0.0],
                 mode: ClipMode::Crinkle,
@@ -2737,6 +2878,7 @@ mod tests {
         let b = mesh.bounds();
         Display {
             clips: vec![Clip {
+                targets: Default::default(),
                 origin: b.center(),
                 normal: [0.0, 1.0, 0.0],
                 mode,
@@ -2752,6 +2894,7 @@ mod tests {
         let mut d = clip_y(mesh, a);
         let c = mesh.bounds().center();
         d.clips.push(Clip {
+            targets: Default::default(),
             origin: c,
             normal: [1.0, 0.0, 0.0],
             mode: b,
@@ -2760,6 +2903,7 @@ mod tests {
         if three {
             let n = 1.0 / 3f64.sqrt();
             d.clips.push(Clip {
+                targets: Default::default(),
                 origin: [c[0] - 0.1, c[1], c[2]],
                 normal: [-n, n, n],
                 mode: ClipMode::Flat,
@@ -2913,6 +3057,7 @@ mod tests {
                 "flat sphere, flat clip",
                 vec![flat(sphere.clone())],
                 vec![Clip {
+                    targets: Default::default(),
                     origin: c,
                     normal: [0.0, 1.0, 0.0],
                     mode: ClipMode::Flat,

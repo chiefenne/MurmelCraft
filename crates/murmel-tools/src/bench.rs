@@ -347,6 +347,7 @@ pub fn run(path: &Path, opts: &Options) -> Result<Value, String> {
     let b = mesh.bounds();
     let clip = |mode| Display {
         clips: vec![Clip {
+            targets: Default::default(),
             origin: b.center(),
             normal: [1.0, 0.0, 0.0],
             mode,
@@ -399,6 +400,7 @@ pub fn run(path: &Path, opts: &Options) -> Result<Value, String> {
     // cut is built on a thread of its own once the plane rests. As
     // before, a step that builds the cut before it returns.
     let along = |f: f64| Clip {
+        targets: Default::default(),
         origin: [
             b.min[0] + f * (b.max[0] - b.min[0]),
             b.center()[1],

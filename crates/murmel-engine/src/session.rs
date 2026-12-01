@@ -448,6 +448,9 @@ pub struct Drawn<'a> {
     /// `p` relative to the surface's origin is cut away where
     /// `n · p + d > 0`); empty without a clip drag.
     pub planes: Vec<[f32; 4]>,
+    /// What each of `planes` cuts: 1 the geometries, 2 the results, 3
+    /// both ([`crate::targets::Targets::kinds`]).
+    pub kinds: Vec<u8>,
     /// The thin layer of a clip drag and its revision, drawn uncut.
     pub layer: Option<(&'a Surface, u64)>,
 }
@@ -573,8 +576,9 @@ pub struct ExtrasPreview {
 
 /// The clip planes of `d` as a preview's shader takes them (`[n, d]`
 /// relative to `origin`: a point `p` is cut away where `n · p + d > 0`).
-fn preview_clips(d: &Display, origin: [f64; 3]) -> Vec<[f32; 4]> {
+fn preview_clips(d: &Display, origin: [f64; 3], item: Item) -> Vec<[f32; 4]> {
     d.active_clips()
+        .filter(|c| c.targets.cuts(item))
         .map(|c| {
             let n = c.normal;
             let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
@@ -2064,6 +2068,13 @@ impl Session {
             self.surface_revision += 1;
             return;
         }
+        // Only the cutouts changed: the renderer takes them as uniforms,
+        // and picking reads them from the surface.
+        if faces_kept && crate::surface::cutouts_only(&m.built_for, &self.display) {
+            m.surface.cutouts = self.display.active_cutouts().copied().collect();
+            m.built_for = self.display.clone();
+            return;
+        }
         // Only the slices, iso-surfaces, arrows and the like changed: the
         // mesh's own faces stay (and a renderer keeps them uploaded).
         if faces_kept && crate::surface::extras_only(&m.built_for, &self.display) {
@@ -3034,6 +3045,13 @@ impl Session {
             parts.iter().map(|x| x.faces.clone()).collect();
         // Arrows on the slices stay where the slices were: left out too.
         hide_faces.push(s.arrow_faces.clone());
+        // (grouped by the clip planes' targets, they are in item_faces)
+        hide_faces.extend(
+            s.item_faces
+                .iter()
+                .filter(|(i, _)| *i == Item::Arrows)
+                .map(|(_, r)| r.clone()),
+        );
         let hide_edges = parts.iter().map(|x| x.edges.clone()).collect();
         let color = parts
             .iter()
@@ -3052,7 +3070,11 @@ impl Session {
             },
             hide_faces: crate::slice_preview::merged(hide_faces),
             hide_edges: crate::slice_preview::merged(hide_edges),
-            clips: preview_clips(d, o),
+            clips: preview_clips(
+                d,
+                o,
+                Item::Slice(p.slices.first().copied().unwrap_or(0) as u32),
+            ),
         })
     }
 
@@ -3092,7 +3114,7 @@ impl Session {
                 .filter(|x| x.iso as usize == k)
                 .map(|x| x.faces.clone())
                 .collect(),
-            clips: preview_clips(d, s.origin),
+            clips: preview_clips(d, s.origin, Item::Iso(k as u32)),
         })
     }
 
@@ -3148,6 +3170,7 @@ impl Session {
                 surface: &m.surface,
                 revision: self.surface_revision,
                 planes: Vec::new(),
+                kinds: Vec::new(),
                 layer: None,
             });
         };
@@ -3158,21 +3181,32 @@ impl Session {
         };
         let o = surface.origin;
         let at = p.layer.as_ref().map_or(&self.display, |l| &l.0);
-        let planes = p
+        let moving: Vec<_> = p
             .moving
             .iter()
             .filter_map(|&k| at.clips.get(k))
             .filter(|c| c.enabled)
+            .collect();
+        let planes = moving
+            .iter()
             .map(|c| {
                 let n = c.normal;
                 let d: f64 = (0..3).map(|k| n[k] * (o[k] - c.origin[k])).sum();
                 [n[0] as f32, n[1] as f32, n[2] as f32, d as f32]
             })
             .collect();
+        let kinds = moving
+            .iter()
+            .map(|c| {
+                let (geo, res) = c.targets.kinds();
+                u8::from(geo) | u8::from(res) << 1
+            })
+            .collect();
         Some(Drawn {
             surface,
             revision,
             planes,
+            kinds,
             layer: p.layer.as_ref().map(|(_, s, r)| (s.as_ref(), *r)),
         })
     }
@@ -3312,6 +3346,7 @@ mod tests {
         s.display.selection = vec![Item::Cell(3)];
         check(&mut s, false, "a cell selected");
         s.display.clips.push(crate::Clip {
+            targets: Default::default(),
             origin: c,
             normal: [0.0, 0.0, 1.0],
             mode: crate::ClipMode::Flat,
@@ -3588,6 +3623,7 @@ mod tests {
         s.open(&fixture("channel/foehncraft.vtu")).unwrap();
         let b = s.mesh.as_ref().unwrap().mesh.bounds();
         let at = |f: f64| Clip {
+            targets: Default::default(),
             origin: [b.min[0] + f * (b.max[0] - b.min[0]), 0.0, 0.0],
             normal: [1.0, 0.0, 0.0],
             mode: crate::ClipMode::Crinkle,
@@ -3676,6 +3712,7 @@ mod tests {
         s.open(&fixture("channel/foehncraft.vtu")).unwrap();
         let b = s.mesh.as_ref().unwrap().mesh.bounds();
         let at = |f: f64| Clip {
+            targets: Default::default(),
             origin: [b.min[0] + f * (b.max[0] - b.min[0]), 0.0, 0.0],
             normal: [1.0, 0.0, 0.0],
             mode: crate::ClipMode::Crinkle,

@@ -967,6 +967,7 @@ mod tests {
     #[test]
     fn arc_moves_the_way_it_turns() {
         let c = Clip {
+            targets: Default::default(),
             origin: [0.0; 3],
             normal: [0.0, 0.0, 1.0],
             mode: murmel_engine::ClipMode::Crinkle,

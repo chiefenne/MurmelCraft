@@ -147,6 +147,7 @@ fn channel_clip_by_cell_type() {
         s.display.color_by = ColorBy::CellType;
         let b = s.mesh.as_ref().unwrap().mesh.bounds();
         s.display.clips = vec![Clip {
+            targets: Default::default(),
             origin: b.center(),
             normal: [1.0, 0.0, 0.0],
             mode,
@@ -169,6 +170,7 @@ fn channel_two_flat_clips() {
     let e = s.camera.to_eye();
     s.display.clips = [[e.x.signum(), 0.0, 0.0], [0.0, e.y.signum(), 0.0]]
         .map(|normal| Clip {
+            targets: Default::default(),
             origin: b.center(),
             normal,
             mode: ClipMode::Flat,
@@ -188,6 +190,7 @@ fn channel_picked_cell() {
     s.display.color_by = ColorBy::CellType;
     let b = s.mesh.as_ref().unwrap().mesh.bounds();
     s.display.clips = vec![Clip {
+        targets: Default::default(),
         origin: b.center(),
         normal: [1.0, 0.0, 0.0],
         mode: ClipMode::Crinkle,
@@ -280,6 +283,7 @@ fn openfoam_dual_polyhedra_clipped() {
     s.display.color_by = ColorBy::CellType;
     let b = s.mesh.as_ref().unwrap().mesh.bounds();
     s.display.clips = vec![Clip {
+        targets: Default::default(),
         normal: [1.0, 0.0, 0.0],
         origin: b.center(),
         mode: ClipMode::Flat,
@@ -336,6 +340,7 @@ fn field_speed_flat_clipped() {
     );
     let b = s.mesh.as_ref().unwrap().mesh.bounds();
     s.display.clips = vec![Clip {
+        targets: Default::default(),
         origin: b.center(),
         normal: [1.0, 0.0, 0.0],
         mode: ClipMode::Flat,
@@ -514,6 +519,70 @@ fn field_added_geometries() {
     }
     s.redraw();
     check_session("field-added-geometries", &s);
+}
+
+/// Stage 5 of the plan of 2026-12-01 (card 6): a box cutout over the
+/// duct's near half takes the opaque geometry away there and leaves the
+/// pressure slice through the middle whole, the cut open (no cap), and a
+/// sphere cutout set to cut the results takes a round bite out of the
+/// slice only. A cutout that cuts the results when it should not, keeps
+/// the geometry, caps its cut or loses its shape moves pixels here.
+#[test]
+fn field_cutouts() {
+    use murmel_engine::cutout::{Cutout, Shape};
+    let mut s = field_session("pressure", murmel_mesh::Component::Magnitude);
+    s.display.geometry.look = murmel_engine::MeshLook::Faces;
+    s.display.geometry.switched = true;
+    let b = s.mesh.as_ref().unwrap().mesh.bounds();
+    let c = b.center();
+    s.display.slices = vec![murmel_engine::Slice::new(c, [0.0, 0.0, 1.0])];
+    let side = [0, 1, 2].map(|k| b.max[k] - b.min[k]);
+    let mut near = Cutout::new(
+        Shape::Box,
+        [c[0], c[1] - 0.25 * side[1], c[2] + 0.25 * side[2]],
+        [1.2 * side[0], 0.55 * side[1], 0.55 * side[2]],
+    );
+    near.axis = [0.0, 0.0, 1.0];
+    let mut bite = Cutout::new(
+        Shape::Sphere,
+        [c[0] + 0.25 * side[0], c[1], c[2]],
+        [0.4 * side[1]; 3],
+    );
+    bite.targets = murmel_engine::targets::Targets::Results;
+    s.display.cutouts = vec![near, bite];
+    s.redraw();
+    check_session("field-cutouts", &s);
+}
+
+/// Stage 5 of the plan of 2026-12-01 (card 5): a clip plane that cuts
+/// only the geometries opens the duct down its middle while the pressure
+/// iso-surface stays whole; the iso is built on the CPU from a view of
+/// the display without that plane. A plane that cuts the iso too, or not
+/// the geometry, moves pixels here.
+#[test]
+fn field_clip_targets_geometry() {
+    let mut s = field_session("pressure", murmel_mesh::Component::Magnitude);
+    s.display.geometry.look = murmel_engine::MeshLook::Faces;
+    s.display.geometry.switched = true;
+    let b = s.mesh.as_ref().unwrap().mesh.bounds();
+    s.display.isos = vec![murmel_engine::Iso {
+        field: murmel_engine::FieldChoice {
+            name: "speed".into(),
+            component: murmel_mesh::Component::Magnitude,
+        },
+        value: 1.2,
+        enabled: true,
+        color: murmel_engine::IsoColor::Field,
+    }];
+    s.display.clips = vec![Clip {
+        targets: murmel_engine::targets::Targets::Geometry,
+        origin: b.center(),
+        normal: [0.0, 0.0, 1.0],
+        mode: ClipMode::Flat,
+        enabled: true,
+    }];
+    s.redraw();
+    check_session("field-clip-targets", &s);
 }
 
 /// Stage 2 of the plan of 2026-12-01 (cards 2 to 4): the geometry
@@ -978,6 +1047,7 @@ fn clip_preview_cuts_on_the_gpu() {
         let b = s.mesh.as_ref().unwrap().mesh.bounds();
         let c = b.center();
         Clip {
+            targets: Default::default(),
             origin: [b.min[0] + f * (b.max[0] - b.min[0]), c[1], c[2]],
             normal: [1.0, 0.0, 0.0],
             mode: ClipMode::Flat,
@@ -1017,6 +1087,7 @@ fn clip_drag_draws_the_exact_cut_live() {
         let c = b.center();
         let n = [0.8f64, 0.0, 0.6];
         Clip {
+            targets: Default::default(),
             origin: [b.min[0] + f * (b.max[0] - b.min[0]), c[1], c[2]],
             normal: n,
             mode: ClipMode::Crinkle,

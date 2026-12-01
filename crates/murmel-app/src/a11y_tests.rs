@@ -796,6 +796,24 @@ fn slices_and_iso_surfaces_in_the_window() {
     h.get_by_label("Hide cylinder.stl").click();
     h.run_steps(3);
     assert!(!h.state().session.display.added[0].shown);
+
+    // A cutout (stage 5): the tree's add button puts a box that cuts the
+    // geometries; its tag names what it cuts and a click goes on to the
+    // next; its eye turns it off.
+    h.get_by_label("Add cutout (Alt + O)").click();
+    h.run_steps(3);
+    assert_eq!(h.state().session.display.cutouts.len(), 1);
+    assert!(named(&h, "Cutout 1: box"), "cutout row");
+    assert_eq!(problems(&h), Vec::<String>::new(), "cutout");
+    h.get_by_label("Cuts: geometries").click();
+    h.run_steps(3);
+    assert_eq!(
+        h.state().session.display.cutouts[0].targets,
+        murmel_engine::targets::Targets::Results
+    );
+    h.get_by_label("Hide Cutout 1: box").click();
+    h.run_steps(3);
+    assert!(!h.state().session.display.cutouts[0].enabled);
 }
 
 /// Whether some text of the tree reads `text` (a label's text is its

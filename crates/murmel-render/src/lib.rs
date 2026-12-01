@@ -179,6 +179,49 @@ struct Globals {
     clip_count: [f32; 4],
     /// x: the opacity of the geometry's faces.
     alpha: [f32; 4],
+    /// What each preview plane cuts: 1 the geometries, 2 the results, 3
+    /// both (four planes to a vector).
+    clip_kinds: [[f32; 4]; 2],
+    /// The cutouts, four vectors each: the centre relative to the
+    /// surface's origin with the shape and flags in w (1 box, 2 sphere, 3
+    /// cylinder; + 4 inverted, + 8 cuts the geometries, + 16 the
+    /// results), then the axes u, v, w with the half sizes along them.
+    cutouts: [[f32; 4]; 4 * MAX_CUTOUTS],
+    /// x: the cutouts in use.
+    cutout_count: [f32; 4],
+}
+
+/// Cutouts a frame cuts with on the GPU (as the display holds at most).
+pub const MAX_CUTOUTS: usize = murmel_engine::cutout::MAX_CUTOUTS;
+
+/// A cutout as the shader takes it (`Globals::cutouts`), relative to
+/// `origin`.
+fn cutout_uniform(c: &murmel_engine::cutout::Cutout, origin: [f64; 3]) -> [[f32; 4]; 4] {
+    use murmel_engine::cutout::Shape;
+    let shape = match c.shape {
+        Shape::Box => 1.0,
+        Shape::Sphere => 2.0,
+        Shape::Cylinder => 3.0,
+    };
+    let (geo, res) = c.targets.kinds();
+    let flags = shape
+        + if c.invert { 4.0 } else { 0.0 }
+        + if geo { 8.0 } else { 0.0 }
+        + if res { 16.0 } else { 0.0 };
+    let f = c.frame();
+    let h = c.size.map(|x| 0.5 * x.abs());
+    let axis = |k: usize| [f[k][0] as f32, f[k][1] as f32, f[k][2] as f32, h[k] as f32];
+    [
+        [
+            (c.centre[0] - origin[0]) as f32,
+            (c.centre[1] - origin[1]) as f32,
+            (c.centre[2] - origin[2]) as f32,
+            flags,
+        ],
+        axis(0),
+        axis(1),
+        axis(2),
+    ]
 }
 
 /// Clip planes a frame can cut with on the GPU (`View::clip_planes`; the
@@ -218,6 +261,13 @@ pub struct View<'a> {
     /// the window's clip preview while the exact cut is built
     /// ([`murmel_engine::Session::drawn`]); empty otherwise.
     pub clip_planes: &'a [[f32; 4]],
+    /// What each of `clip_planes` cuts: 1 the geometries, 2 the results,
+    /// 3 both ([`murmel_engine::Drawn::kinds`]); a plane without an entry
+    /// cuts both.
+    pub clip_kinds: &'a [u8],
+    /// The cutouts that cut ([`murmel_engine::Display::active_cutouts`]):
+    /// the fragments they take away are dropped.
+    pub cutouts: &'a [murmel_engine::cutout::Cutout],
     /// The thin layer of a clip drag ([`murmel_engine::Drawn::layer`])
     /// and its revision: drawn over `surface`, not cut by `clip_planes`.
     pub layer: Option<(&'a Surface, u64)>,
@@ -426,12 +476,20 @@ fn geometry(device: &wgpu::Device, s: &Surface, part: Part, piece: u64) -> Optio
     );
     let (v0, i0, e0) = (v0.min(v1), i0.min(i1), e0.min(e1));
     let faces = face_pieces(device, s, v0..v1, i0..i1, piece);
+    // The mesh's edges are the geometry's; the extras' are the results'
+    // but for the added geometries' feature edges.
+    let mesh = part == Part::Mesh;
+    let edge_result = |k: usize| {
+        let at = (e0 + k) as u32;
+        !mesh && !s.geometry_edges.iter().any(|r| r.contains(&at))
+    };
     let edges = line_pieces(
         device,
         "murmel-edges",
         &s.edge_positions[e0..e1],
         &s.edge_colors[e0.min(s.edge_colors.len())..e1.min(s.edge_colors.len())],
         None,
+        &edge_result,
         piece,
     );
     let (outline, streams) = match part {
@@ -442,6 +500,7 @@ fn geometry(device: &wgpu::Device, s: &Surface, part: Part, piece: u64) -> Optio
                 &s.outline,
                 &[],
                 Some(s.outline_color),
+                &|_| false,
                 piece,
             ),
             Vec::new(),
@@ -454,6 +513,7 @@ fn geometry(device: &wgpu::Device, s: &Surface, part: Part, piece: u64) -> Optio
                 &s.stream_positions,
                 &s.stream_colors,
                 None,
+                &|_| true,
                 piece,
             ),
         ),
@@ -513,6 +573,31 @@ fn face_pieces(
     // A result's opacity rides in the values' w (1 with a value) as
     // twice its transparency in 255ths; vs_face takes it apart.
     let base = s.extras_at.vertices;
+    // The extras' vertices of added geometries, which cutouts cut as
+    // geometry: + 512 in the values' w.
+    let mut geometry = vec![false; s.positions.len().saturating_sub(base)];
+    for (item, r) in &s.item_faces {
+        if !matches!(item, murmel_engine::Item::Geometry(_)) {
+            continue;
+        }
+        let r = (r.start as usize).min(s.indices.len())..(r.end as usize).min(s.indices.len());
+        for &i in &s.indices[r] {
+            if let Some(g) = (i as usize)
+                .checked_sub(base)
+                .and_then(|k| geometry.get_mut(k))
+            {
+                *g = true;
+            }
+        }
+    }
+    let class = |i: usize| -> f32 {
+        let geo = i
+            .checked_sub(base)
+            .and_then(|k| geometry.get(k))
+            .copied()
+            .unwrap_or(false);
+        if geo { 512.0 } else { 0.0 }
+    };
     let transparency = |i: usize| -> f32 {
         let a = i
             .checked_sub(base)
@@ -551,7 +636,7 @@ fn face_pieces(
             data.extend_from_slice(s.normals.get(i).unwrap_or(&[0.0; 3]));
             data.extend_from_slice(s.colors.get(i).unwrap_or(&[0.0; 3]));
             let mut v = *s.values.get(i).unwrap_or(&[0.0; 4]);
-            v[3] = if v[3] > 0.5 { 1.0 } else { 0.0 } + transparency(i);
+            v[3] = if v[3] > 0.5 { 1.0 } else { 0.0 } + transparency(i) + class(i);
             data.extend_from_slice(&v);
         }
         let local: Vec<u32> = indices[start..t]
@@ -593,6 +678,7 @@ fn line_pieces(
     points: &[[f32; 3]],
     colors: &[[f32; 3]],
     color: Option<[f32; 3]>,
+    result: &dyn Fn(usize) -> bool,
     piece: u64,
 ) -> Vec<LinePiece> {
     let per = ((piece / LINE_STRIDE) as usize / 2 * 2).max(2);
@@ -602,8 +688,15 @@ fn line_pieces(
         let mut data: Vec<f32> = Vec::with_capacity(chunk.len() * 6);
         for (j, p) in chunk.iter().enumerate() {
             data.extend_from_slice(p);
-            let c = color.or_else(|| colors.get(first + j).copied());
-            data.extend_from_slice(&c.unwrap_or([0.0; 3]));
+            let mut c = color
+                .or_else(|| colors.get(first + j).copied())
+                .unwrap_or([0.0; 3]);
+            // A result's line (which cutouts cut as a result): its red
+            // as -(1 + red); vs_line takes it apart.
+            if result(first + j) {
+                c[0] = -1.0 - c[0].max(0.0);
+            }
+            data.extend_from_slice(&c);
         }
         if let Some(vertices) = vertex_buffer(
             device,
@@ -1645,6 +1738,21 @@ impl MeshRenderer {
                 0.0,
             ],
             alpha: [geometry_alpha, 0.0, 0.0, 0.0],
+            clip_kinds: {
+                let kind = |i: usize| f32::from(view.clip_kinds.get(i).copied().unwrap_or(3));
+                [
+                    [kind(0), kind(1), kind(2), kind(3)],
+                    [kind(4), kind(5), kind(6), kind(7)],
+                ]
+            },
+            cutouts: {
+                let mut u = [[0.0; 4]; 4 * MAX_CUTOUTS];
+                for (k, c) in view.cutouts.iter().take(MAX_CUTOUTS).enumerate() {
+                    u[4 * k..4 * k + 4].copy_from_slice(&cutout_uniform(c, origin));
+                }
+                u
+            },
+            cutout_count: [view.cutouts.len().min(MAX_CUTOUTS) as f32, 0.0, 0.0, 0.0],
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
         let [planes, iso_box] = self.prepare_previews(device, queue, view, frame.to_eye);
@@ -2070,10 +2178,17 @@ impl Offscreen<'_> {
         // What the window shows: during a clip preview, the surface cut on
         // the GPU (tools settle it first, so their pictures are exact).
         let drawn = session.drawn();
-        let (surface, revision, planes, layer) = match &drawn {
-            Some(d) => (Some(d.surface), d.revision, d.planes.as_slice(), d.layer),
-            None => (None, session.surface_revision, &[][..], None),
+        let (surface, revision, planes, kinds, layer) = match &drawn {
+            Some(d) => (
+                Some(d.surface),
+                d.revision,
+                d.planes.as_slice(),
+                d.kinds.as_slice(),
+                d.layer,
+            ),
+            None => (None, session.surface_revision, &[][..], &[][..], None),
         };
+        let cutouts: Vec<_> = session.display.active_cutouts().copied().collect();
         let slice = session.slice_drawn();
         let iso = session.iso_drawn();
         self.renderer.render(
@@ -2094,6 +2209,8 @@ impl Offscreen<'_> {
                 // Contour lines widen with the edges of a scaled export.
                 scale: shoot.line_width,
                 clip_planes: planes,
+                clip_kinds: kinds,
+                cutouts: &cutouts,
                 layer,
                 slice: slice.as_ref(),
                 iso: iso.as_ref(),

@@ -94,6 +94,7 @@ impl MurmelApp {
                 | Item::Stream(_)
                 | Item::Surface(_)
                 | Item::Geometry(_)
+                | Item::Cutout(_)
                 | Item::Region(_) => {}
             }
         }
@@ -232,6 +233,9 @@ impl MurmelApp {
                     }
                 });
                 if let Some(a) = self.added_rows(ui, &p) {
+                    action = Some(a);
+                }
+                if let Some(a) = self.cutout_rows(ui, &p) {
                     action = Some(a);
                 }
                 if let Some(note) = &overview {
@@ -506,6 +510,190 @@ impl MurmelApp {
             }
         }
         action
+    }
+
+    /// The rows of the cutouts (plan stage 5): eye, shape and what it
+    /// cuts; right-click for the shape, invert, the targets, fit and
+    /// remove; and the button that adds one.
+    fn cutout_rows(
+        &self,
+        ui: &mut Ui,
+        p: &murmel_engine::theme::Palette,
+    ) -> Option<(&'static str, Value)> {
+        use murmel_engine::cutout::{MAX_CUTOUTS, Shape};
+        let m = self.session.mesh.as_ref()?;
+        let d = &self.session.display;
+        let secondary = color(p.text_secondary);
+        let mut action = None;
+        for (k, c) in d.cutouts.iter().enumerate() {
+            let item = Item::Cutout(k as u32);
+            let id = item.id(&m.mesh);
+            let n = k + 1;
+            let label = self.i18n.tr_args(
+                "tree-cutout-label",
+                &[
+                    ("n", n.into()),
+                    (
+                        "shape",
+                        self.i18n
+                            .tr(&format!("cutout-shape-{}", c.shape.key()))
+                            .into(),
+                    ),
+                ],
+            );
+            let label = if c.invert {
+                format!("{label} · {}", self.i18n.tr("tree-cutout-inverted"))
+            } else {
+                label
+            };
+            ui.horizontal(|ui| {
+                if self.eye(ui, c.enabled, &label, p).clicked() {
+                    action = Some(("cutout.set", json!({"cutout": n, "enabled": !c.enabled})));
+                }
+                let selected = d.is_selected(item);
+                let text = if c.enabled {
+                    RichText::new(&label)
+                } else {
+                    RichText::new(&label).color(secondary)
+                };
+                let r = ui.selectable_label(selected, text);
+                r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label.clone()));
+                let r = r.on_hover_text(self.i18n.tr("tree-cutout-tip"));
+                if r.clicked() {
+                    action = Some(("select.item", json!({ "item": id })));
+                }
+                if r.double_clicked() {
+                    action = Some(("view.fit", json!({ "item": id })));
+                }
+                r.context_menu(|ui| {
+                    for sh in Shape::ALL {
+                        let text = self.i18n.tr(&format!("cutout-shape-{}", sh.key()));
+                        if ui.radio(c.shape == sh, text).clicked() {
+                            action = Some(("cutout.set", json!({"cutout": n, "shape": sh})));
+                            ui.close();
+                        }
+                    }
+                    ui.separator();
+                    let mut inv = c.invert;
+                    if ui
+                        .checkbox(&mut inv, self.i18n.tr("cmd-cutout-invert"))
+                        .clicked()
+                    {
+                        action = Some(("cutout.set", json!({"cutout": n, "invert": inv})));
+                        ui.close();
+                    }
+                    ui.separator();
+                    if let Some(t) = self.targets_menu(ui, &c.targets) {
+                        action = Some(("cutout.set", json!({"cutout": n, "targets": t})));
+                    }
+                    ui.separator();
+                    if ui.button(self.i18n.tr("tree-fit")).clicked() {
+                        action = Some(("view.fit", json!({ "item": id })));
+                        ui.close();
+                    }
+                    if ui.button(self.i18n.tr("tree-cutout-remove")).clicked() {
+                        action = Some(("cutout.clear", json!({ "cutout": n })));
+                        ui.close();
+                    }
+                });
+                if let Some(t) = self.targets_tag(ui, &c.targets, p) {
+                    action = Some(("cutout.set", json!({"cutout": n, "targets": t})));
+                }
+            });
+        }
+        if d.cutouts.len() < MAX_CUTOUTS {
+            let b = ui
+                .small_button(self.i18n.tr("tree-cutout-new"))
+                .on_hover_text(self.i18n.tr("cmd-cutout-new"));
+            if b.clicked() {
+                action = Some(("cutout.set", json!({ "new": true })));
+            }
+        }
+        action
+    }
+
+    /// What a clip plane or a cutout cuts, as menu entries: all, the
+    /// geometries, the results, or the items ticked one by one. Returns
+    /// the targets picked, as `clip.set` and `cutout.set` take them.
+    fn targets_menu(&self, ui: &mut Ui, t: &murmel_engine::targets::Targets) -> Option<Value> {
+        use murmel_engine::targets::{ItemSet, Targets, id};
+        let mut picked = None;
+        ui.label(RichText::new(self.i18n.tr("tree-targets")).small());
+        for (key, whole) in [
+            ("all", Targets::All),
+            ("geometry", Targets::Geometry),
+            ("results", Targets::Results),
+        ] {
+            let text = self.i18n.tr(&format!("targets-{key}"));
+            if ui.radio(*t == whole, text).clicked() {
+                picked = Some(json!(key));
+                ui.close();
+            }
+        }
+        let d = &self.session.display;
+        let mut items = vec![Item::Mesh];
+        items.extend((0..d.added.len() as u32).map(Item::Geometry));
+        items.extend(d.results_drawn());
+        ui.menu_button(self.i18n.tr("targets-items"), |ui| {
+            for item in items.iter().copied() {
+                let mut on = t.cuts(item);
+                if ui.checkbox(&mut on, id(item)).clicked() {
+                    let mut set = match t {
+                        Targets::Items(set) => *set,
+                        _ => ItemSet::default(),
+                    };
+                    // A whole kind ticked off starts the list from what it cut.
+                    if !matches!(t, Targets::Items(_)) {
+                        for &i in &items {
+                            if t.cuts(i) {
+                                set.insert(i);
+                            }
+                        }
+                    }
+                    if on {
+                        set.insert(item);
+                    } else {
+                        set.remove(item);
+                    }
+                    picked = Some(if set.is_empty() {
+                        json!("all")
+                    } else {
+                        json!(set.items().into_iter().map(id).collect::<Vec<_>>())
+                    });
+                }
+            }
+        });
+        picked
+    }
+
+    /// A small tag naming what a plane or a cutout cuts; a click goes on
+    /// to the next of all, geometries and results.
+    fn targets_tag(
+        &self,
+        ui: &mut Ui,
+        t: &murmel_engine::targets::Targets,
+        p: &murmel_engine::theme::Palette,
+    ) -> Option<Value> {
+        use murmel_engine::targets::Targets;
+        let text = self.i18n.tr(&format!("targets-{}", t.key()));
+        let r = ui
+            .add(
+                egui::Button::new(RichText::new(&text).small().color(color(p.text_secondary)))
+                    .frame(false),
+            )
+            .on_hover_text(match t {
+                Targets::Items(_) => murmel_engine::targets::text(t),
+                _ => self.i18n.tr("tree-targets-tip"),
+            });
+        let name = format!("{}: {text}", self.i18n.tr("tree-targets"));
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
+        r.clicked().then(|| {
+            json!(match t {
+                Targets::All => "geometry",
+                Targets::Geometry => "results",
+                Targets::Results | Targets::Items(_) => "all",
+            })
+        })
     }
 
     /// Ask for a geometry to add beside the case's.
@@ -1092,10 +1280,19 @@ impl MurmelApp {
                             }
                         }
                         ui.separator();
+                        if let Some(t) = self.targets_menu(ui, &c.targets) {
+                            action = Some(("clip.set", json!({"plane": plane, "targets": t})));
+                        }
+                        ui.separator();
                         if let Some(a) = self.default_entries(ui, item, &[]) {
                             action = Some(a);
                         }
                     });
+                    if !c.targets.is_all()
+                        && let Some(t) = self.targets_tag(ui, &c.targets, p)
+                    {
+                        action = Some(("clip.set", json!({"plane": plane, "targets": t})));
+                    }
                     if current == Some(k) && d.clips.len() > 1 {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(

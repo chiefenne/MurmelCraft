@@ -180,6 +180,7 @@ impl Kind {
             }),
             Kind::Stream => serde_json::to_value(Stream::new("v", Seed::Line { from: o, to: x })),
             Kind::Clip => serde_json::to_value(Clip {
+                targets: Default::default(),
                 origin: o,
                 normal: x,
                 mode: ClipMode::Crinkle,

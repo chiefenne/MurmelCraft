@@ -19,6 +19,8 @@
 use murmel_mesh::{Bounds, Mesh};
 use serde::{Deserialize, Serialize};
 
+use crate::targets::Targets;
+
 /// How the plane cuts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -53,6 +55,10 @@ pub struct Clip {
     pub mode: ClipMode,
     /// Off keeps the plane but draws the whole mesh (the tree's eye).
     pub enabled: bool,
+    /// What it cuts: everything unless set (session 1.26; card 5 of
+    /// 2026-12-01).
+    #[serde(default, skip_serializing_if = "Targets::is_all")]
+    pub targets: Targets,
 }
 
 impl Clip {
@@ -244,6 +250,7 @@ mod tests {
             max: [1.0, 2.0, 3.0],
         };
         let mut c = Clip {
+            targets: Default::default(),
             origin: b.center(),
             normal: [1.0, 0.0, 0.0],
             mode: ClipMode::Crinkle,
@@ -273,6 +280,7 @@ mod tests {
             max: [2.0, 2.0, 2.0],
         };
         let mut c = Clip {
+            targets: Default::default(),
             origin: [1.5, 0.0, 0.0],
             normal: [1.0, 0.0, 0.0],
             mode: ClipMode::Crinkle,

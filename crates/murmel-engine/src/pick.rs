@@ -53,9 +53,15 @@ pub fn pick(surface: &Surface, camera: &Camera, ndc: [f64; 2], aspect: f64) -> O
     let tris = surface.indices.as_chunks::<3>().0;
     let mut best: Option<(f64, usize)> = None;
     let p = |i: u32| DVec3::from(surface.positions[i as usize].map(f64::from));
+    // A cutout's hole lets the ray through, as the renderer shows it.
+    let kept = |t: usize, d: f64| {
+        let at = start + dir * d + o;
+        !surface.cut_away(t as u32, at.to_array())
+    };
     let test = |best: &mut Option<(f64, usize)>, t: usize, tri: &[u32; 3]| {
         if let Some(d) = hit_triangle(start, dir, p(tri[0]), p(tri[1]), p(tri[2]))
             && best.is_none_or(|(bd, _)| d < bd)
+            && kept(t, d)
         {
             *best = Some((d, t));
         }
@@ -191,6 +197,7 @@ mod tests {
             let b = mesh.bounds();
             let clip = |mode| Display {
                 clips: vec![crate::Clip {
+                    targets: Default::default(),
                     origin: b.center(),
                     normal: [0.6, 0.0, 0.8],
                     mode,
@@ -247,6 +254,7 @@ mod tests {
         let eye_dir = cam.to_eye();
         let d = Display {
             clips: vec![crate::Clip {
+                targets: Default::default(),
                 origin: b.center(),
                 normal: [eye_dir.x.signum(), 0.0, 0.0],
                 mode: crate::ClipMode::Crinkle,

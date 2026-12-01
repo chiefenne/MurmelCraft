@@ -157,6 +157,14 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   when false. Loading reads each file again; one that cannot be read is
   skipped as `geometry:<path>`. Their colours are in `display.colors` as
   `geometry:1` on.
+- **Clip targets and cutouts** (format 1.26): a clip plane's
+  `targets` is written unless it cuts everything: `"geometry"`,
+  `"results"` or `{"items": ["geometry:case", "slice:2"]}`.
+  `display.cutouts` holds the cutouts: `[{"shape": "box", "centre": [0,
+  0, 0], "size": [1, 1, 2], "axis": [0, 0, 1], "enabled": true}]`, with
+  `invert` written only when true and `targets` only when it is not
+  `"geometry"`. A cutout whose size or axis is unusable is skipped as
+  `cutout:<n>`.
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the

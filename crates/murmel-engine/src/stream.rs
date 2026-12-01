@@ -2222,6 +2222,7 @@ mod tests {
         // Clipped at the middle of the channel: about half the lines.
         let b = m.bounds();
         d.clips = vec![Clip {
+            targets: Default::default(),
             origin: b.center(),
             normal: [1.0, 0.0, 0.0],
             mode: crate::clip::ClipMode::Crinkle,

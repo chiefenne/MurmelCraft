@@ -156,6 +156,8 @@ pub enum Item {
     /// A geometry added beside the case's, by index into
     /// `Display::added` (`geometry:1`; the case's is `geometry:case`).
     Geometry(u32),
+    /// A cutout, by index into `Display::cutouts` (`cutout:1`).
+    Cutout(u32),
     /// The boxes of the blocks of a mesh open as an overview (`blocks`),
     /// when `Display::block_boxes` is set.
     Blocks,
@@ -192,6 +194,7 @@ impl Item {
             Item::Blocks => "blocks".into(),
             Item::Surface(i) => format!("surface:{}", i + 1),
             Item::Geometry(i) => format!("geometry:{}", i + 1),
+            Item::Cutout(i) => format!("cutout:{}", i + 1),
         }
     }
 
@@ -294,6 +297,11 @@ impl Item {
                 .ok()
                 .filter(|&n| n >= 1)
                 .map(|n| Item::Surface(n - 1)),
+            "cutout" => name
+                .parse::<u32>()
+                .ok()
+                .filter(|&n| n >= 1)
+                .map(|n| Item::Cutout(n - 1)),
             _ => None,
         }
     }
@@ -431,6 +439,9 @@ pub struct Display {
     /// Geometries added beside the case's (`geometry.add`, plan stage
     /// 4), in the order they were added; display only (card 1).
     pub added: Vec<crate::geometry::Added>,
+    /// Cutouts (`cutout.set`, plan stage 5): shapes that take away what
+    /// lies inside them, on the GPU, in the order they were added.
+    pub cutouts: Vec<crate::cutout::Cutout>,
     /// Their traces, made when their seeds, field or limits change
     /// (`Session::redraw`); `None` while there are none.
     pub stream_traces: Option<Arc<Traces>>,
@@ -641,6 +652,11 @@ impl Display {
                 (Item::Geometry(k), Some(on)) => {
                     if let Some(g) = self.added.get_mut(k as usize) {
                         g.shown = on;
+                    }
+                }
+                (Item::Cutout(k), Some(on)) => {
+                    if let Some(c) = self.cutouts.get_mut(k as usize) {
+                        c.enabled = on;
                     }
                 }
                 (Item::Measure(n), Some(on)) => {
@@ -933,6 +949,7 @@ impl Display {
             Item::Stream(k) => (k as usize) < self.streams.len(),
             Item::Surface(k) => (k as usize) < self.surfaces.len(),
             Item::Geometry(k) => (k as usize) < self.added.len(),
+            Item::Cutout(k) => (k as usize) < self.cutouts.len(),
             Item::Measure(n) => self.measurement(n).is_some(),
             Item::Probe(n) => self.probe(n).is_some(),
             _ => true,
@@ -1146,6 +1163,31 @@ impl Display {
             })
             .collect();
         self.colors = moved.into_iter().collect();
+        // The lists of what planes and cutouts cut name it no more; the
+        // items after it keep their place in them.
+        let shift = |t: &mut crate::targets::Targets| {
+            if let crate::targets::Targets::Items(set) = t {
+                let mut out = crate::targets::ItemSet::default();
+                for i in set.items() {
+                    match index(i) {
+                        Some(j) if j == k => {}
+                        Some(j) if j > k => {
+                            out.insert(make(j - 1));
+                        }
+                        _ => {
+                            out.insert(i);
+                        }
+                    }
+                }
+                *set = out;
+            }
+        };
+        for c in &mut self.clips {
+            shift(&mut c.targets);
+        }
+        for c in &mut self.cutouts {
+            shift(&mut c.targets);
+        }
     }
 
     /// The slice tools and the handle act on: the one selected last, else
@@ -1225,6 +1267,41 @@ impl Display {
             Item::Geometry,
         );
         Some(g)
+    }
+
+    /// Remove cutout `k`; the selection after it moves up.
+    pub fn remove_cutout(&mut self, k: usize) -> Option<crate::cutout::Cutout> {
+        if k >= self.cutouts.len() {
+            return None;
+        }
+        let c = self.cutouts.remove(k);
+        self.forget(
+            k as u32,
+            |i| match i {
+                Item::Cutout(j) => Some(j),
+                _ => None,
+            },
+            Item::Cutout,
+        );
+        Some(c)
+    }
+
+    /// The cutout tools act on: the one selected last, else the one added
+    /// last.
+    pub fn current_cutout(&self) -> Option<usize> {
+        self.selection
+            .iter()
+            .rev()
+            .find_map(|&i| match i {
+                Item::Cutout(k) if (k as usize) < self.cutouts.len() => Some(k as usize),
+                _ => None,
+            })
+            .or_else(|| self.cutouts.len().checked_sub(1))
+    }
+
+    /// The cutouts that cut now.
+    pub fn active_cutouts(&self) -> impl Iterator<Item = &crate::cutout::Cutout> {
+        self.cutouts.iter().filter(|c| c.enabled)
     }
 
     /// Whether an added geometry is drawn.
@@ -1335,6 +1412,108 @@ impl Display {
                 .added
                 .iter()
                 .any(|g| g.shown && g.shape.is_some() && g.look != MeshLook::Faces)
+    }
+
+    /// Whether every plane that cuts cuts everything: then the case's
+    /// geometry and every result see the same planes, and this display
+    /// is its own [`Display::cut_view`].
+    pub fn clips_uniform(&self) -> bool {
+        self.active_clips().all(|c| c.targets.is_all())
+    }
+
+    /// The planes that cut `item`, by their place in `clips`, one bit
+    /// each.
+    pub fn clip_mask(&self, item: Item) -> u8 {
+        self.clips
+            .iter()
+            .enumerate()
+            .take(8)
+            .filter(|(_, c)| c.enabled && c.targets.cuts(item))
+            .fold(0, |m, (k, _)| m | 1 << k)
+    }
+
+    /// This display with only the planes of `mask` cutting, each as if it
+    /// cut everything: what the builders of the case's faces or of the
+    /// results take, which know nothing of targets (stage 5).
+    pub fn cut_view(&self, mask: u8) -> Display {
+        let mut d = self.clone();
+        for (k, c) in d.clips.iter_mut().enumerate() {
+            if k >= 8 || mask >> k & 1 == 0 {
+                c.enabled = false;
+            }
+            c.targets = crate::targets::Targets::All;
+        }
+        d
+    }
+
+    /// The results drawn now, each by its item.
+    pub fn results_drawn(&self) -> Vec<Item> {
+        let mut v: Vec<Item> = Vec::new();
+        let on = |k: usize, e: bool| e.then_some(k as u32);
+        v.extend(
+            self.slices
+                .iter()
+                .enumerate()
+                .filter_map(|(k, x)| on(k, x.enabled))
+                .map(Item::Slice),
+        );
+        v.extend(
+            self.isos
+                .iter()
+                .enumerate()
+                .filter_map(|(k, x)| on(k, x.enabled))
+                .map(Item::Iso),
+        );
+        v.extend(
+            self.surfaces
+                .iter()
+                .enumerate()
+                .filter_map(|(k, x)| on(k, x.enabled))
+                .map(Item::Surface),
+        );
+        v.extend(
+            self.streams
+                .iter()
+                .enumerate()
+                .filter_map(|(k, x)| on(k, x.enabled))
+                .map(Item::Stream),
+        );
+        if self.arrows_shown() {
+            v.push(Item::Arrows);
+        }
+        if self.parcels.as_ref().is_some_and(|p| p.enabled) {
+            v.push(Item::Parcels);
+        }
+        if self.devices.as_ref().is_some_and(|p| p.enabled) {
+            v.push(Item::Devices);
+        }
+        v
+    }
+
+    /// Switch off every result `keep` does not keep (for one group of a
+    /// build; their ids stay).
+    pub fn keep_results(&mut self, keep: impl Fn(Item) -> bool) {
+        for (k, x) in self.slices.iter_mut().enumerate() {
+            x.enabled &= keep(Item::Slice(k as u32));
+        }
+        for (k, x) in self.isos.iter_mut().enumerate() {
+            x.enabled &= keep(Item::Iso(k as u32));
+        }
+        for (k, x) in self.surfaces.iter_mut().enumerate() {
+            x.enabled &= keep(Item::Surface(k as u32));
+        }
+        for (k, x) in self.streams.iter_mut().enumerate() {
+            x.enabled &= keep(Item::Stream(k as u32));
+        }
+        if let Some(a) = &mut self.arrows {
+            a.enabled &= keep(Item::Arrows);
+        }
+        if let Some(p) = &mut self.parcels {
+            p.enabled &= keep(Item::Parcels);
+        }
+        if let Some(p) = &mut self.devices {
+            p.enabled &= keep(Item::Devices);
+        }
     }
 
     /// Whether point `p` is kept by every clip plane that cuts.
@@ -1482,7 +1661,8 @@ impl Display {
             | Item::Region(_)
             | Item::Stream(_)
             | Item::Surface(_)
-            | Item::Geometry(_) => false,
+            | Item::Geometry(_)
+            | Item::Cutout(_) => false,
         }
     }
 
@@ -1554,6 +1734,7 @@ impl Display {
                 }
                 return Some(padded(b, mesh));
             }
+            Some(Item::Cutout(i)) => return Some(self.cutouts.get(i as usize)?.bounds()),
             // Its own box.
             Some(Item::Geometry(i)) => {
                 return self
@@ -1606,6 +1787,7 @@ impl Display {
                         }
                         crate::stream::Seed::Plane { origin, normal } => {
                             let plane = Clip {
+                                targets: Default::default(),
                                 origin: *origin,
                                 normal: *normal,
                                 mode: crate::clip::ClipMode::Crinkle,

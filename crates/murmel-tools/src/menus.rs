@@ -214,6 +214,20 @@ pub fn menus() -> Vec<Menu> {
                         C("clip.clear:all"),
                     ],
                 ),
+                Sub(
+                    "menu-cutout",
+                    vec![
+                        C("cutout.set:new"),
+                        Each("cutout.set:new-"),
+                        S,
+                        C("cutout.set:toggle"),
+                        C("cutout.set:invert"),
+                        Each("cutout.set:targets-"),
+                        S,
+                        C("cutout.clear"),
+                        C("cutout.clear:all"),
+                    ],
+                ),
             ],
         },
         Menu {

@@ -252,6 +252,7 @@ impl MurmelApp {
             }
             Seed::Plane { origin, normal } => {
                 let plane = Clip {
+                    targets: Default::default(),
                     origin: *origin,
                     normal: *normal,
                     mode: ClipMode::Crinkle,

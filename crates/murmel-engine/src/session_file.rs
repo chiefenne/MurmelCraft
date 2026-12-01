@@ -27,7 +27,8 @@
 //! geometry only), the look see-through, the geometry's opacity and
 //! the opacity of each result (since 1.23), the surface values (since
 //! 1.24), the geometries added beside the case's, their files read
-//! again on loading (since 1.25), the user's mesh
+//! again on loading (since 1.25), what each clip plane cuts and the
+//! cutouts (since 1.26), the user's mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
@@ -60,7 +61,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.25";
+pub const SESSION_VERSION: &str = "1.26";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -183,6 +184,9 @@ pub struct DisplayState {
     pub added: Vec<crate::geometry::Added>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub added_absolute: Vec<PathBuf>,
+    /// The cutouts, in order (1.26).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cutouts: Vec<crate::cutout::Cutout>,
     /// The spray parcels shown (1.12): their path relative to the
     /// session file's folder (as the mesh's), the absolute one beside.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -442,6 +446,11 @@ impl SessionFile {
                     .filter(|_| s.mesh.is_some())
                     .map(|g| absolute(&g.path))
                     .collect(),
+                cutouts: if s.mesh.is_some() {
+                    d.cutouts.clone()
+                } else {
+                    Vec::new()
+                },
             },
             colors: s.colors.clone(),
             view_cube: s.view_cube.clone(),
@@ -819,6 +828,7 @@ impl Session {
         d.device_data = None;
         d.surfaces.clear();
         d.added.clear();
+        d.cutouts.clear();
         d.mesh_look = s.mesh_look;
         d.geometry = s.geometry.unwrap_or_default();
         d.show_blocks = s.show_blocks;
@@ -1060,6 +1070,20 @@ impl Session {
                 }
             }
             d.added.truncate(crate::geometry::MAX_ADDED);
+            // The cutouts; one that makes no sense goes, with its id.
+            d.cutouts = s.cutouts;
+            d.cutouts.truncate(crate::cutout::MAX_CUTOUTS);
+            for k in (0..d.cutouts.len()).rev() {
+                if d.cutouts[k].problem().is_some() {
+                    d.remove_cutout(k);
+                    missing.push(format!("cutout:{}", k + 1));
+                }
+            }
+            let nc = d.cutouts.len();
+            d.selection.retain(|&i| match i {
+                Item::Cutout(k) => (k as usize) < nc,
+                _ => true,
+            });
             let (ns, ni) = (d.slices.len(), d.isos.len());
             d.selection.retain(|&i| match i {
                 Item::Slice(k) => (k as usize) < ns,

@@ -151,6 +151,18 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Next clip plane → `select.item`
   - Remove the current clip plane → `clip.clear`
   - Remove all clip planes → `clip.clear`
+- **Cutout** ▸
+  - Add a cutout `Alt + O` → `cutout.set`
+  - Add a box cutout → `cutout.set`
+  - Add a sphere cutout → `cutout.set`
+  - Add a cylinder cutout → `cutout.set`
+  - Cutout: on or off → `cutout.set`
+  - Cutout: keep only the inside → `cutout.set`
+  - Cutout cuts everything → `cutout.set`
+  - Cutout cuts the geometries → `cutout.set`
+  - Cutout cuts the results → `cutout.set`
+  - Remove the cutout → `cutout.clear`
+  - Remove all cutouts → `cutout.clear`
 
 ## Results
 

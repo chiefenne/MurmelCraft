@@ -17,6 +17,7 @@ pub mod bench;
 mod blocks;
 pub mod charts;
 pub mod commands;
+mod cutout;
 mod defaults;
 mod derive;
 mod device;

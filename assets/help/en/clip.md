@@ -19,3 +19,7 @@ Cut the mesh open with clip planes to see inside. Clip along X, Y or Z, along th
 - **Turn the clip plane on or off**, **Remove the current clip plane**, **Remove all clip planes**.
 
 While you drag, the GPU shows the cut at once, and the exact cut follows.
+
+## What a plane cuts
+
+Each plane cuts everything unless you say otherwise. Right-click it in the tree and pick under **Cuts**: everything, the geometries (the case's and those added), the results (slices, iso-surfaces, surface values, arrows, streamlines, parcels and devices), or **Items…** to tick them one by one. The small tag beside a plane that does not cut everything names what it cuts; click it to go on to the next. A plane that cuts only the geometries lets you look into the domain while the slices stay whole. Arrows on a slice are cut as the slice they stand on.
