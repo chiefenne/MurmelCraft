@@ -10,6 +10,9 @@ carries the three up the hill.
 
 *Kraxn 0.1.0 on macOS, dark theme: the home screen lists the three programs, with buttons to install or update them and to manage what is installed.*
 
+> **Download Kraxn, latest release:** [macOS](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-macos-universal.dmg) · [Windows](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-windows-x86_64.exe) · [Linux x86-64](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-linux-x86_64.tar.gz) · [Linux ARM](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-linux-aarch64.tar.gz)  
+> macOS 11 or newer (Apple silicon and Intel), Windows 10 or 11, Linux with glibc 2.28 or newer. All files and checksums: [releases](https://github.com/chiefenne/MurmelCraft/releases/latest).
+
 This page describes the core, the window, the text mode, source builds,
 menu entries and file types. Python and Gmsh, ffmpeg, examples and the
 AI assistant set-up follow in the next pull requests.
@@ -17,7 +20,9 @@ AI assistant set-up follow in the next pull requests.
 ## Start it
 
 Every release of MurmelCraft, KoflCraft and FoehnCraft carries Kraxn, one
-file per system: `Kraxn.app` in `kraxn-<v>-macos-universal.dmg`,
+file per system (each also without the version in its name, such as
+`kraxn-macos-universal.dmg`, so that the download links above always point
+at the newest release): `Kraxn.app` in `kraxn-<v>-macos-universal.dmg`,
 `kraxn-<v>-windows-x86_64.exe`, and `kraxn` in
 `kraxn-<v>-linux-x86_64.tar.gz` or `…-linux-aarch64.tar.gz`. It needs
 nothing else on the computer: no Rust, no Python, no package manager
