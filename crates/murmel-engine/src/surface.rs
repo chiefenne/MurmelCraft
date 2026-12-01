@@ -1307,6 +1307,7 @@ impl Surface {
         if overview {
             crate::cut_blocks::append(self, tokens, display);
         }
+        crate::extract::append_surfaces(self, mesh, tokens, display, shown);
         // (an overview's lines are traced through its blocks)
         crate::stream::append(self, mesh, fields, tokens, display);
         // The devices before the parcels: the parcels draw over them.
@@ -1523,6 +1524,7 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
                 | Item::Stream(_)
                 | Item::Parcels
                 | Item::Blocks
+                | Item::Surface(_)
         )
     };
     let mesh_items =
@@ -1543,6 +1545,7 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
         arrows: new.arrows.clone(),
         streams: new.streams.clone(),
         stream_traces: new.stream_traces.clone(),
+        surfaces: new.surfaces.clone(),
         parcels: new.parcels.clone(),
         parcel_data: new.parcel_data.clone(),
         devices: new.devices.clone(),
@@ -2216,7 +2219,8 @@ fn selected(mesh: &Mesh, display: &Display, poly: &Poly) -> bool {
         | Item::Devices
         | Item::Blocks
         | Item::Region(_)
-        | Item::Stream(_) => false,
+        | Item::Stream(_)
+        | Item::Surface(_) => false,
     })
 }
 

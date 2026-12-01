@@ -258,6 +258,16 @@ pub fn menus() -> Vec<Menu> {
                     ],
                 ),
                 Sub(
+                    "menu-surface-values",
+                    vec![
+                        C("surface.set:new"),
+                        C("surface.set:toggle"),
+                        S,
+                        C("surface.clear"),
+                        C("surface.clear:all"),
+                    ],
+                ),
+                Sub(
                     "menu-arrows",
                     vec![
                         C("arrows.set:toggle"),

@@ -87,6 +87,7 @@ pages!(
     "charts",
     "regions",
     "geometry",
+    "surface-values",
     "measure",
     "probes",
     "patches",

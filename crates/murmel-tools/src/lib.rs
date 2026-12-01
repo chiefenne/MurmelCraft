@@ -38,6 +38,7 @@ pub mod series;
 pub mod shots;
 mod spacemouse;
 mod stream;
+mod surface_values;
 mod tools;
 
 use std::time::Instant;

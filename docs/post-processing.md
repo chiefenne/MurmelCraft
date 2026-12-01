@@ -187,6 +187,25 @@ For vortex cores, derive Q or λ₂ first ([section 8](#8-derived-fields)),
 then add an iso-surface of `q_criterion` above zero or of `lambda2` below
 zero, coloured by the speed shown on the mesh.
 
+### Surface values
+
+| What | Window | Tool |
+|---|---|---|
+| The field shown on every patch | Alt + U; Results, Surface values; the tree's Add surface values | `surface.set` `{"new": true}` |
+| Only some patches | right-click its row, tick the patches | `surface.set` `{"patches": ["wall"]}` |
+| Another field | (tool or script; or change the field shown) | `surface.set` `field`, `component` |
+| Show, hide, remove | the row's eye and context menu | `surface.set` `enabled`, `surface.clear` |
+
+Surface values are a result of their own: the field shown on the
+domain's surface, drawn whatever the geometry's look (see-through, its
+outline or hidden), a hair outside its faces. Where the file has the
+field on the boundary itself (FoehnCraft writes wall temperature, y+,
+wall shear stress and heat flux there), each face shows that value;
+elsewhere its wall cell's, with the nodes' values between, in the
+field's style and on its colour bar. Up to 8, each with its patches;
+flat clip planes and regions cut them as they cut slices. On a mesh
+open as an overview they draw from the boundary it holds.
+
 ## 6. Vector arrows
 
 | What | Window | Tool |

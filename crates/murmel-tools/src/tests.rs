@@ -5650,3 +5650,74 @@ fn opacity_tools_make_geometry_and_results_see_through() {
     assert!(call(tool, input, &mut s).ok());
     assert_eq!(s.display.geometry_look(), MeshLook::SeeThrough);
 }
+
+/// Invariant (stage 3 of the plan of 2026-12-01, card 8): surface.set
+/// adds surface values of the field shown on every patch (switching the
+/// colour mode to the field), names patches (PATCH002 for an unknown
+/// one), stays while the geometry is hidden, takes an opacity, is kept by
+/// session files (1.24) and goes with surface.clear; Alt+U adds one.
+/// Breaks if the tools lose a patch list, a number (SURF001) or the
+/// session's surface values; the engine test checks the drawing.
+#[test]
+fn surface_values_tools() {
+    use murmel_engine::{ColorBy, Item};
+    let mut s = session();
+    let path = root().join("test-fixtures/vtkhdf/channel_fields.vtkhdf");
+    assert!(call("mesh.open", json!({ "path": path }), &mut s).ok());
+    let c = crate::commands::commands()
+        .into_iter()
+        .find(|c| c.id == "surface.set:new")
+        .unwrap();
+    assert_eq!(c.keys, ["Alt+U"]);
+    let (tool, input) = c.input(&s).unwrap();
+    let e = call(tool, input, &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(s.display.color_by, ColorBy::Field);
+    assert_eq!(e.result["surface"]["id"], "surface:1");
+    assert_eq!(e.result["surface"]["patches"], "all");
+    let all = e.result["surface"]["faces"].as_u64().unwrap();
+    assert!(all > 0);
+    let wall = s.mesh.as_ref().unwrap().mesh.patches[0].name.clone();
+    let e = call("surface.set", json!({"patches": [wall]}), &mut s);
+    assert!(e.ok());
+    assert!(e.result["surface"]["faces"].as_u64().unwrap() < all);
+    let e = call("surface.set", json!({"patches": ["nowhere"]}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "PATCH002");
+    let e = call("surface.set", json!({"surface": 3}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "SURF001");
+    // Drawn while the geometry is hidden, see-through or not.
+    assert!(call("geometry.set", json!({"shown": false}), &mut s).ok());
+    let surface = &s.mesh.as_ref().unwrap().surface;
+    assert!(
+        surface
+            .item_faces
+            .iter()
+            .any(|(i, r)| *i == Item::Surface(0) && !r.is_empty())
+    );
+    assert!(
+        call(
+            "display.opacity",
+            json!({"item": "surface:1", "opacity": 0.5}),
+            &mut s
+        )
+        .ok()
+    );
+    assert_eq!(s.display.opacity_of(Item::Surface(0)), 0.5);
+    // Sessions keep them.
+    let dir = scratch("surface-values-session");
+    let file = dir.join("surface.murmel");
+    assert!(call("session.save", json!({ "path": file }), &mut s).ok());
+    let mut t = session();
+    assert!(call("session.load", json!({ "path": file }), &mut t).ok());
+    assert_eq!(t.display.surfaces, s.display.surfaces);
+    assert_eq!(t.display.opacity_of(Item::Surface(0)), 0.5);
+    // Removed.
+    assert!(call("surface.set", json!({"new": true}), &mut s).ok());
+    assert_eq!(s.display.surfaces.len(), 2);
+    assert!(call("surface.clear", json!({"surface": 1}), &mut s).ok());
+    assert_eq!(s.display.surfaces.len(), 1);
+    assert!(s.display.surfaces[0].patches.is_empty());
+    assert!(!s.display.opacity.contains_key(&Item::Surface(0)));
+    assert!(call("surface.clear", json!({"all": true}), &mut s).ok());
+    assert!(s.display.surfaces.is_empty());
+}

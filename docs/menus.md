@@ -191,6 +191,11 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Iso-surface: show or hide → `iso.set`
   - Remove the iso-surface → `iso.clear`
   - Remove all iso-surfaces → `iso.clear`
+- **Surface values** ▸
+  - Add surface values (the field on every patch) `Alt + U` → `surface.set`
+  - Show or hide the current surface values → `surface.set`
+  - Remove the current surface values → `surface.clear`
+  - Remove all surface values → `surface.clear`
 - **Vector arrows** ▸
   - Vector arrows: show or hide `Alt + V` → `arrows.set`
   - Vector arrows: on the surface too, or not → `arrows.set`

@@ -774,6 +774,14 @@ fn slices_and_iso_surfaces_in_the_window() {
     h.get_by_label(&format!("Show the geometry {file}")).click();
     h.run_steps(3);
     assert!(h.state().session.display.geometry.shown);
+
+    // Surface values (stage 3): the tree's add button paints every
+    // patch, and its row is named after them.
+    h.get_by_label("Add surface values (Alt + U)").click();
+    h.run_steps(3);
+    assert_eq!(h.state().session.display.surfaces.len(), 1);
+    assert!(named(&h, "Surface 1: all patches"), "surface values row");
+    assert_eq!(problems(&h), Vec::<String>::new(), "surface values");
 }
 
 /// Whether some text of the tree reads `text` (a label's text is its

@@ -92,6 +92,7 @@ impl MurmelApp {
                 | Item::Devices
                 | Item::Blocks
                 | Item::Stream(_)
+                | Item::Surface(_)
                 | Item::Region(_) => {}
             }
         }
