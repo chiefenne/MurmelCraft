@@ -1741,6 +1741,8 @@ pub fn append(
             _ => solid(),
         };
         let radius = st.tube_radius(mesh);
+        // The set's triangles, so it takes its own opacity.
+        let first = s.indices.len() as u32;
         for line in &t.lines {
             // The kept pieces of the line: runs of (point, colour).
             let mut pieces: Vec<Vec<Piece>> = Vec::new();
@@ -1811,6 +1813,10 @@ pub fn append(
                     walked -= d;
                 }
             }
+        }
+        let last = s.indices.len() as u32;
+        if last > first {
+            s.item_faces.push((Item::Stream(k as u32), first..last));
         }
     }
     if !vb.is_empty() {

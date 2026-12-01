@@ -160,6 +160,14 @@ pub struct Surface {
     pub iso_parts: Vec<IsoPart>,
     /// Where the arrows are in `indices`.
     pub arrow_faces: std::ops::Range<u32>,
+    /// Where the other results with triangles are in `indices`: each
+    /// set of streamlines, the devices and the parcels.
+    pub item_faces: Vec<(Item, std::ops::Range<u32>)>,
+    /// The opacity of each vertex of the extras (from
+    /// `extras_at.vertices` on), from its result's
+    /// ([`crate::display::Display::opacity_of`]); empty when every
+    /// result is opaque.
+    pub alpha: Vec<f32>,
 }
 
 /// An iso-surface in a surface's buffers.
@@ -1057,11 +1065,14 @@ impl Surface {
         // results; [`crate::geometry`]).
         let shown = display.geometry_shown();
         let mesh_triangles = shown && !(extras && !display.mesh_faces());
-        let features =
-            (shown && (display.render_mode == RenderMode::FeatureEdges || faint)).then(|| {
-                let runs = murmel_mesh::par::ranges(polys.len(), 1 << 12);
-                feature_edges(polys, &normals, &runs, FEATURE_ANGLE_DEG.to_radians().cos())
-            });
+        // A see-through geometry keeps its feature edges (card of
+        // 2026-12-01): every edge would cover what shows through.
+        let features = (shown
+            && (display.render_mode == RenderMode::FeatureEdges || faint || display.see_through()))
+        .then(|| {
+            let runs = murmel_mesh::par::ranges(polys.len(), 1 << 12);
+            feature_edges(polys, &normals, &runs, FEATURE_ANGLE_DEG.to_radians().cos())
+        });
         // Colour mode field: the value of each polygon (colour mode flat)
         // and of each corner (smooth, banded).
         let field = display.field_values();
@@ -1284,6 +1295,7 @@ impl Surface {
         display: &Display,
         shown: &[bool],
     ) {
+        let base = self.positions.len();
         // An overview has no cells: what cuts through the volume draws
         // on its preview grid, until its exact faces are cut through the
         // blocks of the file.
@@ -1298,9 +1310,52 @@ impl Surface {
         // (an overview's lines are traced through its blocks)
         crate::stream::append(self, mesh, fields, tokens, display);
         // The devices before the parcels: the parcels draw over them.
+        let at = self.indices.len() as u32;
         crate::device::append(self, tokens, display);
+        let mid = self.indices.len() as u32;
         crate::parcel::append(self, mesh, tokens, display);
+        let end = self.indices.len() as u32;
+        self.item_faces.push((Item::Devices, at..mid));
+        self.item_faces.push((Item::Parcels, mid..end));
+        self.item_faces.retain(|(_, r)| !r.is_empty());
         crate::block_boxes::append(self, tokens, display);
+        self.alpha = self.extras_alpha(base, display);
+    }
+
+    /// The opacity of each vertex of the extras from vertex `base` on:
+    /// its result's, found through the triangles each result holds;
+    /// empty when all are opaque.
+    pub fn extras_alpha(&self, base: usize, display: &Display) -> Vec<f32> {
+        let n = self.positions.len().saturating_sub(base);
+        let mut out: Vec<f32> = Vec::new();
+        let mut set = |faces: &std::ops::Range<u32>, a: f32| {
+            if a >= 1.0 {
+                return;
+            }
+            if out.is_empty() {
+                out = vec![1.0; n];
+            }
+            let (lo, hi) = (
+                faces.start as usize,
+                (faces.end as usize).min(self.indices.len()),
+            );
+            for &v in &self.indices[lo.min(hi)..hi] {
+                if let Some(x) = (v as usize).checked_sub(base).and_then(|i| out.get_mut(i)) {
+                    *x = a;
+                }
+            }
+        };
+        for p in &self.slice_parts {
+            set(&p.faces, display.opacity_of(Item::Slice(p.slice)));
+        }
+        for p in &self.iso_parts {
+            set(&p.faces, display.opacity_of(Item::Iso(p.iso)));
+        }
+        set(&self.arrow_faces, display.opacity_of(Item::Arrows));
+        for (item, faces) in &self.item_faces {
+            set(faces, display.opacity_of(*item));
+        }
+        out
     }
 
     /// Build the extras (slices, iso-surfaces, arrows, streamlines,
@@ -1421,6 +1476,12 @@ impl Surface {
         } else {
             a.start + i0..a.end + i0
         };
+        self.item_faces = part
+            .item_faces
+            .into_iter()
+            .map(|(i, r)| (i, r.start + i0..r.end + i0))
+            .collect();
+        self.alpha = part.alpha;
         let _phase = murmel_mesh::profile::span("surface.boxes");
         // The pick boxes of the runs from the first the extras touch.
         let first = at.indices / 3 / PICK_RUN;
@@ -1429,6 +1490,21 @@ impl Surface {
         let rest = tri_boxes(&self.positions, &self.indices[from..]);
         self.tri_boxes.extend(rest);
     }
+}
+
+/// Whether displays `old` and `new` differ in opacities at most (the
+/// geometry's, the results'): the same surface draws both, the renderer
+/// taking the geometry's as a uniform ([`Display::geometry_alpha`]) and
+/// the results' from [`Surface::alpha`], made again by
+/// [`Surface::extras_alpha`].
+pub fn opacity_only(old: &Display, new: &Display) -> bool {
+    if old.geometry.opacity == new.geometry.opacity && old.opacity == new.opacity {
+        return false;
+    }
+    let mut d = old.clone();
+    d.geometry.opacity = new.geometry.opacity;
+    d.opacity = new.opacity.clone();
+    d == *new
 }
 
 /// Whether a surface built for display `old` becomes the surface of
@@ -1456,6 +1532,7 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
         || old.outline_mesh() != new.outline_mesh()
         || old.mesh_faces() != new.mesh_faces()
         || old.geometry_shown() != new.geometry_shown()
+        || old.see_through() != new.see_through()
         || mesh_items(old) != mesh_items(new)
     {
         return false;
@@ -1474,8 +1551,10 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
         block_boxes: new.block_boxes.clone(),
         block_cuts: new.block_cuts.clone(),
         selection: new.selection.clone(),
+        opacity: new.opacity.clone(),
         ..old.clone()
     };
+    d.geometry.opacity = new.geometry.opacity;
     // The pick target follows a click on a slice and changes nothing drawn.
     d.pick = new.pick;
     crate::session::same_display(&d, new)

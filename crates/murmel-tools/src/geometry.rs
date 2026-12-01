@@ -27,6 +27,7 @@ pub(crate) fn geometries_json(s: &Session) -> Value {
         "look": d.geometry_look(),
         "look_set": g.switched,
         "look_on_results": d.mesh_look,
+        "opacity": g.opacity,
         "cells": m.mesh.cell_count(),
         "faces": m.mesh.boundary.len(),
     }])
@@ -54,6 +55,8 @@ struct GeometrySet {
     shown: Option<bool>,
     #[serde(default)]
     look: Option<MeshLook>,
+    #[serde(default)]
+    opacity: Option<f32>,
 }
 
 pub(crate) fn geometry_set(input: Value, s: &mut Session) -> Run {
@@ -63,6 +66,9 @@ pub(crate) fn geometry_set(input: Value, s: &mut Session) -> Run {
     let d = &mut s.display;
     if let Some(on) = i.shown {
         d.geometry.shown = on;
+    }
+    if let Some(x) = i.opacity {
+        d.geometry.opacity = murmel_engine::geometry::opacity(x);
     }
     if let Some(look) = i.look {
         d.geometry.look = look;
@@ -94,7 +100,8 @@ pub(crate) fn geometry_set_schema() -> Value {
         json!({
             "geometry": {"type": "string"},
             "shown": {"type": "boolean"},
-            "look": {"enum": ["outline", "faces"]},
+            "look": {"enum": ["see_through", "outline", "faces"]},
+            "opacity": {"type": "number", "minimum": 0.05, "maximum": 1.0},
         }),
         &[],
     )

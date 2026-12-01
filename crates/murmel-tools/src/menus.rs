@@ -187,6 +187,7 @@ pub fn menus() -> Vec<Menu> {
             id: "geometry",
             entries: vec![
                 C("geometry.set:toggle"),
+                C("geometry.set:see-through"),
                 Sub("menu-geometry-look", vec![Each("geometry.set:look-")]),
                 Sub("menu-geometry-on-results", vec![Each("display.mesh_look:")]),
                 S,

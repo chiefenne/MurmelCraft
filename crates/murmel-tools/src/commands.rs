@@ -561,6 +561,23 @@ pub fn commands() -> Vec<Command> {
             Tool("geometry.set", json!({ "look": l })),
         ));
     }
+    // Alt+T: the geometry see-through, or back to its faces.
+    v.push(cmd(
+        "geometry.set:see-through",
+        "cmd-geometry-see-through",
+        "geometry",
+        &["Alt+T"],
+        Dynamic("geometry.set", |s| {
+            s.mesh.as_ref()?;
+            let now = s.display.geometry_look();
+            let look = if now == murmel_engine::MeshLook::SeeThrough {
+                murmel_engine::MeshLook::Faces
+            } else {
+                murmel_engine::MeshLook::SeeThrough
+            };
+            Some(json!({ "look": look, "shown": true }))
+        }),
+    ));
     v.push(cmd(
         "window.color_by",
         "cmd-color-by-menu",
@@ -2069,6 +2086,10 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
     (
         "geometry.list",
         "the model tree's Geometry group shows the geometries",
+    ),
+    (
+        "display.opacity",
+        "an opacity is a number: the slider in each result's context menu and in the geometry's look menu sets it",
     ),
     (
         "patch.at",

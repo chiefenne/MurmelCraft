@@ -79,8 +79,10 @@ change, and [changelog.d](changelog.d) the changes since the release.
   (typed, or clicked on the colour bar), solid or coloured by the field
   shown, by marching tetrahedra, smooth: values between cells come from
   least-squares cell gradients and the shading follows the field's
-  slope. The geometry turns into a faint outline when the first results
-  show, its faces one click away; its own eye (G) hides it while the
+  slope. The geometry turns see-through (25 %, order-independent
+  transparency) when the first results show, its faces or faint outline
+  one click away (Alt + T); every result has an opacity of its own
+  (`display.opacity`); the geometry's own eye (G) hides it while the
   results stay (`geometry.set`), the model tree keeping the geometry and
   the results in groups of their own.
 - Vector arrows (`arrows.set`, Alt + V): shaded 3D arrows of the velocity

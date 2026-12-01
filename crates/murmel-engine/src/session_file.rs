@@ -24,7 +24,8 @@
 //! colours the patches started from and the patches whose colour is
 //! switched off (since 1.21), the case geometry's eye and look apart
 //! from the results (since 1.22; an older file's hidden `mesh` hides the
-//! geometry only), the user's mesh
+//! geometry only), the look see-through, the geometry's opacity and
+//! the opacity of each result (since 1.23), the user's mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
@@ -57,7 +58,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.22";
+pub const SESSION_VERSION: &str = "1.23";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -152,12 +153,15 @@ pub struct DisplayState {
     pub isos: Vec<Iso>,
     /// The look the geometry takes when results first show (1.5; until
     /// 1.22 the mesh's look while they show).
-    #[serde(skip_serializing_if = "is_outline")]
+    #[serde(default = "outline", skip_serializing_if = "is_outline")]
     pub mesh_look: MeshLook,
     /// The case geometry's eye and look (1.22); an older file starts it
     /// as a new mesh does, which draws it as that file did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub geometry: Option<crate::geometry::Geometry>,
+    /// The opacity of results drawn see-through, by item id (1.23).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub opacity: BTreeMap<String, f32>,
     /// The vector arrows (1.6).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arrows: Option<Arrows>,
@@ -192,6 +196,12 @@ pub struct DisplayState {
 
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+/// A file without `mesh_look` meant the outline (written only when not);
+/// the look see-through and its default came with 1.23.
+fn outline() -> MeshLook {
+    MeshLook::Outline
 }
 
 fn is_outline(l: &MeshLook) -> bool {
@@ -352,6 +362,10 @@ impl SessionFile {
                 },
                 mesh_look: d.mesh_look,
                 geometry: s.mesh.is_some().then_some(d.geometry),
+                opacity: match &s.mesh {
+                    Some(m) => d.opacity.iter().map(|(i, a)| (i.id(&m.mesh), *a)).collect(),
+                    None => BTreeMap::new(),
+                },
                 show_blocks: d.show_blocks,
                 arrows: if s.mesh.is_some() {
                     d.arrows.clone()
@@ -778,6 +792,12 @@ impl Session {
                 .iter()
                 .filter_map(|(id, c)| find(id).map(|i| (i, *c)))
                 .collect();
+            d.opacity.clear();
+            for (id, a) in &s.opacity {
+                if let Some(i) = find(id) {
+                    d.set_opacity(i, *a);
+                }
+            }
             // The colours the patches started from when it was saved
             // (the memory may have others by now); a patch the file does
             // not name keeps the one it opened with.
@@ -944,6 +964,18 @@ impl Session {
                 Item::Iso(k) => (k as usize) < ni,
                 Item::Slice(_) => false,
                 _ => true,
+            });
+            let nst = d.streams.len();
+            let (arrows, parcels, devices) =
+                (d.arrows.is_some(), d.parcels.is_some(), d.devices.is_some());
+            d.opacity.retain(|&i, _| match i {
+                Item::Slice(k) => (k as usize) < ns,
+                Item::Iso(k) => (k as usize) < ni,
+                Item::Stream(k) => (k as usize) < nst,
+                Item::Arrows => arrows,
+                Item::Parcels => parcels,
+                Item::Devices => devices,
+                _ => false,
             });
         }
         if (self.display.color_by == ColorBy::Field && self.display.field.is_none())

@@ -303,6 +303,9 @@ fn field_session(name: &str, component: murmel_mesh::Component) -> Session {
         name: name.into(),
         component,
     });
+    // The results beside the faint outline, as these pictures were made;
+    // the see-through geometry has a picture of its own.
+    s.display.mesh_look = murmel_engine::MeshLook::Outline;
     s.redraw();
     s
 }
@@ -455,6 +458,40 @@ fn field_iso_surfaces() {
     ];
     s.redraw();
     check_session("field-iso-surfaces", &s);
+}
+
+/// Stage 2 of the plan of 2026-12-01 (cards 2 to 4): the geometry
+/// see-through at its 25 % with its feature edges, the iso-surface of
+/// speed inside it opaque and the one of pressure at half opacity,
+/// blended by weighted blended order-independent transparency. Losing
+/// the blend (an opaque duct hides both), its weights (the far faces
+/// win) or a result's own opacity moves pixels here.
+#[test]
+fn field_see_through_geometry_and_iso() {
+    let mut s = field_session("velocity", murmel_mesh::Component::Magnitude);
+    let choice = |name: &str| murmel_engine::FieldChoice {
+        name: name.into(),
+        component: murmel_mesh::Component::Magnitude,
+    };
+    s.display.mesh_look = murmel_engine::MeshLook::SeeThrough;
+    s.display.isos = vec![
+        murmel_engine::Iso {
+            field: choice("speed"),
+            value: 1.2,
+            enabled: true,
+            color: murmel_engine::IsoColor::Solid,
+        },
+        murmel_engine::Iso {
+            field: choice("pressure"),
+            value: 0.0,
+            enabled: true,
+            color: murmel_engine::IsoColor::Field,
+        },
+    ];
+    s.display.set_opacity(murmel_engine::Item::Iso(1), 0.5);
+    s.redraw();
+    assert!(s.display.see_through());
+    check_session("field-see-through", &s);
 }
 
 /// Stage 3 vector arrows with the defaults of the review of 2026-11-24

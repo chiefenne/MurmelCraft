@@ -407,9 +407,11 @@ impl MurmelApp {
             return None;
         }
         let look = d.geometry_look();
+        // A click goes through the looks: see-through, faces, outline.
         let other = match look {
+            MeshLook::SeeThrough => MeshLook::Faces,
             MeshLook::Faces => MeshLook::Outline,
-            MeshLook::Outline => MeshLook::Faces,
+            MeshLook::Outline => MeshLook::SeeThrough,
         };
         let mut action = None;
         let text = self.i18n.tr(&format!("tree-geometry-look-{}", look.key()));
@@ -426,6 +428,23 @@ impl MurmelApp {
             action = Some(("geometry.set", json!({ "look": other })));
         }
         r.context_menu(|ui| {
+            for l in MeshLook::ALL {
+                let text = self.i18n.tr(&format!("cmd-geometry-look-{}", l.key()));
+                if ui.radio(look == l, text).clicked() {
+                    action = Some(("geometry.set", json!({ "look": l })));
+                    ui.close();
+                }
+            }
+            if look == MeshLook::SeeThrough {
+                ui.separator();
+                if let Some(a) = self.opacity_row(ui, Item::Mesh) {
+                    action = Some(a);
+                }
+                if let Some(a) = self.view_default_entries(ui, "geometry_opacity") {
+                    action = Some(a);
+                }
+            }
+            ui.separator();
             if let Some(a) = self.view_default_entries(ui, "mesh_look") {
                 action = Some(a);
             }

@@ -31,6 +31,8 @@ struct Globals {
     // away where dot(n, p) + w > 0. clip_count.x of them are in use.
     clip_planes: array<vec4<f32>, 8>,
     clip_count: vec4<f32>,
+    // x the opacity of the geometry's faces (1 unless see-through)
+    alpha: vec4<f32>,
 };
 
 // Whether a preview plane cuts the point away.
@@ -96,7 +98,9 @@ struct FaceIn {
     @location(0) pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) color: vec3<f32>,
-    // x cell value, y node value, z selection mix, w 1 with a value
+    // x cell value, y node value, z selection mix, w 1 with a value plus
+    // twice the transparency in 255ths (a result's opacity, 0 when
+    // opaque: murmel-render's face_pieces)
     @location(3) value: vec4<f32>,
 };
 
@@ -109,22 +113,63 @@ struct FaceOut {
     // 1 for the thin layer of a clip drag (drawn as instance 1), which
     // the preview planes do not cut: it is built at their place.
     @location(4) @interpolate(flat) uncut: u32,
+    // How opaque the face is: the geometry's (instances 0 and 1) or its
+    // result's (the extras, instance 2).
+    @location(5) @interpolate(flat) alpha: f32,
 };
 
 @vertex
 fn vs_face(v: FaceIn, @builtin(instance_index) inst: u32) -> FaceOut {
     var o: FaceOut;
-    o.uncut = inst;
+    o.uncut = select(0u, 1u, inst == 1u);
     o.clip = g.view_proj * vec4<f32>(v.pos, 1.0);
     o.world = v.pos;
     o.normal = v.normal;
     o.color = v.color;
-    o.value = v.value;
+    let q = floor(v.value.w * 0.5);
+    o.value = vec4<f32>(v.value.xyz, select(0.0, 1.0, v.value.w - 2.0 * q > 0.5));
+    o.alpha = select(g.alpha.x, 1.0 - q / 255.0, inst == 2u);
     return o;
 }
 
+// The opaque faces; see-through ones are left to fs_face_oit.
 @fragment
 fn fs_face(f: FaceOut) -> @location(0) vec4<f32> {
+    let c = face_rgb(f);
+    if (f.alpha < 0.999) {
+        discard;
+    }
+    return vec4<f32>(c, 1.0);
+}
+
+// Weighted blended order-independent transparency (McGuire and Bavoil,
+// JCGT 2013): each see-through face adds its colour, weighted by its
+// opacity and nearness, to `accum` and multiplies `reveal` by its
+// transparency; oit.wgsl then puts their mean over the opaque picture.
+struct OitOut {
+    @location(0) accum: vec4<f32>,
+    @location(1) reveal: vec4<f32>,
+};
+
+@fragment
+fn fs_face_oit(f: FaceOut) -> OitOut {
+    let c = face_rgb(f);
+    if (f.alpha >= 0.999) {
+        discard;
+    }
+    let a = f.alpha;
+    // The weight of the paper's equation 10 on the depth buffer's z,
+    // which needs no scene scale.
+    let z = f.clip.z;
+    let w = clamp(a * max(1e-2, 3e3 * pow(1.0 - z, 3.0)), 1e-2, 3e3);
+    var o: OitOut;
+    o.accum = vec4<f32>(c * a, a) * w;
+    o.reveal = vec4<f32>(a, 0.0, 0.0, 0.0);
+    return o;
+}
+
+// The lit colour of a face, cut away by the preview planes.
+fn face_rgb(f: FaceOut) -> vec3<f32> {
     // to_eye carries the key light direction (from the eye, a little above
     // and to the left), the same for both projections.
     let l = g.to_eye.xyz;
@@ -144,7 +189,7 @@ fn fs_face(f: FaceOut) -> @location(0) vec4<f32> {
     if (g.field_mode.x > 0.5 && f.value.w > 0.5) {
         color = field_color(f.value.x, tn, x, w, f.value.z);
     }
-    return vec4<f32>(color * shade, 1.0);
+    return color * shade;
 }
 
 // The colour of a field value: the cell value `cell` (colour mode flat)

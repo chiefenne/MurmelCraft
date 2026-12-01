@@ -877,7 +877,11 @@ fn display_for_new_mesh(
     d.regions.clear();
     d.region_cells = None;
     d.probe_findings = None;
-    d.geometry = crate::geometry::Geometry::default();
+    // A new mesh's geometry starts afresh, at the opacity chosen.
+    d.geometry = crate::geometry::Geometry {
+        opacity: d.geometry.opacity,
+        ..Default::default()
+    };
     keep_field(&mut d, fields);
     d
 }
@@ -2049,6 +2053,15 @@ impl Session {
             return;
         }
         self.extras_preview = None;
+        // Only opacities changed: the renderer takes the geometry's as a
+        // uniform and the results' per vertex; nothing is built again.
+        if faces_kept && crate::surface::opacity_only(&m.built_for, &self.display) {
+            let base = m.surface.extras_at.vertices;
+            m.surface.alpha = m.surface.extras_alpha(base, &self.display);
+            m.built_for = self.display.clone();
+            self.surface_revision += 1;
+            return;
+        }
         // Only the slices, iso-surfaces, arrows and the like changed: the
         // mesh's own faces stay (and a renderer keeps them uploaded).
         if faces_kept && crate::surface::extras_only(&m.built_for, &self.display) {
@@ -5050,7 +5063,9 @@ mod tests {
         assert_eq!(m.surface.block_boxes, 0);
         assert!(m.surface.stream_positions.is_empty());
         assert!(m.surface.triangles() > 0);
-        // on: every box, the mesh a faint outline
+        // on: every box, the mesh a faint outline (asked for: results
+        // turn it see-through unless the look they take is changed)
+        s.display.mesh_look = crate::extract::MeshLook::Outline;
         let blocks = [Item::Blocks];
         s.display
             .set_visibility(crate::display::Visibility::Show, &blocks, &whole);
@@ -5218,6 +5233,7 @@ mod tests {
         let (dir, path, whole, mut s) = overview_session("preview-bg");
         s.preview_cells = 16;
         s.defer_blocks = true;
+        s.display.mesh_look = crate::extract::MeshLook::Outline;
         let mid = whole.bounds().center();
         slice_by_pressure(&mut s, mid);
         assert!(s.mesh.as_ref().unwrap().fields.preview().is_none());

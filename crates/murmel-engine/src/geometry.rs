@@ -10,11 +10,17 @@
 //!   hidden, it draws no faces and no edges, but its cells still give
 //!   the results, so a slice stays where it is. Hiding a zone or a cell
 //!   type still leaves its cells out of the results, as before.
-//! - Its look ([`Geometry::look`]) is faces (as the render mode says) or
-//!   its faint outline. The first time results show, the geometry takes
-//!   the look results want (`Display::mesh_look`, by default the
-//!   outline; a view default) **once**; from then on only you change it
-//!   (card 2: "turn once"), also when the results go away again.
+//! - Its look ([`Geometry::look`]) is faces (as the render mode says),
+//!   see-through (its faces at [`Geometry::opacity`], 25 % unless
+//!   changed, with its feature edges) or its faint outline. The first
+//!   time results show, the geometry takes the look results want
+//!   (`Display::mesh_look`, by default see-through; a view default)
+//!   **once**; from then on only you change it (card 2: "turn once"),
+//!   also when the results go away again.
+//! - See-through faces are drawn by weighted blended order-independent
+//!   transparency (McGuire and Bavoil 2013, card 3) in murmel-render;
+//!   the geometry's opacity reaches the GPU as a uniform, so changing
+//!   it builds nothing again.
 
 use serde::{Deserialize, Serialize};
 
@@ -24,7 +30,7 @@ use crate::extract::MeshLook;
 pub const CASE: &str = "case";
 
 /// How the case's geometry is drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Geometry {
     /// Whether its faces and edges are drawn (its eye in the tree).
@@ -38,7 +44,19 @@ pub struct Geometry {
     /// `Display::mesh_look`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub switched: bool,
+    /// How opaque its faces are in look see-through, from
+    /// [`MIN_OPACITY`] to 1 (session 1.23; 25 % by default, the card of
+    /// 2026-12-01).
+    #[serde(default = "see_through", skip_serializing_if = "is_see_through")]
+    pub opacity: f32,
 }
+
+/// The opacity of a see-through geometry unless changed (card 2 of
+/// 2026-12-01).
+pub const SEE_THROUGH: f32 = 0.25;
+/// The least opacity of anything drawn: below it a face is as good as
+/// hidden, and the order-independent blend loses its weight.
+pub const MIN_OPACITY: f32 = 0.05;
 
 impl Default for Geometry {
     fn default() -> Self {
@@ -46,8 +64,36 @@ impl Default for Geometry {
             shown: true,
             look: MeshLook::Faces,
             switched: false,
+            opacity: SEE_THROUGH,
         }
     }
+}
+
+/// `x` as an opacity: within [`MIN_OPACITY`] and 1.
+pub fn opacity(x: f32) -> f32 {
+    if x.is_finite() {
+        x.clamp(MIN_OPACITY, 1.0)
+    } else {
+        1.0
+    }
+}
+
+/// An item's opacity is written only when it is not 1.
+pub fn is_opaque(x: &f32) -> bool {
+    *x >= 1.0
+}
+
+/// An item's opacity unless given: opaque.
+pub fn opaque() -> f32 {
+    1.0
+}
+
+fn see_through() -> f32 {
+    SEE_THROUGH
+}
+
+fn is_see_through(x: &f32) -> bool {
+    *x == SEE_THROUGH
 }
 
 impl Geometry {
@@ -119,6 +165,7 @@ mod tests {
             shown: false,
             look: MeshLook::Outline,
             switched: true,
+            opacity: 0.5,
         };
         let s = serde_json::to_string(&hidden).unwrap();
         assert_eq!(serde_json::from_str::<Geometry>(&s).unwrap(), hidden);

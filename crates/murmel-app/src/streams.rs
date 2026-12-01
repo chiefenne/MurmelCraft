@@ -231,11 +231,17 @@ impl MurmelApp {
                         pick(("view.fit", json!({ "item": id })), ui);
                     }
                     ui.separator();
+                    let opacity = self.opacity_row(ui, item);
+                    ui.separator();
                     if let Some(a) = self.default_entries(ui, item, &[]) {
                         pick(a, ui);
                     }
                     if ui.button(self.i18n.tr("tree-stream-remove")).clicked() {
                         pick(("stream.clear", json!({ "stream": n })), ui);
+                    }
+                    // A slider keeps the menu open while it moves.
+                    if let Some(a) = opacity {
+                        action = Some(a);
                     }
                 });
             });

@@ -125,12 +125,21 @@ eye and a look of its own:
 | What | Window | Tool |
 |---|---|---|
 | Hide or show the geometry; the results stay | G, the eye beside the mesh's name, Geometry, Show or hide the geometry | `geometry.set` `{"shown": false}` |
-| Faces or the faint outline | click the look beside the mesh's name; Geometry, Look | `geometry.set` `{"look": "outline"}` |
+| See-through, faces or the faint outline | click the look beside the mesh's name; Geometry, Look; Alt + T for see-through | `geometry.set` `{"look": "see_through"}` |
+| How opaque the see-through geometry is | right-click the look, Opacity | `geometry.set` `{"opacity": 0.4}` |
+| A result's opacity | right-click a slice, iso-surface, the arrows, a streamline set or the parcels, Opacity | `display.opacity` `{"item": "iso:1", "opacity": 0.5}` |
 | The look the first results switch it to | Geometry, Look when results first show | `display.mesh_look` |
 
 The first time slices, iso-surfaces, streamlines or parcels show, the
-geometry turns into a faint outline (its feature edges) so what is inside
-stands out. It does so once: after that it keeps the look you give it,
+geometry turns see-through (its faces at 25 % with its feature edges) so
+what is inside shows. See-through faces, the geometry's and the
+results', are blended without sorting by weighted blended
+order-independent transparency (McGuire and Bavoil, "Weighted Blended
+Order-Independent Transparency", JCGT 2013): each adds its colour,
+weighted by its opacity and nearness, and the mean covers the opaque
+picture by what they leave showing. Changing an opacity builds nothing
+again: the geometry's reaches the GPU as a uniform, a result's rides
+with its vertices. It does so once: after that it keeps the look you give it,
 also when the results go away. Hidden, the geometry draws nothing, but
 its cells still give the results; hiding a zone or a cell type, by
 contrast, leaves its cells out of the results too.

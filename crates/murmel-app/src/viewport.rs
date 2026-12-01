@@ -554,8 +554,9 @@ impl MurmelApp {
         }
         let edges = display.draw_edges() && !moving.hide;
         let key = format!(
-            "{cam:?}|{revision}|{planes:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}",
-            display.render_mode
+            "{cam:?}|{revision}|{planes:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}",
+            display.render_mode,
+            display.geometry_alpha()
         );
         if g.last.as_deref() != Some(key.as_str()) {
             g.renderer.render(
@@ -578,6 +579,7 @@ impl MurmelApp {
                     layer,
                     slice: slice.as_ref(),
                     iso: iso.as_ref(),
+                    geometry_alpha: self.session.display.geometry_alpha(),
                 },
             );
             if let Some(view) = g.renderer.egui_view() {
