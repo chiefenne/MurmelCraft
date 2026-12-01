@@ -70,9 +70,9 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   `origin`), `display.isos` (`{"field": {"name": "speed", "component":
   "magnitude"}, "value": 1.2, "enabled": true, "color": "solid"}`, with
   `color` `solid` or `field`; an own colour is in `colors` as `iso:1`)
-  and `display.mesh_look` (`faces`; left out for the default, the faint
-  outline: the look the geometry takes when results first show; before
-  1.22 the mesh's look while they show). At most 8 of each and 64
+  and `display.mesh_look` (`see_through` or `faces`; left out for the
+  faint outline: the look the geometry takes when results first show;
+  before 1.22 the mesh's look while they show). At most 8 of each and 64
   planes in a series. An iso-surface of a field the result does not have
   is skipped as `field:<name>`. The geometry is computed again on
   loading, never stored.
@@ -137,6 +137,14 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   geometry starts as a new mesh's, which draws it as that file did, and
   `mesh` among its hidden items hides the geometry only, so its slices
   and iso-surfaces still show.
+- **See-through** (format 1.23): `display.geometry.look` may be
+  `see_through`, and `display.geometry.opacity` is the see-through
+  geometry's opacity (left out at 0.25). `display.opacity` holds the
+  results drawn see-through by tree id (`{"slice:2": 0.4, "arrows":
+  0.6}`; left out when all are opaque). `display.mesh_look` is written
+  unless it is `outline`, so a file before 1.23 without it still means
+  the outline, and a new session's results turn the geometry
+  see-through.
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the

@@ -2309,13 +2309,14 @@ fn slice_and_iso_tools() {
     }
     let e = call("iso.set", json!({"new": true}), &mut s);
     assert_eq!(e.diagnostics[0].code, "ISO002");
-    // The surface draws them, the mesh as its faint outline.
-    assert!(s.display.outline_mesh());
+    // The surface draws them, the mesh see-through (card 2 of
+    // 2026-12-01).
+    assert!(s.display.see_through());
     let e = call("display.mesh_look", json!({"look": "faces"}), &mut s);
     assert_eq!(e.result["mesh_look"], "faces");
     let e = call("journal.undo", json!({}), &mut s);
     assert_eq!(e.result["undone"], "display.mesh_look");
-    assert!(s.display.outline_mesh());
+    assert!(s.display.see_through());
     // Properties of each.
     let e = call("inspect.item", json!({"item": "iso:1"}), &mut s);
     let keys: Vec<&str> = e.result["rows"]
@@ -2334,7 +2335,7 @@ fn slice_and_iso_tools() {
     assert!(e.result["isos"].as_array().unwrap().is_empty());
     // The geometry took the outline once and keeps it (card of
     // 2026-12-01: "turn once").
-    assert!(s.display.outline_mesh());
+    assert!(s.display.see_through());
 }
 
 /// Invariant: arrows.set takes the field shown when it is a vector (else
@@ -3085,21 +3086,24 @@ fn parcel_tools() {
     assert_eq!(p["color"]["name"], "diameter");
     assert_eq!(p["color_range"][0], 1e-5);
     assert!((p["color_range"][1].as_f64().unwrap() - 9e-5).abs() < 1e-18);
-    assert!(s.display.outline_mesh(), "the mesh is a faint outline");
+    assert!(s.display.see_through(), "the mesh is see-through");
     let bars = murmel_engine::Legend::own_bars(&s);
     assert!(
         bars.iter()
             .any(|(o, _)| *o == murmel_engine::legend::Owner::Parcels),
         "the parcels have a colour bar of their own"
     );
-    // 20 triangles a parcel, and none of the mesh (its faint outline is
-    // lines).
-    assert_eq!(s.mesh.as_ref().unwrap().surface.tri_cell.len(), 9 * 20);
+    // 20 triangles a parcel among the extras.
+    let surface = &s.mesh.as_ref().unwrap().surface;
+    assert_eq!(
+        surface.tri_cell.len() - surface.extras_at.indices / 3,
+        9 * 20
+    );
     let e = call("parcels.set", json!({"enabled": false}), &mut s);
     assert_eq!(e.result["parcels"]["drawn"], 0);
     assert!(
-        s.display.outline_mesh(),
-        "the geometry keeps the outline it took once (card of 2026-12-01)"
+        s.display.see_through(),
+        "the geometry keeps the look it took once (card of 2026-12-01)"
     );
     let e = call(
         "parcels.set",
@@ -4789,7 +4793,7 @@ fn device_tools() {
     assert_eq!(d["triangles"], 0);
     // Each axis is one piece, each cone a closed ring of 36.
     assert_eq!(d["drawn"]["segments"], 5 + 5 * 36);
-    assert!(s.display.outline_mesh(), "the mesh shows as its outline");
+    assert!(s.display.see_through(), "the mesh shows see-through");
     let e = call("devices.set", json!({"cones": false}), &mut s);
     assert_eq!(e.result["devices"]["drawn"]["segments"], 5);
     let bad = root().join("test-fixtures/vtkhdf/channel_fields.vtkhdf");
@@ -5493,11 +5497,11 @@ fn geometry_tools_hide_and_restyle_the_case() {
     );
     // The first slice switches the look once.
     assert!(call("slice.set", json!({"axis": "x"}), &mut s).ok());
-    assert_eq!(s.display.geometry.look, MeshLook::Outline);
+    assert_eq!(s.display.geometry.look, MeshLook::SeeThrough);
     assert!(s.display.geometry.switched);
     assert!(call("slice.clear", json!({"all": true}), &mut s).ok());
     assert!(
-        s.display.outline_mesh(),
+        s.display.see_through(),
         "the look stays after the results go"
     );
     assert!(call("geometry.set", json!({"look": "faces"}), &mut s).ok());
@@ -5563,4 +5567,86 @@ fn geometry_tools_hide_and_restyle_the_case() {
     assert!(!u.display.geometry.shown && u.display.hidden.is_empty());
     assert_eq!(u.display.slices.len(), 1);
     assert!(!u.mesh.as_ref().unwrap().surface.indices.is_empty());
+}
+
+/// Invariant (cards 2 and 4 of 2026-12-01): the geometry turns
+/// see-through at 25 % with the first results; display.opacity sets a
+/// result's opacity (and geometry:case the geometry's) without building
+/// the surface again, the session keeps both, removing a slice moves the
+/// opacities of those after it, and Alt+T switches see-through.
+#[test]
+fn opacity_tools_make_geometry_and_results_see_through() {
+    use murmel_engine::{Item, MeshLook};
+    let mut s = session();
+    let path = root().join("test-fixtures/vtkhdf/channel_fields.vtkhdf");
+    assert!(call("mesh.open", json!({ "path": path }), &mut s).ok());
+    assert!(call("slice.set", json!({"axis": "x"}), &mut s).ok());
+    assert!(call("slice.set", json!({"new": true, "axis": "y"}), &mut s).ok());
+    assert_eq!(s.display.geometry_look(), MeshLook::SeeThrough);
+    assert_eq!(s.display.geometry_alpha(), 0.25);
+    let key = s.mesh.as_ref().unwrap().surface.key;
+    let e = call(
+        "display.opacity",
+        json!({"item": "slice:2", "opacity": 0.4}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["opacity"]["slice:2"], json!(0.4f32));
+    let m = s.mesh.as_ref().unwrap();
+    assert_eq!(m.surface.key, key, "nothing built again");
+    assert!(m.surface.alpha.contains(&0.4));
+    assert!(m.surface.alpha.contains(&1.0));
+    let e = call(
+        "display.opacity",
+        json!({"item": "geometry:case", "opacity": 0.01}),
+        &mut s,
+    );
+    assert!(e.ok());
+    assert_eq!(
+        s.display.geometry.opacity, 0.05,
+        "held at the least opacity"
+    );
+    assert!(call("geometry.set", json!({"opacity": 0.6}), &mut s).ok());
+    assert_eq!(s.display.geometry_alpha(), 0.6);
+    let e = call(
+        "display.opacity",
+        json!({"item": "clip:1", "opacity": 0.5}),
+        &mut s,
+    );
+    assert!(!e.ok());
+    // Saved and loaded.
+    let dir = scratch("opacity-session");
+    let file = dir.join("opacity.murmel");
+    assert!(call("session.save", json!({ "path": file }), &mut s).ok());
+    let mut t = session();
+    assert!(call("session.load", json!({ "path": file }), &mut t).ok());
+    assert_eq!(t.display.opacity, s.display.opacity);
+    assert_eq!(t.display.geometry, s.display.geometry);
+    // Removing slice 1 moves slice 2's opacity to slice 1.
+    assert!(call("slice.clear", json!({"slice": 1}), &mut s).ok());
+    assert_eq!(s.display.opacity_of(Item::Slice(0)), 0.4);
+    assert!(!s.display.opacity.contains_key(&Item::Slice(1)));
+    // Back to opaque forgets it.
+    assert!(
+        call(
+            "display.opacity",
+            json!({"item": "slice:1", "opacity": 1.0}),
+            &mut s
+        )
+        .ok()
+    );
+    assert!(s.display.opacity.is_empty());
+    assert!(s.mesh.as_ref().unwrap().surface.alpha.is_empty());
+    // Alt+T: see-through off and on.
+    let c = crate::commands::commands()
+        .into_iter()
+        .find(|c| c.id == "geometry.set:see-through")
+        .unwrap();
+    assert_eq!(c.keys, ["Alt+T"]);
+    let (tool, input) = c.input(&s).unwrap();
+    assert!(call(tool, input, &mut s).ok());
+    assert_eq!(s.display.geometry_look(), MeshLook::Faces);
+    let (tool, input) = c.input(&s).unwrap();
+    assert!(call(tool, input, &mut s).ok());
+    assert_eq!(s.display.geometry_look(), MeshLook::SeeThrough);
 }

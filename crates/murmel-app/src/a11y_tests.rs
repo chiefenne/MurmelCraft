@@ -678,7 +678,7 @@ fn slices_and_iso_surfaces_in_the_window() {
     h.get_by_label("Add slice (Alt + S)").click();
     h.run_steps(3);
     assert_eq!(h.state().session.display.slices.len(), 1);
-    assert!(h.state().session.display.outline_mesh(), "faint outline");
+    assert!(h.state().session.display.see_through(), "see-through");
     assert_eq!(problems(&h), Vec::<String>::new(), "a slice");
     assert!(named(&h, "Slice 1: X"), "slice row");
 
@@ -749,7 +749,7 @@ fn slices_and_iso_surfaces_in_the_window() {
 
     // The geometry's faces come back with one click on its look, and
     // its eye hides it while the iso-surface stays (plan of 2026-12-01).
-    h.get_by_label("Look: outline").click();
+    h.get_by_label("Look: see-through").click();
     h.run_steps(3);
     assert_eq!(
         h.state().session.display.geometry.look,

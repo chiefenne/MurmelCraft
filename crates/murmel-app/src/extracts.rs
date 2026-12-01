@@ -25,6 +25,47 @@ use crate::style::{color, icon};
 const SERIES: u32 = 5;
 
 impl MurmelApp {
+    /// A slider of how opaque `item` is drawn, in per cent (a result's
+    /// opacity, or the see-through geometry's for `Item::Mesh`), for a
+    /// context menu: each change calls display.opacity.
+    pub(crate) fn opacity_row(&self, ui: &mut Ui, item: Item) -> Option<(&'static str, Value)> {
+        let m = self.session.mesh.as_ref()?;
+        let d = &self.session.display;
+        let now = if item == Item::Mesh {
+            d.geometry.opacity
+        } else {
+            d.opacity_of(item)
+        };
+        let mut v = f64::from((now * 100.0).round());
+        let geometry = item == Item::Mesh;
+        let name = self.i18n.tr(if geometry {
+            "tree-geometry-opacity"
+        } else {
+            "tree-opacity"
+        });
+        let tip = self.i18n.tr(if geometry {
+            "tree-geometry-opacity-tip"
+        } else {
+            "tree-opacity-tip"
+        });
+        let lo = f64::from(murmel_engine::geometry::MIN_OPACITY * 100.0);
+        let mut out = None;
+        ui.horizontal(|ui| {
+            ui.label(self.i18n.tr("tree-opacity"));
+            let r = ui
+                .add(egui::Slider::new(&mut v, lo..=100.0).integer().suffix(" %"))
+                .on_hover_text(&tip);
+            r.widget_info(|| WidgetInfo::slider(true, v, name.clone()));
+            if r.changed() {
+                out = Some((
+                    "display.opacity",
+                    json!({"item": item.id(&m.mesh), "opacity": v / 100.0}),
+                ));
+            }
+        });
+        out
+    }
+
     /// "X", "−Y", or "oblique": the axis a plane's normal lies along.
     fn normal_name(&self, n: [f64; 3]) -> String {
         ["x", "y", "z"]
@@ -237,6 +278,10 @@ impl MurmelApp {
                             }
                         }
                         ui.separator();
+                        if let Some(a) = self.opacity_row(ui, item) {
+                            action = Some(a);
+                        }
+                        ui.separator();
                         if let Some(a) = self.default_entries(ui, item, &[]) {
                             action = Some(a);
                         }
@@ -318,6 +363,10 @@ impl MurmelApp {
                         {
                             action = Some(("window.color", json!({"item": id, "label": label})));
                             ui.close();
+                        }
+                        ui.separator();
+                        if let Some(a) = self.opacity_row(ui, item) {
+                            action = Some(a);
                         }
                         ui.separator();
                         if let Some(a) = self.default_entries(ui, item, &[]) {
@@ -425,6 +474,10 @@ impl MurmelApp {
                         {
                             action = Some(("window.color", json!({"item": id, "label": label})));
                             ui.close();
+                        }
+                        ui.separator();
+                        if let Some(a) = self.opacity_row(ui, item) {
+                            action = Some(a);
                         }
                         ui.separator();
                         if let Some(a) = self.default_entries(ui, item, &[]) {

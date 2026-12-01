@@ -338,6 +338,12 @@ pub struct Display {
     /// mesh's and the zones' colours show in colour mode solid, a patch's
     /// in solid and patch, a cell type's in cell type.
     pub colors: BTreeMap<Item, Rgb>,
+    /// The opacity of results set apart from opaque (`display.opacity`):
+    /// slices, iso-surfaces, the arrows, streamline sets, devices and
+    /// parcels, from [`crate::geometry::MIN_OPACITY`] to 1 (card 4 of
+    /// 2026-12-01). A see-through result is drawn by the order-independent
+    /// blend, like the see-through geometry.
+    pub opacity: BTreeMap<Item, f32>,
     /// The colours the open mesh's patches start from in colour mode
     /// patch, under those of `colors`: the colour a patch of the same
     /// name had before (the surface file's, or the one remembered,
@@ -1074,8 +1080,29 @@ impl Display {
         self.region_cells.as_ref().is_some_and(|r| r.filtering())
     }
 
+    /// The opacity result `item` is drawn at (1 unless set).
+    pub fn opacity_of(&self, item: Item) -> f32 {
+        self.opacity.get(&item).copied().unwrap_or(1.0)
+    }
+
+    /// Set the opacity of `item` (1 forgets it).
+    pub fn set_opacity(&mut self, item: Item, x: f32) {
+        let x = crate::geometry::opacity(x);
+        if x >= 1.0 {
+            self.opacity.remove(&item);
+        } else {
+            self.opacity.insert(item, x);
+        }
+    }
+
+    /// Whether anything is drawn see-through: the geometry or a result.
+    pub fn any_see_through(&self) -> bool {
+        (self.see_through() && self.geometry_alpha() < 1.0) || !self.opacity.is_empty()
+    }
+
     /// The selection forgets item `k` of the kind `index` reads, and the
-    /// items after it move up one (`make` names them again).
+    /// items after it move up one (`make` names them again); so does the
+    /// opacity set on them.
     fn forget(&mut self, k: u32, index: impl Fn(Item) -> Option<u32>, make: fn(u32) -> Item) {
         self.selection.retain(|&i| index(i) != Some(k));
         for i in &mut self.selection {
@@ -1085,6 +1112,15 @@ impl Display {
                 *i = make(j - 1);
             }
         }
+        let moved: Vec<(Item, f32)> = std::mem::take(&mut self.opacity)
+            .into_iter()
+            .filter_map(|(i, a)| match index(i) {
+                Some(j) if j == k => None,
+                Some(j) if j > k => Some((make(j - 1), a)),
+                _ => Some((i, a)),
+            })
+            .collect();
+        self.opacity = moved.into_iter().collect();
     }
 
     /// The slice tools and the handle act on: the one selected last, else
@@ -1169,6 +1205,22 @@ impl Display {
     /// Whether the mesh's own faces are drawn.
     pub fn mesh_faces(&self) -> bool {
         self.geometry.shown && self.render_mode.faces() && !self.outline_mesh()
+    }
+
+    /// Whether the mesh's faces are drawn see-through (with its feature
+    /// edges).
+    pub fn see_through(&self) -> bool {
+        self.mesh_faces() && self.geometry_look() == MeshLook::SeeThrough
+    }
+
+    /// How opaque the mesh's faces are drawn: the geometry's opacity
+    /// when see-through, else 1.
+    pub fn geometry_alpha(&self) -> f32 {
+        if self.see_through() {
+            crate::geometry::opacity(self.geometry.opacity)
+        } else {
+            1.0
+        }
     }
 
     /// Whether vector arrows are drawn.

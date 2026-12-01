@@ -126,10 +126,13 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 ## Geometry
 
 - Show or hide the geometry `G` → `geometry.set`
+- See through the geometry (on or off) `Alt + T` → `geometry.set`
 - **Look** ▸
+  - Geometry: see-through → `geometry.set`
   - Geometry: faint outline → `geometry.set`
   - Geometry: faces → `geometry.set`
 - **Look when results first show** ▸
+  - When results first show: see-through → `display.mesh_look`
   - When results first show: faint outline → `display.mesh_look`
   - When results first show: faces → `display.mesh_look`
 - **Clip planes** ▸

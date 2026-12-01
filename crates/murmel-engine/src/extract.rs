@@ -178,26 +178,31 @@ pub struct Iso {
     pub color: IsoColor,
 }
 
-/// What the mesh looks like while slices or iso-surfaces show
-/// (`display.mesh_look`).
+/// The look of the case's geometry ([`crate::geometry`]); the look the
+/// first results switch it to is `display.mesh_look`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MeshLook {
     /// Its feature edges only, faint, so what is inside stands out
     /// (decided 2026-11-24).
-    #[default]
     Outline,
     /// As the render mode says.
     Faces,
+    /// Its faces at the geometry's opacity (25 % unless changed) with
+    /// its feature edges, so the results show through: what the first
+    /// results switch it to (the maintainer's card of 2026-12-01).
+    #[default]
+    SeeThrough,
 }
 
 impl MeshLook {
-    pub const ALL: [MeshLook; 2] = [MeshLook::Outline, MeshLook::Faces];
+    pub const ALL: [MeshLook; 3] = [MeshLook::SeeThrough, MeshLook::Outline, MeshLook::Faces];
 
     pub fn key(self) -> &'static str {
         match self {
             MeshLook::Outline => "outline",
             MeshLook::Faces => "faces",
+            MeshLook::SeeThrough => "see_through",
         }
     }
 }
@@ -1346,6 +1351,9 @@ mod tests {
                 name: name.into(),
                 component: Component::Magnitude,
             }),
+            // The faint outline beside the results, so the results'
+            // triangles are the only ones.
+            mesh_look: MeshLook::Outline,
             ..Display::default()
         };
         crate::field::ensure_field(&mut d, m, set);
@@ -1515,6 +1523,16 @@ mod tests {
         d.mesh_look = MeshLook::Faces;
         let with = build(&m, &set, &d);
         assert!(with.tri_face.iter().any(|&f| f != NO_CELL));
+        // See-through (the look results take unless changed): its faces
+        // and its feature edges both.
+        d.mesh_look = MeshLook::SeeThrough;
+        let through = build(&m, &set, &d);
+        assert!(through.tri_face.iter().any(|&f| f != NO_CELL));
+        let slice_lines: usize = through.slice_parts.iter().map(|p| p.edges.len()).sum();
+        assert!(
+            through.edge_positions.len() > slice_lines,
+            "no feature edges"
+        );
     }
 
     /// Invariant (plan of 2026-12-01, geometry apart from the results):

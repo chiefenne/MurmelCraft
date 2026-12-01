@@ -276,6 +276,7 @@ struct ClearInput {}
 pub(crate) fn parcels_clear(input: Value, s: &mut Session) -> Run {
     let ClearInput {} = parse(input)?;
     s.display.parcels = None;
+    s.display.opacity.remove(&Item::Parcels);
     s.display.parcel_data = None;
     s.display.selection.retain(|&i| i != Item::Parcels);
     s.display.colors.remove(&Item::Parcels);

@@ -632,6 +632,7 @@ struct ArrowsClear {}
 pub(crate) fn arrows_clear(input: Value, s: &mut Session) -> Run {
     let ArrowsClear {} = parse(input)?;
     s.display.arrows = None;
+    s.display.opacity.remove(&Item::Arrows);
     s.display.selection.retain(|&i| i != Item::Arrows);
     s.display.colors.remove(&Item::Arrows);
     done(s)
@@ -723,5 +724,8 @@ pub(crate) fn arrows_clear_schema() -> Value {
 }
 
 pub(crate) fn mesh_look_schema() -> Value {
-    object(json!({"look": {"enum": ["outline", "faces"]}}), &["look"])
+    object(
+        json!({"look": {"enum": ["see_through", "outline", "faces"]}}),
+        &["look"],
+    )
 }

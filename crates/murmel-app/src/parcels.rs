@@ -274,6 +274,10 @@ impl MurmelApp {
                     let mut calls = Vec::new();
                     self.parcel_menu(ui, &mut calls);
                     ui.separator();
+                    if let Some(a) = self.opacity_row(ui, item) {
+                        calls.push(a);
+                    }
+                    ui.separator();
                     if let Some(a) = self.default_entries(ui, item, &[]) {
                         calls.push(a);
                     }

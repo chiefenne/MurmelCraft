@@ -710,7 +710,9 @@ pub(crate) fn display_json(s: &Session) -> Value {
         "geometry": {
             "shown": d.geometry.shown,
             "look": d.geometry_look(),
+            "opacity": d.geometry.opacity,
         },
+        "opacity": d.opacity.iter().map(|(i, a)| (i.id(&m.mesh), json!(a))).collect::<serde_json::Map<String, Value>>(),
         "arrows": crate::extract::arrows_json(s),
         "regions": crate::region::regions_json(s),
         "streams": (0..d.streams.len()).map(|k| crate::stream::stream_json(s, k)).collect::<Vec<_>>(),
@@ -1002,6 +1004,35 @@ fn display_set_color(input: Value, s: &mut Session) -> Run {
     // a patch of that name (the one it shows once a colour is reset).
     if let Item::Patch(p) = it {
         s.remember_patch_colors(Some(&[p]));
+    }
+    s.redraw();
+    Ok(display_json(s))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpacityInput {
+    item: String,
+    opacity: f32,
+}
+
+fn display_opacity(input: Value, s: &mut Session) -> Run {
+    let i: OpacityInput = parse(input)?;
+    let it = item(s, &i.item)?;
+    match it {
+        Item::Mesh => s.display.geometry.opacity = murmel_engine::geometry::opacity(i.opacity),
+        Item::Slice(_)
+        | Item::Iso(_)
+        | Item::Arrows
+        | Item::Stream(_)
+        | Item::Parcels
+        | Item::Devices => s.display.set_opacity(it, i.opacity),
+        _ => {
+            return Err(Diagnostic::new(
+                "VIEW002",
+                "only results (slices, iso-surfaces, arrows, streamlines, parcels, devices) and the geometry take an opacity",
+            ));
+        }
     }
     s.redraw();
     Ok(display_json(s))
@@ -2859,6 +2890,7 @@ pub const JOURNALED: &[&str] = &[
     "display.mesh_look",
     "geometry.set",
     "display.set_color",
+    "display.opacity",
     "display.color_switch",
     "display.visibility",
     "clip.set",
@@ -3621,6 +3653,25 @@ pub static TOOLS: &[Tool] = &[
         run: display_set_color,
     },
     Tool {
+        id: "display.opacity",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-display-opacity",
+        summary: "Set how opaque a result is drawn, 0.05 to 1 (1 opaque, the default): slice:<n>, iso:<n>, arrows, stream:<n> (its tubes and arrowheads; lines stay opaque), parcels or devices; geometry:case (or mesh) sets the geometry's see-through opacity (geometry.set). See-through results and the see-through geometry are blended without sorting (weighted blended order-independent transparency), so any number of them overlap.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({
+                    "item": {"type": "string"},
+                    "opacity": {"type": "number", "minimum": 0.05, "maximum": 1.0}
+                }),
+                &["item", "opacity"],
+            )
+        },
+        run: display_opacity,
+    },
+    Tool {
         id: "display.color_switch",
         version: 1,
         action: Action::Read,
@@ -3731,7 +3782,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-slice-set",
-        summary: "Add or change a slice (slice: its number, slice:1 is the first; left out: the current slice, the one selected last or else added last; new: add one, up to 8): a plane through the cells shown that cuts nothing away and draws their sections in the colours of the mesh (the field shown in its style, or the colour mode's cell colours). Its normal by axis (x, y, z or view) or as a vector, its place by origin or by offset along the normal from the centre of the mesh, flip and enabled, as for clip.set. A series: count planes (1 to 64) spacing apart along the normal, the middle one at the origin; a count without spacing spreads them evenly through the mesh. While slices or iso-surfaces show, the mesh draws as a faint outline (display.mesh_look). Clip planes cut slices too.",
+        summary: "Add or change a slice (slice: its number, slice:1 is the first; left out: the current slice, the one selected last or else added last; new: add one, up to 8): a plane through the cells shown that cuts nothing away and draws their sections in the colours of the mesh (the field shown in its style, or the colour mode's cell colours). Its normal by axis (x, y, z or view) or as a vector, its place by origin or by offset along the normal from the centre of the mesh, flip and enabled, as for clip.set. A series: count planes (1 to 64) spacing apart along the normal, the middle one at the origin; a count without spacing spreads them evenly through the mesh. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). Clip planes cut slices too.",
         outputs: &[],
         reads: &[],
         input_schema: crate::extract::slice_set_schema,
@@ -3808,7 +3859,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-stream-set",
-        summary: "Add or change a set of streamlines (stream: its number, stream:1 is the first; left out: the current set, the one selected last or else added last; new: add one, up to 8). The lines follow a vector field (field: left out, the set's own, else the field shown if it is a vector, else the file's first vector) through the cells' tetrahedra (the field slices show) by fourth-order Runge-Kutta in arc length, a quarter of a cell per step, forward, backward or both ways from each seed (direction, both by default), and stop where they leave the mesh (or the regions shown), where the speed falls below 0.1 % of the field's largest, at max_length (a length, or null for three mesh diagonals) or after 10 000 steps. seed: line (from, to: count seeds evenly, ends included; a new line lies across the mesh near the low end of its longest side), sphere (centre, radius: its centre and Halton points through the ball), patch (patch: a boundary patch's name, its faces thinned evenly to about count; a new one takes the first inlet), plane (origin, normal: an even grid of about count points inside the mesh). Values of another shape than the set's are refused unless seed names that shape. count: seeds wanted, 1 to 1000 (50 by default); seeds outside the mesh are left out. look: lines (thin lines, the default) or tubes (shaded, tube_radius a length or null for 1/400 of the mesh diagonal); arrowheads: cones pointing downstream along the lines. color: field (the default: color_field and component, left out the traced field's magnitude, with a colour bar of its own in that field's style, field.style) or solid (display.set_color on stream:<n>). enabled false keeps the settings and draws none. While streamlines show, the mesh draws as its faint outline unless display.mesh_look asks for faces. On a mesh open as an overview (no region's cells shown) the lines are traced through the blocks of the file, each read with its halo the first time a line reaches it, at most as many as a quarter of the memory budget holds (a line reaching another ends there, ended.unread, BLOCK006); the blocks gone through stay for the next trace (traced.blocks), and in the window the lines are traced on a thread of their own (tracing true meanwhile). The result's stream says how many seeds were placed and how the lines ended.",
+        summary: "Add or change a set of streamlines (stream: its number, stream:1 is the first; left out: the current set, the one selected last or else added last; new: add one, up to 8). The lines follow a vector field (field: left out, the set's own, else the field shown if it is a vector, else the file's first vector) through the cells' tetrahedra (the field slices show) by fourth-order Runge-Kutta in arc length, a quarter of a cell per step, forward, backward or both ways from each seed (direction, both by default), and stop where they leave the mesh (or the regions shown), where the speed falls below 0.1 % of the field's largest, at max_length (a length, or null for three mesh diagonals) or after 10 000 steps. seed: line (from, to: count seeds evenly, ends included; a new line lies across the mesh near the low end of its longest side), sphere (centre, radius: its centre and Halton points through the ball), patch (patch: a boundary patch's name, its faces thinned evenly to about count; a new one takes the first inlet), plane (origin, normal: an even grid of about count points inside the mesh). Values of another shape than the set's are refused unless seed names that shape. count: seeds wanted, 1 to 1000 (50 by default); seeds outside the mesh are left out. look: lines (thin lines, the default) or tubes (shaded, tube_radius a length or null for 1/400 of the mesh diagonal); arrowheads: cones pointing downstream along the lines. color: field (the default: color_field and component, left out the traced field's magnitude, with a colour bar of its own in that field's style, field.style) or solid (display.set_color on stream:<n>). enabled false keeps the settings and draws none. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). On a mesh open as an overview (no region's cells shown) the lines are traced through the blocks of the file, each read with its halo the first time a line reaches it, at most as many as a quarter of the memory budget holds (a line reaching another ends there, ended.unread, BLOCK006); the blocks gone through stay for the next trace (traced.blocks), and in the window the lines are traced on a thread of their own (tracing true meanwhile). The result's stream says how many seeds were placed and how the lines ended.",
         outputs: &[],
         reads: &[],
         input_schema: crate::stream::stream_set_schema,
@@ -3830,7 +3881,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-parcels-open",
-        summary: "Show the spray parcels of a parcel file with the open mesh: FoehnCraft's spray/parcels_<step>.vtkhdf (VTKHDF PolyData: points with velocity, diameter, droplets, age, parcel_id and later temperature and injector as point data; time and step as attributes) or any VTKHDF PolyData of points. Each parcel is a small shaded sphere. A file opened while parcels show keeps their settings (the next file of a run looks the same); the first one is coloured by diameter (else its first field) with a colour bar of its own. While parcels show, the mesh draws as its faint outline unless display.mesh_look asks for faces. The result's parcels lists the file's time, step, count, the parcels drawn and each field's range.",
+        summary: "Show the spray parcels of a parcel file with the open mesh: FoehnCraft's spray/parcels_<step>.vtkhdf (VTKHDF PolyData: points with velocity, diameter, droplets, age, parcel_id and later temperature and injector as point data; time and step as attributes) or any VTKHDF PolyData of points. Each parcel is a small shaded sphere. A file opened while parcels show keeps their settings (the next file of a run looks the same); the first one is coloured by diameter (else its first field) with a colour bar of its own. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). The result's parcels lists the file's time, step, count, the parcels drawn and each field's range.",
         outputs: &[],
         reads: &["path"],
         input_schema: crate::parcel::parcels_open_schema,
@@ -3863,7 +3914,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-devices-open",
-        summary: "Show the injector and nozzle devices of a spray run with the open mesh: FoehnCraft's spray/devices.vtu (ASCII VTK XML UnstructuredGrid, D343 to D345: the placed surface of each device as triangles, one line per hole from its exit along its axis, the outline of each injector's cone; cell fields device, part 0 surface, 1 hole axis, 2 cone, hole and injector). The surface is shaded and lit like the mesh (corners within 35 degrees share their normal), the axes and cones draw as lines; the parcels draw over them. A series whose series.json lists static.devices opens them itself (series.open) and keeps them at every step. While devices show, the mesh draws as its faint outline unless display.mesh_look asks for faces. The result's devices gives the file, the number of devices, triangles, holes and cones, their box and what was drawn.",
+        summary: "Show the injector and nozzle devices of a spray run with the open mesh: FoehnCraft's spray/devices.vtu (ASCII VTK XML UnstructuredGrid, D343 to D345: the placed surface of each device as triangles, one line per hole from its exit along its axis, the outline of each injector's cone; cell fields device, part 0 surface, 1 hole axis, 2 cone, hole and injector). The surface is shaded and lit like the mesh (corners within 35 degrees share their normal), the axes and cones draw as lines; the parcels draw over them. A series whose series.json lists static.devices opens them itself (series.open) and keeps them at every step. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). The result's devices gives the file, the number of devices, triangles, holes and cones, their box and what was drawn.",
         outputs: &[],
         reads: &["path"],
         input_schema: crate::device::devices_open_schema,
@@ -4039,7 +4090,7 @@ pub static TOOLS: &[Tool] = &[
         version: 2,
         action: Action::Read,
         label_key: "tool-display-mesh-look",
-        summary: "The look the case's geometry takes the first time results (slices, iso-surfaces, streamlines, parcels, devices, block boxes) show: outline (the default: its feature edges only, faint, so what is inside stands out; a click then picks the results) or faces (as the render mode says). It switches the geometry once; after that only geometry.set changes it, also when the results go away. While results show, the geometry takes this look at once too. A view default (settings.set_default kind view).",
+        summary: "The look the case's geometry takes the first time results (slices, iso-surfaces, streamlines, parcels, devices, block boxes) show: see_through (the default: its faces at the geometry's opacity, 25 % unless changed, with its feature edges, blended without sorting), outline (its feature edges only, faint; a click then picks the results) or faces (as the render mode says). It switches the geometry once; after that only geometry.set changes it, also when the results go away. While results show, the geometry takes this look at once too. A view default (settings.set_default kind view).",
         outputs: &[],
         reads: &[],
         input_schema: crate::extract::mesh_look_schema,
@@ -4050,7 +4101,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-geometry-set",
-        summary: "Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: faces (as the render mode says) or outline (its feature edges, faint). A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye and look.",
+        summary: "Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: see_through (its faces at its opacity with its feature edges, so the results inside show), faces (as the render mode says) or outline (its feature edges, faint). opacity: how opaque its faces are while see-through, 0.05 to 1 (0.25 unless changed). A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye, look and opacity.",
         outputs: &[],
         reads: &[],
         input_schema: crate::geometry::geometry_set_schema,

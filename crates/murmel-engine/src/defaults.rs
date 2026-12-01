@@ -133,6 +133,7 @@ impl Kind {
             Kind::View => &[
                 "render_mode",
                 "mesh_look",
+                "geometry_opacity",
                 "projection",
                 "show_blocks",
                 "color_by",
@@ -303,6 +304,9 @@ impl Kind {
             (Kind::Reference, _) => {
                 within(-crate::derive::MAX_REFERENCE, crate::derive::MAX_REFERENCE)
             }
+            (Kind::View, "geometry_opacity") => {
+                within(f64::from(crate::geometry::MIN_OPACITY), 1.0)
+            }
             (Kind::View, "color_by") if !START_COLORS.iter().any(|c| json_is(value, c.key())) => {
                 Err(format!(
                     "view.color_by = {value}: the window starts with {}; quality, field and category belong to a mesh",
@@ -324,11 +328,14 @@ fn json_is(v: &Value, s: &str) -> bool {
 }
 
 /// How the mesh is drawn, as a default for when the window starts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct View {
     pub render_mode: RenderMode,
     pub mesh_look: MeshLook,
+    /// The opacity of the see-through geometry (25 % unless changed).
+    #[serde(default = "see_through_opacity")]
+    pub geometry_opacity: f32,
     pub projection: Projection,
     /// Whether the boxes of an overview's blocks show.
     #[serde(default)]
@@ -338,6 +345,23 @@ pub struct View {
     /// cell_type or zone; quality, field and category belong to a mesh.
     #[serde(default)]
     pub color_by: ColorBy,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        View {
+            render_mode: RenderMode::default(),
+            mesh_look: MeshLook::default(),
+            geometry_opacity: crate::geometry::SEE_THROUGH,
+            projection: Projection::default(),
+            show_blocks: false,
+            color_by: ColorBy::default(),
+        }
+    }
+}
+
+fn see_through_opacity() -> f32 {
+    crate::geometry::SEE_THROUGH
 }
 
 /// The colour modes the window can start with.
@@ -355,6 +379,7 @@ impl View {
         View {
             render_mode: s.display.render_mode,
             mesh_look: s.display.mesh_look,
+            geometry_opacity: s.display.geometry.opacity,
             projection: s.camera.projection,
             show_blocks: s.display.show_blocks,
             // A colouring of one mesh (quality, field, category) keeps
@@ -371,6 +396,7 @@ impl View {
     pub fn put(self, s: &mut Session) {
         s.display.render_mode = self.render_mode;
         s.display.mesh_look = self.mesh_look;
+        s.display.geometry.opacity = crate::geometry::opacity(self.geometry_opacity);
         s.camera.projection = self.projection;
         s.display.show_blocks = self.show_blocks;
         if START_COLORS.contains(&self.color_by) {

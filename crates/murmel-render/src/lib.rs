@@ -177,6 +177,8 @@ struct Globals {
     selection: [f32; 4],
     clip_planes: [[f32; 4]; MAX_PREVIEW_PLANES],
     clip_count: [f32; 4],
+    /// x: the opacity of the geometry's faces.
+    alpha: [f32; 4],
 }
 
 /// Clip planes a frame can cut with on the GPU (`View::clip_planes`; the
@@ -226,6 +228,11 @@ pub struct View<'a> {
     /// through its field's grid while its exact faces are built
     /// ([`murmel_engine::Session::iso_drawn`]).
     pub iso: Option<&'a murmel_engine::slice_preview::IsoDraw>,
+    /// How opaque the geometry's faces are drawn
+    /// ([`murmel_engine::Display::geometry_alpha`]): below 1 they are
+    /// blended, with the see-through results, by weighted blended
+    /// order-independent transparency.
+    pub geometry_alpha: f32,
 }
 
 /// The iso preview's uniform (`IsoGrid` in the shader).
@@ -259,7 +266,25 @@ struct Targets {
     /// The same texels viewed as plain `Rgba8Unorm`: egui samples gamma
     /// encoded colours, so it must not decode the sRGB a second time.
     gamma_view: wgpu::TextureView,
+    /// The targets of the see-through faces, made with the first frame
+    /// that has any.
+    oit: Option<OitTargets>,
 }
+
+/// The targets of weighted blended order-independent transparency: the
+/// weighted colours and opacities added up (`accum`) and the share of
+/// the picture behind left showing (`reveal`), each multisampled and
+/// resolved, and the composite's bind group reading the resolved ones.
+struct OitTargets {
+    accum: wgpu::TextureView,
+    reveal: wgpu::TextureView,
+    accum_resolved: wgpu::TextureView,
+    reveal_resolved: wgpu::TextureView,
+    bind_group: wgpu::BindGroup,
+}
+
+const ACCUM: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const REVEAL: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 
 /// A surface's part as GPU buffers, each at most [`MeshRenderer`]'s
 /// piece size: one piece for most meshes, several for a surface larger
@@ -276,6 +301,8 @@ struct Geometry {
     /// Streamlines drawn as lines: in every render mode, behind faces.
     streams: Vec<LinePiece>,
     stream_count: u32,
+    /// Whether any of its faces is see-through (a result's opacity).
+    see_through: bool,
 }
 
 /// Triangles of a part and the vertices they use: the indices `at` of
@@ -323,6 +350,12 @@ pub struct MeshRenderer {
     bg_pipeline: wgpu::RenderPipeline,
     /// The planes of slices being dragged, coloured from the field's grid.
     slice_pipeline: wgpu::RenderPipeline,
+    /// See-through faces into the targets of order-independent
+    /// transparency, and their composite onto the picture
+    /// ([`OitTargets`]).
+    oit_pipeline: wgpu::RenderPipeline,
+    composite_pipeline: wgpu::RenderPipeline,
+    composite_layout: wgpu::BindGroupLayout,
     /// What the bind group is made from: its layout, the colour table's
     /// view and sampler, the slice preview's uniform and grid (a 1 × 1 × 1
     /// texture until a grid is uploaded) and that grid's id.
@@ -429,6 +462,7 @@ fn geometry(device: &wgpu::Device, s: &Surface, part: Part, piece: u64) -> Optio
     // out leaves a gap).
     let count = |at: Option<&std::ops::Range<u32>>| at.map_or(0, |r| r.end);
     let g = Geometry {
+        see_through: part == Part::Extras && s.alpha.iter().any(|&a| a < 1.0),
         index_count: count(faces.last().map(|p| &p.at)),
         edge_count: count(edges.last().map(|p| &p.at)),
         outline_count: count(outline.last().map(|p| &p.at)),
@@ -476,6 +510,17 @@ fn face_pieces(
 ) -> Vec<FacePiece> {
     let indices = &s.indices[tris.start..tris.start + (tris.len() / 3) * 3];
     let (lo_ok, hi_ok) = (verts.start as u32, verts.end as u32);
+    // A result's opacity rides in the values' w (1 with a value) as
+    // twice its transparency in 255ths; vs_face takes it apart.
+    let base = s.extras_at.vertices;
+    let transparency = |i: usize| -> f32 {
+        let a = i
+            .checked_sub(base)
+            .and_then(|k| s.alpha.get(k))
+            .copied()
+            .unwrap_or(1.0);
+        2.0 * ((1.0 - a.clamp(0.0, 1.0)) * 255.0).round()
+    };
     let mut pieces = Vec::new();
     let mut t = 0;
     while t < indices.len() {
@@ -505,7 +550,9 @@ fn face_pieces(
             data.extend_from_slice(&s.positions[i]);
             data.extend_from_slice(s.normals.get(i).unwrap_or(&[0.0; 3]));
             data.extend_from_slice(s.colors.get(i).unwrap_or(&[0.0; 3]));
-            data.extend_from_slice(s.values.get(i).unwrap_or(&[0.0; 4]));
+            let mut v = *s.values.get(i).unwrap_or(&[0.0; 4]);
+            v[3] = if v[3] > 0.5 { 1.0 } else { 0.0 } + transparency(i);
+            data.extend_from_slice(&v);
         }
         let local: Vec<u32> = indices[start..t]
             .iter()
@@ -1220,10 +1267,149 @@ impl MeshRenderer {
             multiview_mask: None,
             cache: None,
         });
+        let oit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("murmel-faces-oit"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_face"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: FACE_STRIDE,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &face_attrs,
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            // Tested against the opaque faces, never written: every
+            // see-through face behind none adds in.
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: wgpu::DepthBiasState {
+                    constant: 2,
+                    slope_scale: 1.5,
+                    clamp: 0.0,
+                },
+            }),
+            multisample: wgpu::MultisampleState {
+                count: SAMPLES,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_face_oit"),
+                compilation_options: Default::default(),
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        format: ACCUM,
+                        blend: Some(wgpu::BlendState {
+                            color: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::One,
+                                dst_factor: wgpu::BlendFactor::One,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                            alpha: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::One,
+                                dst_factor: wgpu::BlendFactor::One,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                        }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        format: REVEAL,
+                        blend: Some(wgpu::BlendState {
+                            color: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::Zero,
+                                dst_factor: wgpu::BlendFactor::OneMinusSrc,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                            alpha: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::Zero,
+                                dst_factor: wgpu::BlendFactor::OneMinusSrc,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                        }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                ],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let oit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("murmel-oit"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("oit.wgsl").into()),
+        });
+        let texture_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let composite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("murmel-oit"),
+            entries: &[texture_entry(0), texture_entry(1)],
+        });
+        let composite_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("murmel-oit"),
+                bind_group_layouts: &[Some(&composite_layout)],
+                immediate_size: 0,
+            });
+        let composite_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("murmel-oit-composite"),
+            layout: Some(&composite_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &oit_shader,
+                entry_point: Some("vs_full"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &oit_shader,
+                entry_point: Some("fs_composite"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: FORMAT,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::SrcAlpha,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         Self {
             globals,
             lut,
             lut_key: None,
+            oit_pipeline,
+            composite_pipeline,
+            composite_layout,
             bind_group,
             iso_pipeline,
             iso_uniform,
@@ -1322,6 +1508,60 @@ impl MeshRenderer {
                 ..Default::default()
             }),
             resolve,
+            oit: None,
+        });
+    }
+
+    /// Make the targets of the see-through faces for the current size,
+    /// unless made.
+    fn ensure_oit(&mut self, device: &wgpu::Device) {
+        let Some(t) = &mut self.targets else { return };
+        if t.oit.is_some() {
+            return;
+        }
+        let extent = wgpu::Extent3d {
+            width: t.size[0],
+            height: t.size[1],
+            depth_or_array_layers: 1,
+        };
+        let tex = |label: &str, format, samples, usage| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: extent,
+                    mip_level_count: 1,
+                    sample_count: samples,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default())
+        };
+        let attach = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let read = attach | wgpu::TextureUsages::TEXTURE_BINDING;
+        let accum_resolved = tex("murmel-oit-accum", ACCUM, 1, read);
+        let reveal_resolved = tex("murmel-oit-reveal", REVEAL, 1, read);
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("murmel-oit"),
+            layout: &self.composite_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&accum_resolved),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&reveal_resolved),
+                },
+            ],
+        });
+        t.oit = Some(OitTargets {
+            accum: tex("murmel-oit-accum-msaa", ACCUM, SAMPLES, attach),
+            reveal: tex("murmel-oit-reveal-msaa", REVEAL, SAMPLES, attach),
+            accum_resolved,
+            reveal_resolved,
+            bind_group,
         });
     }
 
@@ -1344,6 +1584,19 @@ impl MeshRenderer {
             _ => {}
         }
         self.ensure_targets(device, size);
+        // See-through faces: the geometry's (a uniform) and the results'
+        // (per vertex), drawn by order-independent transparency.
+        let geometry_alpha = if view.geometry_alpha.is_finite() {
+            view.geometry_alpha.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let mesh_see_through = geometry_alpha < 1.0;
+        let extras_see_through = self.geometry[1].as_ref().is_some_and(|g| g.see_through);
+        let oit = view.faces && (mesh_see_through || extras_see_through);
+        if oit {
+            self.ensure_oit(device);
+        }
         let (origin, radius) = view
             .surface
             .map_or(([0.0; 3], 1.0), |s| (s.origin, s.radius));
@@ -1391,6 +1644,7 @@ impl MeshRenderer {
                 0.0,
                 0.0,
             ],
+            alpha: [geometry_alpha, 0.0, 0.0, 0.0],
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
         let [planes, iso_box] = self.prepare_previews(device, queue, view, frame.to_eye);
@@ -1437,7 +1691,12 @@ impl MeshRenderer {
                     view: &t.depth,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
+                        // The see-through faces test against it after.
+                        store: if oit {
+                            wgpu::StoreOp::Store
+                        } else {
+                            wgpu::StoreOp::Discard
+                        },
                     }),
                     stencil_ops: None,
                 }),
@@ -1465,29 +1724,14 @@ impl MeshRenderer {
                 _ => std::iter::once(0..len).collect(),
             };
             if view.faces {
-                for (k, geo) in self.geometry.iter().enumerate() {
-                    let Some(geo) = geo.as_ref().filter(|g| g.index_count > 0) else {
-                        continue;
-                    };
-                    pass.set_pipeline(&self.face_pipeline);
-                    for r in ranges(k, geo.index_count, true) {
-                        for (p, r) in within(&geo.faces, |p| p.at.clone(), r) {
-                            pass.set_vertex_buffer(0, p.vertices.slice(..));
-                            pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
-                            pass.draw_indexed(r, 0, 0..1);
-                        }
-                    }
-                }
-                // The thin layer as instance 1, which the preview planes
-                // leave uncut.
-                if let Some(geo) = self.layer.as_ref().filter(|g| g.index_count > 0) {
-                    pass.set_pipeline(&self.face_pipeline);
-                    for p in &geo.faces {
-                        pass.set_vertex_buffer(0, p.vertices.slice(..));
-                        pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..p.at.len() as u32, 0, 1..2);
-                    }
-                }
+                // The opaque faces: the mesh's unless see-through, the
+                // extras' (as instance 2) whose results are opaque.
+                self.draw_faces(
+                    &mut pass,
+                    &self.face_pipeline,
+                    [!mesh_see_through, true],
+                    &ranges,
+                );
                 if let Some((buf, count)) = &planes {
                     pass.set_pipeline(&self.slice_pipeline);
                     pass.set_vertex_buffer(0, buf.slice(..));
@@ -1543,7 +1787,117 @@ impl MeshRenderer {
                 lines(&mut pass, &geo.outline, 0..geo.outline_count, n, w);
             }
         }
+        if let Some(o) = t.oit.as_ref().filter(|_| oit) {
+            // The see-through faces, behind none of the opaque ones,
+            // added up without sorting.
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("murmel-see-through"),
+                color_attachments: &[
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: &o.accum,
+                        depth_slice: None,
+                        resolve_target: Some(&o.accum_resolved),
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Discard,
+                        },
+                    }),
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: &o.reveal,
+                        depth_slice: None,
+                        resolve_target: Some(&o.reveal_resolved),
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                            store: wgpu::StoreOp::Discard,
+                        },
+                    }),
+                ],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &t.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            let ranges = |k: usize, len: u32, faces: bool| match (k, view.slice, at) {
+                (1, _, Some(at)) if faces => shown(&hide_faces, at.indices, len),
+                _ => std::iter::once(0..len).collect(),
+            };
+            self.draw_faces(
+                &mut pass,
+                &self.oit_pipeline,
+                [mesh_see_through, extras_see_through],
+                &ranges,
+            );
+            drop(pass);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("murmel-see-through-composite"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &t.resolve_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.composite_pipeline);
+            pass.set_bind_group(0, &o.bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
         queue.submit([encoder.finish()]);
+    }
+
+    /// Draw the faces with `pipeline`: the mesh's and the clip drag's
+    /// thin layer (instances 0 and 1) when `which[0]`, the extras'
+    /// (instance 2, each face with its result's opacity) when `which[1]`,
+    /// within `ranges` of each part.
+    fn draw_faces(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipeline: &wgpu::RenderPipeline,
+        which: [bool; 2],
+        ranges: &dyn Fn(usize, u32, bool) -> Vec<std::ops::Range<u32>>,
+    ) {
+        for (k, geo) in self.geometry.iter().enumerate() {
+            let Some(geo) = geo.as_ref().filter(|g| g.index_count > 0 && which[k]) else {
+                continue;
+            };
+            let inst = if k == 0 { 0..1 } else { 2..3 };
+            pass.set_pipeline(pipeline);
+            for r in ranges(k, geo.index_count, true) {
+                for (p, r) in within(&geo.faces, |p| p.at.clone(), r) {
+                    pass.set_vertex_buffer(0, p.vertices.slice(..));
+                    pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(r, 0, inst.clone());
+                }
+            }
+        }
+        // The thin layer as instance 1, which the preview planes leave
+        // uncut.
+        if let Some(geo) = self
+            .layer
+            .as_ref()
+            .filter(|g| g.index_count > 0 && which[0])
+        {
+            pass.set_pipeline(pipeline);
+            for p in &geo.faces {
+                pass.set_vertex_buffer(0, p.vertices.slice(..));
+                pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..p.at.len() as u32, 0, 1..2);
+            }
+        }
     }
 
     /// Fill the colour table with colour map `id`, turned when `reverse`.
@@ -1743,6 +2097,7 @@ impl Offscreen<'_> {
                 layer,
                 slice: slice.as_ref(),
                 iso: iso.as_ref(),
+                geometry_alpha: session.display.geometry_alpha(),
             },
         );
         let mut rgba = self.renderer.read_rgba(&self.gpu.device, &self.gpu.queue)?;
@@ -1947,6 +2302,7 @@ mod tests {
         // its outline meanwhile.
         let b = s.mesh.as_ref().unwrap().mesh.bounds();
         s.display.slices = vec![murmel_engine::Slice::new(b.center(), [1.0, 0.0, 0.0])];
+        s.display.mesh_look = murmel_engine::MeshLook::Outline;
         s.redraw();
         let gpu = Gpu::shared().unwrap();
         let gpu = gpu
@@ -1986,5 +2342,60 @@ mod tests {
             let differ = a.rgba.iter().zip(&b.rgba).filter(|(x, y)| x != y).count();
             assert_eq!(differ, 0, "line width {line_width}");
         }
+    }
+
+    /// Invariant (cards 2 to 4 of 2026-12-01): the see-through geometry
+    /// shows the slice inside it, which its opaque faces hide; a
+    /// see-through slice lets the geometry behind it show; and the
+    /// blend draws the same picture from one piece or many.
+    #[test]
+    fn see_through_faces_show_what_is_behind() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut s = murmel_engine::Session::new(murmel_engine::Tokens::builtin().unwrap());
+        s.viewport = [320.0, 240.0];
+        s.open(&root.join("test-fixtures/vtkhdf/channel_fields.vtkhdf"))
+            .unwrap();
+        s.camera.set_standard(murmel_engine::StandardView::ISO);
+        s.fit();
+        let b = s.mesh.as_ref().unwrap().mesh.bounds();
+        s.display.slices = vec![murmel_engine::Slice::new(b.center(), [1.0, 0.0, 0.0])];
+        s.redraw();
+        // The first results turn the geometry see-through.
+        assert!(s.display.see_through());
+        assert!(s.display.geometry_alpha() < 1.0);
+        let gpu = Gpu::shared().unwrap();
+        let gpu = gpu
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let shoot = |s: &murmel_engine::Session, piece: Option<u64>| {
+            let mut o = Offscreen {
+                renderer: MeshRenderer::new(&gpu.device),
+                gpu: &gpu,
+            };
+            if let Some(p) = piece {
+                o.renderer.piece = p;
+            }
+            o.shoot(s, &Shoot::new(320, 240)).unwrap().rgba
+        };
+        let differ = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(x, y)| x != y).count();
+        let see_through = shoot(&s, None);
+        assert_eq!(differ(&see_through, &shoot(&s, Some(4096))), 0);
+        s.display.geometry.look = murmel_engine::MeshLook::Faces;
+        s.redraw();
+        let faces = shoot(&s, None);
+        assert!(
+            differ(&see_through, &faces) > 1000,
+            "the slice shows through"
+        );
+        // An opaque geometry with a see-through slice in the outline: the
+        // slice's pixels change.
+        s.display.geometry.look = murmel_engine::MeshLook::Outline;
+        s.redraw();
+        let opaque_slice = shoot(&s, None);
+        s.display.set_opacity(murmel_engine::Item::Slice(0), 0.3);
+        s.redraw();
+        assert!(!s.mesh.as_ref().unwrap().surface.alpha.is_empty());
+        let clear_slice = shoot(&s, None);
+        assert!(differ(&opaque_slice, &clear_slice) > 1000);
     }
 }
