@@ -114,8 +114,23 @@ fn is_version_dir(layout: &Layout, p: &Product, dir: &Path) -> bool {
     dir.join("bin").join(layout.platform.exe(check)).is_file() || dir.join(RECEIPT).is_file()
 }
 
-/// The installed versions of `p` in `layout`.
+/// The installed versions of `p` in `layout` (on Linux, a system install
+/// below `/opt/<Title>` of an earlier Kraxn counts when the suite root
+/// has none).
 pub fn product(layout: &Layout, p: &Product) -> InstalledProduct {
+    let found = product_in(layout, p);
+    if found.versions.is_empty()
+        && let Some(old) = layout.legacy()
+    {
+        let o = product_in(&old, p);
+        if !o.versions.is_empty() {
+            return o;
+        }
+    }
+    found
+}
+
+fn product_in(layout: &Layout, p: &Product) -> InstalledProduct {
     let dir = layout.product_dir(p);
     let default = default_of(layout, p);
     let mut versions: Vec<Version> = std::fs::read_dir(&dir)
