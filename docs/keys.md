@@ -53,6 +53,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `2` | Shaded | `display.render_mode` `{"mode":"shaded"}` |
 | `3` | Wireframe | `display.render_mode` `{"mode":"wireframe"}` |
 | `4` | Feature edges | `display.render_mode` `{"mode":"feature_edges"}` |
+| `G` | Show or hide the geometry | `geometry.set` (input from the session) |
 | `C` | Colour by… | window |
 | `B` | Field: next colouring (flat, smooth, banded) | `field.style` (input from the session) |
 | `L` | Field: contour lines on or off | `field.style` (input from the session) |
@@ -131,6 +132,8 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Rotate −90° about the screen X axis | `view.rotate` `{"axis":"x","deg":-90.0}` |
 | palette | Rotate +90° about the screen Y axis | `view.rotate` `{"axis":"y","deg":90.0}` |
 | palette | Rotate −90° about the screen Y axis | `view.rotate` `{"axis":"y","deg":-90.0}` |
+| palette | Geometry: faint outline | `geometry.set` `{"look":"outline"}` |
+| palette | Geometry: faces | `geometry.set` `{"look":"faces"}` |
 | palette | Colour by: solid colour | `display.color_by` `{"by":"solid"}` |
 | palette | Colour by: patch | `display.color_by` `{"by":"patch"}` |
 | palette | Colour by: patch role | `display.color_by` `{"by":"role"}` |
@@ -281,8 +284,8 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Streamlines: coloured by their field | `stream.set` (input from the session) |
 | palette | Remove the streamlines | `stream.clear` (input from the session) |
 | palette | Remove all streamlines | `stream.clear` (input from the session) |
-| palette | Mesh beside slices: faint outline | `display.mesh_look` `{"look":"outline"}` |
-| palette | Mesh beside slices: faces | `display.mesh_look` `{"look":"faces"}` |
+| palette | When results first show: faint outline | `display.mesh_look` `{"look":"outline"}` |
+| palette | When results first show: faces | `display.mesh_look` `{"look":"faces"}` |
 | palette | Region: add a box | `region.set` (input from the session) |
 | palette | Region: add a sphere | `region.set` (input from the session) |
 | palette | Region: add a slab between two planes | `region.set` (input from the session) |

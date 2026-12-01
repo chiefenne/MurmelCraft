@@ -1,6 +1,7 @@
 //! The tools of slices and iso-surfaces (field results, stage 2):
 //! `slice.set`, `slice.rotate`, `slice.clear`, `iso.set`, `iso.clear`
-//! and `display.mesh_look`; and of vector arrows (stage 3): `arrows.set`
+//! and `display.mesh_look` (the look the geometry takes when results
+//! first show, [`crate::geometry`]); and of vector arrows (stage 3): `arrows.set`
 //! and `arrows.clear`. The geometry is the engine's
 //! ([`murmel_engine::extract`], [`murmel_engine::glyph`]).
 
@@ -447,7 +448,14 @@ struct Look {
 
 pub(crate) fn mesh_look(input: Value, s: &mut Session) -> Run {
     let i: Look = parse(input)?;
-    s.display.mesh_look = i.look;
+    let d = &mut s.display;
+    d.mesh_look = i.look;
+    // While results show, the geometry takes it at once (as before
+    // 1.22, when this was the mesh's look beside them).
+    if d.extracts_shown() {
+        d.geometry.look = i.look;
+        d.geometry.switched = true;
+    }
     done(s)
 }
 

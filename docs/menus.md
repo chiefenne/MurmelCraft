@@ -114,6 +114,24 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Hide the selection `H` → `display.visibility`
 - Isolate the selection `I` → `display.visibility`
 - Show all `Alt + H` → `display.visibility`
+- **Region of interest** ▸
+  - Region: show or hide (adds a box if there is none) `Alt + R` → `region.set`
+  - Region: cut flat along its border, or whole cells `Alt + Shift + R` → `region.set`
+  - Region: the selected cells and one ring around them → `region.set`
+  - Region: the selected cell zone → `region.set`
+  - Region: three cell layers along the selected patch → `region.set`
+  - Remove the region → `region.clear`
+  - Remove all regions → `region.clear`
+
+## Geometry
+
+- Show or hide the geometry `G` → `geometry.set`
+- **Look** ▸
+  - Geometry: faint outline → `geometry.set`
+  - Geometry: faces → `geometry.set`
+- **Look when results first show** ▸
+  - When results first show: faint outline → `display.mesh_look`
+  - When results first show: faces → `display.mesh_look`
 - **Clip planes** ▸
   - Add a clip plane `Alt + C` → `clip.set`
   - Clip normal to X `X` → `clip.set`
@@ -127,14 +145,6 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Next clip plane → `select.item`
   - Remove the current clip plane → `clip.clear`
   - Remove all clip planes → `clip.clear`
-- **Region of interest** ▸
-  - Region: show or hide (adds a box if there is none) `Alt + R` → `region.set`
-  - Region: cut flat along its border, or whole cells `Alt + Shift + R` → `region.set`
-  - Region: the selected cells and one ring around them → `region.set`
-  - Region: the selected cell zone → `region.set`
-  - Region: three cell layers along the selected patch → `region.set`
-  - Remove the region → `region.clear`
-  - Remove all regions → `region.clear`
 
 ## Results
 

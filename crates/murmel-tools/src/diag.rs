@@ -107,6 +107,12 @@ const OWN: &[Code] = &[
         fix: Some("Remove one with iso.clear, or change one with iso.set."),
     },
     Code {
+        code: "GEOM001",
+        severity: Severity::Error,
+        meaning: "No geometry has the id given.",
+        fix: Some("Name one geometry.list lists; the case's mesh is geometry:case (or mesh)."),
+    },
+    Code {
         code: "ARROW001",
         severity: Severity::Error,
         meaning: "Arrows need a vector field (one with x, y and z components), and the field named or the open mesh has none.",

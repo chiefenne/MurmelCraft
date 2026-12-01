@@ -24,6 +24,7 @@ mod diag;
 pub mod export;
 mod extract;
 pub mod foehn;
+mod geometry;
 pub mod live;
 mod markdown;
 pub mod menus;

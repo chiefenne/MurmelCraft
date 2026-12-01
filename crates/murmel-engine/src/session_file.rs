@@ -22,7 +22,9 @@
 //! intensity quantities of derived fields (since 1.19), the injector
 //! devices shown, their file read again on loading (since 1.20), the
 //! colours the patches started from and the patches whose colour is
-//! switched off (since 1.21), the user's mesh
+//! switched off (since 1.21), the case geometry's eye and look apart
+//! from the results (since 1.22; an older file's hidden `mesh` hides the
+//! geometry only), the user's mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
@@ -55,7 +57,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.21";
+pub const SESSION_VERSION: &str = "1.22";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -148,9 +150,14 @@ pub struct DisplayState {
     /// Iso-surfaces, in order (1.5).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub isos: Vec<Iso>,
-    /// What the mesh looks like while slices or iso-surfaces show (1.5).
+    /// The look the geometry takes when results first show (1.5; until
+    /// 1.22 the mesh's look while they show).
     #[serde(skip_serializing_if = "is_outline")]
     pub mesh_look: MeshLook,
+    /// The case geometry's eye and look (1.22); an older file starts it
+    /// as a new mesh does, which draws it as that file did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geometry: Option<crate::geometry::Geometry>,
     /// The vector arrows (1.6).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arrows: Option<Arrows>,
@@ -344,6 +351,7 @@ impl SessionFile {
                     Vec::new()
                 },
                 mesh_look: d.mesh_look,
+                geometry: s.mesh.is_some().then_some(d.geometry),
                 show_blocks: d.show_blocks,
                 arrows: if s.mesh.is_some() {
                     d.arrows.clone()
@@ -739,6 +747,7 @@ impl Session {
         d.devices = None;
         d.device_data = None;
         d.mesh_look = s.mesh_look;
+        d.geometry = s.geometry.unwrap_or_default();
         d.show_blocks = s.show_blocks;
         d.category = s.category;
         d.explode = s.explode;
@@ -751,6 +760,11 @@ impl Session {
                 i
             };
             d.hidden = s.hidden.iter().filter_map(&mut find).collect();
+            // Before 1.22 a hidden mesh hid its cells, and with them every
+            // result; now it is the geometry's eye.
+            if d.hidden.remove(&Item::Mesh) {
+                d.geometry.shown = false;
+            }
             d.isolated = s.isolated.iter().filter_map(&mut find).collect();
             for id in &s.selection {
                 if let Some(i) = find(id)

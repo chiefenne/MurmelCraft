@@ -202,7 +202,13 @@ impl MurmelApp {
         egui::ScrollArea::vertical()
             .auto_shrink([false; 2])
             .show(ui, |ui| {
+                // Two groups (plan of 2026-12-01): the geometry you look
+                // at, and the results drawn from the case's fields.
+                self.group_heading(ui, "tree-group-geometry", &p);
                 ui.horizontal(|ui| {
+                    if let Some(a) = self.geometry_eye(ui, &file, &p) {
+                        action = Some(a);
+                    }
                     let (r, resp) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
                     ui.painter().circle_filled(r.center(), 4.5, color(badge));
                     let tip = badge_tip.clone();
@@ -218,6 +224,9 @@ impl MurmelApp {
                     }
                     if root.double_clicked() {
                         action = Some(("view.fit", json!({})));
+                    }
+                    if let Some(a) = self.geometry_look(ui, &p) {
+                        action = Some(a);
                     }
                 });
                 if let Some(note) = &overview {
@@ -289,12 +298,11 @@ impl MurmelApp {
                         });
                     }
                 }
-                if let Some(a) = self.views_section(ui, &p, &filter) {
-                    action = Some(a);
-                }
                 if let Some(a) = self.clip_row(ui, &p) {
                     action = Some(a);
                 }
+                ui.add_space(6.0);
+                self.group_heading(ui, "tree-group-results", &p);
                 if let Some(a) = self.extract_section(ui, &p) {
                     action = Some(a);
                 }
@@ -302,6 +310,10 @@ impl MurmelApp {
                     action = Some(a);
                 }
                 if let Some(a) = self.measure_section(ui, &p, &filter) {
+                    action = Some(a);
+                }
+                ui.add_space(6.0);
+                if let Some(a) = self.views_section(ui, &p, &filter) {
                     action = Some(a);
                 }
             });
@@ -326,6 +338,99 @@ impl MurmelApp {
             }
             None => {}
         }
+    }
+
+    /// The heading of a group of the tree (Geometry, Results).
+    fn group_heading(&self, ui: &mut Ui, key: &str, p: &murmel_engine::theme::Palette) {
+        let text = self.i18n.tr(key);
+        let r = ui.label(
+            RichText::new(text.to_uppercase())
+                .small()
+                .strong()
+                .color(color(p.text_primary)),
+        );
+        r.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text.clone()));
+        ui.add_space(2.0);
+    }
+
+    /// The eye of the case's geometry: hidden, it draws no faces and no
+    /// edges, but the results stay (`geometry.set`).
+    fn geometry_eye(
+        &self,
+        ui: &mut Ui,
+        file: &str,
+        p: &murmel_engine::theme::Palette,
+    ) -> Option<(&'static str, Value)> {
+        let shown = self.session.display.geometry.shown;
+        let name = self.i18n.tr_args(
+            if shown {
+                "tree-geometry-hide"
+            } else {
+                "tree-geometry-show"
+            },
+            &[("item", file.to_string().into())],
+        );
+        let b = ui
+            .add(
+                egui::Button::new(
+                    RichText::new(if shown { icon::EYE } else { icon::EYE_OFF })
+                        .size(14.0)
+                        .color(color(if shown {
+                            p.text_primary
+                        } else {
+                            p.text_secondary
+                        })),
+                )
+                .frame(false)
+                .min_size(egui::vec2(20.0, 20.0)),
+            )
+            .on_hover_text(match self.key_of("geometry.set:toggle") {
+                k if k.is_empty() => name.clone(),
+                k => format!("{name} ({k})"),
+            });
+        b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
+        b.clicked()
+            .then(|| ("geometry.set", json!({ "shown": !shown })))
+    }
+
+    /// The look of the case's geometry beside its name: faces or its
+    /// faint outline; right-click keeps the look results switch it to as
+    /// the default.
+    fn geometry_look(
+        &self,
+        ui: &mut Ui,
+        p: &murmel_engine::theme::Palette,
+    ) -> Option<(&'static str, Value)> {
+        use murmel_engine::MeshLook;
+        let d = &self.session.display;
+        if !d.geometry.shown {
+            return None;
+        }
+        let look = d.geometry_look();
+        let other = match look {
+            MeshLook::Faces => MeshLook::Outline,
+            MeshLook::Outline => MeshLook::Faces,
+        };
+        let mut action = None;
+        let text = self.i18n.tr(&format!("tree-geometry-look-{}", look.key()));
+        let tip = self.i18n.tr("tree-geometry-look-tip");
+        let r = ui
+            .add(
+                egui::Button::new(RichText::new(&text).small().color(color(p.text_secondary)))
+                    .frame(false),
+            )
+            .on_hover_text(&tip);
+        let name = format!("{}: {text}", self.i18n.tr("tree-geometry-look"));
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
+        if r.clicked() {
+            action = Some(("geometry.set", json!({ "look": other })));
+        }
+        r.context_menu(|ui| {
+            if let Some(a) = self.view_default_entries(ui, "mesh_look") {
+                action = Some(a);
+            }
+        });
+        action
     }
 
     /// A patch's colour swatch (the tree and the patch panel). In colour

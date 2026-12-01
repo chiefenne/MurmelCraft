@@ -1517,6 +1517,39 @@ mod tests {
         assert!(with.tri_face.iter().any(|&f| f != NO_CELL));
     }
 
+    /// Invariant (plan of 2026-12-01, geometry apart from the results):
+    /// hiding the case's geometry keeps the slice whole (its area and
+    /// cells as with the geometry shown) and draws no mesh lines; only
+    /// the slice's own outline is left. The geometry's own look of faces
+    /// draws its faces beside the slice; with the geometry hidden it is
+    /// ignored. Breaks if hiding goes back to hiding the cells (the
+    /// slice would vanish) or the mesh edges leak through.
+    #[test]
+    fn hidden_geometry_keeps_the_slice() {
+        let (m, set) = channel();
+        let b = m.bounds();
+        let mut d = by_field(&m, &set, "pressure");
+        let mut slice = Slice::new(b.center(), [1.0, 0.0, 0.0]);
+        slice.origin[0] += 0.013 * (b.max[0] - b.min[0]);
+        d.slices.push(slice);
+        let shown = build(&m, &set, &d);
+        d.geometry.shown = false;
+        let hidden = build(&m, &set, &d);
+        let a = |s: &Surface| -> f64 { extract_tris(s).iter().map(area).sum() };
+        assert!(a(&hidden) > 0.0);
+        assert!((a(&hidden) - a(&shown)).abs() < 1e-9 * a(&shown));
+        assert_eq!(hidden.tri_cell, shown.tri_cell);
+        let slice_lines: usize = hidden.slice_parts.iter().map(|p| p.edges.len()).sum();
+        assert_eq!(hidden.edge_positions.len(), slice_lines, "mesh lines drawn");
+        assert!(shown.edge_positions.len() > slice_lines, "no outline shown");
+        // Faces as its own look: drawn beside the slice, unless hidden.
+        d.geometry.look = MeshLook::Faces;
+        d.geometry.switched = true;
+        assert!(build(&m, &set, &d).tri_face.iter().all(|&f| f == NO_CELL));
+        d.geometry.shown = true;
+        assert!(build(&m, &set, &d).tri_face.iter().any(|&f| f != NO_CELL));
+    }
+
     /// Invariant: a slice shows a cell's own value inside it, not only
     /// what its nodes say: across the duct (one core cell wide) the
     /// speed's largest value on the slice is the core cell's, above every

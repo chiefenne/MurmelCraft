@@ -655,8 +655,9 @@ fn field_legend_and_settings() {
 /// Invariant (stage 2 of field results, the maintainer's cards of
 /// 2026-11-24): the tree's "Add slice" adds a slice that takes the clip
 /// planes' handles (a drag of the arrow slides it, one undo step), the
-/// mesh turns into its faint outline with a named "Show the mesh faces"
-/// box that brings the faces back, a click on the colour bar adds an
+/// geometry turns into its faint outline with a named "Look: outline"
+/// button that brings the faces back and an eye that hides it while the
+/// results stay, a click on the colour bar adds an
 /// iso-surface of the field shown at that height, and with that
 /// iso-surface selected a second click moves it instead of adding one;
 /// every control and row keeps a clean name. Breaks if the handles stay
@@ -746,15 +747,33 @@ fn slices_and_iso_surfaces_in_the_window() {
     assert_eq!(isos.len(), 1, "moved, not added");
     assert!(isos[0].value < mid, "{} moved down", isos[0].value);
 
-    // The mesh's faces come back with one click.
-    h.get_by_label("Show the mesh faces").click();
+    // The geometry's faces come back with one click on its look, and
+    // its eye hides it while the iso-surface stays (plan of 2026-12-01).
+    h.get_by_label("Look: outline").click();
     h.run_steps(3);
     assert_eq!(
-        h.state().session.display.mesh_look,
+        h.state().session.display.geometry.look,
         murmel_engine::MeshLook::Faces
     );
     assert!(!h.state().session.display.outline_mesh());
     assert_eq!(problems(&h), Vec::<String>::new(), "mesh faces");
+    let file = h
+        .state()
+        .session
+        .mesh
+        .as_ref()
+        .and_then(|m| m.path.file_name())
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap();
+    h.get_by_label(&format!("Hide the geometry {file} (the results stay)"))
+        .click();
+    h.run_steps(3);
+    let d = &h.state().session.display;
+    assert!(!d.geometry.shown && d.isos.len() == 1);
+    assert!(shows(&h, "GEOMETRY") && shows(&h, "RESULTS"));
+    h.get_by_label(&format!("Show the geometry {file}")).click();
+    h.run_steps(3);
+    assert!(h.state().session.display.geometry.shown);
 }
 
 /// Whether some text of the tree reads `text` (a label's text is its

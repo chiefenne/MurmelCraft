@@ -117,10 +117,23 @@ iso-surfaces and spray parcels too.
 | Crinkle (whole cells) or flat (cut cells) | the toolbar's Clip mode | `clip.set` `mode` |
 | Flip the side cut away | Shift + C, the toolbar's Flip | `clip.set` `flip` |
 
-While slices, iso-surfaces, streamlines or parcels show, the mesh draws
-as a faint outline (its feature edges) so what is inside stands out. Tick
-"Show the mesh faces" in the tree, or use the palette's "Mesh beside
-slices: faces", to see the faces (`display.mesh_look`).
+The model tree has two groups: **Geometry** (the case's mesh with its
+zones, cell types, patches and clip planes) and **Results** (slices,
+iso-surfaces, arrows, streamlines, parcels, devices). The geometry has an
+eye and a look of its own:
+
+| What | Window | Tool |
+|---|---|---|
+| Hide or show the geometry; the results stay | G, the eye beside the mesh's name, Geometry, Show or hide the geometry | `geometry.set` `{"shown": false}` |
+| Faces or the faint outline | click the look beside the mesh's name; Geometry, Look | `geometry.set` `{"look": "outline"}` |
+| The look the first results switch it to | Geometry, Look when results first show | `display.mesh_look` |
+
+The first time slices, iso-surfaces, streamlines or parcels show, the
+geometry turns into a faint outline (its feature edges) so what is inside
+stands out. It does so once: after that it keeps the look you give it,
+also when the results go away. Hidden, the geometry draws nothing, but
+its cells still give the results; hiding a zone or a cell type, by
+contrast, leaves its cells out of the results too.
 
 ## 4. Slices
 

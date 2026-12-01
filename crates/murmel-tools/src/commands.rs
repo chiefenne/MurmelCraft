@@ -74,6 +74,7 @@ pub const GROUPS: &[&str] = &[
     "file",
     "window",
     "display",
+    "geometry",
     "field",
     "clip",
     "slice",
@@ -537,6 +538,27 @@ pub fn commands() -> Vec<Command> {
             "display",
             &[DIGITS[i]],
             Tool("display.render_mode", json!({"mode": m})),
+        ));
+    }
+    // The case's geometry: G shows or hides it (its cells still give
+    // the results), its look in the palette (plan of 2026-12-01).
+    v.push(cmd(
+        "geometry.set:toggle",
+        "cmd-geometry-toggle",
+        "geometry",
+        &["G"],
+        Dynamic("geometry.set", |s| {
+            s.mesh.as_ref()?;
+            Some(json!({"shown": !s.display.geometry.shown}))
+        }),
+    ));
+    for l in murmel_engine::MeshLook::ALL {
+        v.push(cmd(
+            format!("geometry.set:look-{}", l.key()),
+            format!("cmd-geometry-look-{}", l.key()),
+            "geometry",
+            &[],
+            Tool("geometry.set", json!({ "look": l })),
         ));
     }
     v.push(cmd(
@@ -1461,7 +1483,7 @@ pub fn commands() -> Vec<Command> {
         v.push(cmd(
             format!("display.mesh_look:{}", l.key()),
             format!("cmd-mesh-look-{}", l.key()),
-            "slice",
+            "geometry",
             &[],
             Tool("display.mesh_look", json!({ "look": l })),
         ));
@@ -2044,6 +2066,10 @@ fn new_stream(s: &Session, kind: &str) -> Option<Value> {
 /// Tools no command calls, and why: they answer questions whose answers
 /// the window already shows, or need an input only a panel can give.
 pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
+    (
+        "geometry.list",
+        "the model tree's Geometry group shows the geometries",
+    ),
     (
         "patch.at",
         "the pick mode's hover outlines the facet under the pointer",

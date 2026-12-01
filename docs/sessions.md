@@ -71,7 +71,8 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   "magnitude"}, "value": 1.2, "enabled": true, "color": "solid"}`, with
   `color` `solid` or `field`; an own colour is in `colors` as `iso:1`)
   and `display.mesh_look` (`faces`; left out for the default, the faint
-  outline while slices or iso-surfaces show). At most 8 of each and 64
+  outline: the look the geometry takes when results first show; before
+  1.22 the mesh's look while they show). At most 8 of each and 64
   planes in a series. An iso-surface of a field the result does not have
   is skipped as `field:<name>`. The geometry is computed again on
   loading, never stored.
@@ -128,6 +129,14 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   Loading puts them back, so the session looks as it did even when the
   remembered colours changed since. A 1.20 file has neither: its patches
   start as when the mesh opens, all switched on.
+- **The case's geometry** (format 1.22) is `display.geometry`:
+  `{"shown": false, "look": "outline", "switched": true}`, its eye
+  (`shown`, left out when shown), its look (`faces` or `outline`) and
+  whether that look was set (`switched`: by the first results shown or by
+  `geometry.set`; left out when not yet). A 1.21 file has none: the
+  geometry starts as a new mesh's, which draws it as that file did, and
+  `mesh` among its hidden items hides the geometry only, so its slices
+  and iso-surfaces still show.
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the

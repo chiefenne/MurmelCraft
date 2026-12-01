@@ -1053,11 +1053,15 @@ impl Surface {
         // Without its faces, the mesh gives no triangles (the renderer
         // draws faces for slices, iso-surfaces and arrows).
         let extras = display.extracts_shown() || display.arrows_shown();
-        let mesh_triangles = !(extras && !display.mesh_faces());
-        let features = (display.render_mode == RenderMode::FeatureEdges || faint).then(|| {
-            let runs = murmel_mesh::par::ranges(polys.len(), 1 << 12);
-            feature_edges(polys, &normals, &runs, FEATURE_ANGLE_DEG.to_radians().cos())
-        });
+        // A hidden geometry gives neither (its cells still give the
+        // results; [`crate::geometry`]).
+        let shown = display.geometry_shown();
+        let mesh_triangles = shown && !(extras && !display.mesh_faces());
+        let features =
+            (shown && (display.render_mode == RenderMode::FeatureEdges || faint)).then(|| {
+                let runs = murmel_mesh::par::ranges(polys.len(), 1 << 12);
+                feature_edges(polys, &normals, &runs, FEATURE_ANGLE_DEG.to_radians().cos())
+            });
         // Colour mode field: the value of each polygon (colour mode flat)
         // and of each corner (smooth, banded).
         let field = display.field_values();
@@ -1242,7 +1246,11 @@ impl Surface {
             features: features.as_ref(),
             explosion,
         };
-        let edges = lines.draw(&ranges);
+        let edges = if shown {
+            lines.draw(&ranges)
+        } else {
+            (Vec::new(), Vec::new())
+        };
         (self.edge_positions, self.edge_colors) = edges;
         let mut vb = Bounds::empty();
         let mut drawn = Bounds1::default();
@@ -1447,6 +1455,7 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
     if any(old) != any(new)
         || old.outline_mesh() != new.outline_mesh()
         || old.mesh_faces() != new.mesh_faces()
+        || old.geometry_shown() != new.geometry_shown()
         || mesh_items(old) != mesh_items(new)
     {
         return false;
