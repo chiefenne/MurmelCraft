@@ -16,7 +16,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Ctrl + Shift + E` | Export image… | window, then `export.image` |
 | `Ctrl + Shift + M` | Export movie… | window, then `export.movie` |
 | `Ctrl + Q` | Quit MurmelCraft | window |
-| `Ctrl + K` | Command palette | window |
+| `S`, `Ctrl + K` | Search | window |
 | `Ctrl + Slash` | Keyboard shortcuts | window |
 | `T` | Show or hide the model tree | window |
 | `P` | Show or hide the properties | window |
@@ -103,6 +103,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | VTK file… | window, then `mesh.open` |
 | palette | STL surface… | window, then `mesh.open` |
 | palette | Clear the list of recent files | `recent.clear` `{}` |
+| palette | Clear the search history | `search.clear_history` `{}` |
 | palette | Load session… | window, then `session.load` |
 | palette | Save a screenshot… | window, then `view.screenshot` |
 | palette | Settings | window |

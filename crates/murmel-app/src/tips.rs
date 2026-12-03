@@ -112,7 +112,7 @@ impl MurmelApp {
         // One line (the window does not scroll): Tips  show after [250 ms]
         // more after [1000 ms].
         ui.horizontal(|ui| {
-            ui.heading(self.i18n.tr("settings-help"));
+            self.settings_heading(ui, "settings-help");
             for (field, label, tip, now) in [
                 (
                     "tip_ms",

@@ -107,7 +107,9 @@ impl MurmelApp {
     pub(crate) fn menu_bar(&mut self, ui: &mut Ui) {
         let mut run: Option<Picked> = None;
         let name = self.i18n.tr("menu-bar");
+        let mut used = self.menus_w;
         let bar = egui::MenuBar::new().ui(ui, |ui| {
+            let start = ui.cursor().min.x;
             for (n, m) in menus().iter().enumerate() {
                 let r = ui.menu_button(self.i18n.tr(&m.label_key()), |ui| {
                     ui.set_min_width(220.0);
@@ -117,7 +119,12 @@ impl MurmelApp {
                     self.focus.offer(Region::Title, &r.response);
                 }
             }
+            used = ui.cursor().min.x - start;
         });
+        if (used - self.menus_w).abs() > 0.5 {
+            self.menus_w = used;
+            ui.ctx().request_repaint();
+        }
         bar.response
             .widget_info(|| WidgetInfo::labeled(Role::MenuBar, true, name.clone()));
         match run {

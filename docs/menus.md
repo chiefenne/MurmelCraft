@@ -41,7 +41,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Copy the view as an image `Ctrl + Shift + C`
 - Filter the model tree `Ctrl + F`
 - Clear the selection `Escape` → `select.clear`
-- Command palette `Ctrl + K`
+- Search `S`, `Ctrl + K`
 
 ## View
 

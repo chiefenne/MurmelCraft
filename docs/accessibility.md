@@ -19,7 +19,8 @@ checked. The rules for new widgets are in [AGENTS.md](../AGENTS.md).
   on a button, they orbit (Shift pans) as before. **Esc** leaves a focused
   control; in the viewport it clears the selection.
 - **Enter and Space** press the focused button.
-- Every command has a key or a palette entry (Ctrl + K); the shortcut
+- Every command has a key or an entry in the search (S, or Ctrl + K from
+  a text field); the shortcut
   sheet (Ctrl + /) and [keys.md](keys.md) list them. F1 opens the manual
   in the Help panel, at the page of the tip showing. The view cube's views are
   also on keys (Alt + 1, 3, 7) and in the palette.

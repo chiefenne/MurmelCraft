@@ -229,7 +229,9 @@ change, and [changelog.d](changelog.d) the changes since the release.
   centres (distances and angles), and probes (Shift + P) that read every
   field at a point; both stay in the tree.
 - Undo and redo of the camera and the display (Ctrl + Z, Ctrl + Shift + Z),
-  a command palette (Ctrl + K) and a shortcut sheet (Ctrl + /,
+  a search (S or Ctrl + K) that finds every command, tree item, setting
+  and help page and runs typed commands like `slice z 0.3`, and a
+  shortcut sheet (Ctrl + /,
   [docs/keys.md](docs/keys.md)).
 - Session files (`.murmel`, Ctrl + S): mesh, camera, display, clip planes,
   saved views, regions, measurements ([docs/sessions.md](docs/sessions.md)).

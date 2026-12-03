@@ -172,7 +172,7 @@ impl MurmelApp {
     /// The Settings window's list of your defaults, each with a button
     /// that forgets it, and one that forgets them all.
     pub(crate) fn defaults_settings(&mut self, ui: &mut Ui) {
-        ui.heading(self.i18n.tr("settings-defaults"));
+        self.settings_heading(ui, "settings-defaults");
         let rows = self.session.defaults.rows();
         if rows.is_empty() {
             ui.label(RichText::new(self.i18n.tr("settings-defaults-none")).small());

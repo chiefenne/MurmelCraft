@@ -3,7 +3,7 @@
 //! key, a palette entry and the sheet always agree, and each ends in a
 //! call of a registered tool.
 
-use egui::{Key, KeyboardShortcut, Modifiers, RichText, Role, WidgetInfo};
+use egui::{Key, KeyboardShortcut, Modifiers, RichText};
 use murmel_tools::commands::{Command, Run};
 
 use crate::app::MurmelApp;
@@ -85,23 +85,6 @@ fn widget_key(s: &KeyboardShortcut) -> bool {
                 | Key::Escape
                 | Key::Space
         )
-}
-
-/// The palette's state while it is open.
-#[derive(Default)]
-pub struct Palette {
-    pub query: String,
-    pub selected: usize,
-    pub focus: bool,
-}
-
-/// Whether every word of `query` occurs in `text` (case ignored).
-fn matches(query: &str, text: &str) -> bool {
-    let t = text.to_lowercase();
-    query
-        .to_lowercase()
-        .split_whitespace()
-        .all(|w| t.contains(w))
 }
 
 impl MurmelApp {
@@ -260,14 +243,6 @@ impl MurmelApp {
         }
     }
 
-    pub(crate) fn open_palette(&mut self, query: String) {
-        self.palette = Some(Palette {
-            query,
-            selected: 0,
-            focus: true,
-        });
-    }
-
     /// The keys of the table, more modifiers first: egui matches
     /// modifiers logically, so a plain H would also take Alt + H
     /// (docs/pitfalls.md).
@@ -381,13 +356,16 @@ impl MurmelApp {
             // Only a text field keeps the keys; a clicked button must not
             // swallow F, H or Esc (docs/pitfalls.md). The palette and the
             // filter work from a text field too.
+            // A plain letter (S) types itself there.
             let always = matches!(
                 c.id.as_str(),
                 "window.palette"
                     | "window.filter"
                     | "window.next_region"
                     | "window.previous_region"
-            );
+            ) && (s.modifiers.command
+                || s.modifiers.alt
+                || s.logical_key.name().chars().count() != 1);
             if typing && !always {
                 continue;
             }
@@ -402,114 +380,16 @@ impl MurmelApp {
                     self.palette = None;
                 } else {
                     self.run_command(ctx, &c);
+                    // The letter that opened the search is no text of it.
+                    if c.id == "window.palette"
+                        && let Some(p) = self.palette.as_mut()
+                        && !s.modifiers.command
+                        && !s.modifiers.alt
+                    {
+                        p.swallow = 2;
+                    }
                 }
             }
-        }
-    }
-
-    /// The command palette: type to filter, arrows to choose, Enter to
-    /// run, Esc to close. Commands that do not apply now (nothing
-    /// selected) are left out.
-    pub(crate) fn palette_window(&mut self, ctx: &egui::Context) {
-        let Some(mut pal) = self.palette.take() else {
-            return;
-        };
-        let p = self.palette(ctx).clone();
-        let list: Vec<(Command, String)> = self
-            .commands
-            .iter()
-            .filter(|c| !matches!(c.run, Run::Dynamic(..)) || c.input(&self.session).is_some())
-            .map(|c| (c.clone(), self.i18n.tr(&c.label_key)))
-            .filter(|(c, label)| {
-                let group = self.i18n.tr(&format!("group-{}", c.group));
-                matches(&pal.query, &format!("{label} {group} {}", c.id))
-            })
-            .collect();
-        let (up, down, enter, esc) = ctx.input_mut(|i| {
-            (
-                i.consume_key(Modifiers::NONE, Key::ArrowUp),
-                i.consume_key(Modifiers::NONE, Key::ArrowDown),
-                i.consume_key(Modifiers::NONE, Key::Enter),
-                i.consume_key(Modifiers::NONE, Key::Escape),
-            )
-        });
-        if down {
-            pal.selected = (pal.selected + 1).min(list.len().saturating_sub(1));
-        }
-        if up {
-            pal.selected = pal.selected.saturating_sub(1);
-        }
-        pal.selected = pal.selected.min(list.len().saturating_sub(1));
-        let mut run: Option<Command> = None;
-        if enter {
-            run = list.get(pal.selected).map(|(c, _)| c.clone());
-        }
-        let mut open = !esc;
-        let screen = ctx.content_rect();
-        let width = 560.0f32.min(screen.width() - 32.0);
-        egui::Area::new(egui::Id::unique("command-palette"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(egui::pos2(
-                screen.center().x - width / 2.0,
-                screen.top() + 72.0,
-            ))
-            .show(ctx, |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.set_width(width);
-                    let hint = self.i18n.tr("palette-placeholder");
-                    let r = ui.add(
-                        egui::TextEdit::singleline(&mut pal.query)
-                            .hint_text(hint)
-                            .desired_width(f32::INFINITY),
-                    );
-                    let title = self.i18n.tr("palette-title");
-                    r.widget_info(|| WidgetInfo::labeled(Role::SearchInput, true, title.clone()));
-                    if pal.focus {
-                        r.request_focus();
-                        pal.focus = false;
-                    }
-                    if r.changed() {
-                        pal.selected = 0;
-                    }
-                    ui.add_space(4.0);
-                    if list.is_empty() {
-                        ui.label(
-                            RichText::new(self.i18n.tr("palette-empty"))
-                                .color(color(p.text_secondary)),
-                        );
-                    }
-                    egui::ScrollArea::vertical()
-                        .max_height(360.0)
-                        .show(ui, |ui| {
-                            for (i, (c, label)) in list.iter().enumerate() {
-                                let on = i == pal.selected;
-                                let keys = c
-                                    .keys
-                                    .iter()
-                                    .map(|k| key_text(k))
-                                    .collect::<Vec<_>>()
-                                    .join(", ");
-                                let row = ui.add(
-                                    egui::Button::selectable(on, label.as_str())
-                                        .shortcut_text(RichText::new(keys).monospace())
-                                        .min_size(egui::vec2(width, 24.0)),
-                                );
-                                if on && (up || down) {
-                                    row.scroll_to_me(None);
-                                }
-                                if row.clicked() {
-                                    run = Some(c.clone());
-                                }
-                            }
-                        });
-                });
-            });
-        if let Some(c) = run {
-            open = false;
-            self.run_command(ctx, &c);
-        }
-        if open && self.palette.is_none() {
-            self.palette = Some(pal);
         }
     }
 
@@ -652,12 +532,5 @@ mod tests {
         assert!(run(press(Key::Num7, Key::Num7), alt7), "US layout");
         assert!(!run(press(Key::Pipe, Key::Num7), shortcut("7").unwrap()));
         assert!(!run(press(Key::Pipe, Key::Num3), alt7));
-    }
-
-    #[test]
-    fn palette_matching() {
-        assert!(matches("fro top", "Front top view"));
-        assert!(!matches("back", "Front top"));
-        assert!(matches("", "anything"));
     }
 }

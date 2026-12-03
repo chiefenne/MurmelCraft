@@ -104,6 +104,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `settings.set_page` | 1 | write-files | The page of export.pdf and of Print (File > Page setup): paper (a4, a3, letter), orientation (landscape, portrait), margin_mm (0 to 50), header (title and a line above the view), dpi (72 to 600) and theme (light by default: dark backgrounds print badly); reset starts from the built-in page. Writes [page] in settings.toml. |
 | `recent.list` | 2 | read | The files opened lately in the window (File > Open recent), the latest first: path, kind (mesh, session, series, parcels, charts; the tool that opens it again is mesh.open, session.load, series.open, parcels.open or charts.open), for a mesh its origin (koflcraft, foehncraft, murmelcraft, openfoam, vtk) and whether it was imported, and whether it still exists. Empty without a config folder, and over the agent bridge. |
 | `recent.clear` | 1 | write-files | Forget the files opened lately: writes an empty recent.toml in the config folder. |
+| `search.history` | 1 | read | What the window's search remembers (search-history.toml in the config folder): `lines`, the typed commands that ran (slice z 0.3), and `used`, the ids of the entries chosen (commands, items, help pages), the latest first, up to 200 each. Empty without a config folder, and over the agent bridge. |
+| `search.clear_history` | 1 | write-files | Forget what the window's search remembers: writes an empty search-history.toml in the config folder. |
 | `settings.get` | 1 | read | The theme, the mesh colours, the navigation bindings, the view cube placement, whether agents may drive the window, the presets, your defaults for new items (and which values of each kind can be defaults), your formulas and the config folder. |
 | `settings.set_theme` | 1 | write-files | Switch the theme live (dark, light, system) and write settings.toml in the config folder. |
 | `settings.set_colors` | 1 | write-files | Set the user's mesh colours (#RRGGBB) that replace the built-in ones for every mesh: solid (the default mesh colour), the patch palette, role and cell-type colours, edge darkening, the quality ramp (good to bad), the clip handles per theme (gizmo.dark and gizmo.light: slide arrow, first and second tilt arc), the measurements per theme (measure.dark and measure.light: line, probe, halo); reset goes back to the built-in colours first. Writes settings.toml in the config folder. |
@@ -3455,6 +3457,28 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 ```
 
 ### `recent.clear`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `search.history`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `search.clear_history`
 
 ```json
 {

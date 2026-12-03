@@ -79,6 +79,17 @@ problem took more than a few minutes to understand.
   over all nodes.
 - **Keys under Xvfb.** Without a window manager the window has no keyboard
   focus; send keys with `xdotool key --window <id>` after `windowfocus`.
+- **A plain letter that opens a text field types itself into it.** S
+  opens the search, but the same key press also brings a `Text("s")`
+  event, in that frame or the next, which the newly focused field takes.
+  The search drops the first such event for two frames
+  (`Palette::swallow`). A plain letter never runs its command while a
+  text field has focus; only keys with Ctrl or Alt, and F keys, do.
+- **Tab moves the focus before a widget sees it.** A field that wants Tab
+  (the search's form) sets `TextEdit::event_filter` with `tab: true`, and
+  the key is consumed before the field is drawn.
+- **kittest's `type_text` types into whatever has focus.** It sends a
+  `Text` event and does not focus the node; click the field first.
 
 ## Display
 

@@ -50,7 +50,16 @@ pub struct MurmelApp {
     pub(crate) keys_built: murmel_engine::keys::KeyMap,
     /// The shortcut editor, while it is open.
     pub(crate) bindings: Option<crate::shortcuts::Editor>,
-    pub(crate) palette: Option<crate::commands::Palette>,
+    pub(crate) palette: Option<crate::palette::Palette>,
+    /// What the search remembers (search-history.toml), read when it
+    /// first opens.
+    pub(crate) search_history: murmel_engine::search_history::History,
+    pub(crate) search_history_read: bool,
+    /// The last input of each tool run from the search, which its form
+    /// starts from.
+    pub(crate) last_inputs: std::collections::HashMap<String, serde_json::Value>,
+    /// The section of Settings to scroll to when it next shows.
+    pub(crate) settings_jump: Option<&'static str>,
     pub(crate) shortcuts_open: bool,
     /// The SpaceMouse window (crates/murmel-app/src/puck.rs).
     pub(crate) spacemouse_open: bool,
@@ -154,6 +163,9 @@ pub struct MurmelApp {
     toggles_w: f32,
     /// The same for the buttons at the right of the title bar.
     title_buttons_w: f32,
+    /// The width the menus took in the last frame: egui's menu bar takes
+    /// the whole row, so it is drawn in a part of this width only.
+    pub(crate) menus_w: f32,
     /// The live bridge: where the window listens for agents (`None`: it
     /// does not), the listener while agents are allowed, why it could not
     /// start, and whether it was tried since agents were last allowed.
@@ -280,6 +292,10 @@ impl MurmelApp {
             keys_built: keys,
             bindings: None,
             palette: None,
+            search_history: Default::default(),
+            search_history_read: false,
+            last_inputs: Default::default(),
+            settings_jump: None,
             shortcuts_open: false,
             spacemouse_open: false,
             history_open: false,
@@ -328,6 +344,7 @@ impl MurmelApp {
             focus: crate::focus::Focus::default(),
             toggles_w: 90.0,
             title_buttons_w: 110.0,
+            menus_w: 420.0,
             bridge_path: murmel_tools::live::socket_path(),
             bridge: None,
             bridge_problem: None,
@@ -688,7 +705,13 @@ impl MurmelApp {
             resp.widget_info(|| WidgetInfo::labeled(Role::Image, true, name.clone()));
             // The menus beside the logo; the window's own title bar names
             // the application.
-            self.menu_bar(ui);
+            // egui's menu bar takes all the width it is given, which hid
+            // the file name and the buttons at the right: give it only
+            // what its menus took.
+            let h = ui.available_height();
+            ui.allocate_ui(egui::vec2(self.menus_w.max(80.0), h), |ui| {
+                self.menu_bar(ui)
+            });
             ui.add_space(8.0);
             let file = self
                 .session
@@ -738,8 +761,22 @@ impl MurmelApp {
             if b.clicked() {
                 self.call("settings.set_theme", json!({ "theme": next }));
             }
-            let palette = self.i18n.tr("cmd-palette");
-            let b = icon_button(ui, icon::SEARCH, &palette, "", self.palette.is_some());
+            // Search or ask (the maintainer's card of 2026-12-01): a box
+            // that opens the search, with its key.
+            let name = self.i18n.tr("search-box");
+            let key = self.key_of("window.palette");
+            let key = key.split(", ").next().unwrap_or_default().to_string();
+            let b = ui.add(
+                egui::Button::new(
+                    RichText::new(format!("{}  {name}", icon::SEARCH))
+                        .color(color(p.text_secondary)),
+                )
+                .shortcut_text(RichText::new(key).monospace().small())
+                .selected(self.palette.is_some())
+                .min_size(egui::vec2(190.0, 26.0)),
+            );
+            b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
+            self.focus.offer(Region::Title, &b);
             if self.tip(b, "window.palette").clicked() {
                 self.open_palette(String::new());
             }
@@ -1405,7 +1442,7 @@ impl MurmelApp {
                 egui::ScrollArea::vertical()
                     .max_height(max_h)
                     .show(ui, |ui| {
-                        ui.heading(self.i18n.tr("settings-theme"));
+                        self.settings_heading(ui, "settings-theme");
                         for t in [Theme::Dark, Theme::Light, Theme::System] {
                             let label = self.i18n.tr(&format!("theme-{}", theme_key(t)));
                             if ui.radio(self.session.theme == t, label).clicked() {
@@ -1416,7 +1453,7 @@ impl MurmelApp {
                         // The heading and the editor of every key and mouse binding
                         // on one line, so the window grows no taller.
                         ui.horizontal(|ui| {
-                            ui.heading(self.i18n.tr("settings-navigation"));
+                            self.settings_heading(ui, "settings-navigation");
                             if ui.small_button(self.i18n.tr("shortcuts-edit")).clicked() {
                                 self.open_bindings(crate::shortcuts::Tab::Mouse);
                             }
@@ -1452,14 +1489,14 @@ impl MurmelApp {
                             self.call("settings.set_bindings", json!({ "invert_zoom": inv }));
                         }
                         ui.add_space(8.0);
-                        ui.heading(self.i18n.tr("settings-view-cube"));
+                        self.settings_heading(ui, "settings-view-cube");
                         self.cube_menu(ui, false);
                         ui.add_space(8.0);
                         self.agents_settings(ui);
                         ui.add_space(8.0);
                         self.tip_settings(ui);
                         ui.add_space(8.0);
-                        ui.heading(self.i18n.tr("settings-colors"));
+                        self.settings_heading(ui, "settings-colors");
                         ui.horizontal(|ui| {
                             let current = self.session.tokens.mesh.solid;
                             let mut rgb = current.0;
@@ -1529,7 +1566,7 @@ impl MurmelApp {
     /// blocked mesh that needs more opens as an overview.
     fn memory_settings(&mut self, ui: &mut Ui) {
         use murmel_engine::memory::{MAX_GIB, MIN_GIB, gib, system_bytes};
-        ui.heading(self.i18n.tr("settings-memory"));
+        self.settings_heading(ui, "settings-memory");
         let mut automatic = self.session.memory_budget.is_none();
         let label = match system_bytes() {
             Some(b) => self

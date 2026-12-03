@@ -243,6 +243,13 @@ pub fn commands() -> Vec<Command> {
             Tool("recent.clear", json!({})),
         ),
         cmd(
+            "search.clear_history",
+            "cmd-search-clear-history",
+            "file",
+            &[],
+            Tool("search.clear_history", json!({})),
+        ),
+        cmd(
             "window.session_save",
             "cmd-session-save",
             "file",
@@ -291,7 +298,7 @@ pub fn commands() -> Vec<Command> {
             "window.palette",
             "cmd-palette",
             "window",
-            &["Ctrl+K"],
+            &["S", "Ctrl+K"],
             Window(None),
         ),
         cmd(
@@ -2343,6 +2350,10 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
         "needs the patches: the patch panel's Merge selected into this",
     ),
     ("recent.list", "File ▸ Open recent shows it"),
+    (
+        "search.history",
+        "the search shows it: arrow up brings the lines back, the choices come first",
+    ),
     ("help.get", "the tips show it"),
     (
         "settings.set_help",
@@ -2654,7 +2665,10 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), n, "a key is bound twice");
         let key_of = |id: &str| all.iter().find(|c| c.id == id).map(|c| c.keys.clone());
-        assert_eq!(key_of("window.palette"), Some(vec!["Ctrl+K".to_string()]));
+        assert_eq!(
+            key_of("window.palette"),
+            Some(vec!["S".to_string(), "Ctrl+K".to_string()])
+        );
         // The SpaceMouse's side buttons: left Home, right Fit (the
         // maintainer's card of 2026-11-29).
         assert_eq!(
