@@ -3764,3 +3764,17 @@ fn tab_opens_the_form_and_enter_runs_it() {
     assert!(left.is_none(), "it ran: {left:?}");
     assert_eq!(h.state().session.display.threshold, Some(40.0));
 }
+
+/// Invariant: the Search or ask box and the Settings button at the right
+/// of the top row lie inside the window. Breaks if egui's menu bar takes
+/// the whole row again, which pushed them, and the file name, out of
+/// sight (the maintainer's Mac screenshot, 2026-12-03).
+#[test]
+fn title_row_buttons_are_in_the_window() {
+    let h = harness();
+    for name in ["Search or ask", "Settings"] {
+        let n = h.get_by_role_and_label(Role::Button, name);
+        let r = n.accesskit_node().raw_bounds().expect("drawn");
+        assert!(r.x1 <= 1440.0 && r.x0 > 400.0, "{name} at {r:?}");
+    }
+}

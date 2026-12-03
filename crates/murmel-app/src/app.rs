@@ -163,6 +163,9 @@ pub struct MurmelApp {
     toggles_w: f32,
     /// The same for the buttons at the right of the title bar.
     title_buttons_w: f32,
+    /// The width the menus took in the last frame: egui's menu bar takes
+    /// the whole row, so it is drawn in a part of this width only.
+    pub(crate) menus_w: f32,
     /// The live bridge: where the window listens for agents (`None`: it
     /// does not), the listener while agents are allowed, why it could not
     /// start, and whether it was tried since agents were last allowed.
@@ -341,6 +344,7 @@ impl MurmelApp {
             focus: crate::focus::Focus::default(),
             toggles_w: 90.0,
             title_buttons_w: 110.0,
+            menus_w: 420.0,
             bridge_path: murmel_tools::live::socket_path(),
             bridge: None,
             bridge_problem: None,
@@ -701,7 +705,13 @@ impl MurmelApp {
             resp.widget_info(|| WidgetInfo::labeled(Role::Image, true, name.clone()));
             // The menus beside the logo; the window's own title bar names
             // the application.
-            self.menu_bar(ui);
+            // egui's menu bar takes all the width it is given, which hid
+            // the file name and the buttons at the right: give it only
+            // what its menus took.
+            let h = ui.available_height();
+            ui.allocate_ui(egui::vec2(self.menus_w.max(80.0), h), |ui| {
+                self.menu_bar(ui)
+            });
             ui.add_space(8.0);
             let file = self
                 .session
