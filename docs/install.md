@@ -1,6 +1,6 @@
 # Install and update
 
-MurmelCraft releases have ready-to-run programs for Linux, macOS and Windows (README, "Download a release"); building from source gives the newest `main`. For an install under `/opt` that all users of a Linux machine share, with several versions side by side, see [Shared install on Linux](#shared-install-on-linux). This page
+MurmelCraft releases have ready-to-run programs for Linux, macOS and Windows (README, "Download a release"; the quickest way is the Kraxn installer, [Quick install with Kraxn](../README.md#quick-install-with-kraxn)); building from source gives the newest `main`. For an install under `/opt` that all users of a Linux machine share, with several versions side by side, see [Shared install on Linux](#shared-install-on-linux). This page
 lists every tool to install on macOS, Linux and Windows, with the commands,
 so that a fresh machine gets to a working `murmelcraft` window in one pass.
 
@@ -191,7 +191,7 @@ installs the Vulkan driver the window needs (`mesa-vulkan-drivers
 libvulkan1`, or `mesa-vulkan-drivers vulkan-loader` with dnf); NVIDIA
 cards use the NVIDIA driver instead.
 
-The release programs are built for x86-64 and, from the next release on, aarch64 (64-bit ARM), and need glibc 2.28 or newer
+The release programs are built for x86-64 and, from v0.7.2 on, aarch64 (64-bit ARM), and need glibc 2.28 or newer
 (RHEL, Rocky and Alma 8 and 9, Debian 11 to 13, Ubuntu 20.04 and newer);
 v0.6.0 itself still needs a newer glibc (Debian 13, Ubuntu 24.04). On older
 systems, or on ARM with an older release, build from source.
