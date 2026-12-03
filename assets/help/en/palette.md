@@ -1,6 +1,6 @@
 +++
 covers = ["window.palette", "search.*"]
-related = ["shortcuts", "help", "tree"]
+related = ["shortcuts", "help", "panels"]
 chapter = "getting-started"
 +++
 The search finds any command, a patch or zone of the tree, a saved view, a section of Settings or a help page, by a few letters typed in any order. Typos are forgiven. A command typed with its values runs at once: `slice z 0.3`.
