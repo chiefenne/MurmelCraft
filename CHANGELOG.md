@@ -4,12 +4,45 @@
 
 | Version | Milestone | Highlights |
 |---|---|---|
+| 0.9.1 (2026-12-04) | V0.1 to V0.6 done, V1.0 in progress | Search on S (or Ctrl + K) finds every command, tree item, saved view, setting and help page, with typos forgiven, and short typed commands such as `slice z 0.3` run at once; Kraxn 0.2.0, the installer with the Linux fix, is on the release; the install docs match the download files. No change to the file formats. |
 | 0.9.0 (2026-12-01) | V0.1 to V0.6 done, V1.0 in progress | The geometry apart from the results (Geometry and Results groups, see-through geometry, more geometries beside the case, clip targets and cutouts), the field on boundary patches and on box, sphere, cylinder or geometry surfaces, colour bars with every range mode in view, the SpaceMouse reconnecting by itself, and Kraxn on Linux: the system install from the window into `/opt/foehncraft` with permissions you choose, and direct download links. Session format 1.27. |
 | 0.8.0 (2026-11-30) | V0.1 to V0.6 done, V1.0 in progress | Naming the boundary patches of an STL in the window (Define patches, Shift + B) with five pick tools (Flat, Smooth, Normal, Box, Brush), a patch panel, its own undo, the surface file and an STL with named solids plus KoflCraft's patch map; every mesh coloured by patch, colours switched off per patch and kept by name; native SpaceMouse support on macOS, turning about the cursor; non-orthogonality over interior faces as in checkMesh. Session format 1.21, `mesh.open` 7. |
 | 0.7.2 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | Kraxn, the installer of MurmelCraft, KoflCraft and FoehnCraft, on the release: one file per system that needs nothing else, with a window and a text mode, versions side by side, PATH, menu entry, Python and Gmsh, ffmpeg, examples, the AI assistants' MCP servers, source builds and the build environment; "Quick install with Kraxn" in the README; Linux ARM downloads. No change to the viewer or its file formats. |
 | 0.7.1 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | A patch on 0.7.0: the README shows how to connect an AI assistant (Claude Code, Claude Desktop, ChatGPT through Codex, Gemini CLI and other MCP hosts) to `murmel mcp`, with two example prompts and troubleshooting. No change to the programs or the file formats. |
 | 0.7.0 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | Foehncraft's injector devices drawn with the spray at every step; statistics, helicity, swirling strength, turbulence intensities, mean-flow and wall heat quantities of Foehncraft; exploded view and colour by block of KoflCraft's block meshes; ready-to-run programs for macOS (.app in a .dmg), Linux (glibc 2.28 or newer) and Windows; shared install on Linux; example chats of an assistant driving MurmelCraft; **slices through a 10 M cell file on a NAS in 48 s instead of 56 s.** Released with Foehncraft 1.3.0 and KoflCraft 0.3.0 at 10:00 Vienna. |
 | 0.6.0 (2026-11-26) | V0.1 to V0.6 of the UI spec done, V1.0 in progress | First release. The desktop viewer of KoflCraft meshes and FoehnCraft results: model tree, picking, properties, view cube, clip planes with handles, regions of interest, cell quality, measurements and probes; fields with slices, smooth iso-surfaces, vector arrows, streamlines, derived fields and a field calculator; spray parcels, time series and run charts; OpenFOAM and VTK import, an own HDF5 reader for VTKHDF, blocked files and overviews of meshes larger than memory; sessions, undo, pictures, movies, print and PDF; one tool registry for the window, the command line and an MCP server that can also drive the open window. **A 1 million cell ascii `.vtu` opens in 3.3 s instead of 12.8 s; at 4 million cells a flat clip cut builds in 0.66 s and the cell quality in 2.1 s on 4 threads.** |
+
+## 0.9.1 (2026-12-04) – search and typed commands, Kraxn 0.2.0
+
+**In one paragraph.** MurmelCraft 0.9.1 adds a search to the window: S (or
+Ctrl + K, or the *Search or ask* box at the top) finds every command, the
+items of the model tree, the saved views, the sections of Settings and the
+help pages, forgives typos and puts what you chose lately first, and a
+short verb with its values (`slice z 0.3`, `view top`, `hide outlet`) runs
+at once. The release also carries Kraxn 0.2.0, the installer with the
+Linux system install from the window (`/opt/foehncraft`, permissions you
+choose, clear messages when the administrator step fails), so the direct
+download links now give it. The install guides match the download file
+names. The file formats do not change.
+
+### Highlights
+
+- **Search on S**, with typed commands and a history of the lines you typed.
+- **Kraxn 0.2.0** on the release (the files `kraxn-0.2.0-…`).
+
+### Known limits
+
+- The programs are not signed: macOS asks once before the first start
+  (System Settings ▸ Privacy & Security ▸ Open Anyway), Windows
+  SmartScreen under More info ▸ Run anyway.
+
+### All changes
+
+- **Search on S** (also Ctrl + K, and the *Search or ask* box at the top): finds every command, the patches, zones and other items of the model tree, the saved views, the sections of Settings and the help pages, with typos forgiven (`slcie` finds *Slice*) and what you chose lately first. A patch or zone found offers select, fit, hide and show only; a command that does not apply now shows grey; F1 opens a row's help.
+- **Typed commands**: a short verb with its values runs at once, `slice z 0.3`, `threshold 70`, `view top`, `hide outlet`, `open ~/case/foehncraft.vtkhdf`, or any tool by its id with `name=value` (`slice.set axis=y count=3`); Tab opens a form of the tool's fields, filled with the values used last time.
+- Arrow up brings back the lines typed before; the last 200 lines and choices are kept in `search-history.toml` (tools `search.history`, `search.clear_history`).
+- **Kraxn 0.2.0** (the installer's own version, files `kraxn-0.2.0-…`): the Linux system install from the window, `/opt/foehncraft`, chosen permissions and clear pkexec messages, and the direct download links.
+- Install docs: the Linux start command for Kraxn matches the version-free download file, the Linux ARM wording is no longer "from the next release", and `docs/install.md` points to the Kraxn quick install.
 
 ## 0.9.0 (2026-12-01) – geometry beside the results, surface and datum values, Kraxn on Linux
 
