@@ -27,11 +27,15 @@ at the newest release): `Kraxn.app` in `kraxn-<v>-macos-universal.dmg`,
 `kraxn-<v>-linux-x86_64.tar.gz` or `…-linux-aarch64.tar.gz`. It needs
 nothing else on the computer: no Rust, no Python, no package manager
 (downloads, SHA-256 checks and unpacking are built in; on Windows the C
-runtime is linked in). Like the programs it is not signed: macOS asks once
-before the first start (first option: System Settings ▸ Privacy & Security
-▸ Security ▸ **Open Anyway**, the way Apple describes it in
-[Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac); second option: `xattr -dr com.apple.quarantine /Applications/Kraxn.app` in the Terminal),
-Windows SmartScreen under **More info** ▸ **Run anyway**. The programs
+runtime is linked in). From the release after v0.9.1 on, the Mac
+app is signed with an Apple Developer ID and notarized by Apple, so it
+opens with a normal double click. Kraxn 0.2.0 from v0.9.1 and older is not
+signed: macOS asks once before the first start (first option: System
+Settings ▸ Privacy & Security ▸ Security ▸ **Open Anyway**, the way Apple
+describes it in
+[Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac); second option: `xattr -dr com.apple.quarantine /Applications/Kraxn.app` in the Terminal).
+On Windows Kraxn is not signed: SmartScreen lets it through under
+**More info** ▸ **Run anyway**. The programs
 Kraxn installs are downloaded by Kraxn itself, not by a browser, so macOS
 does not ask again for them.
 
