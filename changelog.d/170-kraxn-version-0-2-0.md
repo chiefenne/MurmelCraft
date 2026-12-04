@@ -1,1 +1,0 @@
-- Kraxn 0.2.0 (the installer's own version, files `kraxn-0.2.0-…`): the Linux system install from the window, `/opt/foehncraft`, chosen permissions and clear pkexec messages of #161, and the direct download links. It ships with the next MurmelCraft release.
