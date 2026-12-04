@@ -1,1 +1,0 @@
-- Release files: the Mac builds (`MurmelCraft.app`, `Kraxn.app`, the programs in them and the `.dmg` files) are now signed with an Apple Developer ID and notarized by Apple, so they open with a normal double click, without **Open Anyway** and without the Terminal. The steps and the repository secrets are in `docs/release.md`, "Signing the Mac programs".

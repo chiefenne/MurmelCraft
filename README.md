@@ -47,7 +47,7 @@ own assistant: [below](#connect-an-ai-assistant-claude-chatgpt-others).</sub>
 
 ## What works today
 
-Release 0.9.1 (tag `v0.9.1`): the V0.1 to V0.6 milestones of the UI spec
+Release 0.9.2 (tag `v0.9.2`): the V0.1 to V0.6 milestones of the UI spec
 are done and V1.0 is in progress; [CHANGELOG.md](CHANGELOG.md) lists every
 change, and [changelog.d](changelog.d) the changes since the release.
 
@@ -339,7 +339,7 @@ Command Line Tools).
 
 2. Start it:
    - **macOS:** open the `.dmg` and drag Kraxn into Applications, then
-     open it. From the release after v0.9.1 on, Kraxn is signed with an
+     open it. From v0.9.2 on, Kraxn is signed with an
      Apple Developer ID and notarized by Apple, so it opens with a
      normal double click. Kraxn 0.2.0 from v0.9.1 and older is not
      signed, so macOS refuses it the first time ("cannot be opened" or
@@ -389,7 +389,7 @@ Each one holds the three programs: `murmelcraft` (the window), `murmel`
 Mac they are inside the app, in `MurmelCraft.app/Contents/MacOS/`; the
 same three without the app are in `murmelcraft-<version>-macos-universal.tar.gz`.
 
-From the release after v0.9.1 on, the Mac app and the programs in it are
+From v0.9.2 on, the Mac app and the programs in it are
 signed with an Apple Developer ID and notarized by Apple, so the app opens
 with a normal double click. v0.9.1 and older are not signed, and macOS
 stops them the first time ("cannot be opened" or "cannot verify the
