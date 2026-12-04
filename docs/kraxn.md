@@ -6,9 +6,9 @@ releases or from a folder of downloaded files, with several versions side
 by side. *Kraxn* is Tyrolean for the carrying frame on your back: it
 carries the three up the hill.
 
-![Kraxn 0.1.0, the home screen "Install the family" in the dark theme](images/kraxn-installer-home.png)
+![Kraxn 0.2.0, the home screen "Install the family" in the dark theme](images/kraxn-installer-home.png)
 
-*Kraxn 0.1.0 on macOS, dark theme: the home screen lists the three programs, with buttons to install or update them and to manage what is installed.*
+*Kraxn 0.2.0 on macOS, dark theme: the home screen lists the three programs, with buttons to install or update them and to manage what is installed.*
 
 > **Download Kraxn, latest release:** [macOS](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-macos-universal.dmg) · [Windows](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-windows-x86_64.exe) · [Linux x86-64](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-linux-x86_64.tar.gz) · [Linux ARM](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-linux-aarch64.tar.gz)  
 > macOS 11 or newer (Apple silicon and Intel), Windows 10 or 11, Linux with glibc 2.28 or newer. All files and checksums: [releases](https://github.com/chiefenne/MurmelCraft/releases/latest).
@@ -28,8 +28,9 @@ at the newest release): `Kraxn.app` in `kraxn-<v>-macos-universal.dmg`,
 nothing else on the computer: no Rust, no Python, no package manager
 (downloads, SHA-256 checks and unpacking are built in; on Windows the C
 runtime is linked in). Like the programs it is not signed: macOS asks once
-before the first start (System Settings ▸ Privacy & Security ▸ **Open
-Anyway**, or `xattr -dr com.apple.quarantine /Applications/Kraxn.app`),
+before the first start (first option: System Settings ▸ Privacy & Security
+▸ Security ▸ **Open Anyway**, the way Apple describes it in
+[Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac); second option: `xattr -dr com.apple.quarantine /Applications/Kraxn.app` in the Terminal),
 Windows SmartScreen under **More info** ▸ **Run anyway**. The programs
 Kraxn installs are downloaded by Kraxn itself, not by a browser, so macOS
 does not ask again for them.
