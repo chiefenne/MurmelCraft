@@ -341,9 +341,13 @@ Command Line Tools).
    - **macOS:** open the `.dmg` and drag Kraxn into Applications, then
      open it. Kraxn is not signed with an Apple Developer ID, so the first
      time macOS refuses it ("cannot be opened" or "cannot verify the
-     developer"): open System Settings ▸ Privacy & Security, scroll down
-     and click **Open Anyway** (on macOS 14 and older a right-click on
-     Kraxn ▸ **Open** ▸ **Open** also works). Or in Terminal:
+     developer"). Allow it in System Settings, the way Apple describes
+     it ([Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac)):
+     open **System Settings ▸ Privacy & Security**, scroll down to
+     **Security**, click **Open Anyway** beside Kraxn (the button stays
+     for about an hour after the refused start) and enter your login
+     password. On macOS 14 and older a right-click on Kraxn ▸ **Open** ▸
+     **Open** also works. The second option is the Terminal:
      `xattr -dr com.apple.quarantine /Applications/Kraxn.app`.
    - **Windows:** double-click the `.exe`. When SmartScreen says
      "Windows protected your PC", click **More info** ▸ **Run anyway**.
@@ -384,10 +388,14 @@ Mac they are inside the app, in `MurmelCraft.app/Contents/MacOS/`; the
 same three without the app are in `murmelcraft-<version>-macos-universal.tar.gz`.
 
 The Mac app is not signed with an Apple Developer ID, so macOS stops it the
-first time ("cannot be opened" or "cannot verify the developer"). Open it
-once with a right-click on MurmelCraft in Applications ▸ **Open** ▸
-**Open** (on macOS 15: try to open it, then System Settings ▸ Privacy &
-Security ▸ **Open Anyway**), or in a terminal:
+first time ("cannot be opened" or "cannot verify the developer"). Allow it
+once in System Settings, the way Apple describes it ([Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac)):
+open the app (macOS refuses), then **System Settings ▸ Privacy &
+Security**, scroll down to **Security**, click **Open Anyway** (the
+button stays for about an hour after the refused start) and enter your
+login password. On macOS 14 and older a right-click on MurmelCraft in
+Applications ▸ **Open** ▸ **Open** also works. The second option is the
+Terminal:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/MurmelCraft.app
