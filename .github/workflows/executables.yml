@@ -28,9 +28,13 @@ name: Executables
 # is merged; nothing here runs on other pull requests or pushes, so the fast
 # CI stays as it is.
 #
-# The Mac builds are not signed with an Apple Developer ID (only ad hoc, so
-# they run on Apple silicon): macOS asks once before the first start
-# (README, "Download a release").
+# The Mac programs are signed with the maintainer's Apple Developer ID and
+# notarized by Apple when the repository holds the secrets APPLE_CERT_P12_BASE64,
+# APPLE_CERT_PASSWORD, APPLE_SIGN_IDENTITY, APPLE_API_KEY_P8_BASE64,
+# APPLE_API_KEY_ID and APPLE_API_ISSUER_ID (docs/release.md, "Signing the Mac
+# programs"): then macOS opens them without a question. Without the secrets
+# (a fork) they are signed ad hoc only, so they run on Apple silicon, and
+# macOS asks once before the first start (README, "Download a release").
 on:
   workflow_call:
     inputs:
@@ -207,22 +211,71 @@ jobs:
         run: |
           kraxn=""; [ -d crates/kraxn ] && kraxn="-p kraxn"
           cargo build --release --locked --target x86_64-apple-darwin $PACKAGES $kraxn
+      - name: Import the Developer ID certificate
+        env:
+          P12: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$P12" ] || [ -z "$IDENTITY" ]; then
+            echo "No signing secrets in this repository: the programs are signed ad hoc only."
+            exit 0
+          fi
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          pw="$(uuidgen)"
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          printf %s "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$kc"
+          echo "SIGN_ID=$IDENTITY" >> "$GITHUB_ENV"
       - name: Package
+        env:
+          API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: |
           set -euo pipefail
           v="${TAG:-dev-${GITHUB_SHA::7}}"; v="${v#v}"
           echo "version=$v"
           mkdir -p dist universal kuniversal
+
+          # Developer ID with the hardened runtime and a secure timestamp
+          # (what notarization needs), else ad hoc
+          sign() {
+            if [ -n "${SIGN_ID:-}" ]; then
+              codesign --force --timestamp --options runtime --sign "$SIGN_ID" "$@"
+            else
+              codesign --force --sign - "$@"
+            fi
+          }
+          # a notarization: submit a file, wait, fail unless Apple accepted it
+          notarize() {
+            xcrun notarytool submit "$1" --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$API_KEY_ID" \
+              --issuer "$API_ISSUER" --wait --timeout 40m --output-format json > "$RUNNER_TEMP/notary.json" || true
+            cat "$RUNNER_TEMP/notary.json"
+            if ! grep -q '"status" *: *"Accepted"' "$RUNNER_TEMP/notary.json"; then
+              id="$(sed -n 's/.*"id" *: *"\([^"]*\)".*/\1/p' "$RUNNER_TEMP/notary.json" | head -n1)"
+              [ -n "$id" ] && xcrun notarytool log "$id" --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$API_KEY_ID" --issuer "$API_ISSUER" || true
+              echo "::error::Apple did not accept $1"
+              exit 1
+            fi
+          }
           if [ -f target/aarch64-apple-darwin/release/kraxn ]; then
             lipo -create -output kuniversal/kraxn \
               target/aarch64-apple-darwin/release/kraxn target/x86_64-apple-darwin/release/kraxn
-            codesign --force --sign - kuniversal/kraxn
+            sign kuniversal/kraxn
             kuniversal/kraxn --version
           fi
           for b in murmelcraft murmel murmel-mcp; do
             lipo -create -output "universal/$b" \
               "target/aarch64-apple-darwin/release/$b" "target/x86_64-apple-darwin/release/$b"
-            codesign --force --sign - "universal/$b"
+            sign "universal/$b"
             lipo -info "universal/$b"
           done
           universal/murmel help > /dev/null
@@ -269,10 +322,8 @@ jobs:
           plutil -lint "$app/Contents/Info.plist"
           cp README.md LICENSE stage/
           ln -s /Applications stage/Applications
-          codesign --force --deep --sign - "$app"
+          sign "$app"
           codesign --verify --deep --strict "$app"
-          hdiutil create -volname "MurmelCraft $v" -srcfolder stage -ov -format UDZO \
-            "dist/murmelcraft-$v-macos-universal.dmg"
 
           # Kraxn.app, the installer, in a .dmg of its own
           if [ -f kuniversal/kraxn ]; then
@@ -308,10 +359,48 @@ jobs:
             plutil -lint "$kapp/Contents/Info.plist"
             cp LICENSE kstage/
             ln -s /Applications kstage/Applications
-            codesign --force --deep --sign - "$kapp"
+            sign "$kapp"
             codesign --verify --deep --strict "$kapp"
-            hdiutil create -volname "Kraxn $kv" -srcfolder kstage -ov -format UDZO \
-              "dist/kraxn-$kv-macos-universal.dmg"
+          fi
+
+          # Notarization: one submission with both apps and the programs, then
+          # the tickets are stapled to the apps, so they open without a
+          # connection to Apple (the programs of the .tar.gz are checked
+          # online the first time)
+          if [ -n "${SIGN_ID:-}" ]; then
+            printf %s "$API_KEY_P8" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+            mkdir -p notarize/programs
+            cp -R stage/MurmelCraft.app notarize/
+            [ -d kstage/Kraxn.app ] && cp -R kstage/Kraxn.app notarize/
+            cp universal/* notarize/programs/
+            [ -f kuniversal/kraxn ] && cp kuniversal/kraxn notarize/programs/
+            ditto -c -k --keepParent notarize notarize.zip
+            notarize notarize.zip
+            xcrun stapler staple stage/MurmelCraft.app
+            [ -d kstage/Kraxn.app ] && xcrun stapler staple kstage/Kraxn.app
+          fi
+
+          # the .dmg files (signed and notarized as well)
+          dmg() {
+            hdiutil create -volname "$1" -srcfolder "$2" -ov -format UDZO "$3"
+            if [ -n "${SIGN_ID:-}" ]; then
+              codesign --force --timestamp --sign "$SIGN_ID" "$3"
+              notarize "$3"
+              xcrun stapler staple "$3"
+              xcrun stapler validate "$3"
+            fi
+          }
+          dmg "MurmelCraft $v" stage "dist/murmelcraft-$v-macos-universal.dmg"
+          [ -d kstage/Kraxn.app ] && dmg "Kraxn $kv" kstage "dist/kraxn-$kv-macos-universal.dmg"
+
+          # what Gatekeeper says about the apps (Developer ID, notarized)
+          if [ -n "${SIGN_ID:-}" ]; then
+            spctl --assess --type execute --verbose=2 stage/MurmelCraft.app
+            xcrun stapler validate stage/MurmelCraft.app
+            if [ -d kstage/Kraxn.app ]; then
+              spctl --assess --type execute --verbose=2 kstage/Kraxn.app
+              xcrun stapler validate kstage/Kraxn.app
+            fi
           fi
           ls -l dist
       - uses: actions/upload-artifact@v4
