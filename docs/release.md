@@ -64,5 +64,39 @@ To attach them to a release that exists already, run Executables by hand
 with `tag` = `v<version>` and *upload* checked (unchecked, it only builds,
 and the files are an artifact of the run). A pull request that changes
 `executables.yml` builds everything without uploading. The Mac builds are
-signed ad hoc only, not with an Apple Developer ID, so macOS asks once
-before the first start (README, "Download a release").
+signed with the Apple Developer ID and notarized (next section).
+
+## Signing the Mac programs
+
+The macOS job of Executables signs `MurmelCraft.app`, `Kraxn.app`, the
+programs in them and the two `.dmg` files with the *Developer ID
+Application* certificate (hardened runtime, secure timestamp), sends them
+to Apple's notary service, staples the tickets to the apps and the `.dmg`
+files and ends with `spctl --assess`, which must say "Notarized Developer
+ID". The job fails when Apple does not accept a file; its log prints
+Apple's reasons. The same secrets are set in Foehncraft and KoflCraft.
+
+| Repository secret | What it holds |
+|---|---|
+| `APPLE_CERT_P12_BASE64` | the `.p12` export of the signing identities (certificate with its private key), base64 on one line; the job picks the *Developer ID Application* one by itself |
+| `APPLE_CERT_PASSWORD` | the password chosen for that `.p12` file |
+| `APPLE_API_KEY_P8_BASE64` | the App Store Connect API key (`AuthKey_<id>.p8`), base64 on one line |
+| `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` | the key's ID and the issuer ID from App Store Connect ▸ Users and Access ▸ Integrations |
+| `APPLE_TEAM_ID` | the team ID (not used by the job, kept for reference) |
+
+Without the secrets (a fork, for example) the job signs ad hoc only and
+skips the notarization; macOS then asks once before the first start
+(README, "Download a release"). The certificate is valid for five years;
+when it runs out, make a new *Developer ID Application* certificate at
+developer.apple.com, export it and set the two `APPLE_CERT_…` secrets
+again:
+
+```sh
+read -s "?New password for all.p12: " PW; echo
+security export -k ~/Library/Keychains/login.keychain-db -t identities -f pkcs12 -P "$PW" -o ~/Downloads/all.p12
+for R in MurmelCraft KoflCraft Foehncraft; do
+  openssl base64 -A -in ~/Downloads/all.p12 | gh secret set APPLE_CERT_P12_BASE64 -R chiefenne/$R
+  printf %s "$PW" | gh secret set APPLE_CERT_PASSWORD -R chiefenne/$R
+done
+unset PW; rm ~/Downloads/all.p12
+```

@@ -187,6 +187,7 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/executables.yml
+    secrets: inherit
     with:
       tag: ${{ needs.release.outputs.tag }}
       ref: ${{ needs.release.outputs.sha }}

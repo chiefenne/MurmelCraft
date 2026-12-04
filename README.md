@@ -339,10 +339,12 @@ Command Line Tools).
 
 2. Start it:
    - **macOS:** open the `.dmg` and drag Kraxn into Applications, then
-     open it. Kraxn is not signed with an Apple Developer ID, so the first
-     time macOS refuses it ("cannot be opened" or "cannot verify the
-     developer"). Allow it in System Settings, the way Apple describes
-     it ([Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac)):
+     open it. From the release after v0.9.1 on, Kraxn is signed with an
+     Apple Developer ID and notarized by Apple, so it opens with a
+     normal double click. Kraxn 0.2.0 from v0.9.1 and older is not
+     signed, so macOS refuses it the first time ("cannot be opened" or
+     "cannot verify the developer"). Allow it in System Settings, the
+     way Apple describes it ([Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac)):
      open **System Settings ▸ Privacy & Security**, scroll down to
      **Security**, click **Open Anyway** beside Kraxn (the button stays
      for about an hour after the refused start) and enter your login
@@ -387,9 +389,12 @@ Each one holds the three programs: `murmelcraft` (the window), `murmel`
 Mac they are inside the app, in `MurmelCraft.app/Contents/MacOS/`; the
 same three without the app are in `murmelcraft-<version>-macos-universal.tar.gz`.
 
-The Mac app is not signed with an Apple Developer ID, so macOS stops it the
-first time ("cannot be opened" or "cannot verify the developer"). Allow it
-once in System Settings, the way Apple describes it ([Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac)):
+From the release after v0.9.1 on, the Mac app and the programs in it are
+signed with an Apple Developer ID and notarized by Apple, so the app opens
+with a normal double click. v0.9.1 and older are not signed, and macOS
+stops them the first time ("cannot be opened" or "cannot verify the
+developer"). Allow such a release once in System Settings, the way Apple
+describes it ([Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac)):
 open the app (macOS refuses), then **System Settings ▸ Privacy &
 Security**, scroll down to **Security**, click **Open Anyway** (the
 button stays for about an hour after the refused start) and enter your
