@@ -1,0 +1,1 @@
+- Docs: in a Linux virtual machine the window can open without content; `WGPU_BACKEND=vulkan murmelcraft` fixes it (Debian 13 in Parallels). Noted in `docs/install.md` and the README.
