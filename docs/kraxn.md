@@ -27,7 +27,7 @@ at the newest release): `Kraxn.app` in `kraxn-<v>-macos-universal.dmg`,
 `kraxn-<v>-linux-x86_64.tar.gz` or `…-linux-aarch64.tar.gz`. It needs
 nothing else on the computer: no Rust, no Python, no package manager
 (downloads, SHA-256 checks and unpacking are built in; on Windows the C
-runtime is linked in). From the release after v0.9.1 on, the Mac
+runtime is linked in). From v0.9.2 on, the Mac
 app is signed with an Apple Developer ID and notarized by Apple, so it
 opens with a normal double click. Kraxn 0.2.0 from v0.9.1 and older is not
 signed: macOS asks once before the first start (first option: System

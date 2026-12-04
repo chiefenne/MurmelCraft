@@ -4,6 +4,7 @@
 
 | Version | Milestone | Highlights |
 |---|---|---|
+| 0.9.2 (2026-12-05) | V0.1 to V0.6 done, V1.0 in progress | The Mac programs, `MurmelCraft.app` and `Kraxn.app`, are signed with an Apple Developer ID and notarized by Apple, so they open with a normal double click; for the first start of an older release the README gives System Settings ▸ Open Anyway first; a note for Linux virtual machines whose window opens empty. No change to the programs or the file formats. |
 | 0.9.1 (2026-12-04) | V0.1 to V0.6 done, V1.0 in progress | Search on S (or Ctrl + K) finds every command, tree item, saved view, setting and help page, with typos forgiven, and short typed commands such as `slice z 0.3` run at once; Kraxn 0.2.0, the installer with the Linux fix, is on the release; the install docs match the download files. No change to the file formats. |
 | 0.9.0 (2026-12-01) | V0.1 to V0.6 done, V1.0 in progress | The geometry apart from the results (Geometry and Results groups, see-through geometry, more geometries beside the case, clip targets and cutouts), the field on boundary patches and on box, sphere, cylinder or geometry surfaces, colour bars with every range mode in view, the SpaceMouse reconnecting by itself, and Kraxn on Linux: the system install from the window into `/opt/foehncraft` with permissions you choose, and direct download links. Session format 1.27. |
 | 0.8.0 (2026-11-30) | V0.1 to V0.6 done, V1.0 in progress | Naming the boundary patches of an STL in the window (Define patches, Shift + B) with five pick tools (Flat, Smooth, Normal, Box, Brush), a patch panel, its own undo, the surface file and an STL with named solids plus KoflCraft's patch map; every mesh coloured by patch, colours switched off per patch and kept by name; native SpaceMouse support on macOS, turning about the cursor; non-orthogonality over interior faces as in checkMesh. Session format 1.21, `mesh.open` 7. |
@@ -11,6 +12,38 @@
 | 0.7.1 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | A patch on 0.7.0: the README shows how to connect an AI assistant (Claude Code, Claude Desktop, ChatGPT through Codex, Gemini CLI and other MCP hosts) to `murmel mcp`, with two example prompts and troubleshooting. No change to the programs or the file formats. |
 | 0.7.0 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | Foehncraft's injector devices drawn with the spray at every step; statistics, helicity, swirling strength, turbulence intensities, mean-flow and wall heat quantities of Foehncraft; exploded view and colour by block of KoflCraft's block meshes; ready-to-run programs for macOS (.app in a .dmg), Linux (glibc 2.28 or newer) and Windows; shared install on Linux; example chats of an assistant driving MurmelCraft; **slices through a 10 M cell file on a NAS in 48 s instead of 56 s.** Released with Foehncraft 1.3.0 and KoflCraft 0.3.0 at 10:00 Vienna. |
 | 0.6.0 (2026-11-26) | V0.1 to V0.6 of the UI spec done, V1.0 in progress | First release. The desktop viewer of KoflCraft meshes and FoehnCraft results: model tree, picking, properties, view cube, clip planes with handles, regions of interest, cell quality, measurements and probes; fields with slices, smooth iso-surfaces, vector arrows, streamlines, derived fields and a field calculator; spray parcels, time series and run charts; OpenFOAM and VTK import, an own HDF5 reader for VTKHDF, blocked files and overviews of meshes larger than memory; sessions, undo, pictures, movies, print and PDF; one tool registry for the window, the command line and an MCP server that can also drive the open window. **A 1 million cell ascii `.vtu` opens in 3.3 s instead of 12.8 s; at 4 million cells a flat clip cut builds in 0.66 s and the cell quality in 2.1 s on 4 threads.** |
+
+## 0.9.2 (2026-12-05) – signed Mac programs
+
+**In one paragraph.** MurmelCraft 0.9.2 is a patch for the Mac downloads.
+`MurmelCraft.app`, `Kraxn.app`, the programs in them and the `.dmg` files
+are now signed with an Apple Developer ID and notarized by Apple, so macOS
+opens them with a normal double click, without *Open Anyway* and without
+the Terminal. KoflCraft and Foehncraft are signed the same way from their
+next releases. The README and the Kraxn page give System Settings ▸ Privacy &
+Security ▸ Open Anyway as the first way to start the older, unsigned
+releases, and a note says how to start the window in a Linux virtual
+machine that opens it empty. The programs and the file formats do not
+change.
+
+### Highlights
+
+- **Signed and notarized Mac programs**, checked by Apple's notary service
+  and by `spctl` in the release build.
+- **Linux virtual machines**: `WGPU_BACKEND=vulkan murmelcraft` for a
+  window that opens without content (Debian 13 in a Parallels VM).
+
+### Known limits
+
+- Releases up to 0.9.1 stay unsigned; macOS asks once before the first
+  start of those (System Settings ▸ Privacy & Security ▸ Open Anyway).
+- Windows SmartScreen still asks once (More info ▸ Run anyway).
+
+### All changes
+
+- Docs: for the first start on macOS the README now gives System Settings ▸ Privacy & Security ▸ Security ▸ **Open Anyway** (the way Apple describes it) as the first option and the `xattr` command in the Terminal as the second. The Kraxn screenshot in `docs/kraxn.md` shows Kraxn 0.2.0.
+- Release files: the Mac builds (`MurmelCraft.app`, `Kraxn.app`, the programs in them and the `.dmg` files) are now signed with an Apple Developer ID and notarized by Apple, so they open with a normal double click, without **Open Anyway** and without the Terminal. The steps and the repository secrets are in `docs/release.md`, "Signing the Mac programs".
+- Docs: in a Linux virtual machine the window can open without content; `WGPU_BACKEND=vulkan murmelcraft` fixes it (Debian 13 in Parallels). Noted in `docs/install.md` and the README.
 
 ## 0.9.1 (2026-12-04) – search and typed commands, Kraxn 0.2.0
 
