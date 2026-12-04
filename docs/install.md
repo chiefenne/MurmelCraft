@@ -64,6 +64,19 @@ rustc --version                        # 1.98 or newer; else: rustup update stab
 To check the Vulkan driver: `sudo apt install vulkan-tools` (Fedora:
 `vulkan-tools`), then `vulkaninfo --summary` lists the devices.
 
+In a virtual machine (Parallels, VirtualBox, VMware) the window can open
+with its frame but no content. Start the program with the Vulkan backend
+chosen by hand; this worked on Debian 13 in a Parallels VM, where the
+software renderer lavapipe provides Vulkan:
+
+```sh
+WGPU_BACKEND=vulkan murmelcraft
+```
+
+With the OpenGL backend (`WGPU_BACKEND=gl`) the window stayed blank
+there. To make the choice permanent, add `export WGPU_BACKEND=vulkan` to
+`~/.profile`.
+
 These commands install Rust for your own user. To install MurmelCraft once for all users of a machine, as root, see [Shared install on Linux](#shared-install-on-linux).
 
 Continue with [Build](#build).

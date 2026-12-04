@@ -408,7 +408,9 @@ xattr -dr com.apple.quarantine /Applications/MurmelCraft.app
 
 Windows SmartScreen may warn the same way: **More info** ▸ **Run anyway**.
 Linux needs an X11 or Wayland desktop and a Vulkan driver
-(`mesa-vulkan-drivers`). To check a download: `shasum -a 256 -c
+(`mesa-vulkan-drivers`). If the window opens empty in a virtual machine,
+start it with `WGPU_BACKEND=vulkan murmelcraft` (details in
+[docs/install.md](docs/install.md)). To check a download: `shasum -a 256 -c
 SHA256SUMS.txt --ignore-missing` (macOS), `sha256sum -c SHA256SUMS.txt
 --ignore-missing` (Linux), `certutil -hashfile <file> SHA256` (Windows).
 
