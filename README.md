@@ -348,7 +348,8 @@ Command Line Tools).
      open **System Settings ▸ Privacy & Security**, scroll down to
      **Security**, click **Open Anyway** beside Kraxn (the button stays
      for about an hour after the refused start) and enter your login
-     password. The second option is the Terminal:
+     password. On macOS 14 and older a right-click on Kraxn ▸ **Open** ▸
+     **Open** also works. The second option is the Terminal:
      `xattr -dr com.apple.quarantine /Applications/Kraxn.app`.
    - **Windows:** double-click the `.exe`. When SmartScreen says
      "Windows protected your PC", click **More info** ▸ **Run anyway**.
@@ -397,7 +398,9 @@ describes it ([Open a Mac app from an unknown developer](https://support.apple.c
 open the app (macOS refuses), then **System Settings ▸ Privacy &
 Security**, scroll down to **Security**, click **Open Anyway** (the
 button stays for about an hour after the refused start) and enter your
-login password. The second option is the Terminal:
+login password. On macOS 14 and older a right-click on MurmelCraft in
+Applications ▸ **Open** ▸ **Open** also works. The second option is the
+Terminal:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/MurmelCraft.app
