@@ -61,6 +61,7 @@ pub fn menus() -> Vec<Menu> {
                     "menu-import",
                     vec![
                         C("window.import_openfoam"),
+                        C("window.import_fluent"),
                         C("window.import_vtk"),
                         C("window.import_stl"),
                     ],
@@ -556,6 +557,7 @@ mod tests {
             ids,
             [
                 "window.import_openfoam",
+                "window.import_fluent",
                 "window.import_vtk",
                 "window.import_stl"
             ]

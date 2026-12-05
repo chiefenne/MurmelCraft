@@ -70,8 +70,10 @@ change, and [changelog.d](changelog.d) the changes since the release.
   File ▸ Import: OpenFOAM meshes (a case, `constant` or `polyMesh` folder,
   or a `.foam` file in the case; ascii, binary and gzip files,
   `cellZones`, KoflCraft's `export … openfoam` too, whose evidence is
-  checked file by file) and VTK files (`.vtu`, `.vtkhdf`) written by
-  ParaView, VTK or others. Both are tagged "imported".
+  checked file by file), Fluent meshes (`.msh`, ASCII or binary, 3D,
+  polyhedra too: the files FoehnCraft reads, face zones as patches, cell
+  zones as zones) and VTK files (`.vtu`, `.vtkhdf`) written by ParaView,
+  VTK or others. All are tagged "imported".
 - Slices and iso-surfaces of the results (`slice.set`, `slice.rotate`,
   `iso.set`): slices placed and moved like clip planes (handles, X/Y/Z,
   typed origin and normal), single or as a series with count and

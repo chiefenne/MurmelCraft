@@ -905,12 +905,14 @@ fn label_file(b: &[u8], file: &'static str) -> Result<Vec<i64>, MeshError> {
     l.labels(&h)
 }
 
-/// One entry of `boundary`.
-struct PatchEntry {
-    name: String,
-    kind: String,
-    n_faces: i64,
-    start: i64,
+/// One entry of `boundary`: a patch of the faces `start..start + n_faces`
+/// (the Fluent reader fills them too).
+pub(crate) struct PatchEntry {
+    pub(crate) name: String,
+    pub(crate) kind: String,
+    pub(crate) role: PatchRole,
+    pub(crate) n_faces: i64,
+    pub(crate) start: i64,
 }
 
 fn boundary(b: &[u8]) -> Result<Vec<PatchEntry>, MeshError> {
@@ -946,6 +948,7 @@ fn boundary(b: &[u8]) -> Result<Vec<PatchEntry>, MeshError> {
             ));
         };
         v.push(PatchEntry {
+            role: patch_role(&name, &kind),
             name,
             kind,
             n_faces,
@@ -1027,7 +1030,40 @@ pub fn read_polymesh_bytes(files: PolyMeshFiles<'_>) -> Result<Mesh, MeshError> 
         Some(b) => cell_zones(b)?,
         None => Vec::new(),
     };
+    let mut mesh = assemble(points, face_nodes, &owner, &neighbour, &patches, &zones)?;
+    for e in &patches {
+        mesh.metadata
+            .insert(format!("openfoam_patch_type.{}", e.name), e.kind.clone());
+    }
+    mesh.metadata
+        .insert("source_format".into(), "openfoam".into());
+    mesh.metadata.insert(
+        "openfoam_format".into(),
+        match fh.format {
+            Format::Ascii => "ascii",
+            Format::Binary => "binary",
+        }
+        .into(),
+    );
+    if let Some(note) = fh.note {
+        mesh.metadata.insert("openfoam_note".into(), note);
+    }
+    Ok(mesh)
+}
 
+/// The cell-based [`Mesh`] of a face-based mesh in OpenFOAM's layout:
+/// `face_nodes` turned outward from their `owner`, the interior faces
+/// first (as many as `neighbour` has), then the boundary faces of
+/// `patches`; cells in no zone of `zones` join a zone `cells`. Shared
+/// with the Fluent reader, which sorts its faces into this layout.
+pub(crate) fn assemble(
+    points: Vec<[f64; 3]>,
+    face_nodes: Polygons,
+    owner: &[i64],
+    neighbour: &[i64],
+    patches: &[PatchEntry],
+    zones: &[(String, Vec<i64>)],
+) -> Result<Mesh, MeshError> {
     let n_faces = face_nodes.len();
     let n_internal = neighbour.len();
     if owner.len() != n_faces {
@@ -1171,11 +1207,9 @@ pub fn read_polymesh_bytes(files: PolyMeshFiles<'_>) -> Result<Mesh, MeshError> 
         }
         mesh.patches.push(Patch {
             name: e.name.clone(),
-            role: patch_role(&e.name, &e.kind),
+            role: e.role,
             source_name: None,
         });
-        mesh.metadata
-            .insert(format!("openfoam_patch_type.{}", e.name), e.kind.clone());
     }
     if let Some(k) = covered.iter().position(|&c| !c) {
         return Err(err(
@@ -1213,20 +1247,6 @@ pub fn read_polymesh_bytes(files: PolyMeshFiles<'_>) -> Result<Mesh, MeshError> 
         }
     }
     mesh.cell_zone = cell_zone;
-
-    mesh.metadata
-        .insert("source_format".into(), "openfoam".into());
-    mesh.metadata.insert(
-        "openfoam_format".into(),
-        match fh.format {
-            Format::Ascii => "ascii",
-            Format::Binary => "binary",
-        }
-        .into(),
-    );
-    if let Some(note) = fh.note {
-        mesh.metadata.insert("openfoam_note".into(), note);
-    }
     Ok(mesh)
 }
 
@@ -1246,7 +1266,7 @@ fn unique_name(taken: &[String], base: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn fixture(rel: &str) -> PathBuf {
@@ -1273,7 +1293,7 @@ mod tests {
 
     /// The volume of cell `c` by the divergence theorem (fan triangles
     /// from each face's first node): positive when its faces turn outward.
-    fn volume(m: &Mesh, c: usize) -> f64 {
+    pub(crate) fn volume(m: &Mesh, c: usize) -> f64 {
         let mut v = 0.0;
         for face in m.cell(c) {
             let a = m.points[face.at(0) as usize];
@@ -1292,7 +1312,7 @@ mod tests {
     /// The checks every polyMesh must pass: each cell closed with its faces
     /// outward, the topology consistent with the boundary and the cell
     /// faces, and the same as the hash-based linking of the VTU reader.
-    fn check_topology(m: &Mesh) {
+    pub(crate) fn check_topology(m: &Mesh) {
         for c in 0..m.cell_count() {
             assert!(closure(m, c) < 1e-9, "cell {c} is not closed");
             assert!(volume(m, c) > 0.0, "cell {c} turns inward");

@@ -18,6 +18,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Open the charts of a run… → `charts.open`
 - **Import** ▸
   - OpenFOAM polyMesh… → `mesh.open`
+  - Fluent mesh… → `mesh.open`
   - VTK file… → `mesh.open`
   - STL surface… → `mesh.open`
 - Close mesh `Ctrl + W` → `mesh.close`

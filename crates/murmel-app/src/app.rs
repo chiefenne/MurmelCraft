@@ -611,6 +611,19 @@ impl MurmelApp {
         }
     }
 
+    /// File ▸ Import ▸ Fluent mesh: a Fluent `.msh` (ASCII or binary, 3D)
+    /// of a mesher. Import only, not Open: no Craft tool writes it (the
+    /// maintainer's card of 2026-12-05).
+    pub(crate) fn import_fluent_dialog(&mut self) {
+        let picked = self
+            .file_dialog(self.i18n.tr("import-fluent-title"))
+            .add_filter(self.i18n.tr("import-filter-fluent"), &["msh", "MSH"])
+            .pick_file();
+        if let Some(p) = picked {
+            self.open_path(p);
+        }
+    }
+
     /// File ▸ Import ▸ VTK file: a .vtu or VTKHDF file of another tool.
     pub(crate) fn import_vtk_dialog(&mut self) {
         let picked = self

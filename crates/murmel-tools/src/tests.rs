@@ -6005,3 +6005,43 @@ fn datum_set_draws_moves_saves_and_clears() {
     assert!(s.display.datums.is_empty());
     assert_eq!(code(&call("datum.clear", json!({}), &mut s)), "DATUM001");
 }
+
+/// Invariant: `mesh.open` imports a Fluent `.msh` (the file FoehnCraft
+/// reads with `mesh.format = "fluent_msh"`) with format and origin
+/// `fluent`, tagged imported, its face zones as `patch:` items and its
+/// cell zones as `zone:` items; a Gmsh `.msh` is refused with MESH029, an
+/// error in `diag.codes`. Breaks if `.msh` stops reaching the reader or
+/// the origin falls through to VTK. The murmel-mesh tests check the
+/// reader alone; this one the path through the session.
+#[test]
+fn fluent_msh_opens_imported() {
+    let mut s = session();
+    let path = root().join("test-fixtures/fluent/channel_hex_binary.msh");
+    let e = call("mesh.open", json!({ "path": path }), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let r = &e.result;
+    assert_eq!(
+        (r["format"].as_str(), r["origin"].as_str()),
+        (Some("fluent"), Some("fluent"))
+    );
+    assert_eq!(r["imported"], true);
+    assert_eq!(r["summary"]["cells"], 16);
+    let items = r["items"].as_array().unwrap();
+    for id in ["patch:walls", "patch:inlet", "zone:left", "zone:right"] {
+        assert!(items.iter().any(|i| i == id), "{id}");
+    }
+    assert!(r["warnings"].as_array().unwrap().is_empty());
+
+    let gmsh = std::env::temp_dir().join(format!("murmel-gmsh-{}.msh", std::process::id()));
+    std::fs::write(&gmsh, "$MeshFormat\n4.1 0 8\n$EndMeshFormat\n").unwrap();
+    let e = call("mesh.open", json!({ "path": gmsh }), &mut s);
+    assert!(!e.ok());
+    assert_eq!(e.diagnostics[0].code, "MESH029");
+    let c = crate::diag::code("MESH029").unwrap();
+    assert_eq!(c.severity, crate::diag::Severity::Error);
+    assert_eq!(
+        crate::diag::code("MESH030").unwrap().severity,
+        crate::diag::Severity::Warning
+    );
+    let _ = std::fs::remove_file(&gmsh);
+}

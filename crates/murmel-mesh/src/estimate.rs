@@ -9,6 +9,7 @@
 //! - **`.vtu`**: the `NumberOfCells` of its `Piece`, in the first MiB.
 //! - **OpenFOAM `polyMesh`**: the `nCells` OpenFOAM notes in the header
 //!   of `owner` (or `owner.gz`).
+//! - **Fluent `.msh`**: the cell count of its `(12 (0 1 M 0 0))` section.
 //!
 //! Fields of a `.vtu` are not counted (8 bytes a value, little beside the
 //! cells' [`OPEN_BYTES_PER_CELL`]); a `polyMesh` whose `owner` has no
@@ -49,7 +50,9 @@ pub fn estimate(path: &Path) -> Option<Estimate> {
     let vtu = path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("vtu"));
-    let cells = if !vtu && crate::polymesh::is_openfoam(path) {
+    let cells = if crate::fluent::is_fluent(path) {
+        crate::fluent::cells_in_head(&head(std::fs::File::open(path).ok()?)?)?
+    } else if !vtu && crate::polymesh::is_openfoam(path) {
         polymesh_cells(path)?
     } else {
         vtu_cells(path)?

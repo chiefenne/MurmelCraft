@@ -1,15 +1,16 @@
 +++
-covers = ["window.import_openfoam", "window.import_vtk", "window.import_stl"]
+covers = ["window.import_openfoam", "window.import_fluent", "window.import_vtk", "window.import_stl"]
 related = ["open", "regions"]
 chapter = "getting-started"
 +++
-Bring in a mesh written by another tool: an OpenFOAM polyMesh, a VTK file from ParaView, VTK or others, or an STL surface from a CAD tool. It opens like one of ours, tagged *imported*.
+Bring in a mesh written by another tool: an OpenFOAM polyMesh, a Fluent mesh, a VTK file from ParaView, VTK or others, or an STL surface from a CAD tool. It opens like one of ours, tagged *imported*.
 
 <!-- more -->
 
 ## Importing from other tools
 
 - **Import ▸ OpenFOAM polyMesh…** takes a case, `constant` or `polyMesh` folder (ascii, binary and gzip files, cell zones). A `.foam` file in the case works by drop or from the command line. A polyMesh that KoflCraft exported, with its evidence in the folder, is named a KoflCraft mesh and its files are checked one by one.
+- **Import ▸ Fluent mesh…** takes a Fluent `.msh` file, ASCII or binary (single or double precision), 3D, with any cells: tetrahedra, hexahedra, prisms, pyramids and polyhedra. Every face zone that is not interior becomes a patch of its name, with its role from its type (wall, symmetry, the inlets and outlets) or its name; the cell zones become zones. A zone that is not interior but has faces between two cells (a baffle) and periodic zones still show, read as interior faces and ordinary patches (MESH030). A 2D mesh or a Gmsh `.msh` is refused (MESH029). These are the same files FoehnCraft reads with `mesh.format = "fluent_msh"`.
 - **Import ▸ VTK file…** takes a `.vtu`, `.vtkhdf`, `.hdf` or `.h5` file.
 - **Import ▸ STL surface…** takes an `.stl` file, ASCII or binary. It opens as a surface without cells: corners at the same point become one point, every named solid becomes a patch (a binary file is the one patch `surface`), and the facets keep the order of the file. A surface that is not closed, has edges of more than two facets, is wound both ways or inward, is in several pieces or has degenerate facets still shows; the status bar and `mesh.open` name what is wrong (MESH022 to MESH027). A MurmelCraft surface file (`.vtkhdf`) of a surface and its patches opens with **Open…** (docs/surface-file.md).
 - Dropping such a file on the window imports it at once; the status bar says so for a few seconds.

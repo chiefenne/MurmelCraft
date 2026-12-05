@@ -215,6 +215,13 @@ pub fn commands() -> Vec<Command> {
             Window(Some("mesh.open")),
         ),
         cmd(
+            "window.import_fluent",
+            "cmd-import-fluent",
+            "file",
+            &[],
+            Window(Some("mesh.open")),
+        ),
+        cmd(
             "window.import_vtk",
             "cmd-import-vtk",
             "file",
