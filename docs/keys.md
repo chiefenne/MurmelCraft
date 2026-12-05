@@ -100,6 +100,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Ctrl + P` | Print… | window |
 | `F1` | Manual | window |
 | palette | OpenFOAM polyMesh… | window, then `mesh.open` |
+| palette | Fluent mesh… | window, then `mesh.open` |
 | palette | VTK file… | window, then `mesh.open` |
 | palette | STL surface… | window, then `mesh.open` |
 | palette | Clear the list of recent files | `recent.clear` `{}` |

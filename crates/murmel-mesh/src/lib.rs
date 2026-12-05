@@ -18,6 +18,7 @@ pub mod estimate;
 pub mod evidence;
 pub mod fasthash;
 pub mod field;
+pub mod fluent;
 pub mod h5write;
 pub mod hash;
 pub mod hdf5;
@@ -44,6 +45,7 @@ pub use boundary::NO_CELL;
 pub use devices::{Devices, read_devices};
 pub use evidence::{Evidence, EvidencePatch};
 pub use field::{Component, Field, Location, Results};
+pub use fluent::{read_fluent, read_fluent_bytes};
 pub use hash::FileHash;
 pub use parcels::{Parcels, read_parcels};
 pub use polymesh::{PolyMeshFiles, read_polymesh, read_polymesh_bytes};
@@ -244,6 +246,16 @@ pub const CODES: &[(&str, &str, &str)] = &[
         "Write to another path; save a surface opened from an STL or a surface file.",
     ),
     (
+        "MESH029",
+        "The Fluent .msh file cannot be read: a section is broken or not closed, a number is not hexadecimal where it must be, a face refers to a node or cell that does not exist, a cell has no faces, the mesh is 2D, or the file is a Gmsh .msh.",
+        "Write the mesh again from the mesher as a 3D Fluent mesh (ASCII or binary); the file may be truncated. A 2D mesh must be extruded in the mesher first.",
+    ),
+    (
+        "MESH030",
+        "The Fluent mesh opened, but a zone that is not interior has faces between two cells (a baffle or interface; they are read as interior faces), or it has periodic zones (read as ordinary patches).",
+        "It shows as it is; check the named zones in the mesher if they are meant to be boundaries.",
+    ),
+    (
         "MESH015",
         "The OpenFOAM boundary patches do not cover the boundary faces once each (startFace, nFaces).",
         "Check constant/polyMesh/boundary; renumbering or checkMesh shows the faces of each patch.",
@@ -254,7 +266,7 @@ pub const CODES: &[(&str, &str, &str)] = &[
 /// but something about it is wrong (the rest are errors: it did not
 /// open).
 pub const WARNINGS: &[&str] = &[
-    "MESH011", "MESH022", "MESH023", "MESH024", "MESH025", "MESH026", "MESH027",
+    "MESH011", "MESH022", "MESH023", "MESH024", "MESH025", "MESH026", "MESH027", "MESH030",
 ];
 
 /// The type of a volume cell, classed by its faces (UI spec, Cell type).
@@ -815,7 +827,8 @@ impl Mesh {
     }
 }
 
-/// Read a mesh: a `.vtu` file, an STL surface (`.stl`), or an OpenFOAM mesh given by its case,
+/// Read a mesh: a `.vtu` file, an STL surface (`.stl`), a Fluent mesh
+/// (`.msh`), or an OpenFOAM mesh given by its case,
 /// `constant` or `polyMesh` folder, a `.foam` file in the case or one of
 /// the polyMesh files ([`polymesh::is_openfoam`]).
 pub fn read(path: &Path) -> Result<Mesh, MeshError> {
@@ -840,6 +853,9 @@ pub fn read_results_with(path: &Path, hash: bool) -> Result<(Mesh, field::Result
     }
     if path.is_file() && vtkhdf::is_vtkhdf(path) {
         return vtkhdf::read_vtkhdf_with(path, hash);
+    }
+    if fluent::is_fluent(path) {
+        return fluent::read_fluent_with(path, hash).map(|m| (m, field::Results::default()));
     }
     let vtu = path
         .extension()

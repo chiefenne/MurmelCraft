@@ -396,6 +396,7 @@ mod tests {
         for id in [
             "window.open",
             "window.import_openfoam",
+            "window.import_fluent",
             "window.import_vtk",
             "window.import_stl",
             "window.session_load",

@@ -56,6 +56,24 @@ A larger mesh for trying the window (not in the repository, 1 MB):
 `kofl generate-duct test-fixtures/elbow/elbow.stl test-fixtures/elbow/patches.json test-fixtures/elbow/partition.json polyhedral elbow`
 writes `elbow/foehncraft.vtu` (1,082 polyhedral cells).
 
+## Fluent meshes (`fluent/`)
+
+Copied unchanged from FoehnCraft (MIT, github.com/chiefenne/Foehncraft,
+`crates/foehncraft-mesh/tests/data/fluent_msh`, commit `fac2b22`), where
+`tools/mesh/fluent_msh_fixtures.py` writes them from the OpenFOAM test
+meshes that `openfoam/channel_ascii` and `openfoam/dual_polyhedra` above
+are copies of, so each reads as the same mesh as its polyMesh. Written by
+a plain Python script from the public description of the format; no
+ANSYS file or code.
+
+| File | What it checks |
+|---|---|
+| `fluent/channel_hex.msh` | ASCII, 16 hexahedra, quadrilateral faces, cell zones `right` and `left`, face zones `inlet`, `outlet`, `walls`, `sides` named by `(45 ...)` |
+| `fluent/channel_hex_flipped.msh` | the same with every face turned round (nodes reversed, cells swapped): faces are turned by geometry |
+| `fluent/channel_hex_binary.msh` | the same with binary single-precision sections (2010, 2013) |
+| `fluent/dual_polyhedra.msh` | ASCII, 81 polyhedra, mixed faces (node count first), one unnamed cell zone |
+| `fluent/dual_polyhedra_binary.msh` | the same in binary double precision (3010, 3012, 3013) with a section the reader skips (3059) |
+
 ## STL surfaces (`stl/`) and surface files (`surface/`)
 
 Synthetic shapes only, made from their coordinates; no customer or CAD
