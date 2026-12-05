@@ -6,6 +6,7 @@
 //! are built relative to a scene origin so large coordinates keep their
 //! precision in `f32`.
 
+use crate::navigation::OrbitStyle;
 use glam::{DMat4, DVec3, DVec4, Mat4};
 use murmel_mesh::Bounds;
 use serde::{Deserialize, Serialize};
@@ -304,7 +305,8 @@ impl Camera {
         if back.x.hypot(back.y) > 1e-9 {
             self.yaw_deg = back.y.atan2(back.x).to_degrees();
         }
-        self.pitch_deg = back.z.clamp(-1.0, 1.0).asin().to_degrees();
+        // atan2 keeps the precision near the poles, where asin loses it.
+        self.pitch_deg = back.z.atan2(back.x.hypot(back.y)).to_degrees();
         let (r0, u0) = self.level_basis();
         let roll = (-right.dot(u0)).atan2(right.dot(r0)).to_degrees();
         self.roll_deg = if roll.abs() < 1e-9 { 0.0 } else { roll };
@@ -416,7 +418,8 @@ impl Camera {
             .find(|v| (v.direction() - d).length() < 1e-6)
     }
 
-    /// Turn about the up axis by `dyaw` and tilt by `dpitch` degrees.
+    /// Turn about the up axis by `dyaw` and tilt by `dpitch` degrees
+    /// (turntable: the tilt stops at the poles).
     pub fn orbit(&mut self, dyaw: f64, dpitch: f64) {
         self.yaw_deg = (self.yaw_deg + dyaw).rem_euclid(360.0);
         if self.yaw_deg > 180.0 {
@@ -426,17 +429,41 @@ impl Camera {
         self.snapped = false;
     }
 
-    /// Orbit as [`Camera::orbit`], about the world point `pivot` instead
-    /// of the target (UI spec: the camera orbits about the point under
-    /// the cursor). Eye and target turn rigidly about the pivot, so the
-    /// pivot stays where it is on the screen.
-    pub fn orbit_about(&mut self, dyaw: f64, dpitch: f64, pivot: [f64; 3]) {
+    /// Free orbit: turn by `dyaw` about the screen up axis, then tilt by
+    /// `dpitch` about the screen right axis, with no stop at the poles
+    /// (as the SpaceMouse turns). The up vector follows the turn, so the
+    /// view goes over the top and round without a flip. With a level
+    /// horizon the tilt is [`Camera::orbit`]'s, and so is the turn while
+    /// looking level (pitch 0).
+    pub fn orbit_free(&mut self, dyaw: f64, dpitch: f64) {
+        let (right, up) = self.basis();
+        let back = self.to_eye();
+        let yaw = glam::DQuat::from_axis_angle(up, dyaw.to_radians());
+        let right = yaw * right;
+        let q = glam::DQuat::from_axis_angle(right, -dpitch.to_radians()) * yaw;
+        self.set_frame(right, q * back);
+        self.snapped = false;
+    }
+
+    /// Orbit in the given style.
+    pub fn orbit_with(&mut self, style: OrbitStyle, dyaw: f64, dpitch: f64) {
+        match style {
+            OrbitStyle::Free => self.orbit_free(dyaw, dpitch),
+            OrbitStyle::Turntable => self.orbit(dyaw, dpitch),
+        }
+    }
+
+    /// Orbit as [`Camera::orbit_with`], about the world point `pivot`
+    /// instead of the target (UI spec: the camera orbits about the point
+    /// under the cursor). Eye and target turn rigidly about the pivot, so
+    /// the pivot stays where it is on the screen.
+    pub fn orbit_about(&mut self, style: OrbitStyle, dyaw: f64, dpitch: f64, pivot: [f64; 3]) {
         let frame = |c: &Camera| {
             let (r, u) = c.basis();
             glam::DMat3::from_cols(r, u, c.to_eye())
         };
         let before = frame(self);
-        self.orbit(dyaw, dpitch);
+        self.orbit_with(style, dyaw, dpitch);
         // The turn that took the old frame to the new one.
         let q = frame(self) * before.transpose();
         let p = DVec3::from(pivot);
@@ -636,35 +663,85 @@ mod tests {
 
     /// Invariant: orbiting about a pivot keeps the pivot where it is on
     /// the screen and its distance to the eye, and turns the view like a
-    /// plain orbit; with the pivot at the target it is a plain orbit.
-    /// Breaks when the target is not turned with the eye (the pivot would
-    /// slide across the screen); the plain orbit tests do not move the
-    /// target.
+    /// plain orbit; with the pivot at the target it is a plain orbit, in
+    /// both orbit styles. Breaks when the target is not turned with the
+    /// eye (the pivot would slide across the screen); the plain orbit
+    /// tests do not move the target.
     #[test]
     fn orbit_about_keeps_the_pivot_in_place() {
-        let mut c = Camera::default();
-        c.set_standard(StandardView::ISO);
-        c.roll(30.0);
-        let pivot = [0.7, -0.4, 0.3];
-        let screen = |c: &Camera| {
-            let (r, u) = c.basis();
-            let d = DVec3::from(pivot) - c.eye();
-            (d.dot(r), d.dot(u), d.dot(-c.to_eye()))
+        for style in [OrbitStyle::Turntable, OrbitStyle::Free] {
+            let mut c = Camera::default();
+            c.set_standard(StandardView::ISO);
+            c.roll(30.0);
+            let pivot = [0.7, -0.4, 0.3];
+            let screen = |c: &Camera| {
+                let (r, u) = c.basis();
+                let d = DVec3::from(pivot) - c.eye();
+                (d.dot(r), d.dot(u), d.dot(-c.to_eye()))
+            };
+            let before = screen(&c);
+            let mut plain = c.clone();
+            plain.orbit_with(style, 25.0, -10.0);
+            c.orbit_about(style, 25.0, -10.0, pivot);
+            let after = screen(&c);
+            assert!((before.0 - after.0).abs() < 1e-9, "{before:?} {after:?}");
+            assert!((before.1 - after.1).abs() < 1e-9);
+            assert!((before.2 - after.2).abs() < 1e-9);
+            assert_eq!((c.yaw_deg, c.pitch_deg), (plain.yaw_deg, plain.pitch_deg));
+            let mut t = plain.clone();
+            let mut u = plain.clone();
+            t.orbit_with(style, -5.0, 5.0);
+            u.orbit_about(style, -5.0, 5.0, u.target);
+            assert!((DVec3::from(t.target) - DVec3::from(u.target)).length() < 1e-12);
+        }
+    }
+
+    /// Invariant: the free orbit tilts over the pole and all the way round
+    /// (as the SpaceMouse does): each step turns the eye and the screen up
+    /// by the step angle, with no flip at the pole, and 360 degrees come
+    /// back to the start. With a level horizon the tilt is the
+    /// turntable's, and so is the turn while looking level. Breaks when the tilt is clamped at +-90 degrees
+    /// (the eye stops at the pole) or the up vector jumps there.
+    #[test]
+    fn free_orbit_crosses_the_pole() {
+        let mut c = Camera {
+            yaw_deg: 30.0,
+            pitch_deg: 75.0,
+            ..Camera::default()
         };
-        let before = screen(&c);
-        let mut plain = c.clone();
-        plain.orbit(25.0, -10.0);
-        c.orbit_about(25.0, -10.0, pivot);
-        let after = screen(&c);
-        assert!((before.0 - after.0).abs() < 1e-9, "{before:?} {after:?}");
-        assert!((before.1 - after.1).abs() < 1e-9);
-        assert!((before.2 - after.2).abs() < 1e-9);
-        assert_eq!((c.yaw_deg, c.pitch_deg), (plain.yaw_deg, plain.pitch_deg));
-        let mut t = plain.clone();
-        let mut u = plain.clone();
-        t.orbit(-5.0, 5.0);
-        u.orbit_about(-5.0, 5.0, u.target);
-        assert!((DVec3::from(t.target) - DVec3::from(u.target)).length() < 1e-12);
+        let start = (c.to_eye(), c.basis());
+        let step: f64 = 15.0;
+        let cos = step.to_radians().cos();
+        let mut over = false;
+        for _ in 0..24 {
+            let (e0, (r0, u0)) = (c.to_eye(), c.basis());
+            c.orbit_free(0.0, step);
+            let (e1, (r1, u1)) = (c.to_eye(), c.basis());
+            assert!((e0.dot(e1) - cos).abs() < 1e-9, "eye {e0} -> {e1}");
+            assert!((u0.dot(u1) - cos).abs() < 1e-9, "up {u0} -> {u1}");
+            assert!((r0.dot(r1) - 1.0).abs() < 1e-9, "right {r0} -> {r1}");
+            over |= u1.z < 0.0;
+        }
+        assert!(over, "the view never went upside down");
+        let (e, (r, u)) = (c.to_eye(), c.basis());
+        assert!((e - start.0).length() < 1e-9);
+        assert!((r - start.1.0).length() < 1e-9);
+        assert!((u - start.1.1).length() < 1e-9);
+
+        // Level horizon: the free tilt is the turntable's, and so is the
+        // free turn while looking level.
+        for (view, dy, dp) in [
+            (StandardView::FRONT, 7.0, 0.0),
+            (StandardView::ISO, 0.0, -6.0),
+            (StandardView::ISO, 0.0, 6.0),
+        ] {
+            let mut a = Camera::default();
+            a.set_standard(view);
+            let mut b = a.clone();
+            a.orbit(dy, dp);
+            b.orbit_free(dy, dp);
+            assert!((a.to_eye() - b.to_eye()).length() < 1e-9, "{dy} {dp}");
+        }
     }
 
     fn unit_box() -> Bounds {

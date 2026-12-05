@@ -8,7 +8,7 @@ use murmel_engine::field::{
     self, Component, FieldChoice, FieldMode, FieldSet, FieldStyle, RangeMode,
 };
 use murmel_engine::measure::{self, SNAP_RADIUS_PX};
-use murmel_engine::navigation::{Binding, Navigation, PRESETS};
+use murmel_engine::navigation::{Binding, Navigation, OrbitStyle, PRESETS};
 use murmel_engine::session_file::{SessionFile, absolute};
 use murmel_engine::settings::{Agents, Settings, save_navigation, save_settings};
 use murmel_engine::{
@@ -318,6 +318,9 @@ struct Orbit {
     /// Turn about this world point instead of the target.
     #[serde(default)]
     pivot: Option<[f64; 3]>,
+    /// free or turntable; the navigation setting when left out.
+    #[serde(default)]
+    style: Option<OrbitStyle>,
 }
 
 fn view_orbit(input: Value, s: &mut Session) -> Run {
@@ -326,14 +329,15 @@ fn view_orbit(input: Value, s: &mut Session) -> Run {
         finite(i.yaw_deg, "yaw_deg")?,
         finite(i.pitch_deg, "pitch_deg")?,
     );
+    let style = i.style.unwrap_or(s.navigation.orbit);
     match i.pivot {
         Some(p) => {
             for v in p {
                 finite(v, "pivot")?;
             }
-            s.camera.orbit_about(dyaw, dpitch, p);
+            s.camera.orbit_about(style, dyaw, dpitch, p);
         }
-        None => s.camera.orbit(dyaw, dpitch),
+        None => s.camera.orbit_with(style, dyaw, dpitch),
     }
     Ok(camera_json(s))
 }
@@ -1751,6 +1755,7 @@ struct SetBindings {
     zoom_to_cursor: Option<bool>,
     invert_zoom: Option<bool>,
     orbit_speed: Option<f64>,
+    orbit: Option<OrbitStyle>,
     zoom_speed: Option<f64>,
 }
 
@@ -1927,6 +1932,8 @@ fn settings_set_bindings(input: Value, s: &mut Session) -> Run {
     if let Some(v) = i.orbit_speed {
         nav.orbit_speed = finite(v, "orbit_speed")?.clamp(0.01, 5.0);
     }
+    // The orbit style is not a binding: a preset keeps it.
+    nav.orbit = i.orbit.unwrap_or(s.navigation.orbit);
     if let Some(v) = i.zoom_speed {
         nav.zoom_speed = finite(v, "zoom_speed")?.clamp(1e-4, 0.1);
     }
@@ -3303,7 +3310,7 @@ pub static TOOLS: &[Tool] = &[
         version: 2,
         action: Action::Read,
         label_key: "tool-view-orbit",
-        summary: "Turn the camera about the up axis (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space).",
+        summary: "Turn the camera (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space). Style free (the default setting) turns about the screen axes past the poles, as the SpaceMouse does; turntable turns about the up axis and stops the tilt at the poles.",
         outputs: &[],
         reads: &[],
         input_schema: || {
@@ -3311,7 +3318,8 @@ pub static TOOLS: &[Tool] = &[
                 json!({
                     "yaw_deg": {"type": "number"},
                     "pitch_deg": {"type": "number"},
-                    "pivot": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+                    "pivot": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                    "style": {"enum": ["free", "turntable"]}
                 }),
                 &[],
             )
@@ -4742,6 +4750,7 @@ pub static TOOLS: &[Tool] = &[
                     "zoom_to_cursor": {"type": "boolean"},
                     "invert_zoom": {"type": "boolean"},
                     "orbit_speed": {"type": "number"},
+                    "orbit": {"enum": ["free", "turntable"]},
                     "zoom_speed": {"type": "number"}
                 }),
                 &[],
