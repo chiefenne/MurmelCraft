@@ -429,16 +429,17 @@ impl Camera {
         self.snapped = false;
     }
 
-    /// Free orbit: turn by `dyaw` about the screen up axis, then tilt by
-    /// `dpitch` about the screen right axis, with no stop at the poles
-    /// (as the SpaceMouse turns). The up vector follows the turn, so the
-    /// view goes over the top and round without a flip. With a level
-    /// horizon the tilt is [`Camera::orbit`]'s, and so is the turn while
-    /// looking level (pitch 0).
+    /// Free orbit, turntable-like and without the stop at the poles (as
+    /// Blender's turntable does): turn by `dyaw` about the world up axis,
+    /// then tilt by `dpitch` about the screen right axis. The tilt goes
+    /// over the top and all the way round; once the view is upside down
+    /// the turn is reversed, so a drag to the right still turns the model
+    /// to the right on screen. Upright it is exactly [`Camera::orbit`].
     pub fn orbit_free(&mut self, dyaw: f64, dpitch: f64) {
         let (right, up) = self.basis();
         let back = self.to_eye();
-        let yaw = glam::DQuat::from_axis_angle(up, dyaw.to_radians());
+        let sign = if up.z < 0.0 { -1.0 } else { 1.0 };
+        let yaw = glam::DQuat::from_axis_angle(DVec3::Z, sign * dyaw.to_radians());
         let right = yaw * right;
         let q = glam::DQuat::from_axis_angle(right, -dpitch.to_radians()) * yaw;
         self.set_frame(right, q * back);
@@ -696,11 +697,12 @@ mod tests {
         }
     }
 
-    /// Invariant: the free orbit tilts over the pole and all the way round
-    /// (as the SpaceMouse does): each step turns the eye and the screen up
-    /// by the step angle, with no flip at the pole, and 360 degrees come
-    /// back to the start. With a level horizon the tilt is the
-    /// turntable's, and so is the turn while looking level. Breaks when the tilt is clamped at +-90 degrees
+    /// Invariant: the free orbit tilts over the pole and all the way round:
+    /// each step turns the eye and the screen up by the step angle, with
+    /// no flip at the pole, and 360 degrees come back to the start. It is
+    /// the turntable's turn and tilt while upright, and a drag to the
+    /// right still turns the model to the right once the view is upside
+    /// down. Breaks when the tilt is clamped at +-90 degrees
     /// (the eye stops at the pole) or the up vector jumps there.
     #[test]
     fn free_orbit_crosses_the_pole() {
@@ -728,20 +730,34 @@ mod tests {
         assert!((r - start.1.0).length() < 1e-9);
         assert!((u - start.1.1).length() < 1e-9);
 
-        // Level horizon: the free tilt is the turntable's, and so is the
-        // free turn while looking level.
-        for (view, dy, dp) in [
-            (StandardView::FRONT, 7.0, 0.0),
-            (StandardView::ISO, 0.0, -6.0),
-            (StandardView::ISO, 0.0, 6.0),
-        ] {
+        // Upright it is the turntable, turn and tilt alike.
+        for (dy, dp) in [(7.0, 0.0), (0.0, -6.0), (0.0, 6.0), (20.0, -9.0)] {
             let mut a = Camera::default();
-            a.set_standard(view);
+            a.set_standard(StandardView::ISO);
             let mut b = a.clone();
             a.orbit(dy, dp);
             b.orbit_free(dy, dp);
             assert!((a.to_eye() - b.to_eye()).length() < 1e-9, "{dy} {dp}");
         }
+
+        // Upside down a drag to the right still turns the model to the
+        // right on screen: the point nearest the viewer moves the same
+        // way as when upright.
+        let slide = |c: &mut Camera| {
+            let p = c.to_eye() * 0.5;
+            let x0 = p.dot(c.basis().0);
+            c.orbit_free(5.0, 0.0);
+            p.dot(c.basis().0) - x0
+        };
+        let mut up = Camera {
+            pitch_deg: 30.0,
+            ..Camera::default()
+        };
+        let mut down = up.clone();
+        down.orbit_free(0.0, 120.0);
+        assert!(down.basis().1.z < 0.0, "not upside down");
+        let (a, b) = (slide(&mut up), slide(&mut down));
+        assert!(a * b > 0.0 && a.abs() > 1e-6, "{a} {b}");
     }
 
     fn unit_box() -> Bounds {
