@@ -3310,7 +3310,7 @@ pub static TOOLS: &[Tool] = &[
         version: 2,
         action: Action::Read,
         label_key: "tool-view-orbit",
-        summary: "Turn the camera (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space). Style free (the default setting) turns about the screen axes past the poles, as the SpaceMouse does; turntable turns about the up axis and stops the tilt at the poles.",
+        summary: "Turn the camera (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space). Style free (the default setting) turns about the up axis and tilts about the screen right axis with no stop at the poles (upside down, the turn is reversed); turntable stops the tilt at the poles.",
         outputs: &[],
         reads: &[],
         input_schema: || {

@@ -18,7 +18,7 @@ Look along a standard direction: front, back, left, right, top, bottom and the c
 
 The toolbar button beside the projection switches how a mouse orbit turns the view. It is also in Settings, in the Shortcuts window and in the palette.
 
-- **Free orbit** (the default) turns about the screen axes, over the top and all the way round, as the SpaceMouse does. The up direction follows the turn.
+- **Free orbit** (the default) feels like the turntable but has no stop: dragging sideways turns the model about the vertical axis, dragging up or down tilts it, over the top and all the way round. Once the view is upside down the sideways turn is reversed, so the model still follows the mouse.
 - **Turntable** turns about the up axis and keeps the horizon level; tilting stops at the top and bottom views.
 
 The views follow the numeric keypad's layout: 1 is the front, 3 the right and 7 the top, with Alt (Option on a Mac).
