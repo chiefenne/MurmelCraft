@@ -321,6 +321,10 @@ struct Orbit {
     /// free or turntable; the navigation setting when left out.
     #[serde(default)]
     style: Option<OrbitStyle>,
+    /// Free orbit: turn as for a view that is (true) or is not upside
+    /// down; the window passes the state at the start of a drag.
+    #[serde(default)]
+    upside_down: Option<bool>,
 }
 
 fn view_orbit(input: Value, s: &mut Session) -> Run {
@@ -330,6 +334,12 @@ fn view_orbit(input: Value, s: &mut Session) -> Run {
         finite(i.pitch_deg, "pitch_deg")?,
     );
     let style = i.style.unwrap_or(s.navigation.orbit);
+    // The free orbit reverses the turn while upside down; a drag keeps
+    // the direction it started with, even after it crosses a pole.
+    let dyaw = match i.upside_down {
+        Some(u) if style == OrbitStyle::Free && u != s.camera.upside_down() => -dyaw,
+        _ => dyaw,
+    };
     match i.pivot {
         Some(p) => {
             for v in p {
@@ -3310,7 +3320,7 @@ pub static TOOLS: &[Tool] = &[
         version: 2,
         action: Action::Read,
         label_key: "tool-view-orbit",
-        summary: "Turn the camera (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space). Style free (the default setting) turns about the up axis and tilts about the screen right axis with no stop at the poles (upside down, the turn is reversed); turntable stops the tilt at the poles.",
+        summary: "Turn the camera (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space). Style free (the default setting) turns about the up axis and tilts about the screen right axis with no stop at the poles (upside down, the turn is reversed); turntable stops the tilt at the poles. upside_down (free) keeps the turn direction a drag started with.",
         outputs: &[],
         reads: &[],
         input_schema: || {
@@ -3319,7 +3329,8 @@ pub static TOOLS: &[Tool] = &[
                     "yaw_deg": {"type": "number"},
                     "pitch_deg": {"type": "number"},
                     "pivot": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
-                    "style": {"enum": ["free", "turntable"]}
+                    "style": {"enum": ["free", "turntable"]},
+                    "upside_down": {"type": "boolean"}
                 }),
                 &[],
             )

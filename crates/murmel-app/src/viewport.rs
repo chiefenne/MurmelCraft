@@ -236,9 +236,13 @@ impl MurmelApp {
                 let start = ui.input(|i| i.pointer.press_origin());
                 self.band = start.map(|p| (p, p));
             }
+            self.orbit_upside = None;
             if self.drag == Some(Action::Orbit) {
                 let start = ui.input(|i| i.pointer.press_origin());
                 self.orbit_pivot = self.pivot_at(start.map(|p| ndc(p, rect)));
+                // One turn direction for the whole drag (as Blender
+                // does), so crossing a pole mid-drag does not reverse it.
+                self.orbit_upside = Some(self.session.camera.upside_down());
             }
         }
         if resp.dragged()
@@ -289,6 +293,7 @@ impl MurmelApp {
             }
             self.drag = None;
             self.orbit_pivot = None;
+            self.orbit_upside = None;
         }
         let plain = Mods { shift: false, ..m };
         let click = resp

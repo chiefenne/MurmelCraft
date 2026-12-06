@@ -93,6 +93,8 @@ pub struct MurmelApp {
     pub(crate) histogram: Option<crate::quality::HistogramCache>,
     /// The world point the current viewport orbit turns about.
     pub(crate) orbit_pivot: Option<[f64; 3]>,
+    /// Free orbit: whether the view was upside down when the drag began.
+    pub(crate) orbit_upside: Option<bool>,
     /// Zoom to box is armed (W or the toolbar): the next primary drag
     /// draws the rubber band.
     pub(crate) zoom_armed: bool,
@@ -313,6 +315,7 @@ impl MurmelApp {
             threshold_edit: None,
             histogram: None,
             orbit_pivot: None,
+            orbit_upside: None,
             zoom_armed: false,
             band: None,
             toolbar_compact: false,

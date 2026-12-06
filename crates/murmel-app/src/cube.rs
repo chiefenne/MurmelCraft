@@ -400,9 +400,15 @@ impl MurmelApp {
         {
             self.call("view.standard", json!({ "view": view }));
         }
+        if resp.drag_started() {
+            self.orbit_upside = Some(self.session.camera.upside_down());
+        }
         if resp.dragged() {
             let d = resp.drag_delta();
             self.orbit_by_drag(d.x as f64, d.y as f64);
+        }
+        if resp.drag_stopped() {
+            self.orbit_upside = None;
         }
         self.cube_busy = resp.dragged();
 
@@ -496,16 +502,20 @@ impl MurmelApp {
 
     /// Orbit by a drag of `dx`, `dy` pixels (y down), about the pivot the
     /// viewport drag chose (the cube's drag has none: about the target).
-    /// The drag is turned back by the roll, so the scene follows the
-    /// pointer on a rolled screen too.
+    /// The engine maps the drag ([`murmel_engine::Camera::drag_orbit`]);
+    /// the free orbit keeps the turn direction the drag started with.
     pub(crate) fn orbit_by_drag(&mut self, dx: f64, dy: f64) {
-        let (s, c) = self.session.camera.roll_deg.to_radians().sin_cos();
-        let up = -dy;
-        let (lx, lup) = (dx * c + up * s, -dx * s + up * c);
-        let speed = self.session.navigation.orbit_speed;
-        let mut input = json!({"yaw_deg": -lx * speed, "pitch_deg": -lup * speed});
+        let nav = &self.session.navigation;
+        let (yaw, pitch) = self
+            .session
+            .camera
+            .drag_orbit(nav.orbit, dx, dy, nav.orbit_speed);
+        let mut input = json!({"yaw_deg": yaw, "pitch_deg": pitch});
         if let Some(p) = self.orbit_pivot {
             input["pivot"] = json!(p);
+        }
+        if let Some(u) = self.orbit_upside {
+            input["upside_down"] = json!(u);
         }
         self.call("view.orbit", input);
     }

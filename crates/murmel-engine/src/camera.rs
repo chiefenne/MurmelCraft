@@ -446,6 +446,30 @@ impl Camera {
         self.snapped = false;
     }
 
+    /// The screen's up shows world down: the view went over a pole.
+    pub fn upside_down(&self) -> bool {
+        self.basis().1.z < 0.0
+    }
+
+    /// Yaw and pitch, in degrees, of a mouse orbit drag of `dx`, `dy`
+    /// pixels (y down) at `speed` degrees per pixel. The turntable's yaw
+    /// and pitch are about the level frame, so the drag is turned back by
+    /// the roll and the scene follows the pointer on a rolled screen. The
+    /// free orbit already tilts about the screen's right axis, so it takes
+    /// the drag as it is; turning it by the roll there (180 degrees once
+    /// over a pole) would send the view straight back over the pole.
+    pub fn drag_orbit(&self, style: OrbitStyle, dx: f64, dy: f64, speed: f64) -> (f64, f64) {
+        let up = -dy;
+        let (lx, lup) = match style {
+            OrbitStyle::Free => (dx, up),
+            OrbitStyle::Turntable => {
+                let (s, c) = self.roll_deg.to_radians().sin_cos();
+                (dx * c + up * s, -dx * s + up * c)
+            }
+        };
+        (-lx * speed, -lup * speed)
+    }
+
     /// Orbit in the given style.
     pub fn orbit_with(&mut self, style: OrbitStyle, dyaw: f64, dpitch: f64) {
         match style {

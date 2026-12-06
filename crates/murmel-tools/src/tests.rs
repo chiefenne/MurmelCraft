@@ -914,6 +914,63 @@ fn quality_colouring_and_threshold() {
     assert_eq!(e.diagnostics[0].code, "TOOL002");
 }
 
+/// Invariant: a mouse drag with the free orbit, mapped as the window
+/// maps it (Camera::drag_orbit, upside_down from the drag's start), goes
+/// over either pole and on: every step turns the eye by the same angle
+/// about the same axis, so it never bounces back off the pole; and a
+/// sideways drag moves the near side of the model with the pointer,
+/// upright and upside down. Breaks when the window turns the free drag by
+/// the roll (180 degrees past a pole sends the view back: the flicker at
+/// the poles seen on the Mac on 2026-12-06) or the turn is reversed twice.
+#[test]
+fn free_orbit_drag_crosses_the_poles() {
+    use murmel_engine::navigation::OrbitStyle;
+    let drag = |s: &mut Session, dx: f64, dy: f64, steps: usize| {
+        let upside = s.camera.upside_down();
+        let mut eyes = vec![s.camera.to_eye()];
+        for _ in 0..steps {
+            let (yaw, pitch) = s.camera.drag_orbit(OrbitStyle::Free, dx, dy, 0.4);
+            let input = json!({"yaw_deg": yaw, "pitch_deg": pitch,
+                "style": "free", "upside_down": upside});
+            assert!(call("view.orbit", input, s).ok());
+            eyes.push(s.camera.to_eye());
+        }
+        eyes
+    };
+    for (pitch, dy) in [(60.0, 4.0), (-60.0, -4.0), (30.0, 4.0)] {
+        let mut s = session();
+        let start = json!({"yaw_deg": 20.0, "pitch_deg": pitch, "roll_deg": 0.0});
+        assert!(call("view.set_camera", start, &mut s).ok());
+        // 120 steps of 1.6 degrees: 192 degrees, over a pole and on.
+        let eyes = drag(&mut s, 0.0, dy, 120);
+        let axis = eyes[0].cross(eyes[1]).normalize();
+        let mut over = false;
+        for w in eyes.windows(2) {
+            let step = w[0].angle_between(w[1]).to_degrees();
+            assert!((step - 1.6).abs() < 1e-6, "step {step} from pitch {pitch}");
+            let a = w[0].cross(w[1]).normalize();
+            assert!(a.dot(axis) > 1.0 - 1e-9, "turned back near {:?}", w[1]);
+            over |= w[1].z.abs() < 0.999 && s.camera.upside_down();
+        }
+        assert!(s.camera.upside_down(), "ended upright from pitch {pitch}");
+        assert!(over);
+        // Upside down now, and upright after the drag back: a drag to the
+        // right moves the near side of the model to the right on screen.
+        for back in [true, false] {
+            let near = s.camera.to_eye() * 0.5;
+            let x0 = near.dot(s.camera.basis().0);
+            drag(&mut s, 4.0, 0.0, 5);
+            let x1 = near.dot(s.camera.basis().0);
+            assert!(x1 - x0 > 1e-3, "sideways {x0} -> {x1}");
+            if back {
+                drag(&mut s, -4.0, 0.0, 5);
+                drag(&mut s, 0.0, -dy, 120);
+                assert!(!s.camera.upside_down());
+            }
+        }
+    }
+}
+
 /// Invariant: view.orbit about a pivot moves the target (the eye turns
 /// about the pivot), about the target it does not, and a pivot that is
 /// not finite is refused. Breaks when the pivot is ignored by the tool;
