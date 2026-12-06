@@ -104,8 +104,22 @@ fn open_and_navigate() {
     assert!(e.ok());
     assert!((s.camera.distance - 0.5 * d0).abs() < 1e-9);
     let y0 = s.camera.yaw_deg;
-    assert!(call("view.orbit", json!({"yaw_deg": 10}), &mut s).ok());
+    let turntable = json!({"yaw_deg": 10, "style": "turntable"});
+    assert!(call("view.orbit", turntable, &mut s).ok());
     assert!((s.camera.yaw_deg - y0 - 10.0).abs() < 1e-9);
+    // The free orbit (the default) tilts over the top; the turntable
+    // stops there.
+    call("view.standard", json!({"view": "top"}), &mut s);
+    assert!(call("view.orbit", json!({"pitch_deg": 20}), &mut s).ok());
+    assert!(
+        (s.camera.pitch_deg - 70.0).abs() < 1e-9,
+        "{}",
+        s.camera.pitch_deg
+    );
+    call("view.standard", json!({"view": "top"}), &mut s);
+    let turntable = json!({"pitch_deg": 20, "style": "turntable"});
+    assert!(call("view.orbit", turntable, &mut s).ok());
+    assert_eq!(s.camera.pitch_deg, 90.0);
     let e = call("view.standard", json!({"view": "top"}), &mut s);
     assert_eq!(e.result["orthographic"], true);
     assert!(call("view.orbit", json!({"pitch_deg": -5}), &mut s).ok());
