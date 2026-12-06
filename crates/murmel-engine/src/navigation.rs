@@ -43,6 +43,19 @@ pub enum Gesture {
     Pinch,
 }
 
+/// How a mouse orbit drag turns the view.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrbitStyle {
+    /// Turn about the screen axes with no stop at the poles, as the
+    /// SpaceMouse does; the up vector follows.
+    #[default]
+    Free,
+    /// Turn about the world up axis and tilt up to the poles, keeping the
+    /// horizon level.
+    Turntable,
+}
+
 /// Modifier keys that must be held (all others must be up).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(default)]
@@ -230,6 +243,9 @@ pub struct Navigation {
     /// Degrees of orbit per pixel of drag.
     #[serde(default = "orbit_speed")]
     pub orbit_speed: f64,
+    /// Free orbit past the poles, or a level turntable.
+    #[serde(default)]
+    pub orbit: OrbitStyle,
     /// Zoom factor exponent per scroll point or drag pixel.
     #[serde(default = "zoom_speed")]
     pub zoom_speed: f64,
@@ -275,6 +291,7 @@ impl Navigation {
             zoom_to_cursor: true,
             invert_zoom: false,
             orbit_speed: orbit_speed(),
+            orbit: OrbitStyle::default(),
             zoom_speed: zoom_speed(),
             click_slop_px: click_slop(),
             bindings,

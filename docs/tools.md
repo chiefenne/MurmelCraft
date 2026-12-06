@@ -14,7 +14,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `mesh.info` | 1 | read | Counts, zones, patches, metadata and evidence of the open mesh. |
 | `view.get_camera` | 1 | read | The camera: target, distance, yaw, pitch, roll, the cube view it looks along, projection, eye and viewport. |
 | `view.set_camera` | 1 | read | Set any of target, distance, yaw, pitch, roll, projection, field of view and viewport size. |
-| `view.orbit` | 2 | read | Turn the camera about the up axis (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space). |
+| `view.orbit` | 2 | read | Turn the camera (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space). Style free (the default setting) turns about the screen axes past the poles, as the SpaceMouse does; turntable turns about the up axis and stops the tilt at the poles. |
 | `view.pan` | 1 | read | Move the view by a drag in pixels (x right, y down); the scene follows the pointer. |
 | `view.zoom` | 1 | read | Scale the camera distance by factor (below 1 zooms in), keeping the point under cursor_ndc (-1..1, y up) in place. |
 | `view.zoom_box` | 1 | read | Rubber-band zoom: the box between the corners from_ndc and to_ndc (-1..1, y up, in either order) moves to the centre and fills the view, kept whole. In perspective it zooms at the depth of the mesh inside the box (returned as surface_point), else at the target's depth. Returns the camera and the distance factor. |
@@ -319,6 +319,12 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "maxItems": 3,
       "minItems": 3,
       "type": "array"
+    },
+    "style": {
+      "enum": [
+        "free",
+        "turntable"
+      ]
     },
     "yaw_deg": {
       "type": "number"
@@ -3976,6 +3982,12 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     },
     "invert_zoom": {
       "type": "boolean"
+    },
+    "orbit": {
+      "enum": [
+        "free",
+        "turntable"
+      ]
     },
     "orbit_speed": {
       "type": "number"

@@ -133,6 +133,9 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Perspective with orthographic faces | `view.set_camera` `{"projection":"perspective_ortho_faces"}` |
 | palette | Perspective | `view.set_camera` `{"projection":"perspective"}` |
 | palette | Orthographic | `view.set_camera` `{"projection":"orthographic"}` |
+| palette | Switch mouse orbit (free / turntable) | `settings.set_bindings` (input from the session) |
+| palette | Mouse orbit: free, past the poles | `settings.set_bindings` `{"orbit":"free"}` |
+| palette | Mouse orbit: turntable, level horizon | `settings.set_bindings` `{"orbit":"turntable"}` |
 | palette | Roll 90° counter-clockwise | `view.rotate` `{"axis":"z","deg":90.0}` |
 | palette | Roll 90° clockwise | `view.rotate` `{"axis":"z","deg":-90.0}` |
 | palette | Rotate +90° about the screen X axis | `view.rotate` `{"axis":"x","deg":90.0}` |

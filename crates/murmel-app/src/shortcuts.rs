@@ -8,7 +8,9 @@
 
 use egui::{Key, RichText, Role, Ui, WidgetInfo};
 use murmel_engine::keys;
-use murmel_engine::navigation::{Action, Binding, Button, Gesture, Mods, Navigation, PRESETS};
+use murmel_engine::navigation::{
+    Action, Binding, Button, Gesture, Mods, Navigation, OrbitStyle, PRESETS,
+};
 use murmel_tools::commands::{GROUPS, holders, key_problems};
 use serde_json::json;
 
@@ -104,6 +106,29 @@ pub(crate) enum Refused {
 }
 
 impl MurmelApp {
+    /// The orbit style switch (free past the poles, or a level turntable),
+    /// shown in Settings and in the Shortcuts window's mouse tab.
+    pub(crate) fn orbit_style_row(&mut self, ui: &mut Ui) {
+        let now = self.session.navigation.orbit;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(self.i18n.tr("settings-orbit-style"));
+            for (style, key, name) in [
+                (OrbitStyle::Free, "settings-orbit-free", "free"),
+                (
+                    OrbitStyle::Turntable,
+                    "settings-orbit-turntable",
+                    "turntable",
+                ),
+            ] {
+                let r = ui.radio(now == style, self.i18n.tr(key));
+                let r = r.on_hover_text(self.i18n.tr(&format!("{key}-tip")));
+                if r.clicked() && now != style {
+                    self.call("settings.set_bindings", json!({ "orbit": name }));
+                }
+            }
+        });
+    }
+
     pub(crate) fn open_bindings(&mut self, tab: Tab) {
         let e = self.bindings.get_or_insert_with(Editor::default);
         e.tab = tab;
@@ -659,6 +684,7 @@ impl MurmelApp {
                 self.call("settings.set_bindings", json!({ "invert_zoom": inv }));
             }
         });
+        self.orbit_style_row(ui);
         for (key, field, now, edit, range, speed) in [
             (
                 "mouse-orbit-speed",

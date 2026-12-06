@@ -9,6 +9,7 @@
 //! and the tests all read the same keys.
 
 use murmel_engine::keys::KeyMap;
+use murmel_engine::navigation::OrbitStyle;
 use murmel_engine::{
     ColorBy, FieldMode, Item, Metric, Projection, Quality, RenderMode, Session, StandardView,
 };
@@ -453,6 +454,32 @@ pub fn commands() -> Vec<Command> {
             "view",
             &[],
             Tool("view.set_camera", json!({ "projection": p })),
+        ));
+    }
+    // Mouse orbit style (the maintainer's card of 2026-12-05: free by
+    // default, turntable as a switch); the toolbar button toggles.
+    v.push(cmd(
+        "settings.orbit:toggle",
+        "cmd-orbit-style-toggle",
+        "view",
+        &[],
+        Dynamic("settings.set_bindings", |s| {
+            Some(json!({"orbit": match s.navigation.orbit {
+                OrbitStyle::Free => OrbitStyle::Turntable,
+                OrbitStyle::Turntable => OrbitStyle::Free,
+            }}))
+        }),
+    ));
+    for (name, style) in [
+        ("free", OrbitStyle::Free),
+        ("turntable", OrbitStyle::Turntable),
+    ] {
+        v.push(cmd(
+            format!("settings.orbit:{name}"),
+            format!("cmd-orbit-style-{name}"),
+            "view",
+            &[],
+            Tool("settings.set_bindings", json!({ "orbit": style })),
         ));
     }
     for (dir, key, yaw, pitch) in [

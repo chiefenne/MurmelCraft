@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use egui::{Align, Color32, Layout, RichText, Role, Sense, Ui, WidgetInfo};
+use murmel_engine::navigation::OrbitStyle;
 use murmel_engine::{Session, Theme, Tokens, settings};
 use murmel_tools::Diagnostic;
 use serde_json::{Value, json};
@@ -953,6 +954,34 @@ impl MurmelApp {
         if let Some((tool, input)) = keep {
             self.call(tool, input);
         }
+        // Mouse orbit: free past the poles, or a level turntable.
+        let style = match self.session.navigation.orbit {
+            OrbitStyle::Free => "free",
+            OrbitStyle::Turntable => "turntable",
+        };
+        let short = self.i18n.tr(&format!("toolbar-orbit-{style}"));
+        let b = ui.add(egui::Button::new(RichText::new(short.clone())));
+        let line = self.i18n.tr("toolbar-orbit-tip");
+        let long = self.i18n.tr(&format!("settings-orbit-{style}-tip"));
+        let b = self.tip_as(
+            b,
+            "settings.orbit:toggle",
+            Some(short.clone()),
+            Some(format!("{long} {line}")),
+        );
+        let name = self
+            .i18n
+            .tr_args("toolbar-orbit-name", &[("style", short.into())]);
+        b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
+        if b.clicked()
+            && let Some(c) = self
+                .commands
+                .iter()
+                .find(|c| c.id == "settings.orbit:toggle")
+            && let Some((tool, input)) = c.input(&self.session)
+        {
+            self.call(tool, input);
+        }
         ui.separator();
         self.group_label(ui, "display", secondary);
         let mode = self.session.display.render_mode;
@@ -1501,6 +1530,7 @@ impl MurmelApp {
                         {
                             self.call("settings.set_bindings", json!({ "invert_zoom": inv }));
                         }
+                        self.orbit_style_row(ui);
                         ui.add_space(8.0);
                         self.settings_heading(ui, "settings-view-cube");
                         self.cube_menu(ui, false);
