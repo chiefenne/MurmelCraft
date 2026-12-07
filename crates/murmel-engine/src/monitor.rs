@@ -564,7 +564,7 @@ fn side_axis(lines: &[ViewLine], side: Side, spec: &AxisSpec, x: &Axis) -> Optio
         format!("{}, …", uniq[..3].join(", "))
     };
     if spec.log {
-        if !(lo > 0.0) || !hi.is_finite() {
+        if lo.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) || !hi.is_finite() {
             (lo, hi) = (1e-6, 1.0);
         }
         let mut a = log_axis(title, unit, lo, hi.max(lo * 10.0));
@@ -1097,6 +1097,17 @@ mod tests {
         assert!(r.max >= 1000.0);
         let laid = v.layout(640.0, 400.0, true, &|t, pt| t.len() as f64 * 0.55 * pt);
         assert_eq!(laid.frames.len(), 1);
+    }
+
+    #[test]
+    fn small_decades_read_as_powers_of_ten() {
+        // Invariant: a log axis down to 1e-8 labels its decades 1e-4 …,
+        // not 0 (three decimals). Broken by the linear label format on a
+        // log axis; the residual plots showed a column of zeros.
+        let a = log_axis("r".into(), "-", 1e-8, 1.0);
+        let labels: Vec<String> = a.ticks.iter().map(|t| a.tick_label(*t)).collect();
+        assert!(labels.contains(&"1e-8".to_string()), "{labels:?}");
+        assert!(labels.contains(&"0.01".to_string()), "{labels:?}");
     }
 
     #[test]

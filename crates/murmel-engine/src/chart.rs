@@ -714,6 +714,10 @@ impl Axis {
     pub fn tick_label(&self, v: f64) -> String {
         let s = v * self.factor;
         if self.log {
+            // Decades far from one as powers of ten (1e-6), not 0.000.
+            if s != 0.0 && (s.abs() < 1e-3 || s.abs() >= 1e5) {
+                return format!("{s:.0e}");
+            }
             return short(s);
         }
         let step = self

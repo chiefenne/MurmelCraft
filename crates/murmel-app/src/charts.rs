@@ -359,21 +359,6 @@ impl MurmelApp {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    /// Invariant: amounts read in the unit that suits them, a missing
-    /// value shows a dash. Breaks if a factor or a threshold slips; the
-    /// window test reads the panel only by name.
-    #[test]
-    fn amounts_are_scaled() {
-        assert_eq!(super::amount(Some(0.00828), "kg"), "8.28 g");
-        assert_eq!(super::amount(Some(9.1e-5), "m"), "91.0 µm");
-        assert_eq!(super::amount(Some(0.0085), "kg/s"), "8.50 g/s");
-        assert_eq!(super::amount(Some(1744.0), ""), "1744");
-        assert_eq!(super::amount(None, "kg"), "–");
-    }
-}
-
 /// Draw chart primitives placed in `rect` (points from its top left) with
 /// the egui painter: the chart panel's and the Run monitor's plots.
 pub(crate) fn paint_prims(
@@ -422,5 +407,20 @@ pub(crate) fn paint_prims(
                 painter.galley(pos2(x, y), g, color(colors.of(ink)));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Invariant: amounts read in the unit that suits them, a missing
+    /// value shows a dash. Breaks if a factor or a threshold slips; the
+    /// window test reads the panel only by name.
+    #[test]
+    fn amounts_are_scaled() {
+        assert_eq!(super::amount(Some(0.00828), "kg"), "8.28 g");
+        assert_eq!(super::amount(Some(9.1e-5), "m"), "91.0 µm");
+        assert_eq!(super::amount(Some(0.0085), "kg/s"), "8.50 g/s");
+        assert_eq!(super::amount(Some(1744.0), ""), "1744");
+        assert_eq!(super::amount(None, "kg"), "–");
     }
 }

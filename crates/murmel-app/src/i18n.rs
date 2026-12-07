@@ -73,6 +73,7 @@ mod tests {
             include_str!("shortcuts.rs"),
             include_str!("measure.rs"),
             include_str!("probe_history.rs"),
+            include_str!("run_monitor.rs"),
             include_str!("menus.rs"),
             include_str!("tips.rs"),
             include_str!("help_panel.rs"),

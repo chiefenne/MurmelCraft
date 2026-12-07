@@ -443,6 +443,11 @@ pub fn chart_picture(
     })
 }
 
+/// Places chart primitives in a `w` × `h` point rectangle, given a text
+/// measure (the width of a text at a size in points).
+pub type Layout<'a> =
+    dyn Fn(f64, f64, &dyn Fn(&str, f64) -> f64) -> Vec<murmel_engine::chart::Prim> + 'a;
+
 /// The primitives `layout` places in a `w` × `h` point rectangle (with
 /// the text widths of Inter) as RGBA pixels, `scale` pixels a point: the
 /// Run monitor's export as the chart's.
@@ -451,7 +456,7 @@ pub fn prims_picture(
     height: u32,
     scale: f32,
     colors: &murmel_engine::chart::ChartColorsResolved,
-    layout: &dyn Fn(f64, f64, &dyn Fn(&str, f64) -> f64) -> Vec<murmel_engine::chart::Prim>,
+    layout: &Layout<'_>,
 ) -> Result<Vec<u8>, RenderError> {
     use murmel_engine::chart::{Anchor, Prim};
     let size_err = || {
