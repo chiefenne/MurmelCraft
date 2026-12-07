@@ -1,7 +1,9 @@
 # The README slideshow
 
-`assets/readme/tour.webp` (the slideshow near the top of the README) and
-its stills (assets/readme/tour/) are screenshots of
+`assets/readme/tour.webp` (the slideshow on the
+[gallery page](../../docs/gallery.md#slideshow)), its stills
+(assets/readme/tour/) and the README's picture grid (assets/readme/grid/)
+are screenshots of
 the real window, made on Linux without a screen. To make them again, or
 to make the same for another project:
 
@@ -44,7 +46,11 @@ How it works:
 - Only the slides named in [approved.txt](approved.txt) go into the
   slideshow and the stills: the user approves every slide before it is
   public. The other captures stay in the script's work folder for review.
-- The README shows it with `<img src="assets/readme/tour.webp" width="880">`.
+- The gallery page shows the slideshow with
+  `<img src="../assets/readme/tour.webp" width="880">`.
+- [make_grid.py](make_grid.py) scales six approved pictures to 1200 pixels
+  wide JPEG for the README's 3 x 2 picture grid (`assets/readme/grid/`),
+  only scaled, never cropped; run it after the stills change.
 
 What bit us:
 

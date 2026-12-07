@@ -1,0 +1,128 @@
+# Gallery
+
+The MurmelCraft window, one picture per feature, each a real screenshot.
+The tour pictures show a laminar FoehnCraft run (Re = 167) on KoflCraft's
+Manifold mesh, 229,615 polyhedra and prisms; the full feature list is in
+[features.md](features.md), the chats with an AI assistant are in
+[chats.md](chats.md).
+
+Every picture here was approved before it went public. The tour pictures
+are made by [tools/readme-tour](../tools/readme-tour/README.md) (only the
+slides in its `approved.txt`), the patch picking and SpaceMouse pictures by
+[tools/readme-patches](../tools/readme-patches/README.md). The README's
+picture grid uses the same pictures, scaled down
+(`assets/readme/grid/`).
+
+Contents:
+[Slideshow](#slideshow) ·
+[Mesh](#mesh) ·
+[Cell types under a clip plane](#cell-types-under-a-clip-plane) ·
+[Streamlines](#streamlines) ·
+[Vorticity iso-surface and slices](#vorticity-iso-surface-and-slices) ·
+[Region of interest](#region-of-interest) ·
+[Measure and probe](#measure-and-probe) ·
+[Light theme](#light-theme) ·
+[Patch picking](#patch-picking) ·
+[SpaceMouse](#spacemouse) ·
+[Spray parcels](#spray-parcels) ·
+[Spray series](#spray-series) ·
+[Spray device](#spray-device) ·
+[Spray charts](#spray-charts)
+
+## Slideshow
+
+The seven tour pictures below as one animated WebP, four seconds each.
+
+
+<p align="center"><a href="../assets/readme/tour.webp"><img src="../assets/readme/tour.webp" width="880" alt="A slideshow of the MurmelCraft window, seven slides that change every four seconds, on a FoehnCraft result for KoflCraft's Manifold mesh: the mesh shaded with edges; cell types under a flat clip plane with its drag handles; streamline tubes from the inlet coloured by speed; three speed slices through the box with a smooth vorticity iso-surface; a sphere region of interest cut flat and coloured cell by cell by speed; wall shear stress with two measurements and a probe; banded pressure with contour lines in the light theme"></a></p>
+
+## Mesh
+
+The Manifold shaded with edges in one solid colour (green by default): the inlet pipe, its bend and the box. Keys 1 to 4 switch between shaded with edges, shaded, wireframe and feature edges.
+
+
+<p align="center"><a href="../assets/readme/tour/01-mesh.png"><img src="../assets/readme/tour/01-mesh.png" width="880" alt="The MurmelCraft window with KoflCraft's Manifold mesh shaded green with its edges: the inlet pipe with its bend runs into the box; the model tree on the left, the Properties panel on the right, the view cube top right"></a></p>
+
+## Cell types under a clip plane
+
+The mesh coloured by cell type under a flat clip plane, with its drag handles: the slide arrow and the two tilt arcs. Prism layers along the walls, polyhedra in the core.
+
+
+<p align="center"><a href="../assets/readme/tour/02-cell-types-clip.png"><img src="../assets/readme/tour/02-cell-types-clip.png" width="880" alt="The Manifold coloured by cell type and cut by a flat clip plane through the pipe and the box: prism layers along the walls and polyhedra in the core, the clip plane's slide arrow and tilt arcs in front"></a></p>
+
+## Streamlines
+
+Streamline tubes from the inlet, coloured by speed, traced through the cells by fourth-order Runge-Kutta, with the feature edges of the mesh.
+
+
+<p align="center"><a href="../assets/readme/tour/04-streamlines.png"><img src="../assets/readme/tour/04-streamlines.png" width="880" alt="Shaded streamline tubes coloured by speed run from the inlet pipe through the bend into the box, where they spread and turn, inside the feature edges of the Manifold"></a></p>
+
+## Vorticity iso-surface and slices
+
+Three speed slices through the box and a smooth iso-surface of the vorticity magnitude, from least-squares cell gradients.
+
+
+<p align="center"><a href="../assets/readme/tour/05-vorticity-iso-slices.png"><img src="../assets/readme/tour/05-vorticity-iso-slices.png" width="880" alt="Three slices across the box coloured by speed and an orange iso-surface of the vorticity magnitude wrapping the jet from the bend"></a></p>
+
+## Region of interest
+
+A sphere region of interest cut flat, coloured cell by cell by speed: only its cells are shown and computed.
+
+
+<p align="center"><a href="../assets/readme/tour/06-region-of-interest.png"><img src="../assets/readme/tour/06-region-of-interest.png" width="880" alt="A sphere of cells cut flat on one side, coloured cell by cell by speed from blue to red, alone in the view"></a></p>
+
+## Measure and probe
+
+Wall shear stress on the surface with two measurements (snapped distances) and a probe that reads every field at its point, shown in Properties.
+
+
+<p align="center"><a href="../assets/readme/tour/07-measure-probe.png"><img src="../assets/readme/tour/07-measure-probe.png" width="880" alt="The Manifold coloured by wall shear stress magnitude, with two measurement lines labelled with their lengths and a probe whose field values fill the Properties panel"></a></p>
+
+## Light theme
+
+Banded pressure with contour lines in the light theme; themes switch live.
+
+
+<p align="center"><a href="../assets/readme/tour/08-light-theme-pressure.png"><img src="../assets/readme/tour/08-light-theme-pressure.png" width="880" alt="The Manifold in the light theme coloured by pressure in bands with contour lines and its colour bar"></a></p>
+
+## Patch picking
+
+Naming the boundary patches of an STL before KoflCraft meshes it (Boundaries ▸ Define patches, Shift + B): the Smooth tool takes the whole inlet pipe wall in one click; see [patches.md](patches.md).
+
+
+<p align="center"><a href="../assets/readme/patch-picking.png"><img src="../assets/readme/patch-picking.png" width="880" alt="The MurmelCraft window naming the patches of KoflCraft's Manifold STL: the inlet cap is blue and the outlet named; the Smooth tool has taken the whole inlet pipe wall with its bend in one click, shown in pink and stopping at the inlet cap and at the box; the name popup reads pipe_wall with the role Wall; the patch panel on the right lists the pick tools Flat, Smooth, Normal, Box and Brush, the edge angle of 30 degrees and the patches"></a></p>
+
+## SpaceMouse
+
+A 3Dconnexion SpaceMouse turning the model about the point under the cursor, with its settings window and live axes; see [spacemouse.md](spacemouse.md).
+
+
+<p align="center"><a href="../assets/readme/spacemouse.png"><img src="../assets/readme/spacemouse.png" width="880" alt="The MurmelCraft window with the Manifold coloured by patch, its blue inlet at the front, turned by a SpaceMouse; the SpaceMouse window shows the device through the 3Dconnexion driver, object mode, turning about the point under the cursor, the speed and dead zone, the six live axes with twist at plus 0.43 and tilt at plus 0.11, and the commands of the two side buttons, Home view and Fit view"></a></p>
+
+## Spray parcels
+
+The droplets of a FoehnCraft spray as shaded spheres over a slice of the gas coloured by speed (`parcels.open`, `parcels.set`).
+
+
+<p align="center"><a href="../assets/readme/spray-parcels.png"><img src="../assets/readme/spray-parcels.png" width="800" alt="Droplets of a FoehnCraft spray in a duct, seen from the top: a stream of small spheres enters at the upper left, slows from about 9 to 4 m/s (yellow to dark purple) and bends down towards the lower wall, over a slice of the gas coloured by speed"></a></p>
+
+## Spray series
+
+The steps of a FoehnCraft spray run played as a time series (`series.open`, `series.play`).
+
+
+<p align="center"><a href="../assets/readme/spray-series.gif"><img src="../assets/readme/spray-series.gif" width="800" alt="A movie of the FoehnCraft spray in a duct, seen from the top: the stream of droplets grows from the injector at the upper left across the duct towards the lower wall, step by step, over a slice of the gas coloured by speed"></a></p>
+
+## Spray device
+
+ECN Spray G at 0.4 ms: the injector tip, its hole axes and one plume of droplets (`devices.open`).
+
+
+<p align="center"><a href="../assets/readme/spray-device.png"><img src="../assets/readme/spray-device.png" width="800" alt="ECN Spray G at 0.4 ms in MurmelCraft: a grey cylindrical injector tip at the left with the ring of eight holes on its domed end and short blue hole axes; from one hole a plume of droplets runs to the right inside the faint outline of the 22.5 degree sector mesh, yellow and fast near the tip, slowing through orange and red to dark purple at its wide head about 30 mm downstream"></a></p>
+
+## Spray charts
+
+Charts and statistics of a spray run below the view: the liquid mass flow through six datums, with the statistics at the player's step (`charts.open`).
+
+
+<p align="center"><a href="../assets/readme/spray-charts.png"><img src="../assets/readme/spray-charts.png" width="800" alt="The MurmelCraft window with a FoehnCraft spray in a duct seen from the top. Below the view, a chart of the liquid mass flow through six datums over time, each line rising as the spray reaches its datum and settling between 2 and 10 g/s, with a pink cursor at step 150; beside it the statistics at step 150: 7.50 g injected, 4.36 g in the flow, 2.25 g left the domain, 890 mg on walls, 1744 parcels, D32 in the flow 79.9 µm, penetration 760 mm"></a></p>

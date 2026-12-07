@@ -1,0 +1,1 @@
+- **README tidied** to match KoflCraft and FoehnCraft: a picture grid of the window at the top, a short feature list (the full one in [docs/features.md](docs/features.md)), a [gallery page](docs/gallery.md) with the slideshow and every README picture, the assistant setup for other hosts in [docs/agents.md](docs/agents.md), and a documentation table.
