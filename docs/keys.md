@@ -82,6 +82,8 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Space` | Play or pause the time series | `series.play` (input from the session) |
 | `Period` | Next time step | `series.go` (input from the session) |
 | `Comma` | Previous time step | `series.go` (input from the session) |
+| `Shift + L` | Show or hide the Run monitor | window |
+| `F5` | Read what the runs appended | `runs.refresh` `{}` |
 | `Alt + L` | Streamlines: show or hide (adds a seed line if there is none) | `stream.set` (input from the session) |
 | `Alt + R` | Region: show or hide (adds a box if there is none) | `region.set` (input from the session) |
 | `Alt + Shift + R` | Region: cut flat along its border, or whole cells | `region.set` (input from the session) |
@@ -302,6 +304,13 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Chart the Sauter mean diameter | `charts.show` (input from the session) |
 | palette | Chart the droplet sizes | `charts.show` (input from the session) |
 | palette | Save the chart as a picture… | window, then `charts.export` |
+| palette | Open a run in the Run monitor… | window, then `runs.open` |
+| palette | Follow the runs on or off | `runs.plot` (input from the session) |
+| palette | Plot over iterations or steps | `runs.plot` (input from the session) |
+| palette | Plot over simulated time | `runs.plot` (input from the session) |
+| palette | Show the whole x range | `runs.plot` (input from the session) |
+| palette | Save the Run monitor's plots… | window, then `runs.export` |
+| palette | Close every run of the Run monitor | `runs.close` `{}` |
 | palette | Add streamlines from a line of seeds | `stream.set` (input from the session) |
 | palette | Add streamlines from a ball of seeds | `stream.set` (input from the session) |
 | palette | Add streamlines from a patch | `stream.set` (input from the session) |

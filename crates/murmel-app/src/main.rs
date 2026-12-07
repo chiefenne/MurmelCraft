@@ -51,6 +51,7 @@ mod quality;
 #[cfg(test)]
 mod readme_pictures;
 mod regions;
+mod run_monitor;
 mod shortcuts;
 mod stream_handle;
 mod streams;

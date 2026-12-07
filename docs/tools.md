@@ -68,6 +68,13 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `series.go` | 1 | read | Show another step of the open series: index (from 0), step, time (the nearest entry with a time), by (entries on, negative back; wraps round while the player loops, else holds at the ends) or to first or last; exactly one. A step the series lacks is refused with the steps it has. |
 | `series.range` | 1 | read | Read the colour range of a field (field and component; left out: the field shown) over every step of the open series, as range mode steps of field.style colours with: each step's fields file is read (the step shown is not read again), the derived and calculated fields are made again of its values, and the smallest and largest value over the cells (points, boundary faces) is taken. Steps without a fields file or with another mesh add nothing. The range is kept until the series or the derived fields change, so playing and movies read nothing again. The result gives field, component, range [lo, hi], read and total steps. Changes nothing. |
 | `series.play` | 1 | read | Play or pause the open series in the window (playing), at rate steps a second (0.1 to 60, default 4), looping or stopping at the last step (loop, default on). The window's player bar and the status bar show it; on the command line and for scripts the setting is kept and steps are made with series.go, and export.movie with motion series writes a movie of the steps. |
+| `runs.open` | 1 | read | Open a FoehnCraft run in the Run monitor (the maintainer's cards of 2026-12-07): an output folder, a table in it or its flow.log; no solver and no mesh needed. Reads every table over iterations or steps: CSV with a TOML header in its # lines (format, version, case, [columns] with unit, label, group, role, scale), version-1 CSV (# format foehncraft-<kind> 1 and the units line) and, when there is no residuals or history table yet, the tables of flow.log (a header row of names, units in brackets, then rows of numbers). The run gets an id (r1, r2, …) and a label (its case, else the folder's name). A first run starts from your saved plots (settings.set_default kind monitor), else its residuals on a log axis and its monitors below. The result lists the runs, their tables with every column (name, unit, label, group, role) and the plots. |
+| `runs.close` | 1 | read | Take a run (id or label) out of the Run monitor, or every run when none is named; the files stay. |
+| `runs.set` | 1 | read | Set a run's label in the legends (1 to 80 characters, unique), hide or show it (at most six shown: one hue or dash each), or its own look (style: hue 0 to 5, dash solid, dash, dot, dash_dot, long_dash or dash_dot_dot, width 0.5 to 6 points), which wins over the automatic look where it tells runs apart. |
+| `runs.plot` | 1 | read | Choose what the Run monitor plots: up to four plots stacked on one x axis, each with up to six traces (a column, optionally its table, on the left or right y axis, with its own look), each axis linear or log with an optional range; x is the iteration or step (index) or simulated time (time), linear or log, with an optional range (null: the data's); follow makes the window read what the runs append once a second. A trace is drawn for every run shown that has the column. Runs are told apart automatically: one trace colours each run, several colour each trace and dash each run, one run colours its traces. Fields left out keep what is shown. |
+| `runs.refresh` | 1 | read | Read what the open runs appended to their tables since the last read (a cut last line waits for the next read; a table that became shorter is read again; residuals.csv written at the end of a steady run replaces the tables of flow.log). The window does this once a second while follow is on. |
+| `runs.data` | 1 | read | The data the Run monitor plots: the x axis and per plot the left and right axes (title, unit, range, ticks, log) and the lines (legend name, run, column, table, unit, side, hue, dash, width, points as x and y in the table's units), and notes on what is left out (no time column, values at or below zero on a log axis). |
+| `runs.export` | 1 | write-files | Write the Run monitor's plots to path: .png (scale pixels a point, default 2) or .svg, width x height points (default 960 x 540), in the session's theme or theme dark or light, the same layout as the window; or .csv, one block per plot and line with its name, table and unit and x,y rows. |
 | `charts.open` | 1 | read | Open the tables of a FoehnCraft run for charts and statistics (D268): an output folder, or a table or series.json in it. Reads datums.csv (foehncraft-datums 1), spray.csv (foehncraft-spray 1), every spray_hist_<datum>.csv (foehncraft-spray-histogram 1) and the end-of-run statistics of result.json; no solver needed. The result lists the tables, the datums (surface or volume, with or without liquid), the injectors, the first and last step and time, and the charts: mass_flow, cumulative, penetration, diameters, histogram, columns. The charts stay open when another mesh opens; series.open opens the charts of its folder too. |
 | `charts.show` | 1 | read | Choose the chart of the window's chart panel and show or hide it (visible). chart: mass_flow (net liquid rate through the surface datums, per report interval), cumulative (net liquid through them so far), penetration (per injector), diameters (D32 of the liquid through each datum and in the flow), histogram (the droplet sizes of one datum: weight mass or droplets, cumulative up to the step or the step's interval alone, as a share in percent over log diameter) or columns (datums:<column> or spray:<column>, all of one unit: one chart has one axis). datums and injectors pick the series (left out: the first six; a seventh is refused, the six hues are never cycled). Fields left out keep the panel's; a new chart starts from its defaults. The time series' step is the cursor. |
 | `charts.data` | 1 | read | The data of a chart, as charts.show describes it (fields left out: the panel's chart): its title, axes (title, unit shown, factor from SI, range, ticks, log), lines (name, time and value in SI), bars (diameter range, share in percent), the cursor's time and notes on what is left out. step (left out: the player's step) places the cursor and picks the histogram's interval. |
@@ -2436,6 +2443,293 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `runs.open`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "description": "A FoehnCraft output folder, a table in it (CSV) or a flow.log",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `runs.close`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "run": {
+      "description": "The run's id (r1, r2, …) or label; left out: every run",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `runs.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "hidden": {
+      "description": "Leave the run out of the plots",
+      "type": "boolean"
+    },
+    "label": {
+      "description": "The legend's name, 1 to 80 characters",
+      "type": "string"
+    },
+    "run": {
+      "description": "The run's id (r1, …) or label",
+      "type": "string"
+    },
+    "style": {
+      "additionalProperties": false,
+      "properties": {
+        "dash": {
+          "enum": [
+            "solid",
+            "dash",
+            "dot",
+            "dash_dot",
+            "long_dash",
+            "dash_dot_dot"
+          ]
+        },
+        "hue": {
+          "description": "Series hue of the tokens, 0 to 5",
+          "maximum": 5,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "description": "Points",
+          "maximum": 6,
+          "minimum": 0.5,
+          "type": "number"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "run"
+  ],
+  "type": "object"
+}
+```
+
+### `runs.plot`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "follow": {
+      "description": "The window reads what the runs append, once a second",
+      "type": "boolean"
+    },
+    "plots": {
+      "description": "The stacked plots, top first; each draws its traces for every run shown",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "left": {
+            "additionalProperties": false,
+            "properties": {
+              "log": {
+                "type": "boolean"
+              },
+              "max": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
+          "right": {
+            "additionalProperties": false,
+            "properties": {
+              "log": {
+                "type": "boolean"
+              },
+              "max": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
+          "traces": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "column": {
+                  "description": "A column of the runs' tables (runs.open lists them)",
+                  "type": "string"
+                },
+                "side": {
+                  "enum": [
+                    "left",
+                    "right"
+                  ]
+                },
+                "style": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "dash": {
+                      "enum": [
+                        "solid",
+                        "dash",
+                        "dot",
+                        "dash_dot",
+                        "long_dash",
+                        "dash_dot_dot"
+                      ]
+                    },
+                    "hue": {
+                      "description": "Series hue of the tokens, 0 to 5",
+                      "maximum": 5,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "width": {
+                      "description": "Points",
+                      "maximum": 6,
+                      "minimum": 0.5,
+                      "type": "number"
+                    }
+                  },
+                  "type": "object"
+                },
+                "table": {
+                  "description": "The table (file stem, log for flow.log); left out: the first that has the column",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "column"
+              ],
+              "type": "object"
+            },
+            "maxItems": 6,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "maxItems": 4,
+      "type": "array"
+    },
+    "x": {
+      "description": "Iteration or step (index) or simulated time",
+      "enum": [
+        "index",
+        "time"
+      ]
+    },
+    "x_log": {
+      "type": "boolean"
+    },
+    "x_max": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "x_min": {
+      "description": "null: the data's",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `runs.refresh`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `runs.data`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `runs.export`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "height": {
+      "description": "Points (default 540)",
+      "maximum": 4096,
+      "minimum": 120,
+      "type": "number"
+    },
+    "path": {
+      "description": "A .png, .svg or .csv file",
+      "type": "string"
+    },
+    "scale": {
+      "description": "PNG pixels a point (default 2)",
+      "exclusiveMinimum": 0,
+      "maximum": 8,
+      "type": "number"
+    },
+    "theme": {
+      "enum": [
+        "dark",
+        "light"
+      ]
+    },
+    "width": {
+      "description": "Points (default 960)",
+      "maximum": 4096,
+      "minimum": 160,
+      "type": "number"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
 ### `charts.open`
 
 ```json
@@ -3804,7 +4098,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "rotation",
         "player",
         "derived",
-        "patches"
+        "patches",
+        "monitor"
       ]
     },
     "values": {
@@ -3840,7 +4135,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "rotation",
         "player",
         "derived",
-        "patches"
+        "patches",
+        "monitor"
       ]
     }
   },
@@ -5834,6 +6130,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `CHART001` | error | The tables of a run cannot be read: the path does not exist, the folder has neither datums.csv nor spray.csv, or a table is not of its format version 1 (foehncraft-datums, foehncraft-spray), has no header or a short row before its last. | Give the output folder of a transient FoehnCraft run with [[datum]] or [spray] (or a file in it); the message names the table and what is wrong. |
 | `CHART002` | error | No run is charted. | Open an output folder with charts.open; series.open opens the charts of its folder too. |
 | `CHART003` | error | The chart cannot be drawn as asked: an unknown datum, injector or column, more series than the six hues, columns of different units on one axis, a histogram of several datums or none, a size or scale out of range, or a file that is not .png or .svg. | The message lists what the run has; charts.open's result lists datums, injectors and tables. Chart quantities of other units apart. |
+| `RUNS001` | error | A run cannot be opened in the Run monitor: the path does not exist, the folder has no FoehnCraft table (a CSV with a TOML or version-1 format header) and no table in flow.log, or a table is over 1 GB. | Give a FoehnCraft output folder, a table in it or its flow.log; the message names the path and what is missing. |
+| `RUNS002` | error | No run is open in the Run monitor. | Open a run with runs.open (an output folder, a CSV table or a flow.log). |
+| `RUNS003` | error | The Run monitor cannot do this: an unknown run or column, more than four plots, six traces in a plot or six runs shown, a hue, width, range or size out of bounds, a label used twice, or a file that is not .png, .svg or .csv. | The message lists what the runs have; runs.open's result lists every table and column. |
 | `STREAM001` | error | No streamline set has this number, or the display has the most it holds (8). | Sets count from 1 (stream:1); the streams list of the result names them. Remove one with stream.clear to add another. |
 | `STREAM002` | error | A streamline setting is out of range (count outside 1 to 1000, a length or radius not above 0, a line of one point, a zero normal), names a patch the mesh does not have, or belongs to another seed shape than the set's. | Give count 1 to 1000 and positive lengths; mesh.info lists the patches; name the shape with seed to change it (line: from, to; sphere: centre, radius; patch: patch; plane: origin, normal). |
 | `STREAM003` | error | Streamlines follow a vector field (one with x, y and z components), and the field named or the open mesh has none. | Name a vector field (field.list shows each field's components), or open a result with velocity. |

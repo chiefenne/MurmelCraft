@@ -1841,6 +1841,52 @@ fn probe_values_and_history_window() {
     assert_eq!(problems(&h), Vec::<String>::new(), "probe history window");
 }
 
+/// Invariant: the Run monitor opens without a mesh, lists the runs with
+/// named controls, draws the plots as a named image, and its controls
+/// call the runs tools (hiding a run, the x axis over time). Breaks if
+/// the window lost its names or a control stopped calling its tool; the
+/// tools' tests do not open the window.
+#[test]
+fn run_monitor_window_compares_runs() {
+    let mut h = harness();
+    let runs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures/runs");
+    for r in ["cavity-32", "cavity-48"] {
+        let e = h
+            .state_mut()
+            .call("runs.open", serde_json::json!({"path": runs.join(r)}));
+        assert!(e.is_some(), "{r}");
+    }
+    h.state_mut().call(
+        "runs.set",
+        serde_json::json!({"run": "r2", "label": "fine"}),
+    );
+    h.state_mut().toggle_run_monitor();
+    h.run_steps(3);
+    assert!(
+        h.query_by_label("Run monitor plots").is_some(),
+        "the plots are named"
+    );
+    assert!(h.query_by_label("Show fine").is_some(), "a run's check box");
+    assert!(h.query_by_label("Close fine").is_some());
+    h.get_by_label("Show fine").click();
+    h.run_steps(2);
+    assert!(h.state().session.runs.runs[1].hidden, "unticked: hidden");
+    h.get_by_label("Time").click();
+    h.run_steps(2);
+    // These steady runs have no time column: the x axis is time, and a
+    // note says why their lines are left out.
+    let view = h.state().session.runs.view(&h.state().i18n);
+    assert!(
+        view.notes.iter().any(|n| n.contains("has no time column")),
+        "a note says why the lines are left out"
+    );
+    assert_eq!(
+        h.state().session.runs.spec.x,
+        murmel_engine::monitor::XKind::Time
+    );
+    assert_eq!(problems(&h), Vec::<String>::new(), "run monitor window");
+}
+
 /// Invariant: with a run's tables open the chart panel shows above the
 /// viewport's bottom with named controls and the statistics, F6 reaches
 /// it, choosing another chart in its combo box calls charts.show, and

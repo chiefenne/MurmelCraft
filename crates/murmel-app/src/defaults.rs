@@ -72,6 +72,16 @@ impl MurmelApp {
         self.entries(ui, kind, &[key], save)
     }
 
+    /// The menu entries that keep every value of `kind` as your default.
+    pub(crate) fn kind_all_default_entries(
+        &self,
+        ui: &mut Ui,
+        kind: Kind,
+        save: Value,
+    ) -> Option<(&'static str, Value)> {
+        self.entries(ui, kind, &[], save)
+    }
+
     /// Save `keys` of `kind` (all of them when empty) with
     /// settings.set_default's input `save`, and forget them once saved.
     fn entries(
@@ -165,6 +175,9 @@ impl MurmelApp {
             Value::Number(n) => n
                 .as_f64()
                 .map_or_else(|| n.to_string(), crate::panels::number),
+            Value::Array(a) if (kind, key) == (Kind::Monitor, "plots") => self
+                .i18n
+                .tr_args("runs-default-plots", &[("count", a.len().into())]),
             other => other.to_string(),
         }
     }

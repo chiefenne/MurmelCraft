@@ -714,6 +714,10 @@ impl Axis {
     pub fn tick_label(&self, v: f64) -> String {
         let s = v * self.factor;
         if self.log {
+            // Decades far from one as powers of ten (1e-6), not 0.000.
+            if s != 0.0 && (s.abs() < 1e-3 || s.abs() >= 1e5) {
+                return format!("{s:.0e}");
+            }
             return short(s);
         }
         let step = self
@@ -851,7 +855,7 @@ fn nice(x: f64, round: bool) -> f64 {
 }
 
 /// A linear axis over `lo..hi` widened to nice ticks (about `n`).
-fn linear_axis(title: String, base: &str, lo: f64, hi: f64, n: usize) -> Axis {
+pub(crate) fn linear_axis(title: String, base: &str, lo: f64, hi: f64, n: usize) -> Axis {
     let (mut lo, mut hi) = (lo, hi);
     if !lo.is_finite() || !hi.is_finite() {
         (lo, hi) = (0.0, 1.0);
@@ -886,7 +890,7 @@ fn linear_axis(title: String, base: &str, lo: f64, hi: f64, n: usize) -> Axis {
 }
 
 /// A log axis over `lo..hi` (both above zero), ticked at its decades.
-fn log_axis(title: String, base: &str, lo: f64, hi: f64) -> Axis {
+pub(crate) fn log_axis(title: String, base: &str, lo: f64, hi: f64) -> Axis {
     let (a, b) = (
         lo.log10().floor(),
         hi.log10().ceil().max(lo.log10().floor() + 1.0),
@@ -1577,62 +1581,7 @@ impl Chart {
     pub fn svg(&self, w: f64, h: f64, colors: &ChartColorsResolved) -> String {
         let measure = |t: &str, pt: f64| t.chars().count() as f64 * 0.55 * pt;
         let prims = self.layout(w, h, true, &measure);
-        let mut s = String::new();
-        let _ = writeln!(
-            s,
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" font-family=\"Inter, sans-serif\">"
-        );
-        let _ = writeln!(s, "<title>{}</title>", xml(&self.title));
-        for p in prims {
-            match p {
-                Prim::Rect { rect, ink } => {
-                    let _ = writeln!(
-                        s,
-                        "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"{}\"/>",
-                        rect[0],
-                        rect[1],
-                        rect[2] - rect[0],
-                        rect[3] - rect[1],
-                        colors.of(ink).hex()
-                    );
-                }
-                Prim::Polyline { points, width, ink } => {
-                    let pts: Vec<String> = points
-                        .iter()
-                        .map(|p| format!("{:.2},{:.2}", p[0], p[1]))
-                        .collect();
-                    let _ = writeln!(
-                        s,
-                        "<polyline points=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{width}\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>",
-                        pts.join(" "),
-                        colors.of(ink).hex()
-                    );
-                }
-                Prim::Text {
-                    text,
-                    at,
-                    size,
-                    anchor,
-                    ink,
-                } => {
-                    let a = match anchor {
-                        Anchor::Start => "start",
-                        Anchor::Middle => "middle",
-                        Anchor::End => "end",
-                    };
-                    let _ = writeln!(
-                        s,
-                        "<text x=\"{:.2}\" y=\"{:.2}\" font-size=\"{size}\" text-anchor=\"{a}\" fill=\"{}\">{}</text>",
-                        at[0],
-                        at[1],
-                        colors.of(ink).hex(),
-                        xml(&text)
-                    );
-                }
-            }
-        }
-        s.push_str("</svg>\n");
-        s
+        prims_svg(&self.title, prims, w, h, colors)
     }
 
     /// The chart's data for tools: axes, lines and bars in data units.
@@ -1650,7 +1599,75 @@ impl Chart {
     }
 }
 
-fn xml(s: &str) -> String {
+/// Primitives as an SVG document, `w` × `h` points, in the colours given.
+/// Text widths are estimated (Inter: about 0.55 em a character), so a
+/// viewer's own font fits.
+pub fn prims_svg(
+    title: &str,
+    prims: Vec<Prim>,
+    w: f64,
+    h: f64,
+    colors: &ChartColorsResolved,
+) -> String {
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" font-family=\"Inter, sans-serif\">"
+    );
+    let _ = writeln!(s, "<title>{}</title>", xml(title));
+    for p in prims {
+        match p {
+            Prim::Rect { rect, ink } => {
+                let _ = writeln!(
+                    s,
+                    "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"{}\"/>",
+                    rect[0],
+                    rect[1],
+                    rect[2] - rect[0],
+                    rect[3] - rect[1],
+                    colors.of(ink).hex()
+                );
+            }
+            Prim::Polyline { points, width, ink } => {
+                let pts: Vec<String> = points
+                    .iter()
+                    .map(|p| format!("{:.2},{:.2}", p[0], p[1]))
+                    .collect();
+                let _ = writeln!(
+                    s,
+                    "<polyline points=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{width}\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>",
+                    pts.join(" "),
+                    colors.of(ink).hex()
+                );
+            }
+            Prim::Text {
+                text,
+                at,
+                size,
+                anchor,
+                ink,
+            } => {
+                let a = match anchor {
+                    Anchor::Start => "start",
+                    Anchor::Middle => "middle",
+                    Anchor::End => "end",
+                };
+                let _ = writeln!(
+                    s,
+                    "<text x=\"{:.2}\" y=\"{:.2}\" font-size=\"{size}\" text-anchor=\"{a}\" fill=\"{}\">{}</text>",
+                    at[0],
+                    at[1],
+                    colors.of(ink).hex(),
+                    xml(&text)
+                );
+            }
+        }
+    }
+    s.push_str("</svg>\n");
+    s
+}
+
+pub(crate) fn xml(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

@@ -207,52 +207,7 @@ impl MurmelApp {
                                 false,
                                 &measure,
                             );
-                            let at = |q: [f64; 2]| -> Pos2 {
-                                pos2(rect.min.x + q[0] as f32, rect.min.y + q[1] as f32)
-                            };
-                            for q in prims {
-                                match q {
-                                    Prim::Rect { rect: r, ink } => {
-                                        painter.rect_filled(
-                                            egui::Rect::from_min_max(
-                                                at([r[0], r[1]]),
-                                                at([r[2], r[3]]),
-                                            ),
-                                            0.0,
-                                            color(colors.of(ink)),
-                                        );
-                                    }
-                                    Prim::Polyline { points, width, ink } => {
-                                        painter.add(Shape::line(
-                                            points.into_iter().map(at).collect(),
-                                            Stroke::new(width as f32, color(colors.of(ink))),
-                                        ));
-                                    }
-                                    Prim::Text {
-                                        text,
-                                        at: a,
-                                        size,
-                                        anchor,
-                                        ink,
-                                    } => {
-                                        let g = painter.layout_no_wrap(
-                                            text,
-                                            FontId::proportional(size as f32),
-                                            color(colors.of(ink)),
-                                        );
-                                        let base = at(a);
-                                        let x = match anchor {
-                                            Anchor::Start => base.x,
-                                            Anchor::Middle => base.x - g.size().x / 2.0,
-                                            Anchor::End => base.x - g.size().x,
-                                        };
-                                        // egui places a galley by its top;
-                                        // the layout gives the baseline.
-                                        let y = base.y - 0.8 * g.size().y;
-                                        painter.galley(pos2(x, y), g, color(colors.of(ink)));
-                                    }
-                                }
-                            }
+                            paint_prims(&painter, rect, prims, &colors);
                             if let Some(n) = chart.notes.first() {
                                 ui.label(RichText::new(n).small().color(secondary));
                             }
@@ -401,6 +356,57 @@ impl MurmelApp {
                     }
                 }
             });
+    }
+}
+
+/// Draw chart primitives placed in `rect` (points from its top left) with
+/// the egui painter: the chart panel's and the Run monitor's plots.
+pub(crate) fn paint_prims(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    prims: Vec<Prim>,
+    colors: &ChartColorsResolved,
+) {
+    let at = |q: [f64; 2]| -> Pos2 { pos2(rect.min.x + q[0] as f32, rect.min.y + q[1] as f32) };
+    for q in prims {
+        match q {
+            Prim::Rect { rect: r, ink } => {
+                painter.rect_filled(
+                    egui::Rect::from_min_max(at([r[0], r[1]]), at([r[2], r[3]])),
+                    0.0,
+                    color(colors.of(ink)),
+                );
+            }
+            Prim::Polyline { points, width, ink } => {
+                painter.add(Shape::line(
+                    points.into_iter().map(at).collect(),
+                    Stroke::new(width as f32, color(colors.of(ink))),
+                ));
+            }
+            Prim::Text {
+                text,
+                at: a,
+                size,
+                anchor,
+                ink,
+            } => {
+                let g = painter.layout_no_wrap(
+                    text,
+                    FontId::proportional(size as f32),
+                    color(colors.of(ink)),
+                );
+                let base = at(a);
+                let x = match anchor {
+                    Anchor::Start => base.x,
+                    Anchor::Middle => base.x - g.size().x / 2.0,
+                    Anchor::End => base.x - g.size().x,
+                };
+                // egui places a galley by its top; the layout gives the
+                // baseline.
+                let y = base.y - 0.8 * g.size().y;
+                painter.galley(pos2(x, y), g, color(colors.of(ink)));
+            }
+        }
     }
 }
 

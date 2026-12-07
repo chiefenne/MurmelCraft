@@ -1,0 +1,4 @@
+# format foehncraft-balance 1; Foehncraft 1.7.0; case cavity_re100
+# units: iteration -, mass_outflow kg/s, mass_relative -, kinetic_energy J, storage boundary_power body_force_power viscous_dissipation numerical_dissipation W, numerical_relative -, pressure_dissipation scheme_dissipation W
+iteration,mass_outflow,mass_relative,kinetic_energy,storage,boundary_power,body_force_power,viscous_dissipation,numerical_dissipation,numerical_relative,pressure_dissipation,scheme_dissipation
+120,0e0,0e0,5.171399727858121e-4,0e0,2.449880712865011e-3,0e0,2.411034168548483e-3,3.884654431652798e-5,1.5856504405514064e-2,5.68409929339171e-5,-1.7994448617389118e-5

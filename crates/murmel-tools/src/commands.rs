@@ -84,6 +84,7 @@ pub const GROUPS: &[&str] = &[
     "patch",
     "measure",
     "series",
+    "runs",
     "selection",
     "settings",
     "help",
@@ -1597,6 +1598,79 @@ pub fn commands() -> Vec<Command> {
         &[],
         Window(Some("charts.export")),
     ));
+    // The Run monitor (the maintainer's cards of 2026-12-07): open its
+    // window, open runs, follow them, x over steps or time, export.
+    v.push(cmd(
+        "window.run_monitor",
+        "cmd-run-monitor",
+        "runs",
+        &["Shift+L"],
+        Window(None),
+    ));
+    v.push(cmd(
+        "window.runs_open",
+        "cmd-runs-open",
+        "runs",
+        &[],
+        Window(Some("runs.open")),
+    ));
+    v.push(cmd(
+        "runs.refresh",
+        "cmd-runs-refresh",
+        "runs",
+        &["F5"],
+        Tool("runs.refresh", json!({})),
+    ));
+    v.push(cmd(
+        "runs.plot:follow",
+        "cmd-runs-follow",
+        "runs",
+        &[],
+        Dynamic("runs.plot", |s| {
+            (!s.runs.runs.is_empty()).then(|| json!({"follow": !s.runs.spec.follow}))
+        }),
+    ));
+    v.push(cmd(
+        "runs.plot:x_index",
+        "cmd-runs-x-index",
+        "runs",
+        &[],
+        Dynamic("runs.plot", |s| {
+            (!s.runs.runs.is_empty()).then(|| json!({"x": "index"}))
+        }),
+    ));
+    v.push(cmd(
+        "runs.plot:x_time",
+        "cmd-runs-x-time",
+        "runs",
+        &[],
+        Dynamic("runs.plot", |s| {
+            (!s.runs.runs.is_empty()).then(|| json!({"x": "time"}))
+        }),
+    ));
+    v.push(cmd(
+        "runs.plot:x_all",
+        "cmd-runs-x-all",
+        "runs",
+        &[],
+        Dynamic("runs.plot", |s| {
+            (!s.runs.runs.is_empty()).then(|| json!({"x_min": null, "x_max": null}))
+        }),
+    ));
+    v.push(cmd(
+        "window.runs_export",
+        "cmd-runs-export",
+        "runs",
+        &[],
+        Window(Some("runs.export")),
+    ));
+    v.push(cmd(
+        "runs.close",
+        "cmd-runs-close",
+        "runs",
+        &[],
+        Tool("runs.close", json!({})),
+    ));
     // Streamlines: Alt + L adds a seed line across the mesh near the low
     // end of its longest side (where a duct's inlet usually is), or turns
     // the current set on and off.
@@ -2402,6 +2476,11 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
         "the Derived fields window runs foehn in the background, with Cancel",
     ),
     ("charts.data", "the chart panel draws it"),
+    ("runs.data", "the Run monitor draws it"),
+    (
+        "runs.set",
+        "the Run monitor's list of runs labels, hides and styles them",
+    ),
     ("stats.at", "the statistics beside the chart show it"),
     (
         "slice.rotate",
@@ -2847,6 +2926,9 @@ mod tests {
                 let e = crate::call("geometry.add", json!({"path": stl}), s);
                 assert!(e.ok(), "{:?}", e.diagnostics);
             }
+            // A run in the Run monitor, for its commands.
+            let run = root().join("test-fixtures/runs/cavity-transient");
+            assert!(crate::call("runs.open", json!({"path": run}), s).ok());
             // A slice selected, so its settings can become the defaults.
             assert!(crate::call("select.item", json!({"item": "slice:1", "add": true}), s).ok());
             assert!(crate::call("select.item", json!({"item": "measure:1", "add": true}), s).ok());

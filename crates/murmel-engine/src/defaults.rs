@@ -68,10 +68,13 @@ pub enum Kind {
     /// The settings of the patch pick tools: the smooth grow's feature
     /// angle, the angle of a pick by normal, the brush radius.
     Patches,
+    /// What the Run monitor shows for a first run: its plots, x axis and
+    /// whether it follows the files.
+    Monitor,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 14] = [
+    pub const ALL: [Kind; 15] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -86,6 +89,7 @@ impl Kind {
         Kind::Player,
         Kind::Derived,
         Kind::Patches,
+        Kind::Monitor,
     ];
 
     pub fn key(self) -> &'static str {
@@ -104,6 +108,7 @@ impl Kind {
             Kind::Player => "player",
             Kind::Derived => "derived",
             Kind::Patches => "patches",
+            Kind::Monitor => "monitor",
         }
     }
 
@@ -144,6 +149,7 @@ impl Kind {
             Kind::Player => &["rate", "loop"],
             Kind::Derived => &["mean"],
             Kind::Patches => &["feature_angle_deg", "normal_angle_deg", "brush_px"],
+            Kind::Monitor => &["plots", "x", "x_log", "follow"],
         }
     }
 
@@ -198,6 +204,7 @@ impl Kind {
             Kind::Player => serde_json::to_value(Playback::default()),
             Kind::Derived => serde_json::to_value(crate::derive::DerivedChoice::default()),
             Kind::Patches => serde_json::to_value(crate::patches::PickSettings::default()),
+            Kind::Monitor => serde_json::to_value(crate::monitor::MonitorSpec::default()),
         };
         v.unwrap_or(Value::Null)
     }
@@ -248,6 +255,9 @@ impl Kind {
             }
             Kind::Patches => {
                 serde_json::from_value::<crate::patches::PickSettings>(item).map(|_| ())
+            }
+            Kind::Monitor => {
+                serde_json::from_value::<crate::monitor::MonitorSpec>(item).map(|_| ())
             }
         };
         typed.map_err(|e| format!("{}.{key} = {value}: {e}", self.key()))?;

@@ -85,6 +85,7 @@ pages!(
     "devices",
     "series",
     "charts",
+    "run-monitor",
     "regions",
     "geometry",
     "surface-values",

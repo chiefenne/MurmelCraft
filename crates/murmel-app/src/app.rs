@@ -144,6 +144,7 @@ pub struct MurmelApp {
     pub(crate) derived: crate::derived::DerivedWindow,
     /// The Probe history window and its reading.
     pub(crate) history: crate::probe_history::HistoryWindow,
+    pub(crate) runs_ui: crate::run_monitor::RunMonitorWindow,
     /// The colour range over the steps of a series, read on its own
     /// thread (range mode steps).
     pub(crate) steps_range: crate::player::StepsRangeJob,
@@ -340,6 +341,7 @@ impl MurmelApp {
             movie_job: None,
             foehn_job: None,
             history: Default::default(),
+            runs_ui: Default::default(),
             steps_range: Default::default(),
             opening: None,
             background_bytes: crate::opening::BACKGROUND_BYTES,
@@ -1882,6 +1884,8 @@ impl eframe::App for MurmelApp {
         self.poll_foehn(&ctx);
         self.poll_probe_history(&ctx);
         self.probe_history_window(&ctx);
+        self.follow_runs(&ctx);
+        self.run_monitor_window(&ctx);
         self.play_series(&ctx);
         self.read_steps_range(&ctx);
         self.poll_opening(&ctx);
