@@ -1402,6 +1402,8 @@ pub struct Session {
     /// The tables of a run charted (`charts.open`) and the chart the
     /// window's panel shows; kept when another mesh opens.
     pub charts: Option<crate::chart::Charts>,
+    /// The runs of the Run monitor and what it shows (`runs.*`).
+    pub runs: crate::monitor::Monitor,
     /// The memory budget set, in GiB (`settings.set_memory`); `None`:
     /// half the computer's memory ([`crate::memory`]).
     pub memory_budget: Option<f64>,
@@ -1490,6 +1492,7 @@ impl Session {
             probe_history: crate::history::Cache::default(),
             steps_ranges: crate::steps_range::Cache::default(),
             charts: None,
+            runs: Default::default(),
             memory_budget: None,
             convert_large: false,
             convert_job: None,

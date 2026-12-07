@@ -337,6 +337,28 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "RUNS001",
+        severity: Severity::Error,
+        meaning: "A run cannot be opened in the Run monitor: the path does not exist, the folder has no FoehnCraft table (a CSV with a TOML or version-1 format header) and no table in flow.log, or a table is over 1 GB.",
+        fix: Some(
+            "Give a FoehnCraft output folder, a table in it or its flow.log; the message names the path and what is missing.",
+        ),
+    },
+    Code {
+        code: "RUNS002",
+        severity: Severity::Error,
+        meaning: "No run is open in the Run monitor.",
+        fix: Some("Open a run with runs.open (an output folder, a CSV table or a flow.log)."),
+    },
+    Code {
+        code: "RUNS003",
+        severity: Severity::Error,
+        meaning: "The Run monitor cannot do this: an unknown run or column, more than four plots, six traces in a plot or six runs shown, a hue, width, range or size out of bounds, a label used twice, or a file that is not .png, .svg or .csv.",
+        fix: Some(
+            "The message lists what the runs have; runs.open's result lists every table and column.",
+        ),
+    },
+    Code {
         code: "STREAM001",
         severity: Severity::Error,
         meaning: "No streamline set has this number, or the display has the most it holds (8).",

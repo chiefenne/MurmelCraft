@@ -1192,6 +1192,9 @@ fn reads_only_tools_change_nothing() {
     // A run's tables, for the chart tools that read them.
     let run = root().join("test-fixtures/spray-run");
     assert!(call("charts.open", json!({"path": run}), &mut s).ok());
+    // A run in the Run monitor, for runs.data.
+    let cavity = root().join("test-fixtures/runs/cavity-32");
+    assert!(call("runs.open", json!({"path": cavity}), &mut s).ok());
     let mut ran = 0;
     for t in tools().iter().filter(|t| crate::reads_only(t.id)) {
         assert_eq!(t.action, crate::Action::Read, "{}", t.id);
@@ -6115,4 +6118,115 @@ fn fluent_msh_opens_imported() {
         crate::diag::Severity::Warning
     );
     let _ = std::fs::remove_file(&gmsh);
+}
+
+/// Invariant: the Run monitor's tools open FoehnCraft runs (tables and
+/// log), compare them in one trace, put a trace on the right axis, label,
+/// hide and style a run, refuse what cannot be drawn, follow appended
+/// rows and write PNG-free exports (SVG and CSV). Breaks when a tool stops
+/// checking its input or the default plots lose the residuals; the
+/// engine's tests see the model, not the tools' inputs.
+#[test]
+fn run_monitor_tools() {
+    let mut s = session();
+    let runs = root().join("test-fixtures/runs");
+    let e = call("runs.open", json!({"path": runs.join("cavity-32")}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["opened"], "r1");
+    // The first run's residuals start on a log axis.
+    assert_eq!(e.result["runs"]["spec"]["plots"][0]["left"]["log"], true);
+    // Opening the same folder again adds nothing.
+    let e = call("runs.open", json!({"path": runs.join("cavity-32")}), &mut s);
+    assert_eq!(e.result["new"], false);
+    let e = call("runs.open", json!({"path": runs.join("cavity-48")}), &mut s);
+    assert_eq!(e.result["opened"], "r2");
+    // Two runs with the same case: label the second one.
+    assert!(call("runs.set", json!({"run": "r2", "label": "48 x 48"}), &mut s).ok());
+    let e = call("runs.set", json!({"run": "r1", "label": "48 x 48"}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "RUNS003");
+    // One trace for both runs, continuity on the right.
+    let e = call(
+        "runs.plot",
+        json!({"plots": [{"traces": [
+            {"column": "momentum_x"},
+            {"column": "continuity", "side": "right"}],
+            "left": {"log": true}, "right": {"log": true}}]}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let d = call("runs.data", json!({}), &mut s).result;
+    let lines = d["plots"][0]["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 4);
+    assert_eq!(lines[2]["name"], "48 x 48 · momentum_x");
+    assert_eq!(lines[2]["dash"], "dash");
+    assert!(d["plots"][0]["right"]["log"].as_bool().unwrap());
+    // A column no run has, a seventh trace, a bad hue are refused.
+    let e = call(
+        "runs.plot",
+        json!({"plots": [{"traces": [{"column": "nope"}]}]}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "RUNS003");
+    let seven: Vec<serde_json::Value> = (0..7).map(|_| json!({"column": "cg"})).collect();
+    let e = call("runs.plot", json!({"plots": [{"traces": seven}]}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "RUNS003");
+    let e = call(
+        "runs.set",
+        json!({"run": "r1", "style": {"hue": 9}}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "RUNS003");
+    // A log alone, and a run over time.
+    let e = call("runs.open", json!({"path": runs.join("log-only")}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["runs"]["runs"][2]["from_log"], true);
+    assert!(call("runs.close", json!({}), &mut s).ok());
+    let e = call("runs.open", json!({"path": runs.join("monitors")}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    // No residuals: the monitors are the first plot.
+    let tr = &e.result["runs"]["spec"]["plots"][0]["traces"];
+    assert_eq!(tr[0]["column"], "shaft_torque");
+    assert!(call("runs.plot", json!({"x": "time"}), &mut s).ok());
+    let d = call("runs.data", json!({}), &mut s).result;
+    assert_eq!(d["x"]["unit"], "s");
+    // Follow: appended rows are read.
+    let dir = std::env::temp_dir().join(format!("murmel-runs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        runs.join("cavity-transient/history.csv"),
+        dir.join("history.csv"),
+    )
+    .unwrap();
+    assert!(call("runs.open", json!({"path": dir}), &mut s).ok());
+    use std::io::Write as _;
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(dir.join("history.csv"))
+        .unwrap();
+    f.write_all(b"41,4.1e0,1e-1,1,1e-6,1e-6,0,1e-6,1,3\n")
+        .unwrap();
+    let e = call("runs.refresh", json!({}), &mut s);
+    assert_eq!(e.result["new_rows"], 1);
+    // Exports.
+    for ext in ["svg", "csv"] {
+        let p = dir.join(format!("plots.{ext}"));
+        let e = call("runs.export", json!({"path": p}), &mut s);
+        assert!(e.ok(), "{ext}: {:?}", e.diagnostics);
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.contains("shaft_torque"), "{ext}");
+    }
+    let e = call(
+        "runs.export",
+        json!({"path": dir.join("plots.txt")}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "RUNS003");
+    // The plots can be your default for the next first run.
+    s.config_dir = Some(dir.join("config"));
+    let e = call("settings.set_default", json!({"kind": "monitor"}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(call("runs.close", json!({}), &mut s).ok());
+    let e = call("runs.open", json!({"path": runs.join("monitors")}), &mut s);
+    assert_eq!(e.result["runs"]["spec"]["x"], "time");
 }

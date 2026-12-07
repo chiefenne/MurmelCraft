@@ -16,6 +16,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Open spray parcels… → `parcels.open`
 - Open injector devices… → `devices.open`
 - Open the charts of a run… → `charts.open`
+- Open a run in the Run monitor… → `runs.open`
 - **Import** ▸
   - OpenFOAM polyMesh… → `mesh.open`
   - Fluent mesh… → `mesh.open`
@@ -30,6 +31,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Export movie… `Ctrl + Shift + M` → `export.movie`
   - Save a screenshot… → `view.screenshot`
   - Save the chart as a picture… → `charts.export`
+  - Save the Run monitor's plots… → `runs.export`
 - Page setup… → `settings.set_page`
 - Print… `Ctrl + P`
 - Quit MurmelCraft `Ctrl + Q`
@@ -297,6 +299,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Full screen on or off `F11`
 - Show or hide the model tree `T`
 - Show or hide the properties `P`
+- Show or hide the Run monitor `Shift + L`
 - Next region (title bar, toolbar, tree, viewport, properties, status) `F6`
 - Previous region `Shift + F6`
 

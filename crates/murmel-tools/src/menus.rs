@@ -55,6 +55,7 @@ pub fn menus() -> Vec<Menu> {
                 C("window.parcels_open"),
                 C("window.devices_open"),
                 C("window.charts_open"),
+                C("window.runs_open"),
                 S,
                 // Other tools' formats; Open is for our own files.
                 Sub(
@@ -81,6 +82,7 @@ pub fn menus() -> Vec<Menu> {
                         C("window.screenshot"),
                         S,
                         C("window.charts_export"),
+                        C("window.runs_export"),
                     ],
                 ),
                 C("window.page_setup"),
@@ -407,6 +409,7 @@ pub fn menus() -> Vec<Menu> {
                 S,
                 C("window.tree"),
                 C("window.properties"),
+                C("window.run_monitor"),
                 S,
                 C("window.next_region"),
                 C("window.previous_region"),

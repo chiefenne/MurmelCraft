@@ -438,6 +438,21 @@ pub fn chart_picture(
     scale: f32,
     colors: &murmel_engine::chart::ChartColorsResolved,
 ) -> Result<Vec<u8>, RenderError> {
+    prims_picture(width, height, scale, colors, &|w, h, measure| {
+        chart.layout(w, h, true, measure)
+    })
+}
+
+/// The primitives `layout` places in a `w` × `h` point rectangle (with
+/// the text widths of Inter) as RGBA pixels, `scale` pixels a point: the
+/// Run monitor's export as the chart's.
+pub fn prims_picture(
+    width: u32,
+    height: u32,
+    scale: f32,
+    colors: &murmel_engine::chart::ChartColorsResolved,
+    layout: &dyn Fn(f64, f64, &dyn Fn(&str, f64) -> f64) -> Vec<murmel_engine::chart::Prim>,
+) -> Result<Vec<u8>, RenderError> {
     use murmel_engine::chart::{Anchor, Prim};
     let size_err = || {
         RenderError::new(
@@ -462,7 +477,7 @@ pub fn chart_picture(
     let (wp, hp) = (width as f64 / p.scale, height as f64 / p.scale);
     let prims = {
         let measure = |t: &str, pt: f64| p.text_width(t, pt as f32);
-        chart.layout(wp, hp, true, &measure)
+        layout(wp, hp, &measure)
     };
     for q in prims {
         match q {
