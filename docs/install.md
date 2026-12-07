@@ -7,7 +7,8 @@ so that a fresh machine gets to a working `murmelcraft` window in one pass.
 Contents: [What you need](#what-you-need) · [macOS](#macos) ·
 [Linux](#linux) · [Windows](#windows) · [Build](#build) ·
 [Optional: ffmpeg and Foehncraft](#optional-ffmpeg-and-foehncraft) ·
-[Shared install on Linux](#shared-install-on-linux) · [Update](#update)
+[Shared install on Linux](#shared-install-on-linux) ·
+[A downloaded release](#a-downloaded-release) · [Update](#update)
 
 ## What you need
 
@@ -258,6 +259,43 @@ ln -s /opt/foehncraft/MurmelCraft/use.sh /etc/profile.d/murmelcraft.sh          
 
 A version is removed by deleting `/opt/foehncraft/MurmelCraft/<version>` and
 `/opt/foehncraft/MurmelCraft/modulefiles/murmelcraft/<version>`.
+
+## A downloaded release
+
+The programs of a [release](https://github.com/chiefenne/MurmelCraft/releases/latest)
+(README, "Download a release") start without a build. Each archive holds
+the three programs: `murmelcraft` (the window), `murmel` (the command line;
+`murmel mcp` is the MCP server) and `murmel-mcp`. On the Mac they are
+inside the app, in `MurmelCraft.app/Contents/MacOS/`; the same three
+without the app are in `murmelcraft-<version>-macos-universal.tar.gz`.
+
+**macOS.** From v0.9.2 on, the Mac app and the programs in it are signed
+with an Apple Developer ID and notarized by Apple, so the app opens with a
+normal double click. v0.9.1 and older are not signed, and macOS stops them
+the first time ("cannot be opened" or "cannot verify the developer").
+Allow such a release once in System Settings, the way Apple describes it
+([Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac)):
+open the app (macOS refuses), then **System Settings ▸ Privacy &
+Security**, scroll down to **Security**, click **Open Anyway** (the button
+stays for about an hour after the refused start) and enter your login
+password. On macOS 14 and older a right-click on MurmelCraft in
+Applications ▸ **Open** ▸ **Open** also works. The second option is the
+Terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/MurmelCraft.app
+```
+
+**Windows.** SmartScreen may warn the same way: **More info** ▸ **Run
+anyway**.
+
+**Linux.** It needs an X11 or Wayland desktop and a Vulkan driver
+(`mesa-vulkan-drivers`). If the window opens empty in a virtual machine,
+start it with `WGPU_BACKEND=vulkan murmelcraft` (see [Linux](#linux)).
+
+**Check a download** against `SHA256SUMS.txt`: `shasum -a 256 -c
+SHA256SUMS.txt --ignore-missing` (macOS), `sha256sum -c SHA256SUMS.txt
+--ignore-missing` (Linux), `certutil -hashfile <file> SHA256` (Windows).
 
 ## Update
 
