@@ -456,3 +456,16 @@ problem took more than a few minutes to understand.
   repeats an unchanged state, so the window keeps moving with the last
   state each frame until a rest state comes (or two seconds pass), and
   the probe counts a hold by time, not by events.
+
+- **An HDF5 reader that stops at the first missing block opens slowly
+  or not at all.** `H5::open` reads the structure in rounds: each walk
+  notes what it misses, then reads it. A walk over a chunk index (B-tree
+  v2, extensible array, paged fixed array) must pass over a block it
+  cannot read yet and go on, returning the first error at the end, or a
+  file with thousands of index blocks needs more rounds than
+  `MAX_ROUNDS`.
+- **An extensible array's page bitmap is larger than its pages.** In a
+  secondary block it counts the pages of all data blocks in a row (bit
+  k × pages + j, highest bit first) but takes one byte per data block per
+  8 pages (64 data blocks of 2 pages: 64 bytes, not 16). Found on h5py
+  files; the data block addresses follow the bitmap.

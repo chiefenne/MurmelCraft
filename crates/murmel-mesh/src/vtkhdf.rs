@@ -158,7 +158,7 @@ fn blocks_of(h: &H5) -> Result<(Object, Blocks), MeshError> {
     let vtk = h
         .path("/VTKHDF")
         .map_err(|_| bad("the file has no /VTKHDF group: it is HDF5 but not VTKHDF"))?;
-    let ty = type_of(h, &vtk)?;
+    let ty = root_type(h, &vtk)?;
     let mut volumes: Vec<(String, Object)> = Vec::new();
     let mut patches: Vec<(String, Object)> = Vec::new();
     match ty.as_str() {
@@ -194,12 +194,10 @@ fn blocks_of(h: &H5) -> Result<(Object, Blocks), MeshError> {
             }
         }
         t => {
-            return Err(MeshError::new(
-                "MESH017",
-                format!(
-                    "VTKHDF type {t} (supported: UnstructuredGrid, PartitionedDataSetCollection)"
-                ),
-            ));
+            return Err(bad(format!(
+                "the /VTKHDF Type is \"{t}\"; MurmelCraft reads UnstructuredGrid, \
+                 PartitionedDataSetCollection and PolyData"
+            )));
         }
     }
     if volumes.is_empty() && patches.is_empty() {
@@ -397,6 +395,27 @@ impl Parts {
         // Front ends name the format from this key.
         mesh.metadata.insert("vtkhdf".into(), "2".into());
         Ok((mesh, results))
+    }
+}
+
+/// The `Type` of `/VTKHDF`, or `MESH018` that says why there is none: no
+/// such attribute, or one that is not text (its HDF5 type is named, so
+/// that a file from another writer shows what it holds).
+fn root_type(h: &H5, vtk: &Object) -> Result<String, MeshError> {
+    match h.attr(vtk, "Type")? {
+        None => Err(bad(
+            "/VTKHDF has no Type attribute (UnstructuredGrid, PartitionedDataSetCollection \
+             or PolyData); a writer must set it on the /VTKHDF group, not on the file's root",
+        )),
+        Some(Value::Str(v)) if v.first().is_some_and(|t| !t.is_empty()) => Ok(v[0].clone()),
+        Some(_) => {
+            let raw = h
+                .attr_type(vtk, "Type")?
+                .unwrap_or_else(|| "an unknown datatype".into());
+            Err(bad(format!(
+                "the /VTKHDF Type attribute holds no text: it is stored as {raw}"
+            )))
+        }
     }
 }
 
@@ -1611,5 +1630,54 @@ mod tests {
     fn refuses_non_vtkhdf() {
         let e = read_vtkhdf(&fixture("README.md")).err().map(|e| e.code);
         assert_eq!(e, Some("MESH018"));
+    }
+
+    /// Invariant: a file that h5py writes opens, whatever string form its
+    /// `Type` takes (fixed null-terminated, null-padded or space-padded,
+    /// fixed UTF-8, variable-length ASCII or UTF-8, a 1-element array, a
+    /// committed datatype, among dense or huge attributes) and whatever
+    /// chunk index its datasets use. A `Type` that is missing or not text
+    /// gives `MESH018` naming what is there, never the empty "VTKHDF type
+    /// " of `MESH017` it gave before.
+    #[test]
+    fn h5py_files_open() {
+        for (name, cells) in [
+            ("type_fixed_nullterm", 8),
+            ("type_fixed_nullpad", 8),
+            ("type_fixed_spacepad", 8),
+            ("type_fixed_utf8", 8),
+            ("type_vlen_utf8", 8),
+            ("type_vlen_ascii", 8),
+            ("type_array_of_one", 8),
+            ("type_committed", 8),
+            ("type_committed_latest", 8),
+            ("type_dense_attrs", 8),
+            ("type_huge_attr", 8),
+            ("gzip_shuffle", 64),
+            ("gzip_v110", 64),
+            ("fixed_array_v110", 64),
+            ("paged_fixed_array_v110", 1500),
+            ("extensible_array_v110", 3000),
+            ("extensible_array_gzip_v110", 600),
+            ("extensible_array_latest", 300),
+            ("btree2_v110", 2000),
+            ("btree2_gzip_v110", 600),
+            ("btree2_latest", 300),
+        ] {
+            let (m, _) = read_vtkhdf(&fixture(&format!("vtkhdf/h5py/{name}.vtkhdf")))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(m.cell_count(), cells, "{name}");
+        }
+        for (name, says) in [
+            ("type_missing", "/VTKHDF has no Type attribute"),
+            (
+                "type_number",
+                "holds no text: it is stored as 4-byte signed integer, scalar",
+            ),
+        ] {
+            let e = read_vtkhdf(&fixture(&format!("vtkhdf/h5py/{name}.vtkhdf"))).unwrap_err();
+            assert_eq!(e.code, "MESH018", "{name}");
+            assert!(e.message.contains(says), "{name}: {}", e.message);
+        }
     }
 }
