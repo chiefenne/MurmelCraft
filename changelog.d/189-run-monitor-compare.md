@@ -1,1 +1,0 @@
-- **Run monitor compares runs whatever their tables:** a run opened after a transient `run.jsonl` (its residuals in the step history) now draws its residuals too, from its own `residuals.csv` or `flow.log`; before, only the first run was drawn although every run was listed. A trace's table is a preference: a run without that table uses its first table with the column.

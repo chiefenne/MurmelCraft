@@ -44,7 +44,7 @@ the pictures are made is in [tools/readme-tour](tools/readme-tour/README.md).</s
 
 ---
 
-> **Status: release 0.10.0 (tag `v0.10.0`).** The V0.1 to V0.6 milestones
+> **Status: release 0.10.1 (tag `v0.10.1`).** The V0.1 to V0.6 milestones
 > of the UI spec are done and V1.0 is in progress: meshes of KoflCraft and
 > results of FoehnCraft (also OpenFOAM, Fluent and VTK files by import),
 > slices, iso-surfaces, arrows, streamlines, sprays and time series, large

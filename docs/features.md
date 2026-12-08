@@ -5,7 +5,7 @@ The full list of what MurmelCraft does on `main` now. The
 [gallery](gallery.md) shows the window with pictures, and the
 [example chats](chats.md) show an AI assistant using the same tools.
 
-Everything below is in release 0.10.0 (tag `v0.10.0`) or on `main` since
+Everything below is in release 0.10.1 (tag `v0.10.1`) or on `main` since
 then: the V0.1 to V0.6 milestones of the UI spec are done and V1.0 is in
 progress. [CHANGELOG.md](../CHANGELOG.md) lists every change, and
 [changelog.d](../changelog.d) the changes since the release. Every action
