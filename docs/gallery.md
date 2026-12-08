@@ -9,7 +9,8 @@ Manifold mesh, 229,615 polyhedra and prisms; the full feature list is in
 Every picture here was approved before it went public. The tour pictures
 are made by [tools/readme-tour](../tools/readme-tour/README.md) (only the
 slides in its `approved.txt`), the patch picking and SpaceMouse pictures by
-[tools/readme-patches](../tools/readme-patches/README.md). The README's
+[tools/readme-patches](../tools/readme-patches/README.md), the Run monitor
+by [tools/readme-runs](../tools/readme-runs/README.md). The README's
 picture grid uses the same pictures, scaled down
 (`assets/readme/grid/`).
 
@@ -27,7 +28,8 @@ Contents:
 [Spray parcels](#spray-parcels) ·
 [Spray series](#spray-series) ·
 [Spray device](#spray-device) ·
-[Spray charts](#spray-charts)
+[Spray charts](#spray-charts) ·
+[Run monitor](#run-monitor)
 
 ## Slideshow
 
@@ -126,3 +128,10 @@ Charts and statistics of a spray run below the view: the liquid mass flow throug
 
 
 <p align="center"><a href="../assets/readme/spray-charts.png"><img src="../assets/readme/spray-charts.png" width="800" alt="The MurmelCraft window with a FoehnCraft spray in a duct seen from the top. Below the view, a chart of the liquid mass flow through six datums over time, each line rising as the spray reaches its datum and settling between 2 and 10 g/s, with a pink cursor at step 150; beside it the statistics at step 150: 7.50 g injected, 4.36 g in the flow, 2.25 g left the domain, 890 mg on walls, 1744 parcels, D32 in the flow 79.9 µm, penetration 760 mm"></a></p>
+
+## Run monitor
+
+The Run monitor (Shift+L) comparing three FoehnCraft runs of the lid-driven cavity at Re = 100 on 32 × 32, 48 × 48 and 64 × 64 cells, read from their `flow.log`: the continuity residual on a log axis on the left and the largest velocity on the right, the velocity at a probe in the lower-left vortex and the lowest pressure below; the 64 × 64 velocity field beside the window. Made by [tools/readme-runs](../tools/readme-runs/README.md).
+
+
+<p align="center"><a href="../assets/readme/run-monitor.png"><img src="../assets/readme/run-monitor.png" width="880" alt="The MurmelCraft Run monitor window with three runs of the lid-driven cavity, 32 by 32, 48 by 48 and 64 by 64 cells. The top plot shows the continuity residual falling on a log axis from 0.1 to below 1e-8, faster on the coarser meshes, and on the right axis the largest velocity settling at 0.90, 0.94 and 0.95; the lower plot shows the velocity at a probe in the corner vortex and the lowest pressure. Beside the window, the cavity's velocity magnitude from blue to red under the moving lid"></a></p>

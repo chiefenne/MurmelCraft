@@ -17,7 +17,7 @@
   <tr>
     <td><a href="docs/gallery.md#patch-picking"><img src="assets/readme/grid/patch-picking.jpg" alt="Naming the patches of the Manifold STL: the Smooth tool has taken the whole inlet pipe wall in one click, with the name popup and the patch panel" width="290" height="181"></a></td>
     <td><a href="docs/gallery.md#measure-and-probe"><img src="assets/readme/grid/07-measure-probe.jpg" alt="The Manifold coloured by wall shear stress with two measurements and a probe whose values fill the Properties panel" width="290" height="181"></a></td>
-    <td><a href="docs/gallery.md#light-theme"><img src="assets/readme/grid/08-light-theme-pressure.jpg" alt="The Manifold in the light theme coloured by pressure in bands with contour lines" width="290" height="181"></a></td>
+    <td><a href="docs/gallery.md#run-monitor"><img src="assets/readme/grid/run-monitor.jpg" alt="The Run monitor comparing three FoehnCraft runs of the lid-driven cavity on 32, 48 and 64 cells: residuals on a log axis, the largest velocity on the right axis, a probe and the lowest pressure below, beside the cavity's velocity field" width="290" height="181"></a></td>
   </tr>
 </table>
 
@@ -25,10 +25,11 @@
 [gallery](docs/gallery.md): streamline tubes from the inlet; speed slices
 with a smooth vorticity iso-surface; cell types under a clip plane with its
 drag handles; naming the boundary patches of an STL; measurements and a
-probe on the wall shear stress; banded pressure in the light theme. A
-laminar FoehnCraft run (Re = 167) on KoflCraft's Manifold mesh, 229,615
-polyhedra and prisms. The gallery also has the
-[slideshow](docs/gallery.md#slideshow), the SpaceMouse and the sprays; how
+probe on the wall shear stress; the Run monitor comparing three FoehnCraft
+runs of the lid-driven cavity. The first five show a laminar FoehnCraft run
+(Re = 167) on KoflCraft's Manifold mesh, 229,615 polyhedra and prisms. The
+gallery also has the [slideshow](docs/gallery.md#slideshow), the light
+theme, the SpaceMouse and the sprays; how
 the pictures are made is in [tools/readme-tour](tools/readme-tour/README.md).</sub>
 
 <p align="center">
