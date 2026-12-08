@@ -51,6 +51,7 @@ pub mod probe_blocks;
 pub mod quality;
 pub mod recent;
 pub mod region;
+pub mod runjsonl;
 pub mod runlog;
 pub mod search_history;
 pub mod series;

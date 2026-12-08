@@ -64,7 +64,7 @@ struct OpenInput {
 pub(crate) fn runs_open_schema() -> Value {
     object(
         json!({"path": {"type": "string",
-            "description": "A FoehnCraft output folder, a table in it (CSV) or a flow.log"}}),
+            "description": "A FoehnCraft run: its output folder or any file in it (run.jsonl, flow.log, a CSV table); the whole run opens, each solve of its record as a run"}}),
         &["path"],
     )
 }

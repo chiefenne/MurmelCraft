@@ -1741,7 +1741,11 @@ impl eframe::App for MurmelApp {
                 .find_map(|f| Some(f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()))
         });
         if let Some(p) = dropped {
-            self.open_path(p);
+            if crate::run_monitor::is_run_path(&p) {
+                self.open_run(p);
+            } else {
+                self.open_path(p);
+            }
         }
         let p = self.palette(&ctx).clone();
         let bar = |fill: murmel_engine::Rgb| {

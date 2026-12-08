@@ -2450,7 +2450,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   "additionalProperties": false,
   "properties": {
     "path": {
-      "description": "A FoehnCraft output folder, a table in it (CSV) or a flow.log",
+      "description": "A FoehnCraft run: its output folder or any file in it (run.jsonl, flow.log, a CSV table); the whole run opens, each solve of its record as a run",
       "type": "string"
     }
   },
