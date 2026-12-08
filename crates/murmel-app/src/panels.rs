@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use crate::app::MurmelApp;
 use crate::i18n::count;
 use crate::style::{color, icon};
+use crate::tree_ui::{self, Group, Look, Plus, row_height};
 
 /// The property rows of one item, as `inspect.item` returned them, kept
 /// until the surface or the selection changes.
@@ -201,131 +202,100 @@ impl MurmelApp {
             };
             format!("{note}\n{regions}{preview}")
         });
-        let selection = self.session.display.selection.clone();
         let mut action: Option<(&'static str, Value)> = None;
+        let look = Look::new(&p, row_height(self.session.tree.rows));
+        let filter = self.tree_filter.to_lowercase();
+        // The Model band's +: another geometry, a cutout.
+        let d = &self.session.display;
+        let mut model_adds: Vec<(String, String, (&'static str, Value))> = Vec::new();
+        if d.added.len() < murmel_engine::geometry::MAX_ADDED {
+            model_adds.push((
+                self.i18n.tr("tree-added-new"),
+                self.i18n.tr("tree-added-new-tip"),
+                ("window.geometry_add", json!({})),
+            ));
+        }
+        if d.cutouts.len() < murmel_engine::cutout::MAX_CUTOUTS {
+            model_adds.push((
+                self.i18n.tr("tree-cutout-new"),
+                self.i18n.tr("cmd-cutout-new"),
+                ("cutout.set", json!({ "new": true })),
+            ));
+        }
+        let model_name = self.i18n.tr(Group::Model.key());
+        let add_name = self
+            .i18n
+            .tr_args("tree-add-to", &[("section", model_name.clone().into())]);
         egui::ScrollArea::vertical()
             .auto_shrink([false; 2])
             .show(ui, |ui| {
-                // Two groups (plan of 2026-12-01): the geometry you look
-                // at, and the results drawn from the case's fields.
-                self.group_heading(ui, "tree-group-geometry", &p);
-                ui.horizontal(|ui| {
-                    if let Some(a) = self.geometry_eye(ui, &file, &p) {
+                tree_ui::spacing(ui, look.row);
+                // Three groups (the maintainer's card of 2026-12-08): the
+                // model you look at, the results drawn from the case's
+                // fields, and what you inspect them with.
+                let mut added = None;
+                let mut add = |ui: &mut Ui| {
+                    for (label, tip, call) in &model_adds {
+                        if ui.button(label).on_hover_text(tip).clicked() {
+                            added = Some(call.clone());
+                            ui.close();
+                        }
+                    }
+                };
+                let plus = (!model_adds.is_empty()).then(|| Plus::Menu {
+                    name: add_name.clone(),
+                    add: &mut add,
+                });
+                tree_ui::group(ui, &look, &p, Group::Model, &model_name, plus, |ui| {
+                    if let Some(a) = self.case_row(ui, &look, &p, &file, badge, &badge_tip) {
                         action = Some(a);
                     }
-                    let (r, resp) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
-                    ui.painter().circle_filled(r.center(), 4.5, color(badge));
-                    let tip = badge_tip.clone();
-                    resp.widget_info(|| WidgetInfo::labeled(Role::Image, true, tip.clone()));
-                    resp.on_hover_text(badge_tip.clone());
-                    let root = ui.selectable_label(
-                        selection.is_empty() || selection == [Item::Mesh],
-                        RichText::new(&file)
-                            .family(egui::FontFamily::Name(crate::style::SEMIBOLD.into())),
-                    );
-                    if root.clicked() {
-                        action = Some(("select.clear", json!({})));
+                    if let Some(a) = self.added_rows(ui, &look, &p) {
+                        action = Some(a);
                     }
-                    if root.double_clicked() {
-                        action = Some(("view.fit", json!({})));
+                    if let Some(a) = self.cutout_rows(ui, &look, &p) {
+                        action = Some(a);
                     }
-                    if let Some(a) = self.geometry_look(ui, &p) {
+                    if let Some(note) = &overview {
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(note).small().color(color(p.status_warn)));
+                        let r = ui
+                            .small_button(self.i18n.tr("overview-open-whole"))
+                            .on_hover_text(self.i18n.tr("overview-open-whole-tip"));
+                        if r.clicked() {
+                            action = Some(("window.open_whole", json!({})));
+                        }
+                        ui.add_space(4.0);
+                    }
+                    if let Some(a) = self.mesh_sections(ui, &look, &p, &filter) {
+                        action = Some(a);
+                    }
+                    if let Some(a) = self.clip_row(ui, &look, &p) {
                         action = Some(a);
                     }
                 });
-                if let Some(a) = self.added_rows(ui, &p) {
+                if let Some(a) = added {
                     action = Some(a);
                 }
-                if let Some(a) = self.cutout_rows(ui, &p) {
-                    action = Some(a);
-                }
-                if let Some(note) = &overview {
-                    ui.label(RichText::new(note).small().color(color(p.status_warn)));
-                    let r = ui
-                        .small_button(self.i18n.tr("overview-open-whole"))
-                        .on_hover_text(self.i18n.tr("overview-open-whole-tip"));
-                    if r.clicked() {
-                        action = Some(("window.open_whole", json!({})));
+                let results = self.i18n.tr(Group::Results.key());
+                tree_ui::group(ui, &look, &p, Group::Results, &results, None, |ui| {
+                    if let Some(a) = self.extract_section(ui, &look, &p) {
+                        action = Some(a);
                     }
-                    ui.add_space(4.0);
-                }
-                let filter = self.tree_filter.to_lowercase();
-                for (section, rows) in self.rows() {
-                    let rows: Vec<&Row> = rows
-                        .iter()
-                        .filter(|r| filter.is_empty() || r.label.to_lowercase().contains(&filter))
-                        .collect();
-                    if rows.is_empty() {
-                        continue;
+                    if let Some(a) = self.region_section(ui, &look, &p) {
+                        action = Some(a);
                     }
-                    let shown = egui::CollapsingHeader::new(
-                        RichText::new(self.i18n.tr(section).to_uppercase())
-                            .small()
-                            .color(secondary),
-                    )
-                    .id_salt(section)
-                    .default_open(true)
-                    .show(ui, |ui| {
-                        for r in rows {
-                            if let Some(a) = self.tree_row(ui, r, &p) {
-                                action = Some(a);
-                            }
-                        }
-                    });
-                    // The patches node of a surface model: every patch
-                    // back to the unassigned rest.
-                    // The patches node: the colours of all walls off, all
-                    // colours on; on a surface model also every patch back
-                    // to the unassigned rest.
-                    if section == "tree-patches" {
-                        shown.header_response.context_menu(|ui| {
-                            for (key, cmd) in [
-                                ("cmd-color-off-walls", "display.color_switch:walls_off"),
-                                ("cmd-color-on-all", "display.color_switch:all_on"),
-                            ] {
-                                let input = self
-                                    .commands
-                                    .iter()
-                                    .find(|c| c.id == cmd)
-                                    .and_then(|c| c.input(&self.session));
-                                let b = ui.add_enabled(
-                                    input.is_some(),
-                                    egui::Button::new(self.i18n.tr(key))
-                                        .shortcut_text(self.key_of(cmd)),
-                                );
-                                if b.clicked() {
-                                    action = input;
-                                    ui.close();
-                                }
-                            }
-                            if self.patch_surface() {
-                                ui.separator();
-                                if ui.button(self.i18n.tr("tree-patches-clear-all")).clicked() {
-                                    action = Some(("patch.clear", json!({"all": true})));
-                                    ui.close();
-                                }
-                            }
-                        });
+                });
+                let inspect = self.i18n.tr(Group::Inspect.key());
+                tree_ui::group(ui, &look, &p, Group::Inspect, &inspect, None, |ui| {
+                    if let Some(a) = self.measure_section(ui, &look, &p, &filter) {
+                        action = Some(a);
                     }
-                }
-                if let Some(a) = self.clip_row(ui, &p) {
-                    action = Some(a);
-                }
-                ui.add_space(6.0);
-                self.group_heading(ui, "tree-group-results", &p);
-                if let Some(a) = self.extract_section(ui, &p) {
-                    action = Some(a);
-                }
-                if let Some(a) = self.region_section(ui, &p) {
-                    action = Some(a);
-                }
-                if let Some(a) = self.measure_section(ui, &p, &filter) {
-                    action = Some(a);
-                }
-                ui.add_space(6.0);
-                if let Some(a) = self.views_section(ui, &p, &filter) {
-                    action = Some(a);
-                }
+                    if let Some(a) = self.views_section(ui, &look, &p, &filter) {
+                        action = Some(a);
+                    }
+                });
+                ui.add_space(8.0);
             });
         match action {
             Some(("window.color", input)) => {
@@ -351,17 +321,125 @@ impl MurmelApp {
         }
     }
 
-    /// The heading of a group of the tree (Geometry, Results).
-    fn group_heading(&self, ui: &mut Ui, key: &str, p: &murmel_engine::theme::Palette) {
-        let text = self.i18n.tr(key);
-        let r = ui.label(
-            RichText::new(text.to_uppercase())
-                .small()
-                .strong()
-                .color(color(p.text_primary)),
-        );
-        r.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text.clone()));
-        ui.add_space(2.0);
+    /// The case's row: its eye, the check of the file (a dot), its name
+    /// (a click clears the selection, a double-click fits) and its look.
+    fn case_row(
+        &self,
+        ui: &mut Ui,
+        look: &Look,
+        p: &murmel_engine::theme::Palette,
+        file: &str,
+        badge: murmel_engine::Rgb,
+        badge_tip: &str,
+    ) -> Option<(&'static str, Value)> {
+        let selection = &self.session.display.selection;
+        let selected = selection.is_empty() || selection.as_slice() == [Item::Mesh];
+        let mut action = None;
+        tree_ui::row(ui, look, selected, |ui| {
+            if let Some(a) = self.geometry_eye(ui, file, p) {
+                action = Some(a);
+            }
+            tree_ui::glyph(ui, look, Some(icon::FILE_BOX));
+            let (r, resp) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
+            ui.painter().circle_filled(r.center(), 4.5, color(badge));
+            let tip = badge_tip.to_string();
+            resp.widget_info(|| WidgetInfo::labeled(Role::Image, true, tip.clone()));
+            resp.on_hover_text(badge_tip);
+            let root = tree_ui::name(
+                ui,
+                RichText::new(file).family(egui::FontFamily::Name(crate::style::SEMIBOLD.into())),
+            );
+            let name = file.to_string();
+            root.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, name.clone()));
+            if root.clicked() {
+                action = Some(("select.clear", json!({})));
+            }
+            if root.double_clicked() {
+                action = Some(("view.fit", json!({})));
+            }
+            if let Some(a) = self.geometry_look(ui, p) {
+                action = Some(a);
+            }
+        });
+        action
+    }
+
+    /// Cell zones, cell types and patches: a section each, with the rows
+    /// the filter keeps.
+    fn mesh_sections(
+        &self,
+        ui: &mut Ui,
+        look: &Look,
+        p: &murmel_engine::theme::Palette,
+        filter: &str,
+    ) -> Option<(&'static str, Value)> {
+        let (mark, _) = Group::Model.colours(p);
+        let mut action = None;
+        for (section, rows) in self.rows() {
+            let rows: Vec<&Row> = rows
+                .iter()
+                .filter(|r| filter.is_empty() || r.label.to_lowercase().contains(filter))
+                .collect();
+            if rows.is_empty() {
+                continue;
+            }
+            let glyph = match section {
+                "tree-zones" => icon::BOXES,
+                "tree-cell-types" => icon::HEXAGON,
+                _ => icon::SQUARE_DASHED,
+            };
+            let title = self.i18n.tr(section);
+            let (header, _) = tree_ui::section(
+                ui,
+                look,
+                section,
+                &title,
+                glyph,
+                mark,
+                rows.len(),
+                None,
+                |ui| {
+                    for r in &rows {
+                        if let Some(a) = self.tree_row(ui, look, r, p) {
+                            action = Some(a);
+                        }
+                    }
+                },
+            );
+            // The patches node: the colours of all walls off, all colours
+            // on; on a surface model also every patch back to the
+            // unassigned rest.
+            if section == "tree-patches" {
+                header.context_menu(|ui| {
+                    for (key, cmd) in [
+                        ("cmd-color-off-walls", "display.color_switch:walls_off"),
+                        ("cmd-color-on-all", "display.color_switch:all_on"),
+                    ] {
+                        let input = self
+                            .commands
+                            .iter()
+                            .find(|c| c.id == cmd)
+                            .and_then(|c| c.input(&self.session));
+                        let b = ui.add_enabled(
+                            input.is_some(),
+                            egui::Button::new(self.i18n.tr(key)).shortcut_text(self.key_of(cmd)),
+                        );
+                        if b.clicked() {
+                            action = input;
+                            ui.close();
+                        }
+                    }
+                    if self.patch_surface() {
+                        ui.separator();
+                        if ui.button(self.i18n.tr("tree-patches-clear-all")).clicked() {
+                            action = Some(("patch.clear", json!({"all": true})));
+                            ui.close();
+                        }
+                    }
+                });
+            }
+        }
+        action
     }
 
     /// The eye of the case's geometry: hidden, it draws no faces and no
@@ -410,6 +488,7 @@ impl MurmelApp {
     fn added_rows(
         &self,
         ui: &mut Ui,
+        look: &Look,
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
         use murmel_engine::MeshLook;
@@ -421,10 +500,12 @@ impl MurmelApp {
             let item = Item::Geometry(k as u32);
             let id = item.id(&m.mesh);
             let label = g.name();
-            ui.horizontal(|ui| {
+            let selected = d.is_selected(item);
+            tree_ui::row(ui, look, selected, |ui| {
                 if self.eye(ui, g.shown, &label, p).clicked() {
                     action = Some(("geometry.set", json!({"geometry": id, "shown": !g.shown})));
                 }
+                tree_ui::glyph(ui, look, Some(icon::CYLINDER));
                 let rgb = d
                     .colors
                     .get(&item)
@@ -432,13 +513,12 @@ impl MurmelApp {
                     .unwrap_or(self.session.tokens.mesh.field.geometry);
                 let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
                 ui.painter().rect_filled(r, 2.0, color(rgb));
-                let selected = d.is_selected(item);
                 let text = if g.shown && g.shape.is_some() {
                     RichText::new(&label)
                 } else {
                     RichText::new(&label).color(secondary)
                 };
-                let r = ui.selectable_label(selected, text);
+                let r = tree_ui::name(ui, text);
                 r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label.clone()));
                 let r = r.on_hover_text(self.i18n.tr_args(
                     "tree-added-tip",
@@ -502,14 +582,6 @@ impl MurmelApp {
                 }
             });
         }
-        if d.added.len() < murmel_engine::geometry::MAX_ADDED {
-            let b = ui
-                .small_button(self.i18n.tr("tree-added-new"))
-                .on_hover_text(self.i18n.tr("tree-added-new-tip"));
-            if b.clicked() {
-                action = Some(("window.geometry_add", json!({})));
-            }
-        }
         action
     }
 
@@ -519,9 +591,10 @@ impl MurmelApp {
     fn cutout_rows(
         &self,
         ui: &mut Ui,
+        look: &Look,
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
-        use murmel_engine::cutout::{MAX_CUTOUTS, Shape};
+        use murmel_engine::cutout::Shape;
         let m = self.session.mesh.as_ref()?;
         let d = &self.session.display;
         let secondary = color(p.text_secondary);
@@ -547,17 +620,18 @@ impl MurmelApp {
             } else {
                 label
             };
-            ui.horizontal(|ui| {
+            let selected = d.is_selected(item);
+            tree_ui::row(ui, look, selected, |ui| {
                 if self.eye(ui, c.enabled, &label, p).clicked() {
                     action = Some(("cutout.set", json!({"cutout": n, "enabled": !c.enabled})));
                 }
-                let selected = d.is_selected(item);
+                tree_ui::glyph(ui, look, Some(icon::SCISSORS_DASHED));
                 let text = if c.enabled {
                     RichText::new(&label)
                 } else {
                     RichText::new(&label).color(secondary)
                 };
-                let r = ui.selectable_label(selected, text);
+                let r = tree_ui::name(ui, text);
                 r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label.clone()));
                 let r = r.on_hover_text(self.i18n.tr("tree-cutout-tip"));
                 if r.clicked() {
@@ -601,14 +675,6 @@ impl MurmelApp {
                     action = Some(("cutout.set", json!({"cutout": n, "targets": t})));
                 }
             });
-        }
-        if d.cutouts.len() < MAX_CUTOUTS {
-            let b = ui
-                .small_button(self.i18n.tr("tree-cutout-new"))
-                .on_hover_text(self.i18n.tr("cmd-cutout-new"));
-            if b.clicked() {
-                action = Some(("cutout.set", json!({ "new": true })));
-            }
         }
         action
     }
@@ -872,6 +938,7 @@ impl MurmelApp {
     fn tree_row(
         &self,
         ui: &mut Ui,
+        look: &Look,
         r: &Row,
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
@@ -880,7 +947,7 @@ impl MurmelApp {
         let hidden = self.session.display.is_hidden(r.item);
         let selected = self.session.display.is_selected(r.item);
         let mut action = None;
-        ui.horizontal(|ui| {
+        tree_ui::row(ui, look, selected, |ui| {
             let eye = if hidden { icon::EYE_OFF } else { icon::EYE };
             let name = self.i18n.tr_args(
                 if hidden { "tree-show" } else { "tree-hide" },
@@ -902,6 +969,22 @@ impl MurmelApp {
                 let verb = if hidden { "show" } else { "hide" };
                 action = Some(("display.visibility", json!({"action": verb, "items": [id]})));
             }
+            // The type icon; a patch's swatch is its icon.
+            let glyph = match r.item {
+                Item::Zone(_) => Some(icon::BOX),
+                Item::Kind(k) => Some(match k {
+                    murmel_mesh::CellKind::Polyhedron => icon::HEXAGON,
+                    murmel_mesh::CellKind::Prism => icon::TRIANGLE,
+                    murmel_mesh::CellKind::Hexahedron => icon::BOX,
+                    murmel_mesh::CellKind::Tetrahedron | murmel_mesh::CellKind::Pyramid => {
+                        icon::PYRAMID
+                    }
+                }),
+                _ => None,
+            };
+            if glyph.is_some() {
+                tree_ui::glyph(ui, look, glyph);
+            }
             if let Some(c) = r.swatch {
                 if let Item::Patch(_) = r.item {
                     if let Some(a) = self.patch_swatch(ui, r.item, &r.label, c, 10.0, p) {
@@ -917,7 +1000,7 @@ impl MurmelApp {
             } else {
                 RichText::new(&r.label)
             };
-            let label = ui.selectable_label(selected, text);
+            let label = tree_ui::name(ui, text);
             let row = self.i18n.tr_args(
                 if matches!(r.item, Item::Patch(_)) {
                     "tree-row-faces"
@@ -1039,12 +1122,11 @@ impl MurmelApp {
     fn views_section(
         &mut self,
         ui: &mut Ui,
+        look: &Look,
         p: &murmel_engine::theme::Palette,
         filter: &str,
     ) -> Option<(&'static str, Value)> {
-        let secondary = color(p.text_secondary);
         let mut action = None;
-        let mut save = false;
         let views: Vec<(String, bool)> = self
             .session
             .display
@@ -1053,72 +1135,75 @@ impl MurmelApp {
             .filter(|v| filter.is_empty() || v.name.to_lowercase().contains(filter))
             .map(|v| (v.name.clone(), v.camera == self.session.camera))
             .collect();
-        egui::CollapsingHeader::new(
-            RichText::new(self.i18n.tr("tree-saved-views").to_uppercase())
-                .small()
-                .color(secondary),
-        )
-        .id_salt("tree-saved-views")
-        .default_open(true)
-        .show(ui, |ui| {
-            for (name, here) in &views {
-                let editing = self.view_edit.as_ref().is_some_and(|(n, _)| n == name);
-                if editing {
-                    if let Some(a) = self.view_name_edit(ui) {
-                        action = Some(a);
+        if views.is_empty() && !filter.is_empty() {
+            return None;
+        }
+        let (mark, _) = Group::Inspect.colours(p);
+        let title = self.i18n.tr("tree-saved-views");
+        let plus = Plus::Act {
+            name: self.i18n.tr("tree-view-new"),
+            tip: self.i18n.tr("tree-view-new-tip"),
+        };
+        let look = *look;
+        let (_, save) = tree_ui::section(
+            ui,
+            &look,
+            "tree-saved-views",
+            &title,
+            icon::CAMERA,
+            mark,
+            views.len(),
+            Some(plus),
+            |ui| {
+                for (name, here) in &views {
+                    let editing = self.view_edit.as_ref().is_some_and(|(n, _)| n == name);
+                    if editing {
+                        if let Some(a) = self.view_name_edit(ui) {
+                            action = Some(a);
+                        }
+                        continue;
                     }
-                    continue;
-                }
-                ui.horizontal(|ui| {
-                    ui.add_space(24.0);
-                    let r = ui.selectable_label(*here, name);
-                    let row = self
-                        .i18n
-                        .tr_args("tree-view-row", &[("item", name.clone().into())]);
-                    r.widget_info(|| WidgetInfo::selected(Role::Button, true, *here, row.clone()));
-                    let r = r.on_hover_text(self.i18n.tr("tree-view-tip"));
-                    if r.clicked() {
-                        action = Some(("views.go", json!({ "name": name })));
-                    }
-                    if r.double_clicked() {
-                        self.view_edit = Some((name.clone(), name.clone()));
-                    }
-                    r.context_menu(|ui| {
-                        for (key, call) in [
-                            ("tree-view-go", ("views.go", json!({ "name": name }))),
-                            ("tree-view-update", ("views.save", json!({ "name": name }))),
-                            (
-                                "tree-view-delete",
-                                ("views.delete", json!({ "name": name })),
-                            ),
-                        ] {
-                            if ui.button(self.i18n.tr(key)).clicked() {
-                                action = Some(call);
+                    tree_ui::row(ui, &look, *here, |ui| {
+                        // no eye: a view shows nothing
+                        ui.add_space(20.0);
+                        tree_ui::glyph(ui, &look, Some(icon::CAMERA));
+                        let r = tree_ui::name(ui, name);
+                        let row = self
+                            .i18n
+                            .tr_args("tree-view-row", &[("item", name.clone().into())]);
+                        r.widget_info(|| {
+                            WidgetInfo::selected(Role::Button, true, *here, row.clone())
+                        });
+                        let r = r.on_hover_text(self.i18n.tr("tree-view-tip"));
+                        if r.clicked() {
+                            action = Some(("views.go", json!({ "name": name })));
+                        }
+                        if r.double_clicked() {
+                            self.view_edit = Some((name.clone(), name.clone()));
+                        }
+                        r.context_menu(|ui| {
+                            for (key, call) in [
+                                ("tree-view-go", ("views.go", json!({ "name": name }))),
+                                ("tree-view-update", ("views.save", json!({ "name": name }))),
+                                (
+                                    "tree-view-delete",
+                                    ("views.delete", json!({ "name": name })),
+                                ),
+                            ] {
+                                if ui.button(self.i18n.tr(key)).clicked() {
+                                    action = Some(call);
+                                    ui.close();
+                                }
+                            }
+                            if ui.button(self.i18n.tr("tree-view-rename")).clicked() {
+                                self.view_edit = Some((name.clone(), name.clone()));
                                 ui.close();
                             }
-                        }
-                        if ui.button(self.i18n.tr("tree-view-rename")).clicked() {
-                            self.view_edit = Some((name.clone(), name.clone()));
-                            ui.close();
-                        }
+                        });
                     });
-                });
-            }
-            if views.is_empty() && !filter.is_empty() {
-                return;
-            }
-            ui.horizontal(|ui| {
-                ui.add_space(24.0);
-                let b = ui
-                    .add(egui::Button::new(
-                        RichText::new(self.i18n.tr("tree-view-new")).small(),
-                    ))
-                    .on_hover_text(self.i18n.tr("tree-view-new-tip"));
-                if b.clicked() {
-                    save = true;
                 }
-            });
-        });
+            },
+        );
         if save {
             self.save_view();
         }
@@ -1166,6 +1251,7 @@ impl MurmelApp {
     fn clip_row(
         &self,
         ui: &mut Ui,
+        look: &Look,
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
         let mesh = &self.session.mesh.as_ref()?.mesh;
@@ -1173,152 +1259,156 @@ impl MurmelApp {
         let secondary = color(p.text_secondary);
         let current = d.current_clip();
         let mut action = None;
-        egui::CollapsingHeader::new(
-            RichText::new(self.i18n.tr("tree-clip-planes").to_uppercase())
-                .small()
-                .color(secondary),
-        )
-        .id_salt("tree-clip-planes")
-        .default_open(true)
-        .show(ui, |ui| {
-            for (k, c) in d.clips.iter().enumerate() {
-                let item = Item::Clip(k as u32);
-                let id = item.id(mesh);
-                let plane = k + 1;
-                ui.horizontal(|ui| {
-                    let axis = ["x", "y", "z"]
-                        .into_iter()
-                        .zip(c.normal)
-                        .find(|(_, n)| n.abs() > 0.999)
-                        .map(|(a, n)| {
-                            format!("{}{}", if n < 0.0 { "−" } else { "" }, a.to_uppercase())
-                        });
-                    let label = self.i18n.tr_args(
-                        "tree-clip-label",
-                        &[
-                            ("n", plane.into()),
-                            (
-                                "normal",
-                                axis.unwrap_or_else(|| self.i18n.tr("tree-clip-oblique"))
-                                    .into(),
-                            ),
-                            (
-                                "mode",
-                                self.i18n.tr(&format!("clip-mode-{}", c.mode.key())).into(),
-                            ),
-                        ],
-                    );
-                    let eye = if c.enabled { icon::EYE } else { icon::EYE_OFF };
-                    let name = self.i18n.tr_args(
-                        if c.enabled { "tree-hide" } else { "tree-show" },
-                        &[("item", label.clone().into())],
-                    );
-                    let b = ui
-                        .add(
-                            egui::Button::new(RichText::new(eye).size(14.0).color(if c.enabled {
-                                color(p.text_primary)
-                            } else {
-                                secondary
-                            }))
-                            .frame(false)
-                            .min_size(egui::vec2(20.0, 20.0)),
-                        )
-                        .on_hover_text(&name);
-                    b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
-                    if b.clicked() {
-                        action = Some(("clip.set", json!({"plane": plane, "enabled": !c.enabled})));
-                    }
+        let (mark, _) = Group::Model.colours(p);
+        let title = self.i18n.tr("tree-clip-planes");
+        let room = d.clips.len() < murmel_tools::MAX_CLIPS;
+        let plus = room.then(|| Plus::Act {
+            name: self.i18n.tr("tree-clip-new"),
+            tip: self.i18n.tr("cmd-clip-new"),
+        });
+        let (_, add) = tree_ui::section(
+            ui,
+            look,
+            "tree-clip-planes",
+            &title,
+            icon::SCISSORS,
+            mark,
+            d.clips.len(),
+            plus,
+            |ui| {
+                for (k, c) in d.clips.iter().enumerate() {
+                    let item = Item::Clip(k as u32);
+                    let id = item.id(mesh);
+                    let plane = k + 1;
                     let selected = d.is_selected(item);
-                    let text = if c.enabled {
-                        RichText::new(&label)
-                    } else {
-                        RichText::new(&label).color(secondary)
-                    };
-                    let r = ui.selectable_label(selected, text);
-                    let row = if current == Some(k) {
-                        self.i18n
-                            .tr_args("tree-clip-current", &[("row", label.clone().into())])
-                    } else {
-                        label.clone()
-                    };
-                    r.widget_info(|| {
-                        WidgetInfo::selected(Role::Button, true, selected, row.clone())
-                    });
-                    let r = r.on_hover_text(self.i18n.tr("tree-clip-tip"));
-                    if r.clicked() {
-                        action = Some(("select.item", json!({ "item": id })));
-                    }
-                    if r.double_clicked() {
-                        action = Some(("view.fit", json!({ "item": id })));
-                    }
-                    r.context_menu(|ui| {
-                        for (key, call) in [
-                            (
-                                "cmd-clip-flip",
-                                ("clip.set", json!({"plane": plane, "flip": true})),
-                            ),
-                            (
-                                "cmd-clip-crinkle",
-                                ("clip.set", json!({"plane": plane, "mode": "crinkle"})),
-                            ),
-                            (
-                                "cmd-clip-flat",
-                                ("clip.set", json!({"plane": plane, "mode": "flat"})),
-                            ),
-                            (
-                                "cmd-clip-view",
-                                ("clip.set", json!({"plane": plane, "axis": "view"})),
-                            ),
-                            ("tree-fit", ("view.fit", json!({ "item": id }))),
-                            (
-                                "tree-clip-remove",
-                                ("clip.clear", json!({ "plane": plane })),
-                            ),
-                        ] {
-                            if ui.button(self.i18n.tr(key)).clicked() {
-                                action = Some(call);
-                                ui.close();
-                            }
+                    tree_ui::row(ui, look, selected, |ui| {
+                        let axis = ["x", "y", "z"]
+                            .into_iter()
+                            .zip(c.normal)
+                            .find(|(_, n)| n.abs() > 0.999)
+                            .map(|(a, n)| {
+                                format!("{}{}", if n < 0.0 { "−" } else { "" }, a.to_uppercase())
+                            });
+                        let label = self.i18n.tr_args(
+                            "tree-clip-label",
+                            &[
+                                ("n", plane.into()),
+                                (
+                                    "normal",
+                                    axis.unwrap_or_else(|| self.i18n.tr("tree-clip-oblique"))
+                                        .into(),
+                                ),
+                                (
+                                    "mode",
+                                    self.i18n.tr(&format!("clip-mode-{}", c.mode.key())).into(),
+                                ),
+                            ],
+                        );
+                        let eye = if c.enabled { icon::EYE } else { icon::EYE_OFF };
+                        let name = self.i18n.tr_args(
+                            if c.enabled { "tree-hide" } else { "tree-show" },
+                            &[("item", label.clone().into())],
+                        );
+                        let b = ui
+                            .add(
+                                egui::Button::new(RichText::new(eye).size(14.0).color(
+                                    if c.enabled {
+                                        color(p.text_primary)
+                                    } else {
+                                        secondary
+                                    },
+                                ))
+                                .frame(false)
+                                .min_size(egui::vec2(20.0, 20.0)),
+                            )
+                            .on_hover_text(&name);
+                        b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
+                        if b.clicked() {
+                            action =
+                                Some(("clip.set", json!({"plane": plane, "enabled": !c.enabled})));
                         }
-                        ui.separator();
-                        if let Some(t) = self.targets_menu(ui, &c.targets) {
+                        tree_ui::glyph(ui, look, Some(icon::SCISSORS));
+                        let text = if c.enabled {
+                            RichText::new(&label)
+                        } else {
+                            RichText::new(&label).color(secondary)
+                        };
+                        let r = tree_ui::name(ui, text);
+                        let row = if current == Some(k) {
+                            self.i18n
+                                .tr_args("tree-clip-current", &[("row", label.clone().into())])
+                        } else {
+                            label.clone()
+                        };
+                        r.widget_info(|| {
+                            WidgetInfo::selected(Role::Button, true, selected, row.clone())
+                        });
+                        let r = r.on_hover_text(self.i18n.tr("tree-clip-tip"));
+                        if r.clicked() {
+                            action = Some(("select.item", json!({ "item": id })));
+                        }
+                        if r.double_clicked() {
+                            action = Some(("view.fit", json!({ "item": id })));
+                        }
+                        r.context_menu(|ui| {
+                            for (key, call) in [
+                                (
+                                    "cmd-clip-flip",
+                                    ("clip.set", json!({"plane": plane, "flip": true})),
+                                ),
+                                (
+                                    "cmd-clip-crinkle",
+                                    ("clip.set", json!({"plane": plane, "mode": "crinkle"})),
+                                ),
+                                (
+                                    "cmd-clip-flat",
+                                    ("clip.set", json!({"plane": plane, "mode": "flat"})),
+                                ),
+                                (
+                                    "cmd-clip-view",
+                                    ("clip.set", json!({"plane": plane, "axis": "view"})),
+                                ),
+                                ("tree-fit", ("view.fit", json!({ "item": id }))),
+                                (
+                                    "tree-clip-remove",
+                                    ("clip.clear", json!({ "plane": plane })),
+                                ),
+                            ] {
+                                if ui.button(self.i18n.tr(key)).clicked() {
+                                    action = Some(call);
+                                    ui.close();
+                                }
+                            }
+                            ui.separator();
+                            if let Some(t) = self.targets_menu(ui, &c.targets) {
+                                action = Some(("clip.set", json!({"plane": plane, "targets": t})));
+                            }
+                            ui.separator();
+                            if let Some(a) = self.default_entries(ui, item, &[]) {
+                                action = Some(a);
+                            }
+                        });
+                        if !c.targets.is_all()
+                            && let Some(t) = self.targets_tag(ui, &c.targets, p)
+                        {
                             action = Some(("clip.set", json!({"plane": plane, "targets": t})));
                         }
-                        ui.separator();
-                        if let Some(a) = self.default_entries(ui, item, &[]) {
-                            action = Some(a);
+                        if current == Some(k) && d.clips.len() > 1 {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(
+                                    RichText::new(self.i18n.tr("tree-clip-current-mark"))
+                                        .small()
+                                        .color(secondary),
+                                );
+                            });
                         }
                     });
-                    if !c.targets.is_all()
-                        && let Some(t) = self.targets_tag(ui, &c.targets, p)
-                    {
-                        action = Some(("clip.set", json!({"plane": plane, "targets": t})));
-                    }
-                    if current == Some(k) && d.clips.len() > 1 {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(
-                                RichText::new(self.i18n.tr("tree-clip-current-mark"))
-                                    .small()
-                                    .color(secondary),
-                            );
-                        });
-                    }
-                });
-            }
-            if d.clips.len() < murmel_tools::MAX_CLIPS {
-                ui.horizontal(|ui| {
-                    ui.add_space(24.0);
-                    let b = ui
-                        .add(egui::Button::new(
-                            RichText::new(self.i18n.tr("tree-clip-new")).small(),
-                        ))
-                        .on_hover_text(self.i18n.tr("cmd-clip-new"));
-                    if b.clicked() {
-                        action = Some(("clip.set", json!({"new": true, "axis": "x"})));
-                    }
-                });
-            }
-        });
+                }
+            },
+        );
+        if add {
+            action = Some(("clip.set", json!({"new": true, "axis": "x"})));
+        }
         action
     }
 

@@ -108,6 +108,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `journal.list` | 1 | read | The steps to undo and to redo (oldest first, by tool), whether a group is open, and how many steps are kept. |
 | `help.get` | 1 | read | The help of a command, a tool or a topic (`id`, as in system.commands, the keys table, or a page name such as clip): its title, one-line tip, keys, the rich tip shown after a moment, the whole manual text (Markdown), related pages and the manual's chapter. In English. |
 | `settings.set_help` | 1 | write-files | When tips appear: tip_ms, how long the pointer rests on a control before its tip shows (250 by default), and rich_ms, how much longer before the tip shows more (1000); 0 to 10000 each. Writes settings.toml in the config folder. |
+| `settings.set_tree` | 1 | write-files | How tall the model tree's rows are: rows compact (22 points), normal (26, the default) or roomy (32). Writes settings.toml in the config folder. |
 | `settings.set_page` | 1 | write-files | The page of export.pdf and of Print (File > Page setup): paper (a4, a3, letter), orientation (landscape, portrait), margin_mm (0 to 50), header (title and a line above the view), dpi (72 to 600) and theme (light by default: dark backgrounds print badly); reset starts from the built-in page. Writes [page] in settings.toml. |
 | `recent.list` | 2 | read | The files opened lately in the window (File > Open recent), the latest first: path, kind (mesh, session, series, parcels, charts; the tool that opens it again is mesh.open, session.load, series.open, parcels.open or charts.open), for a mesh its origin (koflcraft, foehncraft, murmelcraft, openfoam, vtk) and whether it was imported, and whether it still exists. Empty without a config folder, and over the agent bridge. |
 | `recent.clear` | 1 | write-files | Forget the files opened lately: writes an empty recent.toml in the config folder. |
@@ -3695,6 +3696,27 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     }
   },
   "required": [],
+  "type": "object"
+}
+```
+
+### `settings.set_tree`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "rows": {
+      "enum": [
+        "compact",
+        "normal",
+        "roomy"
+      ]
+    }
+  },
+  "required": [
+    "rows"
+  ],
   "type": "object"
 }
 ```

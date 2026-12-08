@@ -10,7 +10,8 @@ use murmel_engine::Item;
 use serde_json::{Value, json};
 
 use crate::app::MurmelApp;
-use crate::style::color;
+use crate::style::{color, icon};
+use crate::tree_ui::{self, Look};
 
 impl MurmelApp {
     /// The label of the devices: their file.
@@ -52,6 +53,7 @@ impl MurmelApp {
     pub(crate) fn device_rows(
         &self,
         ui: &mut Ui,
+        look: &Look,
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
         let m = self.session.mesh.as_ref()?;
@@ -63,10 +65,11 @@ impl MurmelApp {
             let item = Item::Devices;
             let id = item.id(&m.mesh);
             let label = self.devices_label();
-            ui.horizontal(|ui| {
+            tree_ui::row_with(ui, look, |ui, sel| {
                 if self.eye(ui, v.enabled, &label, p).clicked() {
                     action = Some(("devices.set", json!({"enabled": !v.enabled})));
                 }
+                tree_ui::glyph(ui, look, Some(icon::CYLINDER));
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
                 let rgb = murmel_engine::device::surface_color(d, tokens);
                 ui.painter().rect_filled(rect, 2.0, color(rgb));
@@ -76,7 +79,10 @@ impl MurmelApp {
                 } else {
                     RichText::new(&label).color(secondary)
                 };
-                let r = ui.selectable_label(selected, text);
+                let r = {
+                    *sel = selected;
+                    tree_ui::name(ui, text)
+                };
                 r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label.clone()));
                 let r = r.on_hover_text(self.i18n.tr("tree-devices-tip"));
                 if r.clicked() {
@@ -123,17 +129,6 @@ impl MurmelApp {
                     ],
                 );
                 ui.label(RichText::new(count).small().color(secondary));
-            });
-        } else if d.parcels.is_some() {
-            ui.horizontal(|ui| {
-                ui.add_space(24.0);
-                let b = ui.add(egui::Button::new(
-                    RichText::new(self.i18n.tr("cmd-devices-open")).small(),
-                ));
-                let b = self.tip(b, "window.devices_open");
-                if b.clicked() {
-                    action = Some(("window.devices_open", json!({})));
-                }
             });
         }
         action

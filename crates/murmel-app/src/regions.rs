@@ -11,7 +11,8 @@ use murmel_engine::region::{MAX_REGIONS, Shape};
 use serde_json::{Value, json};
 
 use crate::app::MurmelApp;
-use crate::style::color;
+use crate::style::{color, icon};
+use crate::tree_ui::{self, Look, Plus};
 
 impl MurmelApp {
     /// The label of region `k` in the tree: its number, its shape and the
@@ -61,6 +62,7 @@ impl MurmelApp {
     pub(crate) fn region_section(
         &self,
         ui: &mut Ui,
+        look: &Look,
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
         let open = self.session.mesh.as_ref()?;
@@ -68,125 +70,145 @@ impl MurmelApp {
         let d = &self.session.display;
         let secondary = color(p.text_secondary);
         let mut action = None;
-        egui::CollapsingHeader::new(
-            RichText::new(self.i18n.tr("tree-regions").to_uppercase())
-                .small()
-                .color(secondary),
-        )
-        .id_salt("tree-regions")
-        .default_open(true)
-        .show(ui, |ui| {
-            if let Some(a) = self.blocks_row(ui, p) {
-                action = Some(a);
-            }
-            for (k, r) in d.regions.iter().enumerate() {
-                let item = Item::Region(k as u32);
-                let id = item.id(mesh);
-                let n = k + 1;
-                let label = self.region_label(k);
-                ui.horizontal(|ui| {
-                    if self.eye(ui, r.enabled, &label, p).clicked() {
-                        action = Some(("region.set", json!({"region": n, "enabled": !r.enabled})));
-                    }
-                    let selected = d.is_selected(item);
-                    let text = if r.enabled {
-                        RichText::new(&label)
-                    } else {
-                        RichText::new(&label).color(secondary)
-                    };
-                    let row = ui.selectable_label(selected, text);
-                    row.widget_info(|| {
-                        WidgetInfo::selected(Role::Button, true, selected, label.clone())
-                    });
-                    let row = row.on_hover_text(self.i18n.tr("tree-region-tip"));
-                    if row.clicked() {
-                        action = Some(("select.item", json!({ "item": id })));
-                    }
-                    if row.double_clicked() {
-                        action = Some(("view.fit", json!({ "item": id })));
-                    }
-                    row.context_menu(|ui| {
-                        let mut calls = vec![("tree-fit", ("view.fit", json!({ "item": id })))];
-                        if r.shape.cuts_flat() {
-                            calls.push(match r.cut {
-                                murmel_engine::ClipMode::Crinkle => (
-                                    "tree-region-cut-flat",
-                                    ("region.set", json!({"region": n, "cut": "flat"})),
-                                ),
-                                murmel_engine::ClipMode::Flat => (
-                                    "tree-region-cut-whole",
-                                    ("region.set", json!({"region": n, "cut": "crinkle"})),
-                                ),
-                            });
-                        }
-                        calls.push((
-                            "tree-region-remove",
-                            ("region.clear", json!({ "region": n })),
-                        ));
-                        for (key, call) in calls {
-                            if ui.button(self.i18n.tr(key)).clicked() {
-                                action = Some(call);
-                                ui.close();
-                            }
-                        }
-                        ui.separator();
-                        if let Some(a) = self.default_entries(ui, item, &[]) {
-                            action = Some(a);
-                        }
-                    });
-                });
-            }
-            let picked: Vec<u32> = d
-                .selection
-                .iter()
-                .filter_map(|i| match i {
-                    Item::Cell(c) => Some(*c),
-                    _ => None,
-                })
-                .collect();
-            let room = d.regions.len() < MAX_REGIONS;
-            let adds = [
+        let (mark, _) = tree_ui::Group::Results.colours(p);
+        let title = self.i18n.tr("tree-regions");
+        let count = d.regions.len() + usize::from(d.block_boxes.is_some());
+        let picked: Vec<u32> = d
+            .selection
+            .iter()
+            .filter_map(|i| match i {
+                Item::Cell(c) => Some(*c),
+                _ => None,
+            })
+            .collect();
+        let room = d.regions.len() < MAX_REGIONS;
+        let adds = [
+            (
+                room,
+                "tree-region-new-box",
+                ("region.set", json!({"new": true, "shape": "box"})),
+            ),
+            (
+                room,
+                "tree-region-new-sphere",
+                ("region.set", json!({"new": true, "shape": "sphere"})),
+            ),
+            (
+                room,
+                "tree-region-new-slab",
+                ("region.set", json!({"new": true, "shape": "slab"})),
+            ),
+            // An overview's regions are shapes: they read the blocks
+            // they touch (a region of cells needs them all).
+            (
+                room && !picked.is_empty() && !overview,
+                "tree-region-new-picked",
                 (
-                    room,
-                    "tree-region-new-box",
-                    ("region.set", json!({"new": true, "shape": "box"})),
+                    "region.set",
+                    json!({"new": true, "shape": "cells", "cells": picked, "rings": 1}),
                 ),
-                (
-                    room,
-                    "tree-region-new-sphere",
-                    ("region.set", json!({"new": true, "shape": "sphere"})),
-                ),
-                (
-                    room,
-                    "tree-region-new-slab",
-                    ("region.set", json!({"new": true, "shape": "slab"})),
-                ),
-                // An overview's regions are shapes: they read the blocks
-                // they touch (a region of cells needs them all).
-                (
-                    room && !picked.is_empty() && !overview,
-                    "tree-region-new-picked",
-                    (
-                        "region.set",
-                        json!({"new": true, "shape": "cells", "cells": picked, "rings": 1}),
-                    ),
-                ),
-            ];
-            for (show, key, call) in adds {
-                if !show {
-                    continue;
+            ),
+        ];
+        let mut added = None;
+        let mut add = |ui: &mut Ui| {
+            for (show, key, call) in &adds {
+                if *show
+                    && ui
+                        .button(self.i18n.tr(key))
+                        .on_hover_text(self.i18n.tr("tree-region-new-tip"))
+                        .clicked()
+                {
+                    added = Some(call.clone());
+                    ui.close();
                 }
-                ui.horizontal(|ui| {
-                    ui.add_space(24.0);
-                    let b = ui
-                        .add(egui::Button::new(RichText::new(self.i18n.tr(key)).small()))
-                        .on_hover_text(self.i18n.tr("tree-region-new-tip"));
-                    if b.clicked() {
-                        action = Some(call);
-                    }
-                });
             }
+        };
+        let plus = room.then(|| Plus::Menu {
+            name: self
+                .i18n
+                .tr_args("tree-add-to", &[("section", title.clone().into())]),
+            add: &mut add,
         });
+        tree_ui::section(
+            ui,
+            look,
+            "tree-regions",
+            &title,
+            icon::SCAN,
+            mark,
+            count,
+            plus,
+            |ui| {
+                if let Some(a) = self.blocks_row(ui, look, p) {
+                    action = Some(a);
+                }
+                for (k, r) in d.regions.iter().enumerate() {
+                    let item = Item::Region(k as u32);
+                    let id = item.id(mesh);
+                    let n = k + 1;
+                    let label = self.region_label(k);
+                    tree_ui::row_with(ui, look, |ui, sel| {
+                        if self.eye(ui, r.enabled, &label, p).clicked() {
+                            action =
+                                Some(("region.set", json!({"region": n, "enabled": !r.enabled})));
+                        }
+                        tree_ui::glyph(ui, look, Some(icon::SCAN));
+                        let selected = d.is_selected(item);
+                        let text = if r.enabled {
+                            RichText::new(&label)
+                        } else {
+                            RichText::new(&label).color(secondary)
+                        };
+                        let row = {
+                            *sel = selected;
+                            tree_ui::name(ui, text)
+                        };
+                        row.widget_info(|| {
+                            WidgetInfo::selected(Role::Button, true, selected, label.clone())
+                        });
+                        let row = row.on_hover_text(self.i18n.tr("tree-region-tip"));
+                        if row.clicked() {
+                            action = Some(("select.item", json!({ "item": id })));
+                        }
+                        if row.double_clicked() {
+                            action = Some(("view.fit", json!({ "item": id })));
+                        }
+                        row.context_menu(|ui| {
+                            let mut calls = vec![("tree-fit", ("view.fit", json!({ "item": id })))];
+                            if r.shape.cuts_flat() {
+                                calls.push(match r.cut {
+                                    murmel_engine::ClipMode::Crinkle => (
+                                        "tree-region-cut-flat",
+                                        ("region.set", json!({"region": n, "cut": "flat"})),
+                                    ),
+                                    murmel_engine::ClipMode::Flat => (
+                                        "tree-region-cut-whole",
+                                        ("region.set", json!({"region": n, "cut": "crinkle"})),
+                                    ),
+                                });
+                            }
+                            calls.push((
+                                "tree-region-remove",
+                                ("region.clear", json!({ "region": n })),
+                            ));
+                            for (key, call) in calls {
+                                if ui.button(self.i18n.tr(key)).clicked() {
+                                    action = Some(call);
+                                    ui.close();
+                                }
+                            }
+                            ui.separator();
+                            if let Some(a) = self.default_entries(ui, item, &[]) {
+                                action = Some(a);
+                            }
+                        });
+                    });
+                }
+            },
+        );
+        if let Some(a) = added {
+            action = Some(a);
+        }
         action
     }
 
@@ -195,6 +217,7 @@ impl MurmelApp {
     fn blocks_row(
         &self,
         ui: &mut Ui,
+        look: &Look,
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
         let m = self.session.mesh.as_ref()?;
@@ -206,11 +229,12 @@ impl MurmelApp {
         let on = d.show_blocks;
         let secondary = color(p.text_secondary);
         let mut action = None;
-        ui.horizontal(|ui| {
+        tree_ui::row_with(ui, look, |ui, sel| {
             if self.eye(ui, on, &label, p).clicked() {
                 let verb = if on { "hide" } else { "show" };
                 action = Some(("display.visibility", json!({"action": verb, "items": [id]})));
             }
+            tree_ui::glyph(ui, look, Some(icon::BOXES));
             if let Some(c) = d.item_color(&m.mesh, &self.session.tokens, item) {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
                 ui.painter().rect_filled(rect, 2.0, color(c));
@@ -228,7 +252,10 @@ impl MurmelApp {
                     ("blocks", (boxes.count() as f64).into()),
                 ],
             );
-            let row = ui.selectable_label(selected, text);
+            let row = {
+                *sel = selected;
+                tree_ui::name(ui, text)
+            };
             let name = format!("{label}, {count}");
             row.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, name.clone()));
             let row = row.on_hover_text(self.i18n.tr("tree-blocks-tip"));

@@ -99,6 +99,46 @@ pub struct Settings {
     /// The SpaceMouse (`[spacemouse]`, [`crate::spacemouse`]).
     #[serde(default, skip_serializing_if = "SpaceMouse::is_default")]
     pub spacemouse: SpaceMouse,
+    /// The model tree (`[tree]`): how tall its rows are.
+    #[serde(default, skip_serializing_if = "Tree::is_default")]
+    pub tree: Tree,
+}
+
+/// How tall the model tree's rows are (the maintainer's card of
+/// 2026-12-08: normal by default, compact and roomy in Settings).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TreeRows {
+    Compact,
+    #[default]
+    Normal,
+    Roomy,
+}
+
+impl TreeRows {
+    pub const ALL: [TreeRows; 3] = [TreeRows::Compact, TreeRows::Normal, TreeRows::Roomy];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            TreeRows::Compact => "compact",
+            TreeRows::Normal => "normal",
+            TreeRows::Roomy => "roomy",
+        }
+    }
+}
+
+/// `[tree]` in settings.toml.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tree {
+    #[serde(default)]
+    pub rows: TreeRows,
+}
+
+impl Tree {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// `[help]` in settings.toml: how long the pointer rests on a control
@@ -283,6 +323,7 @@ impl Default for Settings {
             help: Help::default(),
             page: PageSetup::default(),
             spacemouse: SpaceMouse::default(),
+            tree: Tree::default(),
         }
     }
 }

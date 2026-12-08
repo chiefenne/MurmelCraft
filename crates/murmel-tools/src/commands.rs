@@ -483,6 +483,16 @@ pub fn commands() -> Vec<Command> {
             Tool("settings.set_bindings", json!({ "orbit": style })),
         ));
     }
+    // The model tree's row height (the maintainer's card of 2026-12-08).
+    for rows in murmel_engine::settings::TreeRows::ALL {
+        v.push(cmd(
+            format!("settings.tree:{}", rows.key()),
+            format!("cmd-tree-rows-{}", rows.key()),
+            "view",
+            &[],
+            Tool("settings.set_tree", json!({ "rows": rows })),
+        ));
+    }
     for (dir, key, yaw, pitch) in [
         ("left", "Left", 15.0, 0.0),
         ("right", "Right", -15.0, 0.0),

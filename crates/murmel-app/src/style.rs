@@ -164,6 +164,31 @@ pub mod icon {
     pub const LAYERS: &str = "\u{E104}";
     pub const SEARCH: &str = "\u{E155}";
     pub const SCAN_SEARCH: &str = "\u{E53C}";
+    // the model tree (2026-12-08)
+    pub const CHEVRON_DOWN: &str = "\u{E071}";
+    pub const CHEVRON_RIGHT: &str = "\u{E073}";
+    pub const PLUS: &str = "\u{E141}";
+    pub const FILE_BOX: &str = "\u{E313}";
+    pub const CYLINDER: &str = "\u{E52A}";
+    pub const BOXES: &str = "\u{E2D0}";
+    pub const HEXAGON: &str = "\u{E0F6}";
+    pub const TRIANGLE: &str = "\u{E192}";
+    pub const PYRAMID: &str = "\u{E531}";
+    pub const SQUARE_DASHED: &str = "\u{E1CB}";
+    pub const SCISSORS: &str = "\u{E152}";
+    pub const SCISSORS_DASHED: &str = "\u{E4EE}";
+    pub const SLICE_X: &str = "\u{E37B}";
+    pub const SLICE_Z: &str = "\u{E37A}";
+    pub const WAVES: &str = "\u{E283}";
+    pub const SPLINE: &str = "\u{E38F}";
+    pub const ARROW: &str = "\u{E498}";
+    pub const PAINTBRUSH: &str = "\u{E2E7}";
+    pub const CIRCLE_DASHED: &str = "\u{E4B5}";
+    pub const RULER: &str = "\u{E14F}";
+    pub const MAP_PIN: &str = "\u{E115}";
+    pub const CAMERA: &str = "\u{E068}";
+    pub const CHART_AREA: &str = "\u{E4D8}";
+    pub const CROSSHAIR: &str = "\u{E0B0}";
 }
 
 /// The MurmelCraft logo (assets/logo, supplied by the maintainer) as RGBA.

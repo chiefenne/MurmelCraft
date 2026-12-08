@@ -352,7 +352,15 @@ fn middle(s: &Session, choice: &murmel_engine::FieldChoice) -> Option<f64> {
     let m = s.mesh.as_ref()?;
     let v = m.fields.values_cached(&m.mesh, choice)?;
     let (lo, hi) = murmel_engine::field::widen(v.range?);
-    Some(0.5 * (lo + hi))
+    Some(midpoint(lo, hi))
+}
+
+/// The middle of `lo..hi`; rounding noise of a range about zero (the
+/// tree showed "−3.5527e-15 Pa", 2026-12-08) is zero.
+fn midpoint(lo: f64, hi: f64) -> f64 {
+    let mid = 0.5 * (lo + hi);
+    let scale = lo.abs().max(hi.abs());
+    if mid.abs() <= scale * 1e-12 { 0.0 } else { mid }
 }
 
 pub(crate) fn iso_set(input: Value, s: &mut Session) -> Run {
@@ -728,4 +736,22 @@ pub(crate) fn mesh_look_schema() -> Value {
         json!({"look": {"enum": ["see_through", "outline", "faces"]}}),
         &["look"],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    /// Invariant: the middle of a range about zero is exactly zero, so a
+    /// new iso-surface reads "= 0 Pa", not rounding noise; other middles
+    /// are kept. Breaks if the noise comes back; the tool tests do not
+    /// look at the value's digits.
+    #[test]
+    fn middle_of_a_range_about_zero_is_zero() {
+        let lo = -43.750000000000014;
+        let hi = 43.75;
+        assert_ne!(0.5 * (lo + hi), 0.0, "the noise this guards against");
+        assert_eq!(super::midpoint(lo, hi), 0.0);
+        assert_eq!(super::midpoint(1.0, 3.0), 2.0);
+        // a tiny range keeps its middle
+        assert!(super::midpoint(-1e-20, 3e-20) > 0.5e-20);
+    }
 }

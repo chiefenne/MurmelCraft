@@ -49,6 +49,25 @@ fn named(h: &Harness<'_, MurmelApp>, name: &str) -> bool {
         .any(|n| n.accesskit_node().label().as_deref() == Some(name))
 }
 
+/// Click `entry` in the + menu of the tree's `section` (the maintainer's
+/// card of 2026-12-08: the adds live behind the headers' +).
+fn add_from(h: &mut Harness<'_, MurmelApp>, section: &str, entry: &str) {
+    h.get_by_label(&format!("Add to {section}")).click();
+    h.run_steps(2);
+    h.get_by_label(entry).click();
+}
+
+/// Whether the + menu of `section` offers `entry`; the menu is closed
+/// again after.
+fn offers(h: &mut Harness<'_, MurmelApp>, section: &str, entry: &str) -> bool {
+    h.get_by_label(&format!("Add to {section}")).click();
+    h.run_steps(2);
+    let there = named(h, entry);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    there
+}
+
 fn focused_pane(h: &Harness<'_, MurmelApp>) -> Option<String> {
     h.root()
         .children_recursive()
@@ -675,7 +694,7 @@ fn slices_and_iso_surfaces_in_the_window() {
         serde_json::json!({"by": "field", "field": "pressure"}),
     );
     h.run_steps(3);
-    h.get_by_label("Add slice (Alt + S)").click();
+    add_from(&mut h, "Slices and surfaces", "Add slice (Alt + S)");
     h.run_steps(3);
     assert_eq!(h.state().session.display.slices.len(), 1);
     assert!(h.state().session.display.see_through(), "see-through");
@@ -770,14 +789,18 @@ fn slices_and_iso_surfaces_in_the_window() {
     h.run_steps(3);
     let d = &h.state().session.display;
     assert!(!d.geometry.shown && d.isos.len() == 1);
-    assert!(shows(&h, "GEOMETRY") && shows(&h, "RESULTS"));
+    assert!(named(&h, "Model") && named(&h, "Results") && named(&h, "Inspect"));
     h.get_by_label(&format!("Show the geometry {file}")).click();
     h.run_steps(3);
     assert!(h.state().session.display.geometry.shown);
 
     // Surface values (stage 3): the tree's add button paints every
     // patch, and its row is named after them.
-    h.get_by_label("Add surface values (Alt + U)").click();
+    add_from(
+        &mut h,
+        "Slices and surfaces",
+        "Add surface values (Alt + U)",
+    );
     h.run_steps(3);
     assert_eq!(h.state().session.display.surfaces.len(), 1);
     assert!(named(&h, "Surface 1: all patches"), "surface values row");
@@ -785,7 +808,7 @@ fn slices_and_iso_surfaces_in_the_window() {
 
     // An added geometry (stage 4): the tree offers to add one, and its
     // row's eye hides it.
-    assert!(named(&h, "Add geometry…"), "add geometry button");
+    assert!(offers(&mut h, "Model", "Add geometry…"), "add geometry");
     let stl = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../test-fixtures/stl/cylinder.stl");
     h.state_mut()
@@ -800,7 +823,7 @@ fn slices_and_iso_surfaces_in_the_window() {
     // A cutout (stage 5): the tree's add button puts a box that cuts the
     // geometries; its tag names what it cuts and a click goes on to the
     // next; its eye turns it off.
-    h.get_by_label("Add cutout (Alt + O)").click();
+    add_from(&mut h, "Model", "Add cutout (Alt + O)");
     h.run_steps(3);
     assert_eq!(h.state().session.display.cutouts.len(), 1);
     assert!(named(&h, "Cutout 1: box"), "cutout row");
@@ -818,7 +841,10 @@ fn slices_and_iso_surfaces_in_the_window() {
     // A datum surface (stage 6): the Results group offers to add one
     // (below the fold of the tree by now, so added by its tool); its row
     // is named after its shape and its eye hides it.
-    assert!(named(&h, "Add datum surface (Alt + D)"), "add datum button");
+    assert!(
+        offers(&mut h, "Slices and surfaces", "Add datum surface (Alt + D)"),
+        "add datum"
+    );
     h.state_mut()
         .call("datum.set", serde_json::json!({ "new": true }));
     h.run_steps(3);
@@ -858,7 +884,7 @@ fn vector_arrows_in_the_window() {
         serde_json::json!({"by": "field", "field": "speed"}),
     );
     h.run_steps(3);
-    h.get_by_label("Add vector arrows (Alt + V)").click();
+    add_from(&mut h, "Slices and surfaces", "Add vector arrows (Alt + V)");
     h.run_steps(3);
     let a = h.state().session.display.arrows.clone().expect("arrows");
     assert_eq!(a.field, "velocity");
@@ -867,7 +893,7 @@ fn vector_arrows_in_the_window() {
     assert!(shows(&h, nowhere), "the hint");
     assert_eq!(problems(&h), Vec::<String>::new(), "arrows without a slice");
 
-    h.get_by_label("Add slice (Alt + S)").click();
+    add_from(&mut h, "Slices and surfaces", "Add slice (Alt + S)");
     h.run_steps(3);
     let drawn = h.state().session.mesh.as_ref().unwrap().surface.arrows;
     assert!(drawn > 0, "arrows on the slice");
@@ -933,7 +959,7 @@ fn streamlines_in_the_window() {
         .join("../../test-fixtures/vtkhdf/channel_fields.vtkhdf");
     h.state_mut().open_path(result);
     h.run_steps(3);
-    h.get_by_label("Add streamlines (Alt + L)").click();
+    add_from(&mut h, "Slices and surfaces", "Add streamlines (Alt + L)");
     h.run_steps(3);
     h.get_by_label("From a line of seeds").click();
     h.run_steps(3);
@@ -1173,7 +1199,7 @@ fn regions_in_the_window() {
         let s = &h.state().session;
         s.display.visible_counts(&s.mesh.as_ref().unwrap().mesh).0
     };
-    h.get_by_label("Add a box region (Alt + R)").click();
+    add_from(&mut h, "Regions of interest", "Add a box region (Alt + R)");
     h.run_steps(3);
     assert_eq!(h.state().session.display.regions.len(), 1);
     let shown = {
@@ -2060,10 +2086,12 @@ fn regions_on_an_overview_in_the_window() {
     h.run_steps(2);
     let m = h.state().session.mesh.as_ref().unwrap();
     assert_eq!(m.blocks.as_ref().unwrap().subset.blocks, vec![0, 3]);
-    assert!(named_from(
-        &h,
-        "The regions show the cells of 2 of the 8 blocks"
-    ));
+    // In the overview's note, whose lines wrap with the tree's width.
+    assert!(h.root().children_recursive().any(|n| {
+        n.accesskit_node()
+            .value()
+            .is_some_and(|v| v.contains("The regions show the cells of 2 of the 8 blocks"))
+    }));
     assert_eq!(problems(&h), Vec::<String>::new(), "blocks shown");
 
     // The box to the other end: another read, which Esc stops.
@@ -2674,11 +2702,17 @@ fn spray_parcels_in_the_window() {
     use murmel_engine::parcel::Size;
     let mut h = harness();
     let path = parcels_beside_the_channel(&mut h);
-    assert!(named(&h, "Open spray parcels…"), "the open button");
+    assert!(
+        offers(&mut h, "Slices and surfaces", "Open spray parcels…"),
+        "the open entry"
+    );
     h.state_mut()
         .call("parcels.open", serde_json::json!({ "path": path }));
     h.run_steps(3);
-    assert!(!named(&h, "Open spray parcels…"), "no open button now");
+    assert!(
+        !offers(&mut h, "Slices and surfaces", "Open spray parcels…"),
+        "no open entry now"
+    );
     let label = h.state().parcels_label();
     assert!(
         label.starts_with("Parcels · parcels_000100.vtkhdf"),
@@ -3366,7 +3400,7 @@ fn patch_pick_mode_names_a_face() {
         h.state().session.display.color_by,
         murmel_engine::ColorBy::Patch
     );
-    h.get_by_label("Patches");
+    assert!(shows(&h, "PATCHES"), "the patch panel");
     assert_eq!(problems(&h), Vec::<String>::new(), "patch panel");
 
     // A click on the box: the popup, its plane is one side (2 facets).
@@ -3823,4 +3857,53 @@ fn title_row_buttons_are_in_the_window() {
         let r = n.accesskit_node().raw_bounds().expect("drawn");
         assert!(r.x1 <= 1440.0 && r.x0 > 400.0, "{name} at {r:?}");
     }
+}
+
+/// Invariant (the maintainer's cards of 2026-12-08, the tree's
+/// redesign): the tree has three named group bands, Model, Results and
+/// Inspect, that fold their sections away with a click and back; a
+/// section's adds sit behind its header's + ("Add to …"), one add acts
+/// at once under the add's own name (Add clip plane); and the rows are
+/// as tall as Settings says: 22, 26 or 32 points apart. Breaks if a band
+/// loses its name or stops folding, an add goes back into the rows, or
+/// the rows ignore `settings.set_tree`; no other test measures the tree.
+#[test]
+fn tree_groups_fold_and_rows_follow_the_setting() {
+    let mut h = harness();
+    for g in ["Model", "Results", "Inspect"] {
+        assert!(named(&h, g), "group band {g}");
+    }
+    assert!(named(&h, "Add to Slices and surfaces"));
+    assert!(named(&h, "Add clip plane (Alt + C)"), "a single add");
+    assert!(!named(&h, "Add slice (Alt + S)"), "no add rows");
+    results_band(&h).click();
+    h.run_steps(3);
+    assert!(!named(&h, "Add to Slices and surfaces"), "folded");
+    results_band(&h).click();
+    h.run_steps(3);
+    assert!(named(&h, "Add to Slices and surfaces"), "open again");
+    assert_eq!(problems(&h), Vec::<String>::new(), "the tree");
+
+    let pitch = |h: &Harness<'_, MurmelApp>| {
+        let top = |name: &str| {
+            h.get_by_label(name)
+                .accesskit_node()
+                .raw_bounds()
+                .expect("drawn")
+                .y0
+        };
+        top("Prism, 768 cells") - top("Polyhedron, 8 cells")
+    };
+    for (rows, points) in [("compact", 22.0), ("roomy", 32.0), ("normal", 26.0)] {
+        h.state_mut()
+            .call("settings.set_tree", serde_json::json!({ "rows": rows }));
+        h.run_steps(3);
+        let got = pitch(&h);
+        assert!((got - points).abs() < 0.5, "{rows}: rows {got} apart");
+    }
+}
+
+/// The tree's Results band (the menu bar has a Results menu too).
+fn results_band<'a>(h: &'a Harness<'static, MurmelApp>) -> egui_kittest::Node<'a> {
+    h.get_by(|n| n.role() == Role::DisclosureTriangle && n.label().as_deref() == Some("Results"))
 }

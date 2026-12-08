@@ -138,6 +138,9 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Switch mouse orbit (free / turntable) | `settings.set_bindings` (input from the session) |
 | palette | Mouse orbit: free, past the poles | `settings.set_bindings` `{"orbit":"free"}` |
 | palette | Mouse orbit: turntable, level horizon | `settings.set_bindings` `{"orbit":"turntable"}` |
+| palette | Model tree rows: compact | `settings.set_tree` `{"rows":"compact"}` |
+| palette | Model tree rows: normal | `settings.set_tree` `{"rows":"normal"}` |
+| palette | Model tree rows: roomy | `settings.set_tree` `{"rows":"roomy"}` |
 | palette | Roll 90° counter-clockwise | `view.rotate` `{"axis":"z","deg":90.0}` |
 | palette | Roll 90° clockwise | `view.rotate` `{"axis":"z","deg":-90.0}` |
 | palette | Rotate +90° about the screen X axis | `view.rotate` `{"axis":"x","deg":90.0}` |

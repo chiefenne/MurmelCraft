@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use crate::app::MurmelApp;
 use crate::panels::number;
 use crate::style::{color, icon};
+use crate::tree_ui::{self, Look, Plus};
 
 /// What the measure mode places.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -419,6 +420,7 @@ impl MurmelApp {
     pub(crate) fn measure_section(
         &mut self,
         ui: &mut Ui,
+        look: &Look,
         p: &murmel_engine::theme::Palette,
         filter: &str,
     ) -> Option<(&'static str, Value)> {
@@ -478,135 +480,160 @@ impl MurmelApp {
             if rows.is_empty() && !filter.is_empty() {
                 continue;
             }
-            egui::CollapsingHeader::new(
-                RichText::new(self.i18n.tr(section).to_uppercase())
-                    .small()
-                    .color(secondary),
-            )
-            .id_salt(section)
-            .default_open(true)
-            .show(ui, |ui| {
-                for (_, id, name, value, visible, selected) in &rows {
-                    let (id, selected) = (id.clone(), *selected);
-                    let editing = self.measure_edit.as_ref().is_some_and(|(i, _)| *i == id);
-                    if editing {
-                        if let Some(a) = self.measure_name_edit(ui) {
-                            action = Some(a);
-                        }
-                        continue;
-                    }
-                    ui.horizontal(|ui| {
-                        let eye = if *visible { icon::EYE } else { icon::EYE_OFF };
-                        let tip = self.i18n.tr_args(
-                            if *visible { "tree-hide" } else { "tree-show" },
-                            &[("item", name.clone().into())],
-                        );
-                        let b = ui
-                            .add(
-                                egui::Button::new(RichText::new(eye).size(14.0).color(
-                                    if *visible {
-                                        color(p.text_primary)
-                                    } else {
-                                        secondary
-                                    },
-                                ))
-                                .frame(false)
-                                .min_size(egui::vec2(20.0, 20.0)),
-                            )
-                            .on_hover_text(&tip);
-                        b.widget_info(|| WidgetInfo::labeled(Role::Button, true, tip.clone()));
-                        if b.clicked() {
-                            let verb = if *visible { "hide" } else { "show" };
-                            action = Some((
-                                "display.visibility",
-                                json!({"action": verb, "items": [id]}),
-                            ));
-                        }
-                        let text = if *visible {
-                            RichText::new(name)
-                        } else {
-                            RichText::new(name).color(secondary)
-                        };
-                        let r = ui.selectable_label(selected, text);
-                        let row = self.i18n.tr_args(
-                            "tree-measure-row",
-                            &[
-                                ("item", name.clone().into()),
-                                ("value", value.clone().into()),
-                            ],
-                        );
-                        r.widget_info(|| {
-                            WidgetInfo::selected(Role::Button, true, selected, row.clone())
-                        });
-                        let r = r.on_hover_text(self.i18n.tr("tree-measure-tip"));
-                        if r.clicked() {
-                            let add = ui.input(|i| i.modifiers.shift);
-                            action = Some(("select.item", json!({"item": id, "add": add})));
-                        }
-                        if r.double_clicked() {
-                            self.measure_edit = Some((id.clone(), name.clone()));
-                        }
-                        r.context_menu(|ui| {
-                            if ui.button(self.i18n.tr("tree-fit")).clicked() {
-                                action = Some(("view.fit", json!({"item": id})));
-                                ui.close();
+            let (mark, _) = tree_ui::Group::Inspect.colours(p);
+            let title = self.i18n.tr(section);
+            let probes = mode == Mode::Probe;
+            let (key, tip, cmd) = if probes {
+                ("tree-probe-new", "tree-probe-new-tip", "window.probe")
+            } else {
+                (
+                    "tree-measure-new",
+                    "tree-measure-new-tip",
+                    "window.measure_distance",
+                )
+            };
+            let keys = self.key_of(cmd);
+            let label = match keys.is_empty() {
+                true => self.i18n.tr(key),
+                false => format!("{} ({keys})", self.i18n.tr(key)),
+            };
+            let tip = self.i18n.tr(tip);
+            let history_label = self.i18n.tr("tree-probe-history");
+            let history_tip = self.i18n.tr("tree-probe-history-tip");
+            let mut picked = None;
+            let mut menu = |ui: &mut Ui| {
+                if ui.button(&label).on_hover_text(&tip).clicked() {
+                    picked = Some(false);
+                    ui.close();
+                }
+                if any_probe
+                    && ui
+                        .button(&history_label)
+                        .on_hover_text(&history_tip)
+                        .clicked()
+                {
+                    picked = Some(true);
+                    ui.close();
+                }
+            };
+            let plus = if !filter.is_empty() {
+                None
+            } else if probes {
+                Some(Plus::Menu {
+                    name: self
+                        .i18n
+                        .tr_args("tree-actions-of", &[("section", title.clone().into())]),
+                    add: &mut menu,
+                })
+            } else {
+                Some(Plus::Act {
+                    name: label.clone(),
+                    tip: tip.clone(),
+                })
+            };
+            let glyph = if probes { icon::MAP_PIN } else { icon::RULER };
+            let count = rows.len();
+            let (_, act) =
+                tree_ui::section(ui, look, section, &title, glyph, mark, count, plus, |ui| {
+                    for (_, id, name, value, visible, selected) in &rows {
+                        let (id, selected) = (id.clone(), *selected);
+                        let editing = self.measure_edit.as_ref().is_some_and(|(i, _)| *i == id);
+                        if editing {
+                            if let Some(a) = self.measure_name_edit(ui) {
+                                action = Some(a);
                             }
-                            if ui.button(self.i18n.tr("tree-measure-rename")).clicked() {
+                            continue;
+                        }
+                        tree_ui::row(ui, look, selected, |ui| {
+                            let eye = if *visible { icon::EYE } else { icon::EYE_OFF };
+                            let tip = self.i18n.tr_args(
+                                if *visible { "tree-hide" } else { "tree-show" },
+                                &[("item", name.clone().into())],
+                            );
+                            let b = ui
+                                .add(
+                                    egui::Button::new(RichText::new(eye).size(14.0).color(
+                                        if *visible {
+                                            color(p.text_primary)
+                                        } else {
+                                            secondary
+                                        },
+                                    ))
+                                    .frame(false)
+                                    .min_size(egui::vec2(20.0, 20.0)),
+                                )
+                                .on_hover_text(&tip);
+                            b.widget_info(|| WidgetInfo::labeled(Role::Button, true, tip.clone()));
+                            if b.clicked() {
+                                let verb = if *visible { "hide" } else { "show" };
+                                action = Some((
+                                    "display.visibility",
+                                    json!({"action": verb, "items": [id]}),
+                                ));
+                            }
+                            tree_ui::glyph(ui, look, Some(glyph));
+                            let text = if *visible {
+                                RichText::new(name)
+                            } else {
+                                RichText::new(name).color(secondary)
+                            };
+                            let r = tree_ui::name(ui, text);
+                            let row = self.i18n.tr_args(
+                                "tree-measure-row",
+                                &[
+                                    ("item", name.clone().into()),
+                                    ("value", value.clone().into()),
+                                ],
+                            );
+                            r.widget_info(|| {
+                                WidgetInfo::selected(Role::Button, true, selected, row.clone())
+                            });
+                            let r = r.on_hover_text(self.i18n.tr("tree-measure-tip"));
+                            if r.clicked() {
+                                let add = ui.input(|i| i.modifiers.shift);
+                                action = Some(("select.item", json!({"item": id, "add": add})));
+                            }
+                            if r.double_clicked() {
                                 self.measure_edit = Some((id.clone(), name.clone()));
-                                ui.close();
                             }
-                            if ui.button(self.i18n.tr("tree-measure-copy")).clicked() {
-                                ui.ctx().copy_text(value.clone());
-                                ui.close();
-                            }
-                            if ui.button(self.i18n.tr("tree-measure-delete")).clicked() {
-                                action = Some(("measure.remove", json!({"items": [id]})));
-                                ui.close();
-                            }
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add(
-                                egui::Label::new(RichText::new(value).monospace().color(secondary))
-                                    .truncate(),
+                            r.context_menu(|ui| {
+                                if ui.button(self.i18n.tr("tree-fit")).clicked() {
+                                    action = Some(("view.fit", json!({"item": id})));
+                                    ui.close();
+                                }
+                                if ui.button(self.i18n.tr("tree-measure-rename")).clicked() {
+                                    self.measure_edit = Some((id.clone(), name.clone()));
+                                    ui.close();
+                                }
+                                if ui.button(self.i18n.tr("tree-measure-copy")).clicked() {
+                                    ui.ctx().copy_text(value.clone());
+                                    ui.close();
+                                }
+                                if ui.button(self.i18n.tr("tree-measure-delete")).clicked() {
+                                    action = Some(("measure.remove", json!({"items": [id]})));
+                                    ui.close();
+                                }
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(value).monospace().color(secondary),
+                                        )
+                                        .truncate(),
+                                    );
+                                },
                             );
                         });
-                    });
-                }
-                if !filter.is_empty() {
-                    return;
-                }
-                ui.horizontal(|ui| {
-                    ui.add_space(24.0);
-                    let (key, tip, cmd) = if mode == Mode::Probe {
-                        ("tree-probe-new", "tree-probe-new-tip", "window.probe")
-                    } else {
-                        (
-                            "tree-measure-new",
-                            "tree-measure-new-tip",
-                            "window.measure_distance",
-                        )
-                    };
-                    let b = ui
-                        .add(
-                            egui::Button::new(RichText::new(self.i18n.tr(key)).small())
-                                .shortcut_text(RichText::new(self.key_of(cmd)).small()),
-                        )
-                        .on_hover_text(self.i18n.tr(tip));
-                    if b.clicked() {
-                        start = Some(mode);
-                    }
-                    if mode == Mode::Probe && any_probe {
-                        let h = ui
-                            .add(egui::Button::new(
-                                RichText::new(self.i18n.tr("tree-probe-history")).small(),
-                            ))
-                            .on_hover_text(self.i18n.tr("tree-probe-history-tip"));
-                        if h.clicked() {
-                            history = true;
-                        }
                     }
                 });
-            });
+            if act || picked == Some(false) {
+                start = Some(mode);
+            }
+            if picked == Some(true) {
+                history = true;
+            }
         }
         if let Some(m) = start {
             self.toggle_measuring(m);

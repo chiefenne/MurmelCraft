@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use crate::app::MurmelApp;
 use crate::panels::number;
 use crate::style::{color, icon};
+use crate::tree_ui::{self, Look, Plus};
 
 /// The planes of a series that the tree's "Series" makes.
 const SERIES: u32 = 5;
@@ -121,6 +122,7 @@ impl MurmelApp {
     fn surface_rows(
         &self,
         ui: &mut Ui,
+        look: &Look,
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
         let m = self.session.mesh.as_ref()?;
@@ -132,17 +134,21 @@ impl MurmelApp {
             let id = item.id(&m.mesh);
             let n = k + 1;
             let label = self.surface_label(k);
-            ui.horizontal(|ui| {
+            tree_ui::row_with(ui, look, |ui, sel| {
                 if self.eye(ui, sv.enabled, &label, p).clicked() {
                     action = Some(("surface.set", json!({"surface": n, "enabled": !sv.enabled})));
                 }
+                tree_ui::glyph(ui, look, Some(icon::PAINTBRUSH));
                 let selected = d.is_selected(item);
                 let text = if sv.enabled {
                     RichText::new(&label)
                 } else {
                     RichText::new(&label).color(secondary)
                 };
-                let r = ui.selectable_label(selected, text);
+                let r = {
+                    *sel = selected;
+                    tree_ui::name(ui, text)
+                };
                 r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label.clone()));
                 let r = r.on_hover_text(self.i18n.tr("tree-surface-tip"));
                 if r.clicked() {
@@ -236,6 +242,7 @@ impl MurmelApp {
     fn datum_rows(
         &self,
         ui: &mut Ui,
+        look: &Look,
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
         use murmel_engine::cutout::Shape;
@@ -248,17 +255,21 @@ impl MurmelApp {
             let id = item.id(&m.mesh);
             let n = k + 1;
             let label = self.datum_label(k);
-            ui.horizontal(|ui| {
+            tree_ui::row_with(ui, look, |ui, sel| {
                 if self.eye(ui, x.enabled, &label, p).clicked() {
                     action = Some(("datum.set", json!({"datum": n, "enabled": !x.enabled})));
                 }
+                tree_ui::glyph(ui, look, Some(icon::SQUARE));
                 let selected = d.is_selected(item);
                 let text = if x.enabled {
                     RichText::new(&label)
                 } else {
                     RichText::new(&label).color(secondary)
                 };
-                let r = ui.selectable_label(selected, text);
+                let r = {
+                    *sel = selected;
+                    tree_ui::name(ui, text)
+                };
                 r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label.clone()));
                 let r = r.on_hover_text(self.i18n.tr("tree-datum-tip"));
                 if r.clicked() {
@@ -372,6 +383,7 @@ impl MurmelApp {
     pub(crate) fn extract_section(
         &self,
         ui: &mut Ui,
+        look: &Look,
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
         let mesh = &self.session.mesh.as_ref()?.mesh;
@@ -389,434 +401,499 @@ impl MurmelApp {
         let d = &self.session.display;
         let secondary = color(p.text_secondary);
         let mut action = None;
-        egui::CollapsingHeader::new(
-            RichText::new(self.i18n.tr("tree-extracts").to_uppercase())
-                .small()
-                .color(secondary),
-        )
-        .id_salt("tree-extracts")
-        .default_open(true)
-        .show(ui, |ui| {
-            let handle = self.handle_target().map(|(t, _)| t);
-            // The colour bar's ends, for the swatch of an iso-surface
-            // coloured by the field.
-            let ramp_ends = match murmel_engine::Legend::of(&self.session).map(|l| l.body) {
-                Some(murmel_engine::legend::Body::Ramp(r)) => {
-                    Some((r.sample(0.15), r.sample(0.85)))
+        let (mark, _) = tree_ui::Group::Results.colours(p);
+        let title = self.i18n.tr("tree-extracts");
+        let count = d.slices.len()
+            + d.isos.len()
+            + usize::from(d.arrows.is_some())
+            + d.streams.len()
+            + usize::from(d.parcels.is_some())
+            + usize::from(d.devices.is_some() && d.device_data.is_some())
+            + d.surfaces.len()
+            + d.datums.len();
+        // The +: every add, the streamline seeds, and the spray's files.
+        let adds = [
+            (
+                d.slices.len() < MAX_SLICES,
+                "tree-slice-new",
+                "cmd-slice-new",
+                ("slice.set", json!({"new": true, "axis": "x"})),
+            ),
+            (
+                has_fields && d.isos.len() < MAX_ISOS,
+                "tree-iso-new",
+                "tree-iso-new-tip",
+                ("iso.set", json!({"new": true})),
+            ),
+            (
+                has_fields && d.surfaces.len() < murmel_engine::surface_values::MAX_SURFACES,
+                "tree-surface-new",
+                "tree-surface-new-tip",
+                ("surface.set", json!({"new": true})),
+            ),
+            (
+                d.datums.len() < murmel_engine::datum::MAX_DATUMS,
+                "tree-datum-new",
+                "cmd-datum-new",
+                ("datum.set", json!({"new": true})),
+            ),
+            (
+                has_vector && d.arrows.is_none(),
+                "tree-arrows-new",
+                "tree-arrows-new-tip",
+                ("arrows.set", json!({})),
+            ),
+        ];
+        let mut added = None;
+        let mut add = |ui: &mut Ui| {
+            for (show, key, tip, call) in &adds {
+                if *show
+                    && ui
+                        .button(self.i18n.tr(key))
+                        .on_hover_text(self.i18n.tr(tip))
+                        .clicked()
+                {
+                    added = Some(call.clone());
+                    ui.close();
                 }
-                _ => None,
-            };
-            for (k, c) in d.slices.iter().enumerate() {
-                let item = Item::Slice(k as u32);
-                let id = item.id(mesh);
-                let n = k + 1;
-                let label = self.slice_label(k);
-                ui.horizontal(|ui| {
-                    if self.eye(ui, c.enabled, &label, p).clicked() {
-                        action = Some(("slice.set", json!({"slice": n, "enabled": !c.enabled})));
+            }
+            if let Some(a) = self.stream_add(ui) {
+                added = Some(a);
+                ui.close();
+            }
+            ui.separator();
+            if d.parcels.is_none() {
+                let b = ui
+                    .button(self.i18n.tr("cmd-parcels-open"))
+                    .on_hover_text(self.i18n.tr("tree-parcels-open-tip"));
+                if b.clicked() {
+                    added = Some(("window.parcels_open", json!({})));
+                    ui.close();
+                }
+            } else if d.devices.is_none() || d.device_data.is_none() {
+                let b = ui
+                    .button(self.i18n.tr("cmd-devices-open"))
+                    .on_hover_text(self.i18n.tr("tree-devices-open-tip"));
+                if b.clicked() {
+                    added = Some(("window.devices_open", json!({})));
+                    ui.close();
+                }
+            }
+        };
+        let plus = Plus::Menu {
+            name: self
+                .i18n
+                .tr_args("tree-add-to", &[("section", title.clone().into())]),
+            add: &mut add,
+        };
+        tree_ui::section(
+            ui,
+            look,
+            "tree-extracts",
+            &title,
+            icon::LAYERS,
+            mark,
+            count,
+            Some(plus),
+            |ui| {
+                let handle = self.handle_target().map(|(t, _)| t);
+                // The colour bar's ends, for the swatch of an iso-surface
+                // coloured by the field.
+                let ramp_ends = match murmel_engine::Legend::of(&self.session).map(|l| l.body) {
+                    Some(murmel_engine::legend::Body::Ramp(r)) => {
+                        Some((r.sample(0.15), r.sample(0.85)))
                     }
-                    let selected = d.is_selected(item);
-                    let text = if c.enabled {
-                        RichText::new(&label)
-                    } else {
-                        RichText::new(&label).color(secondary)
-                    };
-                    let r = ui.selectable_label(selected, text);
-                    // Said, and marked, when another plane could carry
-                    // the handles.
-                    let moved = handle == Some(crate::clip_handle::Target::Slice(k))
-                        && (d.slices.len() > 1 || d.active_clips().next().is_some());
-                    let row = if moved {
-                        self.i18n
-                            .tr_args("tree-slice-current", &[("row", label.clone().into())])
-                    } else {
-                        label.clone()
-                    };
-                    r.widget_info(|| {
-                        WidgetInfo::selected(Role::Button, true, selected, row.clone())
-                    });
-                    let r = r.on_hover_text(self.i18n.tr("tree-slice-tip"));
-                    if r.clicked() {
-                        action = Some(("select.item", json!({ "item": id })));
-                    }
-                    if r.double_clicked() {
-                        action = Some(("view.fit", json!({ "item": id })));
-                    }
-                    r.context_menu(|ui| {
-                        let count = if c.count > 1 {
-                            (
-                                "cmd-slice-single",
-                                ("slice.set", json!({"slice": n, "count": 1})),
-                            )
+                    _ => None,
+                };
+                for (k, c) in d.slices.iter().enumerate() {
+                    let item = Item::Slice(k as u32);
+                    let id = item.id(mesh);
+                    let n = k + 1;
+                    let label = self.slice_label(k);
+                    tree_ui::row_with(ui, look, |ui, sel| {
+                        if self.eye(ui, c.enabled, &label, p).clicked() {
+                            action =
+                                Some(("slice.set", json!({"slice": n, "enabled": !c.enabled})));
+                        }
+                        // lying flat (normal along z) or standing
+                        let flat = c.normal[2].abs() > 0.9;
+                        tree_ui::glyph(
+                            ui,
+                            look,
+                            Some(if flat { icon::SLICE_Z } else { icon::SLICE_X }),
+                        );
+                        let selected = d.is_selected(item);
+                        let text = if c.enabled {
+                            RichText::new(&label)
                         } else {
-                            (
-                                "cmd-slice-series",
-                                ("slice.set", json!({"slice": n, "count": SERIES})),
-                            )
+                            RichText::new(&label).color(secondary)
                         };
-                        for (key, call) in [
-                            count,
-                            (
-                                "cmd-clip-flip",
-                                ("slice.set", json!({"slice": n, "flip": true})),
-                            ),
-                            (
-                                "cmd-slice-x",
-                                ("slice.set", json!({"slice": n, "axis": "x"})),
-                            ),
-                            (
-                                "cmd-slice-y",
-                                ("slice.set", json!({"slice": n, "axis": "y"})),
-                            ),
-                            (
-                                "cmd-slice-z",
-                                ("slice.set", json!({"slice": n, "axis": "z"})),
-                            ),
-                            (
-                                "cmd-slice-view",
-                                ("slice.set", json!({"slice": n, "axis": "view"})),
-                            ),
-                            ("tree-fit", ("view.fit", json!({ "item": id }))),
-                            ("tree-slice-remove", ("slice.clear", json!({ "slice": n }))),
-                        ] {
-                            if ui.button(self.i18n.tr(key)).clicked() {
-                                action = Some(call);
-                                ui.close();
+                        let r = {
+                            *sel = selected;
+                            tree_ui::name(ui, text)
+                        };
+                        // Said, and marked, when another plane could carry
+                        // the handles.
+                        let moved = handle == Some(crate::clip_handle::Target::Slice(k))
+                            && (d.slices.len() > 1 || d.active_clips().next().is_some());
+                        let row = if moved {
+                            self.i18n
+                                .tr_args("tree-slice-current", &[("row", label.clone().into())])
+                        } else {
+                            label.clone()
+                        };
+                        r.widget_info(|| {
+                            WidgetInfo::selected(Role::Button, true, selected, row.clone())
+                        });
+                        let r = r.on_hover_text(self.i18n.tr("tree-slice-tip"));
+                        if r.clicked() {
+                            action = Some(("select.item", json!({ "item": id })));
+                        }
+                        if r.double_clicked() {
+                            action = Some(("view.fit", json!({ "item": id })));
+                        }
+                        r.context_menu(|ui| {
+                            let count = if c.count > 1 {
+                                (
+                                    "cmd-slice-single",
+                                    ("slice.set", json!({"slice": n, "count": 1})),
+                                )
+                            } else {
+                                (
+                                    "cmd-slice-series",
+                                    ("slice.set", json!({"slice": n, "count": SERIES})),
+                                )
+                            };
+                            for (key, call) in [
+                                count,
+                                (
+                                    "cmd-clip-flip",
+                                    ("slice.set", json!({"slice": n, "flip": true})),
+                                ),
+                                (
+                                    "cmd-slice-x",
+                                    ("slice.set", json!({"slice": n, "axis": "x"})),
+                                ),
+                                (
+                                    "cmd-slice-y",
+                                    ("slice.set", json!({"slice": n, "axis": "y"})),
+                                ),
+                                (
+                                    "cmd-slice-z",
+                                    ("slice.set", json!({"slice": n, "axis": "z"})),
+                                ),
+                                (
+                                    "cmd-slice-view",
+                                    ("slice.set", json!({"slice": n, "axis": "view"})),
+                                ),
+                                ("tree-fit", ("view.fit", json!({ "item": id }))),
+                                ("tree-slice-remove", ("slice.clear", json!({ "slice": n }))),
+                            ] {
+                                if ui.button(self.i18n.tr(key)).clicked() {
+                                    action = Some(call);
+                                    ui.close();
+                                }
+                            }
+                            ui.separator();
+                            if let Some(a) = self.opacity_row(ui, item) {
+                                action = Some(a);
+                            }
+                            ui.separator();
+                            if let Some(a) = self.default_entries(ui, item, &[]) {
+                                action = Some(a);
+                            }
+                        });
+                        if moved {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(
+                                    RichText::new(self.i18n.tr("tree-clip-current-mark"))
+                                        .small()
+                                        .color(secondary),
+                                );
+                            });
+                        }
+                    });
+                }
+                for (k, c) in d.isos.iter().enumerate() {
+                    let item = Item::Iso(k as u32);
+                    let id = item.id(mesh);
+                    let n = k + 1;
+                    let label = self.iso_label(k);
+                    tree_ui::row_with(ui, look, |ui, sel| {
+                        if self.eye(ui, c.enabled, &label, p).clicked() {
+                            action = Some(("iso.set", json!({"iso": n, "enabled": !c.enabled})));
+                        }
+                        tree_ui::glyph(ui, look, Some(icon::WAVES));
+                        // The swatch: its solid colour, or a ramp when it
+                        // takes the field's colours.
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
+                        match c.color {
+                            IsoColor::Solid => {
+                                let rgb =
+                                    murmel_engine::extract::iso_color(d, &self.session.tokens, k);
+                                ui.painter().rect_filled(rect, 2.0, color(rgb));
+                            }
+                            IsoColor::Field => {
+                                let (a, b) = ramp_ends.unwrap_or((
+                                    self.session.tokens.mesh.field.none,
+                                    self.session.tokens.mesh.field.none,
+                                ));
+                                let half = Rect::from_min_max(rect.min, rect.center_bottom());
+                                ui.painter().rect_filled(half, 0.0, color(a));
+                                let rest = Rect::from_min_max(rect.center_top(), rect.max);
+                                ui.painter().rect_filled(rest, 0.0, color(b));
                             }
                         }
-                        ui.separator();
-                        if let Some(a) = self.opacity_row(ui, item) {
-                            action = Some(a);
+                        let selected = d.is_selected(item);
+                        let text = if c.enabled {
+                            RichText::new(&label)
+                        } else {
+                            RichText::new(&label).color(secondary)
+                        };
+                        let r = {
+                            *sel = selected;
+                            tree_ui::name(ui, text)
+                        };
+                        r.widget_info(|| {
+                            WidgetInfo::selected(Role::Button, true, selected, label.clone())
+                        });
+                        let r = r.on_hover_text(self.i18n.tr("tree-iso-tip"));
+                        if r.clicked() {
+                            action = Some(("select.item", json!({ "item": id })));
                         }
-                        ui.separator();
-                        if let Some(a) = self.default_entries(ui, item, &[]) {
-                            action = Some(a);
+                        if r.double_clicked() {
+                            action = Some(("view.fit", json!({ "item": id })));
+                        }
+                        r.context_menu(|ui| {
+                            for (key, call) in [
+                                (
+                                    "cmd-iso-solid",
+                                    ("iso.set", json!({"iso": n, "color": "solid"})),
+                                ),
+                                (
+                                    "cmd-iso-field",
+                                    ("iso.set", json!({"iso": n, "color": "field"})),
+                                ),
+                            ] {
+                                if ui.button(self.i18n.tr(key)).clicked() {
+                                    action = Some(call);
+                                    ui.close();
+                                }
+                            }
+                            if c.color == IsoColor::Solid
+                                && ui.button(self.i18n.tr("tree-color-edit")).clicked()
+                            {
+                                action =
+                                    Some(("window.color", json!({"item": id, "label": label})));
+                                ui.close();
+                            }
+                            ui.separator();
+                            if let Some(a) = self.opacity_row(ui, item) {
+                                action = Some(a);
+                            }
+                            ui.separator();
+                            if let Some(a) = self.default_entries(ui, item, &[]) {
+                                action = Some(a);
+                            }
+                            if ui.button(self.i18n.tr("tree-iso-remove")).clicked() {
+                                action = Some(("iso.clear", json!({ "iso": n })));
+                                ui.close();
+                            }
+                        });
+                    });
+                }
+                if let Some(a) = &d.arrows {
+                    let item = Item::Arrows;
+                    let id = item.id(mesh);
+                    let label = self.arrows_label();
+                    let tokens = &self.session.tokens;
+                    tree_ui::row_with(ui, look, |ui, sel| {
+                        if self.eye(ui, a.enabled, &label, p).clicked() {
+                            action = Some(("arrows.set", json!({"enabled": !a.enabled})));
+                        }
+                        tree_ui::glyph(ui, look, Some(icon::ARROW));
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
+                        // The own bar's ends (none when the mesh's legend
+                        // already shows the same bar), else the mesh's.
+                        let own = Legend::own_bars(&self.session)
+                            .into_iter()
+                            .find(|(o, _)| *o == Owner::Arrows)
+                            .and_then(|(_, l)| match l.body {
+                                Body::Ramp(r) => Some((r.sample(0.15), r.sample(0.85))),
+                                Body::Categories(_) => None,
+                            });
+                        let ramp = match a.color {
+                            ArrowColor::Solid => None,
+                            ArrowColor::Field => Some(ramp_ends),
+                            ArrowColor::Magnitude => Some(own.or(ramp_ends)),
+                        };
+                        match ramp {
+                            None => {
+                                let rgb = d
+                                    .item_color(mesh, tokens, item)
+                                    .unwrap_or(tokens.mesh.field.arrow);
+                                ui.painter().rect_filled(rect, 2.0, color(rgb));
+                            }
+                            Some(ends) => {
+                                let none = tokens.mesh.field.none;
+                                let (lo, hi) = ends.unwrap_or((none, none));
+                                let half = Rect::from_min_max(rect.min, rect.center_bottom());
+                                ui.painter().rect_filled(half, 0.0, color(lo));
+                                let rest = Rect::from_min_max(rect.center_top(), rect.max);
+                                ui.painter().rect_filled(rest, 0.0, color(hi));
+                            }
+                        }
+                        let selected = d.is_selected(item);
+                        let text = if a.enabled {
+                            RichText::new(&label)
+                        } else {
+                            RichText::new(&label).color(secondary)
+                        };
+                        let r = {
+                            *sel = selected;
+                            tree_ui::name(ui, text)
+                        };
+                        r.widget_info(|| {
+                            WidgetInfo::selected(Role::Button, true, selected, label.clone())
+                        });
+                        let r = r.on_hover_text(self.i18n.tr("tree-arrows-tip"));
+                        if r.clicked() {
+                            action = Some(("select.item", json!({ "item": id })));
+                        }
+                        r.context_menu(|ui| {
+                            let mut surface = a.surface;
+                            if ui
+                                .checkbox(&mut surface, self.i18n.tr("prop-on_surface"))
+                                .changed()
+                            {
+                                action = Some(("arrows.set", json!({ "surface": surface })));
+                                ui.close();
+                            }
+                            let mut in_plane = a.in_plane;
+                            if ui
+                                .checkbox(&mut in_plane, self.i18n.tr("prop-in_plane"))
+                                .changed()
+                            {
+                                action = Some(("arrows.set", json!({ "in_plane": in_plane })));
+                                ui.close();
+                            }
+                            ui.separator();
+                            ui.menu_button(self.i18n.tr("tree-arrows-length"), |ui| {
+                                for l in Length::ALL {
+                                    let text = self.i18n.tr(&format!("arrow-length-{}", l.key()));
+                                    if ui.radio(a.length == l, text).clicked() {
+                                        action = Some(("arrows.set", json!({ "length": l.key() })));
+                                        ui.close();
+                                    }
+                                }
+                            });
+                            ui.menu_button(self.i18n.tr("tree-arrows-color"), |ui| {
+                                for c in ArrowColor::ALL {
+                                    let text = self.i18n.tr(&format!("iso-color-{}", c.key()));
+                                    if ui.radio(a.color == c, text).clicked() {
+                                        action = Some(("arrows.set", json!({ "color": c.key() })));
+                                        ui.close();
+                                    }
+                                }
+                            });
+                            if a.color == ArrowColor::Solid
+                                && ui.button(self.i18n.tr("tree-color-edit")).clicked()
+                            {
+                                action =
+                                    Some(("window.color", json!({"item": id, "label": label})));
+                                ui.close();
+                            }
+                            ui.separator();
+                            if let Some(a) = self.opacity_row(ui, item) {
+                                action = Some(a);
+                            }
+                            ui.separator();
+                            if let Some(a) = self.default_entries(ui, item, &[]) {
+                                action = Some(a);
+                            }
+                            if ui.button(self.i18n.tr("tree-arrows-remove")).clicked() {
+                                action = Some(("arrows.clear", json!({})));
+                                ui.close();
+                            }
+                        });
+                    });
+                    // How many and how long, under the row.
+                    ui.horizontal(|ui| {
+                        ui.add_space(24.0);
+                        let name = self.i18n.tr("tree-arrows-density");
+                        ui.label(RichText::new(&name).small());
+                        let mut n = a.density;
+                        let r = ui
+                            .add(
+                                egui::DragValue::new(&mut n)
+                                    .range(MIN_DENSITY..=MAX_DENSITY)
+                                    .speed(0.25),
+                            )
+                            .on_hover_text(self.i18n.tr("tree-arrows-density-tip"));
+                        r.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, name.clone()));
+                        r.context_menu(|ui| {
+                            if let Some(a) = self.default_entries(ui, Item::Arrows, &["density"]) {
+                                action = Some(a);
+                            }
+                        });
+                        if n != a.density {
+                            action = Some(("arrows.set", json!({ "density": n })));
+                        }
+                        let name = self.i18n.tr("tree-arrows-scale");
+                        ui.label(RichText::new(&name).small());
+                        let mut x = a.scale;
+                        let r = ui
+                            .add(
+                                egui::DragValue::new(&mut x)
+                                    .range(0.01..=MAX_SCALE)
+                                    .speed(0.02)
+                                    .max_decimals(2),
+                            )
+                            .on_hover_text(self.i18n.tr("tree-arrows-scale-tip"));
+                        r.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, name.clone()));
+                        r.context_menu(|ui| {
+                            if let Some(a) = self.default_entries(ui, Item::Arrows, &["scale"]) {
+                                action = Some(a);
+                            }
+                        });
+                        if x != a.scale && x > 0.0 {
+                            action = Some(("arrows.set", json!({ "scale": x })));
                         }
                     });
-                    if moved {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    // Nothing to draw them on yet.
+                    if a.enabled && !a.surface && !d.slices.iter().any(|x| x.enabled) {
+                        ui.horizontal(|ui| {
+                            ui.add_space(24.0);
                             ui.label(
-                                RichText::new(self.i18n.tr("tree-clip-current-mark"))
+                                RichText::new(self.i18n.tr("tree-arrows-nowhere"))
                                     .small()
                                     .color(secondary),
                             );
                         });
                     }
-                });
-            }
-            for (k, c) in d.isos.iter().enumerate() {
-                let item = Item::Iso(k as u32);
-                let id = item.id(mesh);
-                let n = k + 1;
-                let label = self.iso_label(k);
-                ui.horizontal(|ui| {
-                    if self.eye(ui, c.enabled, &label, p).clicked() {
-                        action = Some(("iso.set", json!({"iso": n, "enabled": !c.enabled})));
-                    }
-                    // The swatch: its solid colour, or a ramp when it
-                    // takes the field's colours.
-                    let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
-                    match c.color {
-                        IsoColor::Solid => {
-                            let rgb = murmel_engine::extract::iso_color(d, &self.session.tokens, k);
-                            ui.painter().rect_filled(rect, 2.0, color(rgb));
-                        }
-                        IsoColor::Field => {
-                            let (a, b) = ramp_ends.unwrap_or((
-                                self.session.tokens.mesh.field.none,
-                                self.session.tokens.mesh.field.none,
-                            ));
-                            let half = Rect::from_min_max(rect.min, rect.center_bottom());
-                            ui.painter().rect_filled(half, 0.0, color(a));
-                            let rest = Rect::from_min_max(rect.center_top(), rect.max);
-                            ui.painter().rect_filled(rest, 0.0, color(b));
-                        }
-                    }
-                    let selected = d.is_selected(item);
-                    let text = if c.enabled {
-                        RichText::new(&label)
-                    } else {
-                        RichText::new(&label).color(secondary)
-                    };
-                    let r = ui.selectable_label(selected, text);
-                    r.widget_info(|| {
-                        WidgetInfo::selected(Role::Button, true, selected, label.clone())
-                    });
-                    let r = r.on_hover_text(self.i18n.tr("tree-iso-tip"));
-                    if r.clicked() {
-                        action = Some(("select.item", json!({ "item": id })));
-                    }
-                    if r.double_clicked() {
-                        action = Some(("view.fit", json!({ "item": id })));
-                    }
-                    r.context_menu(|ui| {
-                        for (key, call) in [
-                            (
-                                "cmd-iso-solid",
-                                ("iso.set", json!({"iso": n, "color": "solid"})),
-                            ),
-                            (
-                                "cmd-iso-field",
-                                ("iso.set", json!({"iso": n, "color": "field"})),
-                            ),
-                        ] {
-                            if ui.button(self.i18n.tr(key)).clicked() {
-                                action = Some(call);
-                                ui.close();
-                            }
-                        }
-                        if c.color == IsoColor::Solid
-                            && ui.button(self.i18n.tr("tree-color-edit")).clicked()
-                        {
-                            action = Some(("window.color", json!({"item": id, "label": label})));
-                            ui.close();
-                        }
-                        ui.separator();
-                        if let Some(a) = self.opacity_row(ui, item) {
-                            action = Some(a);
-                        }
-                        ui.separator();
-                        if let Some(a) = self.default_entries(ui, item, &[]) {
-                            action = Some(a);
-                        }
-                        if ui.button(self.i18n.tr("tree-iso-remove")).clicked() {
-                            action = Some(("iso.clear", json!({ "iso": n })));
-                            ui.close();
-                        }
-                    });
-                });
-            }
-            if let Some(a) = &d.arrows {
-                let item = Item::Arrows;
-                let id = item.id(mesh);
-                let label = self.arrows_label();
-                let tokens = &self.session.tokens;
-                ui.horizontal(|ui| {
-                    if self.eye(ui, a.enabled, &label, p).clicked() {
-                        action = Some(("arrows.set", json!({"enabled": !a.enabled})));
-                    }
-                    let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
-                    // The own bar's ends (none when the mesh's legend
-                    // already shows the same bar), else the mesh's.
-                    let own = Legend::own_bars(&self.session)
-                        .into_iter()
-                        .find(|(o, _)| *o == Owner::Arrows)
-                        .and_then(|(_, l)| match l.body {
-                            Body::Ramp(r) => Some((r.sample(0.15), r.sample(0.85))),
-                            Body::Categories(_) => None,
-                        });
-                    let ramp = match a.color {
-                        ArrowColor::Solid => None,
-                        ArrowColor::Field => Some(ramp_ends),
-                        ArrowColor::Magnitude => Some(own.or(ramp_ends)),
-                    };
-                    match ramp {
-                        None => {
-                            let rgb = d
-                                .item_color(mesh, tokens, item)
-                                .unwrap_or(tokens.mesh.field.arrow);
-                            ui.painter().rect_filled(rect, 2.0, color(rgb));
-                        }
-                        Some(ends) => {
-                            let none = tokens.mesh.field.none;
-                            let (lo, hi) = ends.unwrap_or((none, none));
-                            let half = Rect::from_min_max(rect.min, rect.center_bottom());
-                            ui.painter().rect_filled(half, 0.0, color(lo));
-                            let rest = Rect::from_min_max(rect.center_top(), rect.max);
-                            ui.painter().rect_filled(rest, 0.0, color(hi));
-                        }
-                    }
-                    let selected = d.is_selected(item);
-                    let text = if a.enabled {
-                        RichText::new(&label)
-                    } else {
-                        RichText::new(&label).color(secondary)
-                    };
-                    let r = ui.selectable_label(selected, text);
-                    r.widget_info(|| {
-                        WidgetInfo::selected(Role::Button, true, selected, label.clone())
-                    });
-                    let r = r.on_hover_text(self.i18n.tr("tree-arrows-tip"));
-                    if r.clicked() {
-                        action = Some(("select.item", json!({ "item": id })));
-                    }
-                    r.context_menu(|ui| {
-                        let mut surface = a.surface;
-                        if ui
-                            .checkbox(&mut surface, self.i18n.tr("prop-on_surface"))
-                            .changed()
-                        {
-                            action = Some(("arrows.set", json!({ "surface": surface })));
-                            ui.close();
-                        }
-                        let mut in_plane = a.in_plane;
-                        if ui
-                            .checkbox(&mut in_plane, self.i18n.tr("prop-in_plane"))
-                            .changed()
-                        {
-                            action = Some(("arrows.set", json!({ "in_plane": in_plane })));
-                            ui.close();
-                        }
-                        ui.separator();
-                        ui.menu_button(self.i18n.tr("tree-arrows-length"), |ui| {
-                            for l in Length::ALL {
-                                let text = self.i18n.tr(&format!("arrow-length-{}", l.key()));
-                                if ui.radio(a.length == l, text).clicked() {
-                                    action = Some(("arrows.set", json!({ "length": l.key() })));
-                                    ui.close();
-                                }
-                            }
-                        });
-                        ui.menu_button(self.i18n.tr("tree-arrows-color"), |ui| {
-                            for c in ArrowColor::ALL {
-                                let text = self.i18n.tr(&format!("iso-color-{}", c.key()));
-                                if ui.radio(a.color == c, text).clicked() {
-                                    action = Some(("arrows.set", json!({ "color": c.key() })));
-                                    ui.close();
-                                }
-                            }
-                        });
-                        if a.color == ArrowColor::Solid
-                            && ui.button(self.i18n.tr("tree-color-edit")).clicked()
-                        {
-                            action = Some(("window.color", json!({"item": id, "label": label})));
-                            ui.close();
-                        }
-                        ui.separator();
-                        if let Some(a) = self.opacity_row(ui, item) {
-                            action = Some(a);
-                        }
-                        ui.separator();
-                        if let Some(a) = self.default_entries(ui, item, &[]) {
-                            action = Some(a);
-                        }
-                        if ui.button(self.i18n.tr("tree-arrows-remove")).clicked() {
-                            action = Some(("arrows.clear", json!({})));
-                            ui.close();
-                        }
-                    });
-                });
-                // How many and how long, under the row.
-                ui.horizontal(|ui| {
-                    ui.add_space(24.0);
-                    let name = self.i18n.tr("tree-arrows-density");
-                    ui.label(RichText::new(&name).small());
-                    let mut n = a.density;
-                    let r = ui
-                        .add(
-                            egui::DragValue::new(&mut n)
-                                .range(MIN_DENSITY..=MAX_DENSITY)
-                                .speed(0.25),
-                        )
-                        .on_hover_text(self.i18n.tr("tree-arrows-density-tip"));
-                    r.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, name.clone()));
-                    r.context_menu(|ui| {
-                        if let Some(a) = self.default_entries(ui, Item::Arrows, &["density"]) {
-                            action = Some(a);
-                        }
-                    });
-                    if n != a.density {
-                        action = Some(("arrows.set", json!({ "density": n })));
-                    }
-                    let name = self.i18n.tr("tree-arrows-scale");
-                    ui.label(RichText::new(&name).small());
-                    let mut x = a.scale;
-                    let r = ui
-                        .add(
-                            egui::DragValue::new(&mut x)
-                                .range(0.01..=MAX_SCALE)
-                                .speed(0.02)
-                                .max_decimals(2),
-                        )
-                        .on_hover_text(self.i18n.tr("tree-arrows-scale-tip"));
-                    r.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, name.clone()));
-                    r.context_menu(|ui| {
-                        if let Some(a) = self.default_entries(ui, Item::Arrows, &["scale"]) {
-                            action = Some(a);
-                        }
-                    });
-                    if x != a.scale && x > 0.0 {
-                        action = Some(("arrows.set", json!({ "scale": x })));
-                    }
-                });
-                // Nothing to draw them on yet.
-                if a.enabled && !a.surface && !d.slices.iter().any(|x| x.enabled) {
-                    ui.horizontal(|ui| {
-                        ui.add_space(24.0);
-                        ui.label(
-                            RichText::new(self.i18n.tr("tree-arrows-nowhere"))
-                                .small()
-                                .color(secondary),
-                        );
-                    });
                 }
-            }
-            if let Some(a) = self.stream_rows(ui, p, ramp_ends) {
-                action = Some(a);
-            }
-            if let Some(a) = self.parcel_rows(ui, p) {
-                action = Some(a);
-            }
-            if let Some(a) = self.device_rows(ui, p) {
-                action = Some(a);
-            }
-            if let Some(a) = self.surface_rows(ui, p) {
-                action = Some(a);
-            }
-            if let Some(a) = self.datum_rows(ui, p) {
-                action = Some(a);
-            }
-            // One button per line, indented like the rows' labels.
-            let adds = [
-                (
-                    d.slices.len() < MAX_SLICES,
-                    "tree-slice-new",
-                    "cmd-slice-new",
-                    ("slice.set", json!({"new": true, "axis": "x"})),
-                ),
-                (
-                    has_fields && d.isos.len() < MAX_ISOS,
-                    "tree-iso-new",
-                    "tree-iso-new-tip",
-                    ("iso.set", json!({"new": true})),
-                ),
-                (
-                    has_fields && d.surfaces.len() < murmel_engine::surface_values::MAX_SURFACES,
-                    "tree-surface-new",
-                    "tree-surface-new-tip",
-                    ("surface.set", json!({"new": true})),
-                ),
-                (
-                    d.datums.len() < murmel_engine::datum::MAX_DATUMS,
-                    "tree-datum-new",
-                    "cmd-datum-new",
-                    ("datum.set", json!({"new": true})),
-                ),
-                (
-                    has_vector && d.arrows.is_none(),
-                    "tree-arrows-new",
-                    "tree-arrows-new-tip",
-                    ("arrows.set", json!({})),
-                ),
-            ];
-            for (show, key, tip, call) in adds {
-                if !show {
-                    continue;
+                if let Some(a) = self.stream_rows(ui, look, p, ramp_ends) {
+                    action = Some(a);
                 }
-                ui.horizontal(|ui| {
-                    ui.add_space(24.0);
-                    let b = ui
-                        .add(egui::Button::new(RichText::new(self.i18n.tr(key)).small()))
-                        .on_hover_text(self.i18n.tr(tip));
-                    if b.clicked() {
-                        action = Some(call);
-                    }
-                });
-            }
-            if let Some(a) = self.stream_add(ui) {
-                action = Some(a);
-            }
-        });
+                if let Some(a) = self.parcel_rows(ui, look, p) {
+                    action = Some(a);
+                }
+                if let Some(a) = self.device_rows(ui, look, p) {
+                    action = Some(a);
+                }
+                if let Some(a) = self.surface_rows(ui, look, p) {
+                    action = Some(a);
+                }
+                if let Some(a) = self.datum_rows(ui, look, p) {
+                    action = Some(a);
+                }
+            },
+        );
+        if let Some(a) = added {
+            action = Some(a);
+        }
         action
     }
 
