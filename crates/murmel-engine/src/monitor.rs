@@ -10,6 +10,7 @@
 //!   width can be set, by trace or by run.
 //! - A trace names a column (and optionally its table); it is drawn for
 //!   every run shown that has the column, so a comparison is one trace.
+//!   A run without the named table uses its first table with the column.
 //!
 //! One model feeds every front end: [`View::layout`] places the plots in
 //! a rectangle as chart primitives ([`Prim`]) that the window (egui), the
@@ -118,8 +119,8 @@ pub struct LineStyle {
 #[serde(deny_unknown_fields)]
 pub struct Trace {
     pub column: String,
-    /// The table (file stem, `log` for flow.log); left out: the first
-    /// table of each run that has the column.
+    /// The table (file stem, `log` for flow.log); left out, or a run
+    /// without it: the first table of the run that has the column.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table: Option<String>,
     #[serde(default)]
@@ -416,7 +417,14 @@ impl Monitor {
             let nr = shown.len();
             for (r, s) in shown.iter().enumerate() {
                 for (k, t) in p.traces.iter().enumerate() {
-                    let Some((table, c)) = s.run.find(&t.column, t.table.as_deref()) else {
+                    // A run without the trace's table (a steady residuals.csv
+                    // beside a transient record's history) draws the column
+                    // from its first table that has it.
+                    let Some((table, c)) = s
+                        .run
+                        .find(&t.column, t.table.as_deref())
+                        .or_else(|| s.run.find(&t.column, None))
+                    else {
                         continue;
                     };
                     let xc = match self.spec.x {
@@ -1092,6 +1100,33 @@ mod tests {
         }
         m.spec = default_spec(&runs[0]);
         m
+    }
+
+    #[test]
+    fn runs_compare_across_their_table_names() {
+        // Invariant (user's Mac test of 0.10.0): a transient run.jsonl
+        // first, then steady runs from residuals.csv, all draw their
+        // residuals. Broken by a default trace pinned to the first run's
+        // table name, which the other runs do not have.
+        let fx = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures/runs");
+        let i18n = I18n::english().unwrap();
+        let mut m = Monitor::default();
+        m.open(&fx.join("cavity-transient/run.jsonl")).unwrap();
+        m.open(&fx.join("cavity-32/flow.log")).unwrap();
+        m.open(&fx.join("cavity-48/flow.log")).unwrap();
+        let v = m.view(&i18n);
+        let drawn: Vec<(&str, &str)> = v.plots[0]
+            .lines
+            .iter()
+            .map(|l| (l.run.as_str(), l.name.as_str()))
+            .collect();
+        for r in &m.runs {
+            let id = r.run.id.as_str();
+            assert!(
+                drawn.iter().any(|d| d.0 == id),
+                "run {id} not drawn: {drawn:?}"
+            );
+        }
     }
 
     #[test]
