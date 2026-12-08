@@ -137,3 +137,24 @@ iterations; the files are copied unchanged:
 | `runs/couette-levels/run.jsonl` | `foehn flow examples/cases/flow/taylor_couette_mrf.toml --set output.vtkhdf=false --set solver.max_iterations=80`: the run record alone, three solves of a grid study (80 iterations each) with the rotor's torque in the log's table |
 | `runs/log-only/flow.log` | the log of `cavity-32` alone, as when a log is sent without its tables |
 | `runs/monitors/monitors.csv` | hand-written (not solver output) in the CSV-with-TOML-header layout proposed to FoehnCraft on 2026-12-07: `foehncraft-monitors` version 2, 60 steps of a torque, a shaft power and a heat flow |
+
+## Files written by h5py (`vtkhdf/h5py/`)
+
+Written by `python3 -I test-fixtures/vtkhdf/h5py/make.py test-fixtures/vtkhdf/h5py`
+with h5py 3.16 (HDF5 2.0); each case is a function there and its
+docstring says what it stores. One small UnstructuredGrid (a strip of 8 to
+3,000 tetrahedra; the tests know every value) stored the ways a Python
+script stores it. The same script and most files are in FoehnCraft's
+`crates/foehncraft-mesh/tests/data/vtkhdf/h5py/`.
+
+| Files | What they check |
+|---|---|
+| `type_fixed_*`, `type_vlen_*`, `type_array_of_one` | every string form of the `Type` attribute: fixed null-terminated, null-padded and space-padded, fixed UTF-8, variable-length ASCII and UTF-8, a 1-element array |
+| `type_committed`, `type_committed_latest` | `Type` with a committed (shared, named) datatype |
+| `type_dense_attrs`, `type_huge_attr` | `Type` among 20 attributes in dense storage, and next to a 72 kB attribute stored as a huge heap object |
+| `type_missing`, `type_number` | must be refused with `MESH018` naming why |
+| `gzip_shuffle`, `gzip_v110` | deflate with shuffle (version 1 B-tree), one chunk (single-chunk index) |
+| `fixed_array_v110`, `paged_fixed_array_v110` | the fixed-array chunk index, and paged (1,500 chunks) |
+| `extensible_array_*` | resizable rows (`maxshape=(None, …)`): the extensible-array index, with secondary blocks, deflate, and from `libver="latest"` (layout message version 5) |
+| `btree2_*` | two resizable dimensions: the version 2 B-tree index with internal nodes, deflate, `latest` |
+| `sparse_arrays.h5` | not VTKHDF: chunks mostly unwritten, so whole pages of a paged fixed array and of an extensible array's paged data blocks are missing |

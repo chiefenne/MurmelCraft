@@ -6,17 +6,20 @@
 //! continuation blocks; old-style groups (symbol table: version 1 B-tree
 //! and local heap) and new-style groups with links in the header or in
 //! dense storage (fractal heap and version 2 B-tree); hard and soft links;
-//! attributes in the header or in dense storage; datatypes fixed-point,
-//! floating-point (IEEE, either byte order), fixed and variable-length
-//! strings (global heap); dataspaces scalar, simple and null; layouts
-//! compact, contiguous and chunked (version 1 B-tree index, and the single
-//! chunk, implicit and unpaged fixed-array indices of layout version 4);
-//! filters deflate, shuffle and Fletcher-32.
+//! attributes in the header or in dense storage, huge heap objects
+//! among them; datatypes fixed-point, floating-point (IEEE, either byte
+//! order), fixed and variable-length strings (global heap), also as
+//! committed (shared) datatypes; dataspaces scalar, simple and null;
+//! layouts compact, contiguous and chunked (version 1 B-tree index, and
+//! the single chunk, implicit, fixed-array (paged too), extensible-array
+//! and version 2 B-tree indices of layout versions 4 and 5); filters
+//! deflate, shuffle and Fletcher-32. h5py's `libver="latest"` files and
+//! resizable datasets (`maxshape=None`) use the last three indices.
 //!
-//! Not supported (`MESH017`): extensible-array and version 2 B-tree chunk
-//! indices, paged fixed arrays, huge fractal-heap objects, filtered
-//! fractal heaps, other filters (szip, nbit, scale-offset), virtual
-//! datasets and external files.
+//! Not supported (`MESH017`): filtered fractal heaps, datatypes in the
+//! shared message heap, other filters (szip, nbit, scale-offset, h5py's
+//! LZF), extensible arrays over a dimension other than the first,
+//! virtual datasets and external files.
 //!
 //! A file opened by its path is not held in memory: [`H5::open`] reads
 //! the file's structure (superblock, object headers, groups, attributes,
@@ -333,6 +336,9 @@ impl Value {
 #[derive(Clone, Debug)]
 struct Msg {
     ty: u16,
+    /// The message flags; bit 1: the message is shared (its data names
+    /// where the message is, e.g. a committed datatype).
+    flags: u8,
     data: Range<usize>,
 }
 
@@ -378,6 +384,10 @@ enum ChunkIndex {
     },
     Implicit(Option<u64>),
     FixedArray(Option<u64>),
+    /// Extensible array (one unlimited dimension; layout version 4).
+    ExtArray(Option<u64>),
+    /// Version 2 B-tree (more than one unlimited dimension).
+    BTree2(Option<u64>),
 }
 
 #[derive(Clone, Debug)]
@@ -1073,7 +1083,8 @@ impl H5 {
             while m.p + 8 <= m.d.len() && count < total {
                 let ty = m.u16()?;
                 let len = m.u16()? as usize;
-                m.skip(4)?; // flags and reserved
+                let flags = m.u8()?;
+                m.skip(3)?; // reserved
                 let at = m.pos();
                 m.skip(len)?;
                 count += 1;
@@ -1091,6 +1102,7 @@ impl H5 {
                 } else {
                     msgs.push(Msg {
                         ty,
+                        flags,
                         data: at..at + len,
                     });
                 }
@@ -1129,7 +1141,7 @@ impl H5 {
             while m.p + head <= m.d.len() {
                 let ty = m.u8()? as u16;
                 let len = m.u16()? as usize;
-                m.skip(1)?; // flags
+                let flags = m.u8()?;
                 if order {
                     m.skip(2)?;
                 }
@@ -1148,6 +1160,7 @@ impl H5 {
                 } else if ty != 0 {
                     msgs.push(Msg {
                         ty,
+                        flags,
                         data: at..at + len,
                     });
                 }
@@ -1338,10 +1351,54 @@ impl H5 {
     /// The attributes of an object, by name.
     pub fn attrs(&self, obj: &Object) -> Result<Vec<(String, Value)>, MeshError> {
         let mut out = Vec::new();
-        for m in obj.msgs.iter().filter(|m| m.ty == 0x0C) {
-            if let Some(a) = self.attr_msg(self.msg_bytes(&m.data))? {
+        self.each_attr(obj, &mut |d| {
+            if let Some(a) = self.attr_msg(d)? {
                 out.push(a);
             }
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    /// One attribute's value, if the object has it.
+    pub fn attr(&self, obj: &Object, name: &str) -> Result<Option<Value>, MeshError> {
+        Ok(self
+            .attrs(obj)?
+            .into_iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v))
+    }
+
+    fn attr_msg(&self, d: &[u8]) -> Result<Option<(String, Value)>, MeshError> {
+        Ok(self.attr_full(d)?.map(|(n, _, v)| (n, v)))
+    }
+
+    /// How an attribute of an object is stored, in words (its datatype:
+    /// class, size, padding, character set, shared or not), for messages
+    /// about a value that is not what was expected.
+    pub fn attr_type(&self, obj: &Object, name: &str) -> Result<Option<String>, MeshError> {
+        let mut found = None;
+        self.each_attr(obj, &mut |d| {
+            if found.is_none()
+                && let Some((n, t, _)) = self.attr_full(d)?
+                && n == name
+            {
+                found = Some(t);
+            }
+            Ok(())
+        })?;
+        Ok(found)
+    }
+
+    /// Calls `f` with the bytes of every attribute message of `obj`, in
+    /// the header and in dense storage.
+    fn each_attr(
+        &self,
+        obj: &Object,
+        f: &mut dyn FnMut(&[u8]) -> Result<(), MeshError>,
+    ) -> Result<(), MeshError> {
+        for m in obj.msgs.iter().filter(|m| m.ty == 0x0C) {
+            f(self.msg_bytes(&m.data))?;
         }
         if let Some(r) = self.first(obj, 0x15) {
             let mut c = self.msg_cur(&r);
@@ -1359,25 +1416,42 @@ impl H5 {
                         .get(..8)
                         .ok_or_else(|| broken("attribute record too short"))?;
                     let bytes = self.heap_object(&heap, id)?;
-                    if let Some(a) = self.attr_msg(&bytes)? {
-                        out.push(a);
-                    }
+                    f(&bytes)?;
                 }
             }
         }
-        Ok(out)
+        Ok(())
     }
 
-    /// One attribute's value, if the object has it.
-    pub fn attr(&self, obj: &Object, name: &str) -> Result<Option<Value>, MeshError> {
-        Ok(self
-            .attrs(obj)?
-            .into_iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, v)| v))
+    /// A datatype stored as a shared message: a committed datatype (an
+    /// object of its own, named or not), read from that object's header.
+    /// Returns the datatype and its description.
+    fn shared_dtype(&self, c: &mut Cur<'_>) -> Result<(Dtype, String), MeshError> {
+        let version = c.u8()?;
+        let ty = c.u8()?;
+        let addr = match version {
+            1 => {
+                c.skip(6)?;
+                c.addr()?
+            }
+            2 => c.addr()?,
+            3 if ty == 2 => c.addr()?,
+            3 => return Err(unsupported("datatypes in the shared message heap")),
+            v => return Err(broken(format!("shared message version {v}"))),
+        }
+        .ok_or_else(|| broken("shared datatype without address"))?;
+        let obj = self.object(addr)?;
+        let dt = self
+            .first(&obj, 0x03)
+            .ok_or_else(|| broken("committed datatype without datatype"))?;
+        let dtype = parse_dtype(&mut self.msg_cur(&dt))?;
+        let text = describe_dtype(&mut self.msg_cur(&dt));
+        Ok((dtype, format!("{text}, committed")))
     }
 
-    fn attr_msg(&self, d: &[u8]) -> Result<Option<(String, Value)>, MeshError> {
+    /// An attribute message: its name, its datatype in words and its
+    /// value.
+    fn attr_full(&self, d: &[u8]) -> Result<Option<(String, String, Value)>, MeshError> {
         let mut c = self.local(d);
         let version = c.u8()?;
         let flags = c.u8()?;
@@ -1390,10 +1464,11 @@ impl H5 {
         } else if version != 1 && version != 2 {
             return Err(broken(format!("attribute message version {version}")));
         }
-        if version >= 2 && flags & 0x03 != 0 {
-            // a shared datatype or dataspace: not used by VTKHDF
+        if version >= 2 && flags & 0x02 != 0 {
+            // a shared dataspace: not used by VTKHDF writers
             return Ok(None);
         }
+        let shared_type = version >= 2 && flags & 0x01 != 0;
         let name = c.bytes(pad(name_size))?;
         let name = name.get(..name_size).unwrap_or(name);
         let name =
@@ -1402,10 +1477,21 @@ impl H5 {
         c.skip(pad(dt_size))?;
         let ds_at = c.p;
         c.skip(pad(ds_size))?;
-        let dtype = parse_dtype(&mut Cur {
-            p: dt_at,
-            ..c.clone()
-        })?;
+        let (dtype, text) = if shared_type {
+            self.shared_dtype(&mut Cur {
+                p: dt_at,
+                ..c.clone()
+            })?
+        } else {
+            let at = Cur {
+                p: dt_at,
+                ..c.clone()
+            };
+            (
+                parse_dtype(&mut at.clone())?,
+                describe_dtype(&mut at.clone()),
+            )
+        };
         let (dims, null) = parse_space(&mut Cur {
             p: ds_at,
             ..c.clone()
@@ -1413,7 +1499,8 @@ impl H5 {
         let n: u64 = if null { 0 } else { dims.iter().product() };
         let rest = &d[c.p.min(d.len())..];
         let value = self.convert_value(&dtype, n, rest)?;
-        Ok(Some((name, value)))
+        let text = format!("{text}, {}", describe_shape(&dims, null));
+        Ok(Some((name, text, value)))
     }
 
     fn convert_value(&self, dtype: &Dtype, n: u64, raw: &[u8]) -> Result<Value, MeshError> {
@@ -1502,10 +1589,14 @@ impl H5 {
 
     /// The dataset description of an object.
     pub fn dataset(&self, obj: &Object) -> Result<Dataset, MeshError> {
-        let dt = self.first(obj, 0x03).ok_or_else(|| {
+        let dt = obj.msgs.iter().find(|m| m.ty == 0x03).ok_or_else(|| {
             MeshError::new("MESH018", "the object is not a dataset (no datatype)")
         })?;
-        let dtype = parse_dtype(&mut self.msg_cur(&dt))?;
+        let dtype = if dt.flags & 0x02 != 0 {
+            self.shared_dtype(&mut self.msg_cur(&dt.data))?.0
+        } else {
+            parse_dtype(&mut self.msg_cur(&dt.data))?
+        };
         let ds = self
             .first(obj, 0x01)
             .ok_or_else(|| broken("dataset without dataspace"))?;
@@ -1514,6 +1605,21 @@ impl H5 {
             .first(obj, 0x08)
             .ok_or_else(|| broken("dataset without layout"))?;
         let layout = self.parse_layout(&lay, &dims, dtype.size())?;
+        if let Layout::Chunked {
+            index: ChunkIndex::ExtArray(_),
+            ..
+        } = layout
+        {
+            // The extensible array counts chunks along the one unlimited
+            // dimension; read here only when that is the first (slowest)
+            // one, as in every VTKHDF array, so chunk order is row order.
+            let max = parse_max_dims(&mut self.msg_cur(&ds))?;
+            if max.iter().skip(1).any(|&m| m == u64::MAX) {
+                return Err(unsupported(
+                    "extensible-array chunk index over a dimension other than the first",
+                ));
+            }
+        }
         let mut filters = Vec::new();
         if let Some(r) = self.first(obj, 0x0B) {
             filters = parse_filters(&mut self.msg_cur(&r))?;
@@ -1630,8 +1736,17 @@ impl H5 {
                                 c.skip(1)?;
                                 ChunkIndex::FixedArray(c.addr()?)
                             }
-                            4 => return Err(unsupported("extensible-array chunk index")),
-                            5 => return Err(unsupported("version 2 B-tree chunk index")),
+                            4 => {
+                                // max bits, index elements, min pointers,
+                                // min elements, page bits: in the header too
+                                c.skip(5)?;
+                                ChunkIndex::ExtArray(c.addr()?)
+                            }
+                            5 => {
+                                // node size, split and merge percent
+                                c.skip(6)?;
+                                ChunkIndex::BTree2(c.addr()?)
+                            }
                             k => return Err(broken(format!("chunk index type {k}"))),
                         };
                         Ok(Layout::Chunked { dims: cd, index })
@@ -1824,7 +1939,9 @@ impl H5 {
             ChunkIndex::BTree1(None)
             | ChunkIndex::Single { addr: None, .. }
             | ChunkIndex::Implicit(None)
-            | ChunkIndex::FixedArray(None) => {}
+            | ChunkIndex::FixedArray(None)
+            | ChunkIndex::ExtArray(None)
+            | ChunkIndex::BTree2(None) => {}
             ChunkIndex::BTree1(Some(root)) => {
                 let mut stack = vec![*root];
                 let mut visits = 0usize;
@@ -1899,31 +2016,110 @@ impl H5 {
                 let page_bits = c.u8()?;
                 let max = c.len()?;
                 let block = c.addr()?;
-                if page_bits < 64 && max > (1u64 << page_bits) {
-                    return Err(unsupported("paged fixed-array chunk index"));
-                }
                 let Some(block) = block else {
                     return Ok(chunks);
                 };
+                let elem = Elem::new(client, entry, self.o, chunk_bytes)?;
                 let mut b = self.cur(block)?;
                 b.sig(b"FADB")?;
                 b.skip(2)?;
                 b.addr()?;
-                for i in 0..max {
-                    let at = b.p;
-                    let addr = b.addr()?;
-                    let (size, mask) = if client == 1 {
-                        let n = entry
-                            .checked_sub(self.o + 4)
-                            .ok_or_else(|| broken("fixed-array entry size"))?;
-                        (b.uint(n)?, b.u32()?)
-                    } else {
-                        (chunk_bytes as u64, 0)
+                let page = (page_bits < 32).then(|| 1u64 << page_bits);
+                match page.filter(|&p| max > p) {
+                    None => {
+                        for i in 0..max {
+                            if let Some((addr, size, mask)) = elem.read(&mut b)? {
+                                chunks.push(Chunk {
+                                    off: offsets_of(i),
+                                    addr,
+                                    size,
+                                    mask,
+                                });
+                            }
+                        }
+                    }
+                    Some(page) => {
+                        // Paged: a bitmap of the pages written, then the
+                        // block's checksum; the pages follow, each its
+                        // elements and a checksum.
+                        let pages = max.div_ceil(page);
+                        let bitmap = b.bytes(
+                            usize::try_from(pages.div_ceil(8))
+                                .map_err(|_| broken("fixed-array pages"))?,
+                        )?;
+                        b.skip(4)?;
+                        let mut at = block + (b.pos() - self.cur(block)?.pos()) as u64;
+                        // a page that cannot be read is passed over, so that
+                        // opening the file finds all missing pages at once
+                        let mut failed = None;
+                        for k in 0..pages {
+                            let n = page.min(max - k * page);
+                            let bytes = n * entry as u64 + 4;
+                            if page_written(bitmap, k) {
+                                let mut read = || -> Result<(), MeshError> {
+                                    let mut pc = self.cur(at)?;
+                                    for j in 0..n {
+                                        if let Some((addr, size, mask)) = elem.read(&mut pc)? {
+                                            chunks.push(Chunk {
+                                                off: offsets_of(k * page + j),
+                                                addr,
+                                                size,
+                                                mask,
+                                            });
+                                        }
+                                    }
+                                    Ok(())
+                                };
+                                if let Err(e) = read() {
+                                    failed.get_or_insert(e);
+                                }
+                            }
+                            at += bytes;
+                        }
+                        if let Some(e) = failed {
+                            return Err(e);
+                        }
+                    }
+                }
+            }
+            ChunkIndex::ExtArray(Some(a)) => {
+                let n: u64 = grid.iter().product();
+                for (i, addr, size, mask) in self.ext_array(*a, n, chunk_bytes)? {
+                    chunks.push(Chunk {
+                        off: offsets_of(i),
+                        addr,
+                        size,
+                        mask,
+                    });
+                }
+            }
+            ChunkIndex::BTree2(Some(a)) => {
+                let mut c = self.cur(*a)?;
+                c.sig(b"BTHD")?;
+                c.skip(1)?;
+                let ty = c.u8()?;
+                for rec in self.btree2_records(*a)? {
+                    let mut r = self.local(&rec);
+                    let addr = r.addr()?;
+                    let (size, mask) = match ty {
+                        10 => (chunk_bytes as u64, 0),
+                        11 => {
+                            let n = rec
+                                .len()
+                                .checked_sub(self.o + 4 + 8 * rank)
+                                .filter(|n| (1..=8).contains(n))
+                                .ok_or_else(|| broken("chunk record size"))?;
+                            (r.uint(n)?, r.u32()?)
+                        }
+                        t => return Err(broken(format!("chunk B-tree of record type {t}"))),
                     };
-                    b.p = at + entry;
+                    let mut off = Vec::with_capacity(rank);
+                    for &cd in cdims {
+                        off.push(r.uint(8)?.saturating_mul(cd));
+                    }
                     if let Some(addr) = addr {
                         chunks.push(Chunk {
-                            off: offsets_of(i),
+                            off,
                             addr,
                             size,
                             mask,
@@ -1933,6 +2129,263 @@ impl H5 {
             }
         }
         Ok(chunks)
+    }
+
+    /// The chunks an extensible array lists (index, address, size in the
+    /// file, filter mask), for the first `n` elements. Elements come first
+    /// from the index block, then from the data blocks of super blocks
+    /// 0, 1, 2, …: super block `s` has 2^⌊s/2⌋ data blocks of
+    /// `min elements` × 2^⌈s/2⌉ elements each. The index block lists the
+    /// data blocks of the first super blocks (2 × (min pointers − 1) of
+    /// them), then one secondary block per later super block, which lists
+    /// that super block's data blocks. A data block larger than a page is
+    /// stored as pages after its header, each with its own checksum.
+    fn ext_array(
+        &self,
+        addr: u64,
+        n: u64,
+        chunk_bytes: usize,
+    ) -> Result<Vec<(u64, u64, u64, u32)>, MeshError> {
+        let mut c = self.cur(addr)?;
+        c.sig(b"EAHD")?;
+        c.skip(1)?;
+        let client = c.u8()?;
+        let entry = c.u8()? as usize;
+        let max_bits = c.u8()? as u32;
+        let iblk_elems = c.u8()? as u64;
+        let dblk_min = c.u8()? as u64;
+        let sblk_min_ptrs = c.u8()? as u64;
+        let page_bits = c.u8()? as u32;
+        for _ in 0..6 {
+            c.len()?;
+        }
+        let iblock = c.addr()?;
+        let mut out = Vec::new();
+        let Some(iblock) = iblock else {
+            return Ok(out);
+        };
+        if max_bits == 0
+            || max_bits > 64
+            || !dblk_min.is_power_of_two()
+            || !sblk_min_ptrs.is_power_of_two()
+            || page_bits >= 32
+        {
+            return Err(broken("extensible array header"));
+        }
+        let elem = Elem::new(client, entry, self.o, chunk_bytes)?;
+        let off_size = max_bits.div_ceil(8) as usize;
+        let page = 1u64 << page_bits;
+        let mut b = self.cur(iblock)?;
+        b.sig(b"EAIB")?;
+        b.skip(2)?;
+        b.addr()?;
+        let mut i = 0u64;
+        for _ in 0..iblk_elems {
+            if let Some((a, size, mask)) = elem.read(&mut b)?
+                && i < n
+            {
+                out.push((i, a, size, mask));
+            }
+            i += 1;
+        }
+        let direct = 2 * (sblk_min_ptrs - 1);
+        let mut dblocks = Vec::with_capacity(direct as usize);
+        for _ in 0..direct {
+            dblocks.push(b.addr()?);
+        }
+        // super blocks with their data blocks in the index block
+        let iblk_sblks = 2 * sblk_min_ptrs.trailing_zeros() as u64;
+        let ndblks = |s: u64| 1u64 << (s / 2);
+        let nelems = |s: u64| dblk_min << s.div_ceil(2);
+        // A block that cannot be read is passed over and the walk goes on,
+        // so that opening a file finds every block it misses in one walk;
+        // the first such error is returned at the end.
+        let mut failed: Option<MeshError> = None;
+        let mut s = 0u64;
+        let mut d = dblocks.into_iter();
+        while s < iblk_sblks && i < n {
+            for _ in 0..ndblks(s) {
+                let blk = d.next().flatten();
+                let i0 = i;
+                if let Err(e) = self.ext_data_block(
+                    blk,
+                    nelems(s),
+                    page,
+                    entry,
+                    off_size,
+                    &elem,
+                    None,
+                    0,
+                    n,
+                    &mut i,
+                    &mut out,
+                ) {
+                    failed.get_or_insert(e);
+                }
+                i = i0.saturating_add(nelems(s));
+            }
+            s += 1;
+        }
+        // the secondary blocks, one per later super block
+        while i < n && s < 64 {
+            let sblk = b.addr()?;
+            let nd = ndblks(s);
+            let ne = nelems(s);
+            let i0 = i;
+            if let Some(sa) = sblk
+                && let Err(e) = self.ext_secondary(
+                    sa, nd, ne, page, entry, off_size, &elem, n, &mut i, &mut out,
+                )
+            {
+                failed.get_or_insert(e);
+            }
+            i = i0.saturating_add(nd.saturating_mul(ne));
+            s += 1;
+        }
+        match failed {
+            Some(e) => Err(e),
+            None => Ok(out),
+        }
+    }
+
+    /// The data blocks a secondary block of an extensible array lists
+    /// (`nd` blocks of `ne` elements).
+    #[allow(clippy::too_many_arguments)]
+    fn ext_secondary(
+        &self,
+        sa: u64,
+        nd: u64,
+        ne: u64,
+        page: u64,
+        entry: usize,
+        off_size: usize,
+        elem: &Elem,
+        n: u64,
+        i: &mut u64,
+        out: &mut Vec<(u64, u64, u64, u32)>,
+    ) -> Result<(), MeshError> {
+        let mut failed: Option<MeshError> = None;
+        let mut sc = self.cur(sa)?;
+        sc.sig(b"EASB")?;
+        sc.skip(2)?;
+        sc.addr()?;
+        sc.skip(off_size)?;
+        let paged = ne > page;
+        let per = ne.div_ceil(page);
+        // The bitmap counts the pages of all data blocks in a
+        // row (bit k × pages + j), and takes as many bytes as
+        // one byte per data block per 8 pages, as written by
+        // HDF5 (checked on h5py files: 64 data blocks of 2
+        // pages take 64 bytes).
+        let bitmap = if paged {
+            Some(
+                sc.bytes(
+                    usize::try_from(nd * per.div_ceil(8))
+                        .map_err(|_| broken("extensible-array pages"))?,
+                )?,
+            )
+        } else {
+            None
+        };
+        for k in 0..nd {
+            let blk = sc.addr()?;
+            let i0 = *i;
+            if let Err(e) = self.ext_data_block(
+                blk,
+                ne,
+                page,
+                entry,
+                off_size,
+                elem,
+                bitmap,
+                k * per,
+                n,
+                i,
+                out,
+            ) {
+                failed.get_or_insert(e);
+            }
+            *i = i0.saturating_add(ne);
+            if *i >= n {
+                break;
+            }
+        }
+        match failed {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// The elements of one extensible-array data block of `ne` elements
+    /// (none when `blk` is undefined): in its header, or in pages after it
+    /// when `ne` is more than a page (`bitmap`, from bit `first`, says
+    /// which pages were written).
+    #[allow(clippy::too_many_arguments)]
+    fn ext_data_block(
+        &self,
+        blk: Option<u64>,
+        ne: u64,
+        page: u64,
+        entry: usize,
+        off_size: usize,
+        elem: &Elem,
+        bitmap: Option<&[u8]>,
+        first: u64,
+        n: u64,
+        i: &mut u64,
+        out: &mut Vec<(u64, u64, u64, u32)>,
+    ) -> Result<(), MeshError> {
+        let Some(blk) = blk else {
+            *i = i.saturating_add(ne);
+            return Ok(());
+        };
+        let mut c = self.cur(blk)?;
+        c.sig(b"EADB")?;
+        c.skip(2)?;
+        c.addr()?;
+        c.skip(off_size)?;
+        let mut push = |e: Option<(u64, u64, u32)>, i: &mut u64| {
+            if *i < n
+                && let Some((a, size, mask)) = e
+            {
+                out.push((*i, a, size, mask));
+            }
+            *i += 1;
+        };
+        if ne <= page {
+            for _ in 0..ne.min(n.saturating_sub(*i)) {
+                let e = elem.read(&mut c)?;
+                push(e, i);
+            }
+            return Ok(());
+        }
+        c.skip(4)?; // the header's checksum; the pages follow
+        let start = blk + (c.pos() - self.cur(blk)?.pos()) as u64;
+        let pages = ne.div_ceil(page);
+        let mut failed: Option<MeshError> = None;
+        for k in 0..pages {
+            let at = start + k * (page * entry as u64 + 4);
+            let written = bitmap.is_none_or(|b| page_written(b, first + k));
+            let i0 = *i;
+            if written && *i < n {
+                let mut read = || -> Result<(), MeshError> {
+                    let mut pc = self.cur(at)?;
+                    for _ in 0..page {
+                        let e = elem.read(&mut pc)?;
+                        push(e, i);
+                    }
+                    Ok(())
+                };
+                if let Err(e) = read() {
+                    failed.get_or_insert(e);
+                }
+            }
+            *i = i0.saturating_add(page);
+        }
+        match failed {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 
     /// The bytes of one whole chunk of `ds`.
@@ -2055,8 +2508,8 @@ impl H5 {
         let filter_len = c.u16()?;
         let flags = c.u8()?;
         c.skip(4)?; // max managed object size
-        c.len()?;
-        c.addr()?;
+        c.len()?; // next huge object ID
+        let huge = c.addr()?;
         c.len()?;
         c.addr()?;
         for _ in 0..8 {
@@ -2093,6 +2546,7 @@ impl H5 {
             checksummed: flags & 0x02 != 0,
             root,
             rows,
+            huge,
         })
     }
 
@@ -2128,9 +2582,47 @@ impl H5 {
                         .ok_or_else(|| broken("tiny heap object"))
                 }
             }
-            1 => Err(unsupported("huge fractal heap objects")),
+            1 => self.huge_object(h, id),
             t => Err(broken(format!("heap ID type {t}"))),
         }
+    }
+
+    /// A huge object: stored on its own, found by the address and length
+    /// in its heap ID when the ID holds both, else by the key in its ID
+    /// through the heap's B-tree of huge objects (records: address,
+    /// length, key).
+    fn huge_object(&self, h: &Heap, id: &[u8]) -> Result<Vec<u8>, MeshError> {
+        let body = id.get(1..h.id_len.min(id.len())).unwrap_or(&[]);
+        if body.len() >= self.o + self.l {
+            let mut c = self.local(body);
+            let addr = c
+                .addr()?
+                .ok_or_else(|| broken("huge object without address"))?;
+            let len = c.len()?;
+            return Ok(self.data(addr, len)?.into_owned());
+        }
+        let key = self.local(body).uint(body.len().min(8))?;
+        let tree = h
+            .huge
+            .ok_or_else(|| broken("huge object without its B-tree"))?;
+        let mut c = self.cur(tree)?;
+        c.sig(b"BTHD")?;
+        c.skip(1)?;
+        match c.u8()? {
+            1 => {}
+            2..=4 => return Err(unsupported("filtered huge fractal heap objects")),
+            t => return Err(broken(format!("huge object B-tree of record type {t}"))),
+        }
+        for rec in self.btree2_records(tree)? {
+            let mut r = self.local(&rec);
+            let addr = r.addr()?;
+            let len = r.len()?;
+            if r.len()? == key {
+                let addr = addr.ok_or_else(|| broken("huge object without address"))?;
+                return Ok(self.data(addr, len)?.into_owned());
+            }
+        }
+        Err(broken(format!("huge heap object {key} not found")))
     }
 
     fn row_size(h: &Heap, r: u32) -> u64 {
@@ -2267,13 +2759,22 @@ impl H5 {
             }
             kids.push((a, k));
         }
+        // A child that cannot be read is passed over and the others are
+        // still walked, so that opening a file finds every node it misses
+        // in one walk; the first error is returned at the end.
+        let mut failed = None;
         for (i, (a, k)) in kids.into_iter().enumerate() {
-            self.btree2_node(a, k, depth - 1, rec, max, cum, out, visits)?;
+            if let Err(e) = self.btree2_node(a, k, depth - 1, rec, max, cum, out, visits) {
+                failed.get_or_insert(e);
+            }
             if let Some(r) = recs.get(i) {
                 out.push(r.clone());
             }
         }
-        Ok(())
+        match failed {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 }
 
@@ -2294,6 +2795,91 @@ struct Heap {
     checksummed: bool,
     root: Option<u64>,
     rows: u32,
+    /// The version 2 B-tree of the huge objects (stored on their own).
+    huge: Option<u64>,
+}
+
+/// How a fixed or extensible array stores a chunk: its address, then for
+/// filtered chunks (client 1) its size in the file and its filter mask.
+struct Elem {
+    filtered: bool,
+    /// Bytes of the size of a filtered chunk.
+    size_bytes: usize,
+    entry: usize,
+    o: usize,
+    chunk_bytes: u64,
+}
+
+impl Elem {
+    fn new(client: u8, entry: usize, o: usize, chunk_bytes: usize) -> Result<Elem, MeshError> {
+        let filtered = client == 1;
+        let size_bytes = if filtered {
+            entry
+                .checked_sub(o + 4)
+                .filter(|n| (1..=8).contains(n))
+                .ok_or_else(|| broken("chunk array entry size"))?
+        } else {
+            0
+        };
+        if entry < o {
+            return Err(broken("chunk array entry size"));
+        }
+        Ok(Elem {
+            filtered,
+            size_bytes,
+            entry,
+            o,
+            chunk_bytes: chunk_bytes as u64,
+        })
+    }
+
+    /// The next entry: (address, size, mask), or `None` when unset.
+    fn read(&self, c: &mut Cur<'_>) -> Result<Option<(u64, u64, u32)>, MeshError> {
+        let at = c.p;
+        let addr = c.addr()?;
+        let (size, mask) = if self.filtered {
+            (c.uint(self.size_bytes)?, c.u32()?)
+        } else {
+            (self.chunk_bytes, 0)
+        };
+        c.p = at + self.entry;
+        let _ = self.o;
+        Ok(addr.map(|a| (a, size, mask)))
+    }
+}
+
+/// Whether page `k` is marked written in a page bitmap (the first page
+/// is the highest bit of the first byte).
+fn page_written(bitmap: &[u8], k: u64) -> bool {
+    usize::try_from(k / 8)
+        .ok()
+        .and_then(|b| bitmap.get(b))
+        .is_some_and(|&x| x & (0x80 >> (k % 8)) != 0)
+}
+
+/// The maximum dimensions of a dataspace (`u64::MAX`: unlimited); the
+/// dimensions when the dataspace gives none.
+fn parse_max_dims(c: &mut Cur<'_>) -> Result<Vec<u64>, MeshError> {
+    let version = c.u8()?;
+    let rank = c.u8()? as usize;
+    let flags = c.u8()?;
+    match version {
+        1 => c.skip(5)?,
+        2 => c.skip(1)?,
+        v => return Err(broken(format!("dataspace version {v}"))),
+    }
+    let mut dims = Vec::with_capacity(rank.min(32));
+    for _ in 0..rank.min(32) {
+        dims.push(c.len()?);
+    }
+    if flags & 1 == 0 {
+        return Ok(dims);
+    }
+    let mut max = Vec::with_capacity(dims.len());
+    for _ in 0..dims.len() {
+        max.push(c.len()?);
+    }
+    Ok(max)
 }
 
 fn check_sizes(o: usize, l: usize) -> Result<(), MeshError> {
@@ -2301,6 +2887,67 @@ fn check_sizes(o: usize, l: usize) -> Result<(), MeshError> {
         return Err(broken(format!("offset size {o} or length size {l}")));
     }
     Ok(())
+}
+
+/// A datatype message in words, e.g. "16-byte fixed-length string,
+/// null-padded, ASCII" or "variable-length string, UTF-8".
+fn describe_dtype(c: &mut Cur<'_>) -> String {
+    let mut go = || -> Result<String, MeshError> {
+        let cv = c.u8()?;
+        let (b0, b1) = (c.u8()?, c.u8()?);
+        c.skip(1)?;
+        let size = c.u32()?;
+        let cset = |x: u8| match x {
+            0 => "ASCII".to_string(),
+            1 => "UTF-8".to_string(),
+            k => format!("character set {k}"),
+        };
+        Ok(match cv & 0x0F {
+            0 => format!(
+                "{size}-byte {} integer",
+                if b0 & 0x08 != 0 { "signed" } else { "unsigned" }
+            ),
+            1 => format!("{size}-byte float"),
+            3 => format!(
+                "{size}-byte fixed-length string, {}, {}",
+                match b0 & 0x0F {
+                    0 => "null-terminated".to_string(),
+                    1 => "null-padded".to_string(),
+                    2 => "space-padded".to_string(),
+                    k => format!("padding {k}"),
+                },
+                cset(b0 >> 4)
+            ),
+            9 if b0 & 0x0F == 1 => format!("variable-length string, {}", cset(b1 & 0x0F)),
+            9 => "variable-length sequence".to_string(),
+            k => format!(
+                "{size}-byte {}",
+                match k {
+                    2 => "time",
+                    4 => "bit field",
+                    5 => "opaque",
+                    6 => "compound",
+                    7 => "reference",
+                    8 => "enum",
+                    10 => "array",
+                    _ => "datatype class",
+                }
+            ),
+        })
+    };
+    go().unwrap_or_else(|_| "an unreadable datatype".to_string())
+}
+
+/// A dataspace in words: "scalar", "null" or "array of 2 × 3".
+fn describe_shape(dims: &[u64], null: bool) -> String {
+    if null {
+        "null dataspace".to_string()
+    } else if dims.is_empty() {
+        "scalar".to_string()
+    } else {
+        let d: Vec<String> = dims.iter().map(u64::to_string).collect();
+        format!("array of {}", d.join(" × "))
+    }
 }
 
 fn parse_dtype(c: &mut Cur<'_>) -> Result<Dtype, MeshError> {
@@ -3001,5 +3648,125 @@ mod tests {
         // two 3-byte elements shuffled: bytes 0 of both, 1 of both, 2 of both
         let shuffled = vec![1, 4, 2, 5, 3, 6, 9];
         assert_eq!(unshuffle(&shuffled, 3), v);
+    }
+
+    /// The strip of tetrahedra `make.py` writes (n cells): its points,
+    /// offsets, connectivity and the cell field.
+    fn strip(n: usize) -> [Vec<f64>; 4] {
+        let pts = (0..n + 3)
+            .flat_map(|t| {
+                let t = t as f64;
+                [t, t % 2.0, (t % 3.0) * 0.5]
+            })
+            .collect();
+        let offsets = (0..=n).map(|i| (4 * i) as f64).collect();
+        let conn = (0..n)
+            .flat_map(|i| (0..4).map(move |k| (i + k) as f64))
+            .collect();
+        let pressure = (0..n).map(|i| i as f64).collect();
+        [pts, offsets, conn, pressure]
+    }
+
+    /// Invariant: datasets that h5py writes with the chunk indexes of HDF5
+    /// 1.10 to 2.0 read back value for value: single chunk, fixed array,
+    /// paged fixed array, extensible array (with super and secondary
+    /// blocks), version 2 B-tree with internal nodes, each with and
+    /// without deflate, from libver `v110` and `latest` (layout message
+    /// version 5). Breaks when a chunk is placed at the wrong offset, an
+    /// index entry is decoded with the wrong size, or a block is skipped.
+    #[test]
+    fn h5py_chunk_indexes_read_every_value() {
+        for (name, n) in [
+            ("gzip_shuffle", 64),
+            ("gzip_v110", 64),
+            ("fixed_array_v110", 64),
+            ("paged_fixed_array_v110", 1500),
+            ("extensible_array_v110", 3000),
+            ("extensible_array_gzip_v110", 600),
+            ("extensible_array_latest", 300),
+            ("btree2_v110", 2000),
+            ("btree2_gzip_v110", 600),
+            ("btree2_latest", 300),
+        ] {
+            let h = fixture(&format!("h5py/{name}.vtkhdf"));
+            let want = strip(n);
+            for (path, want) in [
+                "/VTKHDF/Points",
+                "/VTKHDF/Offsets",
+                "/VTKHDF/Connectivity",
+                "/VTKHDF/CellData/pressure",
+            ]
+            .into_iter()
+            .zip(want)
+            {
+                let ds = h.dataset(&h.path(path).unwrap()).unwrap();
+                assert_eq!(h.read_f64(&ds).unwrap(), want, "{name}{path}");
+            }
+        }
+    }
+
+    /// Invariant: chunks that were never written read as zeros and the
+    /// written ones land in their rows, when whole pages of a paged fixed
+    /// array or of an extensible array's data block are missing (their
+    /// bits in the page bitmap are clear). Breaks when the bitmap is read
+    /// in the wrong bit order or with the wrong size (the later data block
+    /// addresses shift).
+    #[test]
+    fn unwritten_pages_read_as_zeros() {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-fixtures/vtkhdf/h5py/sparse_arrays.h5");
+        let h = H5::open(&p).unwrap();
+        for (name, len, set) in [
+            ("/fixed", 5000, [(10, 3.0), (3000, 7.0), (4999, 2.0)]),
+            (
+                "/extensible",
+                200_000,
+                [(3, 1.0), (140_001, 9.0), (150_000, 5.0)],
+            ),
+        ] {
+            let v = h
+                .read_f64(&h.dataset(&h.path(name).unwrap()).unwrap())
+                .unwrap();
+            let mut want = vec![0.0; len];
+            for (i, x) in set {
+                want[i] = x;
+            }
+            assert_eq!(v, want, "{name}");
+        }
+    }
+
+    /// Invariant: an attribute with a committed datatype (h5py
+    /// `attrs.create(dtype=f["name"])`) reads as its value, and its type
+    /// is named "committed"; an attribute stored as a huge fractal heap
+    /// object (72 kB in dense storage) reads whole. Before, the first
+    /// gave no value at all and the second failed the file.
+    #[test]
+    fn committed_types_and_huge_attributes_read() {
+        for name in ["type_committed", "type_committed_latest", "type_huge_attr"] {
+            let h = fixture(&format!("h5py/{name}.vtkhdf"));
+            let vtk = h.path("/VTKHDF").unwrap();
+            assert_eq!(
+                h.attr(&vtk, "Type")
+                    .unwrap()
+                    .and_then(|v| v.text())
+                    .as_deref(),
+                Some("UnstructuredGrid"),
+                "{name}"
+            );
+        }
+        let h = fixture("h5py/type_committed.vtkhdf");
+        let t = h
+            .attr_type(&h.path("/VTKHDF").unwrap(), "Type")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            t,
+            "16-byte fixed-length string, null-padded, ASCII, committed, scalar"
+        );
+        let h = fixture("h5py/type_huge_attr.vtkhdf");
+        let Some(Value::Float(blob)) = h.attr(&h.path("/VTKHDF").unwrap(), "blob").unwrap() else {
+            panic!("blob is not floats");
+        };
+        assert_eq!(blob, vec![0.0; 9000]);
     }
 }

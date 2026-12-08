@@ -157,12 +157,12 @@ pub const CODES: &[(&str, &str, &str)] = &[
     ),
     (
         "MESH017",
-        "The file uses an HDF5 feature the reader does not support (a chunk index, filter or storage kind).",
-        "Write the file with contiguous or chunked datasets and the deflate or shuffle filters, as FoehnCraft and VTK do.",
+        "The file uses an HDF5 feature the reader does not support (a filter such as szip or h5py's LZF, a virtual dataset or an external file); the message names it.",
+        "Write the file with contiguous or chunked datasets and the deflate or shuffle filters, as FoehnCraft, VTK and h5py's compression=\"gzip\" do.",
     ),
     (
         "MESH018",
-        "The file is not a VTKHDF file, or its VTKHDF layout is broken (a block, dataset or count is missing or wrong).",
+        "The file is not a VTKHDF file, or its VTKHDF layout is broken (a block, dataset or count is missing or wrong, or the /VTKHDF Type attribute is missing or not text: the message names how it is stored).",
         "Open a .vtkhdf file written by FoehnCraft or VTK (VTKHDF 2.x, UnstructuredGrid or PartitionedDataSetCollection).",
     ),
     (

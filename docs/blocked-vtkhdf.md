@@ -214,11 +214,12 @@ works; MurmelCraft finds them once and keeps them in its cache folder.
 - **Fields** may be contiguous, or chunked with at least 65,536 rows per
   chunk. Filters deflate (level 6 or less), shuffle and Fletcher-32 are
   allowed. The chunk index may be a version 1 B-tree, a single chunk,
-  implicit, or an unpaged fixed array.
+  implicit, or a fixed array.
 - **Not allowed:**
-  - unlimited (resizable) dimensions: their extensible-array and version
-    2 B-tree chunk indices are not read, and h5py chooses them for any
-    `maxshape=None`
+  - unlimited (resizable) dimensions (h5py chooses them for any
+    `maxshape=None`): a blocked file is written once at its final size.
+    MurmelCraft reads their extensible-array and version 2 B-tree chunk
+    indices, but other readers of the layout need not
   - szip, n-bit and scale-offset filters
   - virtual datasets and external files
 - **Byte order:** little-endian throughout.
