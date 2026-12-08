@@ -1,2 +1,0 @@
-- **Run monitor reads run.jsonl**: FoehnCraft's run record gives the residuals, steps and energy balance of every iteration, followed while the run goes on; the CSV tables give the rest and `flow.log` is read only when neither is there. Each solve of a grid study is a run of its own.
-- **One Open run…**: pick any file of a run (`run.jsonl`, `flow.log`, a CSV) and the whole run opens; dropping a run file or folder on the window opens it too. Open run and the Run monitor no longer need an open mesh (they were greyed out).

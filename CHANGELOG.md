@@ -4,6 +4,7 @@
 
 | Version | Milestone | Highlights |
 |---|---|---|
+| 0.10.0 (2026-12-08) | V0.1 to V0.6 done, V1.0 in progress | The Run monitor plots and compares FoehnCraft runs without a mesh (run.jsonl, CSV tables or flow.log, up to six runs on two y axes, live while they run); Fluent `.msh` meshes by File ▸ Import; the mouse orbit turns past the poles with the turntable as a switch; a model tree redesigned for reading (groups, + menus, row icons, row height); VTKHDF files written by h5py open; a README with a picture grid and a gallery page. Session format 1.27, `mesh.open` 8. |
 | 0.9.2 (2026-12-05) | V0.1 to V0.6 done, V1.0 in progress | The Mac programs, `MurmelCraft.app` and `Kraxn.app`, are signed with an Apple Developer ID and notarized by Apple, so they open with a normal double click; for the first start of an older release the README gives System Settings ▸ Open Anyway first; a note for Linux virtual machines whose window opens empty. No change to the programs or the file formats. |
 | 0.9.1 (2026-12-04) | V0.1 to V0.6 done, V1.0 in progress | Search on S (or Ctrl + K) finds every command, tree item, saved view, setting and help page, with typos forgiven, and short typed commands such as `slice z 0.3` run at once; Kraxn 0.2.0, the installer with the Linux fix, is on the release; the install docs match the download files. No change to the file formats. |
 | 0.9.0 (2026-12-01) | V0.1 to V0.6 done, V1.0 in progress | The geometry apart from the results (Geometry and Results groups, see-through geometry, more geometries beside the case, clip targets and cutouts), the field on boundary patches and on box, sphere, cylinder or geometry surfaces, colour bars with every range mode in view, the SpaceMouse reconnecting by itself, and Kraxn on Linux: the system install from the window into `/opt/foehncraft` with permissions you choose, and direct download links. Session format 1.27. |
@@ -12,6 +13,71 @@
 | 0.7.1 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | A patch on 0.7.0: the README shows how to connect an AI assistant (Claude Code, Claude Desktop, ChatGPT through Codex, Gemini CLI and other MCP hosts) to `murmel mcp`, with two example prompts and troubleshooting. No change to the programs or the file formats. |
 | 0.7.0 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | Foehncraft's injector devices drawn with the spray at every step; statistics, helicity, swirling strength, turbulence intensities, mean-flow and wall heat quantities of Foehncraft; exploded view and colour by block of KoflCraft's block meshes; ready-to-run programs for macOS (.app in a .dmg), Linux (glibc 2.28 or newer) and Windows; shared install on Linux; example chats of an assistant driving MurmelCraft; **slices through a 10 M cell file on a NAS in 48 s instead of 56 s.** Released with Foehncraft 1.3.0 and KoflCraft 0.3.0 at 10:00 Vienna. |
 | 0.6.0 (2026-11-26) | V0.1 to V0.6 of the UI spec done, V1.0 in progress | First release. The desktop viewer of KoflCraft meshes and FoehnCraft results: model tree, picking, properties, view cube, clip planes with handles, regions of interest, cell quality, measurements and probes; fields with slices, smooth iso-surfaces, vector arrows, streamlines, derived fields and a field calculator; spray parcels, time series and run charts; OpenFOAM and VTK import, an own HDF5 reader for VTKHDF, blocked files and overviews of meshes larger than memory; sessions, undo, pictures, movies, print and PDF; one tool registry for the window, the command line and an MCP server that can also drive the open window. **A 1 million cell ascii `.vtu` opens in 3.3 s instead of 12.8 s; at 4 million cells a flat clip cut builds in 0.66 s and the cell quality in 2.1 s on 4 threads.** |
+
+## 0.10.0 (2026-12-08) – Run monitor, Fluent import, free orbit, redesigned model tree
+
+**In one paragraph.** MurmelCraft 0.10.0 adds the Run monitor, which plots
+and compares FoehnCraft runs without a mesh: residuals, histories, forces
+and monitors from `run.jsonl`, the CSV tables or `flow.log`, up to six
+runs side by side on two y axes, followed while they run (Shift + L, File ▸
+Open run…). Fluent `.msh` meshes, ASCII and binary, open by File ▸ Import
+(`mesh.open` 8). The mouse orbit now turns past the poles, with the
+turntable as a switch. The model tree is redesigned for reading: Model,
+Results and Inspect under tinted bands, a **+** per section, an icon per
+row and a row height to choose. VTKHDF files written by h5py open,
+including those with newer HDF5 chunk indexes. The README has a picture
+grid and a gallery page. Session files stay at format 1.27.
+
+### Highlights
+
+- **Run monitor**: compare FoehnCraft runs with two y axes and log scales,
+  live while they run, export PNG, SVG or CSV; one Open run… for any file
+  of a run.
+- **Fluent meshes by import**: `.msh` ASCII and binary, polyhedra too,
+  face zones as patches and cell zones as zones.
+- **Free orbit** past the poles by default, turntable one click away.
+- **Redesigned model tree**: groups, **+** menus, row icons, row height.
+- **h5py-written VTKHDF files** open.
+
+### Known limits
+
+- The Run monitor reads finished and running files; FoehnCraft's live
+  port (stage 2) follows.
+- Fluent: 2D meshes and Gmsh `.msh` files are refused; baffles and
+  periodic zones open with a warning.
+- The SpaceMouse works on macOS only; Windows and Linux follow.
+- Windows SmartScreen still asks once (More info ▸ Run anyway).
+
+### All changes
+
+### Run monitor
+
+- **Run monitor** (Shift+L, File, Open run…): plots FoehnCraft runs without a mesh. Reads the residual, history, force and monitor tables (CSV with the readable TOML header, old preamble too) and falls back to `flow.log`. Compare up to six runs with legends, stack up to four plots, put lines on a left or right y axis with log scale each, x by iteration/step or time, drag to zoom, follow running files every second, export PNG/SVG/CSV (`runs.*` tools, RUNS001-003). The plot layout can be saved as your default.
+- **Run monitor reads run.jsonl**: FoehnCraft's run record gives the residuals, steps and energy balance of every iteration, followed while the run goes on; the CSV tables give the rest and `flow.log` is read only when neither is there. Each solve of a grid study is a run of its own.
+- **One Open run…**: pick any file of a run (`run.jsonl`, `flow.log`, a CSV) and the whole run opens; dropping a run file or folder on the window opens it too. Open run and the Run monitor no longer need an open mesh (they were greyed out).
+- **Run monitor:** a `-` in a row of a FoehnCraft `flow.log` table (the
+  s/iter column of the first row) is a gap in the line; such a log showed
+  no table at all before.
+- **README:** a picture of the Run monitor comparing three FoehnCraft runs
+  of the lid-driven cavity, made by `tools/readme-runs`.
+
+### Meshes and files
+
+- **Fluent meshes import** (File, Import, "Fluent mesh…", drop, `mesh.open` v8): `.msh` files, ASCII and binary, 3D, any cells including polyhedra, the same files FoehnCraft reads. Face zones become patches with roles from their type or name, cell zones become zones; tagged imported. A broken, 2D or Gmsh `.msh` is refused (MESH029); baffles and periodic zones open with a warning (MESH030).
+- **VTKHDF files written by h5py open**: datasets with the chunk indexes of HDF5 1.10 to 2.0 (extensible array for `maxshape=None`, version 2 B-tree, paged fixed array, from `libver="latest"` too), attributes with a committed (shared) datatype and attributes too big for the heap now read. A missing or non-text `/VTKHDF` `Type` gives `MESH018` naming how the attribute is stored, instead of `MESH017` with an empty type. Checked on 25 h5py-written files in `test-fixtures/vtkhdf/h5py/` (every string form of `Type`; fixed-length strings, null- or space-padded, always read).
+
+### Navigation
+
+- **Mouse orbit past the poles (free orbit).** A mouse orbit drag no longer stops at the top and bottom: it turns about the world up axis and tilts about the screen's right axis with no limit, so the view goes over the top and all the way round; upside down the turn is reversed so the model keeps following the mouse, and the turn direction is fixed at the start of each drag so crossing a pole mid-drag does not flicker. Upright it moves exactly like the turntable. Orbit about the cursor and the undo steps are unchanged.
+- **Turntable as a switch.** `orbit = free | turntable` in `navigation.toml` (default free), set by `settings.set_bindings`; a toolbar button beside the projection, a row in Settings and in the Shortcuts window, and three search commands switch it. `view.orbit` takes an optional `style` and `upside_down`. Help page "Views".
+
+### Model tree
+
+- **Model tree redesigned for readability**: three groups (Model, Results, Inspect) under faintly tinted bands, sections with an icon, a count and a **+** that holds their adds (the "Add …" rows are gone), a type icon on every row, the selection across the whole row, and a row height to choose in Settings (compact, normal, roomy; `settings.set_tree`). A new iso-surface in a range about zero reads 0 instead of rounding noise.
+
+### Docs
+
+- **README tidied** to match KoflCraft and FoehnCraft: a picture grid of the window at the top, a short feature list (the full one in [docs/features.md](docs/features.md)), a [gallery page](docs/gallery.md) with the slideshow and every README picture, the assistant setup for other hosts in [docs/agents.md](docs/agents.md), and a documentation table.
 
 ## 0.9.2 (2026-12-05) – signed Mac programs
 
