@@ -12,7 +12,8 @@ use murmel_engine::parcel::{DIAMETER, MAX_SCALE, Size};
 use serde_json::{Value, json};
 
 use crate::app::MurmelApp;
-use crate::style::color;
+use crate::style::{color, icon};
+use crate::tree_ui::{self, Look};
 
 /// A droplet diameter in the window: micrometres.
 const MICRO: f64 = 1e-6;
@@ -222,6 +223,7 @@ impl MurmelApp {
     pub(crate) fn parcel_rows(
         &self,
         ui: &mut Ui,
+        look: &Look,
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
         let m = self.session.mesh.as_ref()?;
@@ -233,10 +235,11 @@ impl MurmelApp {
             let item = Item::Parcels;
             let id = item.id(&m.mesh);
             let label = self.parcels_label();
-            ui.horizontal(|ui| {
+            tree_ui::row_with(ui, look, |ui, sel| {
                 if self.eye(ui, v.enabled, &label, p).clicked() {
                     action = Some(("parcels.set", json!({"enabled": !v.enabled})));
                 }
+                tree_ui::glyph(ui, look, Some(icon::CIRCLE_DASHED));
                 // The swatch: the solid colour, or the ends of their bar.
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
                 let ends = Legend::own_bars(&self.session)
@@ -264,7 +267,10 @@ impl MurmelApp {
                 } else {
                     RichText::new(&label).color(secondary)
                 };
-                let r = ui.selectable_label(selected, text);
+                let r = {
+                    *sel = selected;
+                    tree_ui::name(ui, text)
+                };
                 r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label.clone()));
                 let r = r.on_hover_text(self.i18n.tr("tree-parcels-tip"));
                 if r.clicked() {
@@ -331,19 +337,6 @@ impl MurmelApp {
                     ],
                 );
                 ui.label(RichText::new(count).small().color(secondary));
-            });
-        }
-        if d.parcels.is_none() {
-            ui.horizontal(|ui| {
-                ui.add_space(24.0);
-                let b = ui
-                    .add(egui::Button::new(
-                        RichText::new(self.i18n.tr("cmd-parcels-open")).small(),
-                    ))
-                    .on_hover_text(self.i18n.tr("tree-parcels-open-tip"));
-                if b.clicked() {
-                    action = Some(("window.parcels_open", json!({})));
-                }
             });
         }
         action

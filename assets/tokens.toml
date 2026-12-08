@@ -15,6 +15,14 @@ accent = "#DE74B6"
 status_ok = "#4CBB7A"
 status_warn = "#E5B54A"
 status_error = "#EF6B5B"
+# The three groups of the model tree (maintainer's cards of 2026-12-08):
+# the icons and band edge, and the faint tint of the group's header band.
+group_model = "#7FA6D6"
+group_model_band = "#232A33"
+group_results = "#D9A45B"
+group_results_band = "#2B2822"
+group_inspect = "#62B8A9"
+group_inspect_band = "#202B2A"
 
 [light]
 bg_app = "#EEF0F3"
@@ -31,6 +39,12 @@ status_warn = "#A9760F"
 # Darkened from #C7402F (4.38:1 on bg_app) so the status bar's error
 # text reaches WCAG AA, 4.66:1 (2026-11-23, accessibility pass).
 status_error = "#C03D2D"
+group_model = "#3D6FA8"
+group_model_band = "#EEF3FA"
+group_results = "#9A6411"
+group_results_band = "#FBF4E8"
+group_inspect = "#2B7A6E"
+group_inspect_band = "#EBF6F3"
 
 [mesh]
 # The default colour of the mesh (colour mode solid), decided by the

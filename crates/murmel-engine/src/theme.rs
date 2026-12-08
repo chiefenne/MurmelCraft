@@ -73,6 +73,14 @@ pub struct Palette {
     pub status_ok: Rgb,
     pub status_warn: Rgb,
     pub status_error: Rgb,
+    /// The groups of the model tree: icon and band edge, and the faint
+    /// tint of the header band (Model, Results, Inspect).
+    pub group_model: Rgb,
+    pub group_model_band: Rgb,
+    pub group_results: Rgb,
+    pub group_results_band: Rgb,
+    pub group_inspect: Rgb,
+    pub group_inspect_band: Rgb,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -646,6 +654,24 @@ mod tests {
                 ("status_error", p.status_error),
             ] {
                 check(what, c, ("bg_panel", p.bg_panel), 3.0);
+            }
+            // The model tree's group bands carry text, and the group
+            // colours mark icons on the bands and on the panel.
+            for (band, mark) in [
+                (("group_model_band", p.group_model_band), p.group_model),
+                (
+                    ("group_results_band", p.group_results_band),
+                    p.group_results,
+                ),
+                (
+                    ("group_inspect_band", p.group_inspect_band),
+                    p.group_inspect,
+                ),
+            ] {
+                check("text_primary", p.text_primary, band, 4.5);
+                check("text_secondary", p.text_secondary, band, 4.5);
+                check("group colour", mark, band, 3.0);
+                check("group colour", mark, ("bg_panel", p.bg_panel), 3.0);
             }
         }
     }

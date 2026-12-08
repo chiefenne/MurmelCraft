@@ -57,6 +57,9 @@ mod stream_handle;
 mod streams;
 mod style;
 mod tips;
+#[cfg(test)]
+mod tree_pictures;
+mod tree_ui;
 mod viewport;
 
 use std::path::PathBuf;

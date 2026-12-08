@@ -1320,6 +1320,8 @@ pub struct Session {
     pub keys: crate::keys::KeyMap,
     /// When tips appear (`settings.set_help`, `[help]` in settings.toml).
     pub help: crate::settings::Help,
+    /// How tall the model tree's rows are (`settings.set_tree`, `[tree]`).
+    pub tree: crate::settings::Tree,
     /// The page of export.pdf and Print (`[page]`).
     pub page: crate::settings::PageSetup,
     /// The SpaceMouse's settings (`settings.set_spacemouse`,
@@ -1470,6 +1472,7 @@ impl Session {
             formulas: Vec::new(),
             keys: crate::keys::KeyMap::new(),
             help: crate::settings::Help::default(),
+            tree: crate::settings::Tree::default(),
             page: crate::settings::PageSetup::default(),
             journal: Journal::default(),
             preloaded: None,

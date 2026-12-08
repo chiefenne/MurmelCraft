@@ -1638,6 +1638,7 @@ pub(crate) fn save_session_settings(s: &Session) -> Result<PathBuf, Diagnostic> 
             help: s.help,
             page: s.page,
             spacemouse: s.spacemouse.clone(),
+            tree: s.tree,
             ..Settings::default()
         },
     )
@@ -2008,6 +2009,21 @@ struct SetMemory {
 struct SetHelp {
     tip_ms: Option<u32>,
     rich_ms: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetTree {
+    rows: murmel_engine::settings::TreeRows,
+}
+
+/// `settings.set_tree`: how tall the model tree's rows are.
+fn settings_set_tree(input: Value, s: &mut Session) -> Run {
+    let i: SetTree = parse(input)?;
+    // Applied live first; see settings.set_bindings.
+    s.tree.rows = i.rows;
+    let path = save_session_settings(s)?;
+    Ok(json!({"tree": s.tree, "files": [path]}))
 }
 
 fn settings_set_help(input: Value, s: &mut Session) -> Run {
@@ -3043,6 +3059,7 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
     ),
     ("help.get", READS_ONLY),
     ("settings.set_help", "settings are files, not undone"),
+    ("settings.set_tree", "settings are files, not undone"),
     (
         "recent.clear",
         "the list of recent files is a file, not undone",
@@ -4572,6 +4589,22 @@ pub static TOOLS: &[Tool] = &[
             )
         },
         run: settings_set_help,
+    },
+    Tool {
+        id: "settings.set_tree",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-settings-set-tree",
+        summary: "How tall the model tree's rows are: rows compact (22 points), normal (26, the default) or roomy (32). Writes settings.toml in the config folder.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({"rows": {"enum": ["compact", "normal", "roomy"]}}),
+                &["rows"],
+            )
+        },
+        run: settings_set_tree,
     },
     Tool {
         id: "settings.set_page",

@@ -8,7 +8,6 @@
 //! their own colour bar; drawn by [`crate::own_bars`]). Every change
 //! calls a tool.
 
-use egui::containers::menu::MenuButton;
 use egui::{Rect, RichText, Role, Sense, Ui, WidgetInfo};
 use murmel_engine::field::Component;
 use murmel_engine::legend::{Body, Legend, Owner};
@@ -17,7 +16,8 @@ use murmel_engine::{Direction, Item, Look, Seed};
 use serde_json::{Value, json};
 
 use crate::app::MurmelApp;
-use crate::style::color;
+use crate::style::{color, icon};
+use crate::tree_ui::{self, Look as TreeLook};
 
 impl MurmelApp {
     /// The label of streamline set `k`: its number, its field and its
@@ -46,6 +46,7 @@ impl MurmelApp {
     pub(crate) fn stream_rows(
         &self,
         ui: &mut Ui,
+        look: &TreeLook,
         p: &murmel_engine::theme::Palette,
         main_ramp: Option<(murmel_engine::Rgb, murmel_engine::Rgb)>,
     ) -> Option<(&'static str, Value)> {
@@ -73,10 +74,11 @@ impl MurmelApp {
                 }
                 ("stream.set", v)
             };
-            ui.horizontal(|ui| {
+            tree_ui::row_with(ui, look, |ui, sel| {
                 if self.eye(ui, st.enabled, &label, p).clicked() {
                     action = Some(set(json!({ "enabled": !st.enabled })));
                 }
+                tree_ui::glyph(ui, look, Some(icon::SPLINE));
                 // The swatch: the solid colour, or the ends of its bar.
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
                 match &st.color {
@@ -107,7 +109,10 @@ impl MurmelApp {
                 } else {
                     RichText::new(&label).color(secondary)
                 };
-                let r = ui.selectable_label(selected, text);
+                let r = {
+                    *sel = selected;
+                    tree_ui::name(ui, text)
+                };
                 r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label.clone()));
                 let r = r.on_hover_text(self.i18n.tr("tree-stream-tip"));
                 if r.clicked() {
@@ -330,8 +335,8 @@ impl MurmelApp {
         action
     }
 
-    /// The button that adds a streamline set: a menu of the four seed
-    /// shapes (a patch by name).
+    /// The entry of the tree's + menu that adds a streamline set: a menu
+    /// of the four seed shapes (a patch by name).
     pub(crate) fn stream_add(&self, ui: &mut Ui) -> Option<(&'static str, Value)> {
         let m = self.session.mesh.as_ref()?;
         let d = &self.session.display;
@@ -344,40 +349,37 @@ impl MurmelApp {
             return None;
         }
         let mut action = None;
-        ui.horizontal(|ui| {
-            ui.add_space(24.0);
-            let (r, _) = MenuButton::new(RichText::new(self.i18n.tr("tree-stream-new")).small())
-                .ui(ui, |ui| {
-                    for kind in Seed::KINDS {
-                        if kind == "patch" {
-                            ui.menu_button(self.i18n.tr("tree-stream-from-patch"), |ui| {
-                                for patch in &m.mesh.patches {
-                                    if ui.button(&patch.name).clicked() {
-                                        action = Some((
-                                            "stream.set",
-                                            json!({
-                                                "new": true,
-                                                "seed": "patch",
-                                                "patch": patch.name,
-                                            }),
-                                        ));
-                                        ui.close();
-                                    }
-                                }
-                            });
-                            continue;
+        let r = ui.menu_button(self.i18n.tr("tree-stream-new"), |ui| {
+            for kind in Seed::KINDS {
+                if kind == "patch" {
+                    ui.menu_button(self.i18n.tr("tree-stream-from-patch"), |ui| {
+                        for patch in &m.mesh.patches {
+                            if ui.button(&patch.name).clicked() {
+                                action = Some((
+                                    "stream.set",
+                                    json!({
+                                        "new": true,
+                                        "seed": "patch",
+                                        "patch": patch.name,
+                                    }),
+                                ));
+                                ui.close();
+                            }
                         }
-                        if ui
-                            .button(self.i18n.tr(&format!("tree-stream-from-{kind}")))
-                            .clicked()
-                        {
-                            action = Some(("stream.set", json!({"new": true, "seed": kind})));
-                            ui.close();
-                        }
-                    }
-                });
-            r.on_hover_text(self.i18n.tr("tree-stream-new-tip"));
+                    });
+                    continue;
+                }
+                if ui
+                    .button(self.i18n.tr(&format!("tree-stream-from-{kind}")))
+                    .clicked()
+                {
+                    action = Some(("stream.set", json!({"new": true, "seed": kind})));
+                    ui.close();
+                }
+            }
         });
+        r.response
+            .on_hover_text(self.i18n.tr("tree-stream-new-tip"));
         action
     }
 

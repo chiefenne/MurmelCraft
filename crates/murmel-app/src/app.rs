@@ -257,6 +257,7 @@ impl MurmelApp {
             session.formulas = st.formulas;
             session.keys = st.keys;
             session.help = st.help;
+            session.tree = st.tree;
             session.page = st.page;
             session.memory_budget = st.memory.budget_gib;
             session.convert_large = st.memory.convert_large;
@@ -1496,6 +1497,16 @@ impl MurmelApp {
                                 self.call("settings.set_theme", json!({ "theme": t }));
                             }
                         }
+                        ui.add_space(8.0);
+                        self.settings_heading(ui, "settings-tree");
+                        ui.horizontal(|ui| {
+                            for rows in murmel_engine::settings::TreeRows::ALL {
+                                let label = self.i18n.tr(&format!("settings-tree-{}", rows.key()));
+                                if ui.radio(self.session.tree.rows == rows, label).clicked() {
+                                    self.call("settings.set_tree", json!({ "rows": rows }));
+                                }
+                            }
+                        });
                         ui.add_space(8.0);
                         // The heading and the editor of every key and mouse binding
                         // on one line, so the window grows no taller.
