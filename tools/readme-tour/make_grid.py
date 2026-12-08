@@ -20,7 +20,7 @@ GRID = {
     "02-cell-types-clip": "assets/readme/tour/02-cell-types-clip.png",
     "patch-picking": "assets/readme/patch-picking.png",
     "07-measure-probe": "assets/readme/tour/07-measure-probe.png",
-    "08-light-theme-pressure": "assets/readme/tour/08-light-theme-pressure.png",
+    "run-monitor": "assets/readme/run-monitor.png",
 }
 WIDTH = 1200
 

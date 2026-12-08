@@ -506,7 +506,9 @@ fn log_row(line: &str) -> Option<Vec<f64>> {
     let mut row = Vec::new();
     for w in line.split_whitespace() {
         let v = number(w);
-        if v.is_nan() && !w.eq_ignore_ascii_case("nan") {
+        // `-` is a value not known yet (FoehnCraft's s/iter on the first
+        // row): a gap in the line, not the end of the table.
+        if v.is_nan() && !w.eq_ignore_ascii_case("nan") && w != "-" {
             return None;
         }
         row.push(v);
@@ -873,6 +875,19 @@ mod tests {
         assert_eq!(s.columns[1].unit, "s");
         assert_eq!(s.columns[1].role, Role::Time);
         assert_eq!(s.rows.len(), 1);
+    }
+
+    /// Invariant: a `-` in a row (FoehnCraft's s/iter, not known on the
+    /// first row) is a gap, not the end of the table. Breaks if the first
+    /// row of such a log drops the whole table.
+    #[test]
+    fn a_dash_in_a_row_is_a_gap() {
+        let log = "    Iter      ResM      s/iter\n       1  1.00E+00           -\n       2  5.00E-01    2.0E-03\n";
+        let ts = parse_log(Path::new("flow.log"), log);
+        assert_eq!(ts.len(), 1);
+        assert_eq!(ts[0].rows.len(), 2);
+        assert!(ts[0].rows[0][2].is_nan());
+        assert_eq!(ts[0].rows[1][2], 2.0e-3);
     }
 
     fn fixture(rel: &str) -> PathBuf {
