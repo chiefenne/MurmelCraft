@@ -2181,7 +2181,7 @@ tool-runs-data = Run monitor data
 tool-runs-export = Export the Run monitor's plots
 group-runs = Run monitor
 cmd-run-monitor = Show or hide the Run monitor
-cmd-runs-open = Open a run in the Run monitor…
+cmd-runs-open = Open run…
 cmd-runs-refresh = Read what the runs appended
 cmd-runs-follow = Follow the runs on or off
 cmd-runs-x-index = Plot over iterations or steps
@@ -2201,8 +2201,9 @@ runs-default-plots = { $count ->
    *[other] { $count } plots
 }
 runs-empty = Open a FoehnCraft run: its output folder, one of its tables or its flow.log. No mesh is needed.
-runs-open-folder = Open run folder…
-runs-open-file = Open table or log…
+runs-open = Open run…
+runs-filter-run = FoehnCraft run (run.jsonl, flow.log, CSV)
+runs-filter-all = All files
 runs-save = Save…
 runs-x = X:
 runs-x-index = Iteration or step

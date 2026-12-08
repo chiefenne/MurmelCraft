@@ -81,6 +81,8 @@ pub enum Source {
     Csv,
     /// A table of `flow.log`.
     Log,
+    /// A table of the run record `run.jsonl` (`runjsonl.rs`).
+    Jsonl,
 }
 
 /// One table of a run, followed by its byte offset.
@@ -214,7 +216,7 @@ fn units_v1(line: &str, names: &[String]) -> BTreeMap<String, (String, String)> 
 }
 
 impl Table {
-    fn empty(name: String, path: PathBuf, source: Source) -> Table {
+    pub(crate) fn empty(name: String, path: PathBuf, source: Source) -> Table {
         Table {
             name,
             path,
@@ -266,7 +268,7 @@ impl Table {
     /// Read what was appended since the last read; the number of new rows.
     /// A file that became shorter is read again from its start.
     pub fn refresh(&mut self) -> Result<usize, RunError> {
-        if self.source == Source::Log {
+        if matches!(self.source, Source::Log | Source::Jsonl) {
             return Ok(0);
         }
         let mut f = std::fs::File::open(&self.path)
@@ -600,6 +602,9 @@ pub struct RunLog {
     pub from_log: bool,
     /// Bytes of the log read, to read it again when it grew.
     log_len: u64,
+    /// The run record, when the folder has one: it gives the residuals,
+    /// steps and balance, followed line by line.
+    pub jsonl: Option<crate::runjsonl::Jsonl>,
 }
 
 /// Whether a CSV file in a run folder is a table over iterations or steps
@@ -616,20 +621,40 @@ fn is_history(path: &Path) -> bool {
         && n != "boundaries.csv"
 }
 
+/// Whether the record gives what a CSV table of this name holds
+/// (`residuals_level1` of a grid study too).
+fn covered(name: &str) -> bool {
+    crate::runjsonl::TABLES
+        .iter()
+        .any(|t| name == *t || name.starts_with(&format!("{t}_")))
+}
+
 impl RunLog {
-    /// Open a run: an output folder, a table in it, or a `flow.log`.
+    /// The run folder of `path`: the folder itself, or the folder a file
+    /// of the run lies in (any file of a run opens the whole run).
+    pub fn folder_of(path: &Path) -> PathBuf {
+        if path.is_dir() {
+            path.to_path_buf()
+        } else {
+            path.parent().map(Path::to_path_buf).unwrap_or_default()
+        }
+    }
+
+    /// Open a run: its output folder or any file in it (the first solve
+    /// of its record).
     pub fn open(path: &Path, id: String) -> Result<RunLog, RunError> {
+        RunLog::open_solve(path, id, 0)
+    }
+
+    /// Open solve `solve` (from 0) of a run: the record `run.jsonl` gives
+    /// the residuals, steps and balance and the CSV tables the rest; with
+    /// no record, the CSV tables, and `flow.log` while no table of
+    /// residuals is there (the maintainer's card of 2026-12-08).
+    pub fn open_solve(path: &Path, id: String, solve: usize) -> Result<RunLog, RunError> {
         if !path.exists() {
             return err(format!("{} does not exist", path.display()));
         }
-        let (folder, only) = if path.is_dir() {
-            (path.to_path_buf(), None)
-        } else {
-            (
-                path.parent().map(Path::to_path_buf).unwrap_or_default(),
-                Some(path.to_path_buf()),
-            )
-        };
+        let folder = RunLog::folder_of(path);
         let mut run = RunLog {
             id,
             label: String::new(),
@@ -637,13 +662,19 @@ impl RunLog {
             tables: Vec::new(),
             from_log: false,
             log_len: 0,
+            jsonl: None,
         };
-        let is_log = only
-            .as_ref()
-            .is_some_and(|p| p.extension().is_some_and(|e| e == "log"));
-        if let Some(p) = only.as_ref().filter(|_| !is_log) {
-            run.tables.push(Table::read_csv(p)?);
-        } else if !is_log {
+        let record = folder.join(crate::runjsonl::RUN_JSONL);
+        if record.is_file() {
+            let mut j = crate::runjsonl::Jsonl::new(&record, solve);
+            j.read(&mut run.tables)?;
+            if j.headed {
+                run.jsonl = Some(j);
+            } else {
+                run.tables.clear();
+            }
+        }
+        {
             let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)
                 .or_else(|e| err(format!("{}: {e}", folder.display())))?
                 .filter_map(|e| e.ok().map(|e| e.path()))
@@ -655,42 +686,51 @@ impl RunLog {
                 if let Ok(t) = Table::read_csv(&f)
                     && t.columns.len() >= 2
                     && (t.source == Source::Toml || t.format.starts_with("foehncraft-"))
+                    && !(run.jsonl.is_some() && covered(&t.name))
                 {
                     run.tables.push(t);
                 }
             }
         }
-        // The log when it is asked for, or when no table of residuals is
-        // there yet (a steady run writes residuals.csv at its end).
-        let log = if is_log {
-            only.clone()
-        } else {
-            Some(folder.join(FLOW_LOG))
-        };
-        let wants_log = is_log
-            || !run
+        // The log when there is no record and no table of residuals yet (a
+        // steady run writes residuals.csv at its end).
+        let log = folder.join(FLOW_LOG);
+        let wants_log = run.jsonl.is_none()
+            && !run
                 .tables
                 .iter()
                 .any(|t| t.name.starts_with("residuals") || t.name.starts_with("history"));
-        if wants_log && let Some(l) = log.filter(|l| l.is_file()) {
-            run.read_log(&l)?;
+        if wants_log && log.is_file() {
+            run.read_log(&log)?;
         }
-        if run.tables.is_empty() {
+        // A record without rows yet (a run that just began) opens empty
+        // and fills while it is followed.
+        if run.tables.is_empty() && run.jsonl.is_none() {
             return err(format!(
-                "{}: no FoehnCraft tables (CSV with a format header) and no table in flow.log",
-                path.display()
+                "{}: no run.jsonl, no FoehnCraft tables (CSV with a format header) and no table in flow.log",
+                folder.display()
             ));
         }
-        run.label = run
-            .tables
-            .iter()
-            .find_map(|t| t.case.clone())
-            .unwrap_or_else(|| {
-                folder
-                    .file_name()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| run.id.clone())
-            });
+        if let Some(j) = &run.jsonl
+            && solve > 0
+            && solve >= j.solves
+        {
+            return err(format!("{}: no solve {}", record.display(), solve + 1));
+        }
+        let case = run
+            .jsonl
+            .as_ref()
+            .and_then(|j| j.case.clone())
+            .or_else(|| run.tables.iter().find_map(|t| t.case.clone()));
+        run.label = case.unwrap_or_else(|| {
+            folder
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| run.id.clone())
+        });
+        if run.solves() > 1 {
+            run.label = format!("{} · solve {}", run.label, solve + 1);
+        }
         Ok(run)
     }
 
@@ -703,6 +743,7 @@ impl RunLog {
             from_log: tables.iter().any(|t| t.source == Source::Log),
             tables,
             log_len: 0,
+            jsonl: None,
         }
     }
 
@@ -726,6 +767,9 @@ impl RunLog {
     /// the log's tables.
     pub fn refresh(&mut self) -> usize {
         let mut n = 0;
+        if let Some(j) = self.jsonl.as_mut() {
+            n += j.read(&mut self.tables).unwrap_or(0);
+        }
         for t in self.tables.iter_mut() {
             n += t.refresh().unwrap_or(0);
         }
@@ -761,6 +805,16 @@ impl RunLog {
         n
     }
 
+    /// The solves of the run's record (1 without a record).
+    pub fn solves(&self) -> usize {
+        self.jsonl.as_ref().map_or(1, |j| j.solves.max(1))
+    }
+
+    /// The solve of the record this run shows (0 without a record).
+    pub fn solve(&self) -> usize {
+        self.jsonl.as_ref().map_or(0, |j| j.solve)
+    }
+
     /// The table named `name`.
     pub fn table(&self, name: &str) -> Option<&Table> {
         self.tables.iter().find(|t| t.name == name)
@@ -780,6 +834,9 @@ impl RunLog {
             "label": self.label,
             "folder": self.folder,
             "from_log": self.from_log,
+            "record": self.jsonl.as_ref().map(|j| j.path.clone()),
+            "solve": self.solve() + 1,
+            "solves": self.solves(),
             "tables": self.tables.iter().map(Table::summary).collect::<Vec<_>>(),
         })
     }
@@ -924,12 +981,11 @@ mod tests {
             );
         }
         assert!(lt.rows.len() >= 12);
-        let s = RunLog::open(&fixture("cavity-transient/flow.log"), "r3".into()).unwrap();
-        let st = s
-            .tables
-            .iter()
-            .find(|t| t.columns[0].name == "Step")
-            .unwrap();
+        // Its log, read as text (opening the file opens the whole run,
+        // whose history.csv comes first).
+        let lp = fixture("cavity-transient/flow.log");
+        let tables = parse_log(&lp, &std::fs::read_to_string(&lp).unwrap());
+        let st = tables.iter().find(|t| t.columns[0].name == "Step").unwrap();
         // This run logs its first step only (log_every); the step box,
         // its outer table and the balance line around it are no rows.
         assert_eq!(st.rows.len(), 1);
@@ -937,6 +993,63 @@ mod tests {
         let rm = st.column("ResM").unwrap();
         let hc = h.column("continuity").unwrap();
         assert!((st.rows[0][rm] - h.rows[0][hc]).abs() < 6e-3 * h.rows[0][hc]);
+    }
+
+    /// Invariant: a folder with run.jsonl takes its residuals, steps and
+    /// balance from the record and the other tables from the CSVs, and
+    /// any file of the run opens the whole run (the cards of 2026-12-08).
+    /// Breaks if the record is skipped, the CSV history is read twice, or
+    /// a picked file opens only itself; the jsonl unit tests use written
+    /// records, this one FoehnCraft's own.
+    #[test]
+    fn a_record_comes_first_and_any_file_opens_the_run() {
+        for pick in [
+            "cavity-transient",
+            "cavity-transient/forces.csv",
+            "cavity-transient/flow.log",
+        ] {
+            let r = RunLog::open(&fixture(pick), "r1".into()).unwrap();
+            assert_eq!(r.folder, fixture("cavity-transient"), "{pick}");
+            assert!(r.jsonl.is_some() && !r.from_log, "{pick}");
+            let names: Vec<&str> = r.tables.iter().map(|t| t.name.as_str()).collect();
+            assert_eq!(
+                names.iter().filter(|n| **n == "history").count(),
+                1,
+                "{pick}"
+            );
+            assert!(
+                names.contains(&"forces") && names.contains(&"balance"),
+                "{pick}"
+            );
+            let h = r.table("history").unwrap();
+            assert_eq!(h.source, Source::Jsonl);
+            // Every step, where the log has only the first.
+            assert_eq!(h.rows.len(), 40);
+            assert_eq!(r.table("balance").unwrap().rows.len(), 40);
+            assert_eq!(r.label, "cavity_re100_transient");
+        }
+        // Its numbers are those of history.csv.
+        let csv = Table::read_csv(&fixture("cavity-transient/history.csv")).unwrap();
+        let r = RunLog::open(&fixture("cavity-transient"), "r1".into()).unwrap();
+        let h = r.table("history").unwrap();
+        for name in ["time", "cfl", "continuity", "cg"] {
+            let (a, b) = (h.column(name).unwrap(), csv.column(name).unwrap());
+            for (x, y) in h.rows.iter().zip(&csv.rows) {
+                assert!((x[a] - y[b]).abs() <= y[b].abs() * 1e-12, "{name}");
+            }
+        }
+        // A grid study: three solves, each a run of its own.
+        let first = RunLog::open(&fixture("couette-levels/run.jsonl"), "r2".into()).unwrap();
+        assert_eq!(first.solves(), 3);
+        assert_eq!(first.label, "taylor_couette_mrf · solve 1");
+        let third = RunLog::open_solve(&fixture("couette-levels"), "r3".into(), 2).unwrap();
+        assert_eq!(third.label, "taylor_couette_mrf · solve 3");
+        assert_eq!(third.table("residuals").unwrap().rows.len(), 80);
+        let log = third.table("log").unwrap();
+        let tq = log.column("Torque rotor").unwrap();
+        assert_eq!(log.columns[tq].unit, "N m");
+        assert!(log.rows.iter().all(|r| r[tq].is_finite()));
+        assert!(RunLog::open_solve(&fixture("couette-levels"), "r4".into(), 3).is_err());
     }
 
     #[test]

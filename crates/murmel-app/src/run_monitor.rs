@@ -36,37 +36,45 @@ pub(crate) struct RunMonitorWindow {
     pub exported: Option<String>,
 }
 
+/// Whether a dropped file or folder is a FoehnCraft run rather than a
+/// mesh: run.jsonl, a log, a CSV table, or a folder holding run.jsonl or
+/// flow.log that is no OpenFOAM case.
+pub(crate) fn is_run_path(p: &std::path::Path) -> bool {
+    use murmel_engine::{runjsonl::RUN_JSONL, runlog::FLOW_LOG};
+    if p.is_dir() {
+        return (p.join(RUN_JSONL).is_file() || p.join(FLOW_LOG).is_file())
+            && !p.join("constant").is_dir();
+    }
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "jsonl" | "log" | "csv"))
+}
+
 impl MurmelApp {
     pub(crate) fn toggle_run_monitor(&mut self) {
         self.runs_ui.open = !self.runs_ui.open;
     }
 
-    /// Ask for a run's output folder and open it in the monitor.
+    /// Ask for any file of a run (run.jsonl, flow.log, a CSV table) and
+    /// open the whole run in the monitor (the card of 2026-12-08).
     pub(crate) fn runs_open_dialog(&mut self) {
-        let d = rfd::FileDialog::new().set_title(self.i18n.tr("cmd-runs-open"));
-        let d = match self.runs_start_dir() {
-            Some(dir) => d.set_directory(dir),
-            None => d,
-        };
-        if let Some(p) = d.pick_folder() {
-            self.runs_ui.open = true;
-            self.call("runs.open", json!({ "path": p }));
-        }
-    }
-
-    /// Ask for one table or a flow.log and open it in the monitor.
-    fn runs_open_file_dialog(&mut self) {
         let d = rfd::FileDialog::new()
-            .set_title(self.i18n.tr("runs-open-file"))
-            .add_filter("FoehnCraft", &["csv", "log"]);
+            .set_title(self.i18n.tr("cmd-runs-open"))
+            .add_filter(self.i18n.tr("runs-filter-run"), &["jsonl", "log", "csv"])
+            .add_filter(self.i18n.tr("runs-filter-all"), &["*"]);
         let d = match self.runs_start_dir() {
             Some(dir) => d.set_directory(dir),
             None => d,
         };
         if let Some(p) = d.pick_file() {
-            self.runs_ui.open = true;
-            self.call("runs.open", json!({ "path": p }));
+            self.open_run(p);
         }
+    }
+
+    /// Open the run a file or folder belongs to and show the monitor.
+    pub(crate) fn open_run(&mut self, path: PathBuf) {
+        self.runs_ui.open = true;
+        self.call("runs.open", json!({ "path": path }));
     }
 
     fn runs_start_dir(&self) -> Option<PathBuf> {
@@ -151,8 +159,7 @@ impl MurmelApp {
             self.runs_ui.open = false;
         }
         match dialog {
-            Some("folder") => self.runs_open_dialog(),
-            Some("file") => self.runs_open_file_dialog(),
+            Some("open") => self.runs_open_dialog(),
             Some("export") => self.runs_export_dialog(),
             _ => {}
         }
@@ -170,13 +177,9 @@ impl MurmelApp {
         let spec = self.session.runs.spec.clone();
         let any = !self.session.runs.runs.is_empty();
         ui.horizontal_wrapped(|ui| {
-            let b = ui.button(self.i18n.tr("runs-open-folder"));
+            let b = ui.button(self.i18n.tr("runs-open"));
             if self.tip(b, "window.runs_open").clicked() {
-                *dialog = Some("folder");
-            }
-            let b = ui.button(self.i18n.tr("runs-open-file"));
-            if self.tip(b, "runs.open").clicked() {
-                *dialog = Some("file");
+                *dialog = Some("open");
             }
             ui.add_enabled_ui(any, |ui| {
                 let b = ui.button(self.i18n.tr("runs-save"));
@@ -673,5 +676,32 @@ impl MurmelApp {
         if let Some(f) = &self.runs_ui.exported {
             ui.label(RichText::new(f).small().color(secondary));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_run_path;
+    use std::path::Path;
+
+    /// Invariant: a dropped run file or run folder opens in the Run
+    /// monitor, a mesh or an OpenFOAM case does not (the card of
+    /// 2026-12-08: dropping works like Open run…). Broken if a drop of
+    /// run.jsonl went to mesh.open, which refuses it; no other test drops.
+    #[test]
+    fn dropped_runs_are_told_from_meshes() {
+        let runs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures/runs");
+        for p in [
+            "couette-levels",
+            "couette-levels/run.jsonl",
+            "log-only",
+            "log-only/flow.log",
+            "cavity-32/residuals.csv",
+        ] {
+            assert!(is_run_path(&runs.join(p)), "{p}");
+        }
+        assert!(!is_run_path(&runs));
+        assert!(!is_run_path(Path::new("mesh.vtu")));
+        assert!(!is_run_path(Path::new("fields.vtkhdf")));
     }
 }

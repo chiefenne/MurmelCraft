@@ -24,7 +24,8 @@ pub(crate) enum Picked {
 }
 
 /// Whether a command needs an open mesh: every tool but the settings,
-/// the journal, the charts and those that open something; of the window
+/// the journal, the charts, the Run monitor's and those that open
+/// something; of the window
 /// actions only the clipboard copy of the view.
 pub(crate) fn needs_mesh(c: &Command) -> bool {
     match c.tool() {
@@ -33,6 +34,7 @@ pub(crate) fn needs_mesh(c: &Command) -> bool {
                 || t.starts_with("journal.")
                 || t.starts_with("charts.")
                 || t.starts_with("recent.")
+                || t.starts_with("runs.")
                 || matches!(t, "mesh.open" | "session.load" | "series.open"))
         }
         None => matches!(c.id.as_str(), "window.copy_image" | "window.print"),
@@ -407,6 +409,14 @@ mod tests {
             "window.about",
             "settings.set_theme:dark",
             "journal.undo",
+            // The Run monitor needs no mesh (the Mac test of 2026-12-08
+            // found Open run greyed out without one).
+            "window.run_monitor",
+            "window.runs_open",
+            "window.runs_export",
+            "runs.refresh",
+            "runs.plot:follow",
+            "runs.close",
         ] {
             assert!(!needs_mesh(by(id)), "{id}");
         }

@@ -16,7 +16,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Open spray parcels… → `parcels.open`
 - Open injector devices… → `devices.open`
 - Open the charts of a run… → `charts.open`
-- Open a run in the Run monitor… → `runs.open`
+- Open run… → `runs.open`
 - **Import** ▸
   - OpenFOAM polyMesh… → `mesh.open`
   - Fluent mesh… → `mesh.open`

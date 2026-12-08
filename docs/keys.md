@@ -304,7 +304,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Chart the Sauter mean diameter | `charts.show` (input from the session) |
 | palette | Chart the droplet sizes | `charts.show` (input from the session) |
 | palette | Save the chart as a picture… | window, then `charts.export` |
-| palette | Open a run in the Run monitor… | window, then `runs.open` |
+| palette | Open run… | window, then `runs.open` |
 | palette | Follow the runs on or off | `runs.plot` (input from the session) |
 | palette | Plot over iterations or steps | `runs.plot` (input from the session) |
 | palette | Plot over simulated time | `runs.plot` (input from the session) |

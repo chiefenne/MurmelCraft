@@ -133,6 +133,7 @@ iterations; the files are copied unchanged:
 |---|---|
 | `runs/cavity-32/{residuals,balance}.csv`, `flow.log` | `foehn flow examples/cases/flow/cavity_re100.toml --set 'mesh.generate.cells=[32,32,1]' --set solver.max_iterations=120 --set output.vtkhdf=false`: format `foehncraft-residuals 1`, 120 iterations, and its log |
 | `runs/cavity-48/residuals.csv`, `flow.log` | the same case on 48 x 48 cells, 200 iterations: a second run to compare |
-| `runs/cavity-transient/{history,forces}.csv`, `flow.log` | `cavity_re100_transient.toml` on 24 x 24 cells, 40 steps: `foehncraft-history 1` and `foehncraft-forces 1` over step and time |
+| `runs/cavity-transient/{history,forces}.csv`, `flow.log`, `run.jsonl` | `cavity_re100_transient.toml` on 24 x 24 cells, 40 steps: `foehncraft-history 1` and `foehncraft-forces 1` over step and time, and the run record (`foehncraft.run_record` 2.0, a step and a balance a line) |
+| `runs/couette-levels/run.jsonl` | `foehn flow examples/cases/flow/taylor_couette_mrf.toml --set output.vtkhdf=false --set solver.max_iterations=80`: the run record alone, three solves of a grid study (80 iterations each) with the rotor's torque in the log's table |
 | `runs/log-only/flow.log` | the log of `cavity-32` alone, as when a log is sent without its tables |
 | `runs/monitors/monitors.csv` | hand-written (not solver output) in the CSV-with-TOML-header layout proposed to FoehnCraft on 2026-12-07: `foehncraft-monitors` version 2, 60 steps of a torque, a shaft power and a heat flow |

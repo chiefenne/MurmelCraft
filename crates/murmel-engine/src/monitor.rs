@@ -246,24 +246,37 @@ pub struct Laid {
 
 impl Monitor {
     /// Open a run and add it; a first run gets the default plots.
+    /// Any file of a run opens the whole run; each solve of its record
+    /// (the levels of a grid study) is a run of its own (the maintainer's
+    /// cards of 2026-12-08). The first run of the folder is returned.
     pub fn open(&mut self, path: &std::path::Path) -> Result<&Shown, RunError> {
-        if let Some(k) = self.runs.iter().position(|s| {
-            s.run.folder == path || s.run.folder.join(crate::runlog::FLOW_LOG) == path
-        }) {
+        let folder = RunLog::folder_of(path);
+        if let Some(k) = self.runs.iter().position(|s| s.run.folder == folder) {
             return Ok(&self.runs[k]);
         }
         self.next += 1;
         let run = RunLog::open(path, format!("r{}", self.next))?;
+        let solves = run.solves();
         let first = self.runs.is_empty();
+        let at = self.runs.len();
+        self.add(run);
+        for k in 1..solves {
+            self.next += 1;
+            let r = RunLog::open_solve(path, format!("r{}", self.next), k)?;
+            self.add(r);
+        }
+        if first && self.spec.plots.is_empty() {
+            self.spec = default_spec(&self.runs[0].run);
+        }
+        Ok(&self.runs[at])
+    }
+
+    fn add(&mut self, run: RunLog) {
         self.runs.push(Shown {
             run,
             style: LineStyle::default(),
             hidden: self.runs.iter().filter(|s| !s.hidden).count() >= MAX_RUNS,
         });
-        if first && self.spec.plots.is_empty() {
-            self.spec = default_spec(&self.runs[0].run);
-        }
-        Ok(&self.runs[self.runs.len() - 1])
     }
 
     /// The run with id or label `name`.
@@ -275,8 +288,45 @@ impl Monitor {
     }
 
     /// Read what every run appended; the number of new rows.
+    /// A record that began its next solve while followed adds that solve
+    /// as a run.
     pub fn refresh(&mut self) -> usize {
-        self.runs.iter_mut().map(|s| s.run.refresh()).sum()
+        let mut n: usize = self.runs.iter_mut().map(|s| s.run.refresh()).sum();
+        let mut more = Vec::new();
+        for s in &self.runs {
+            let seen = self
+                .runs
+                .iter()
+                .filter(|o| o.run.folder == s.run.folder)
+                .map(|o| o.run.solve() + 1)
+                .max()
+                .unwrap_or(1);
+            if s.run.jsonl.is_some()
+                && s.run.solves() > seen
+                && !more
+                    .iter()
+                    .any(|(f, _): &(std::path::PathBuf, usize)| *f == s.run.folder)
+            {
+                more.push((s.run.folder.clone(), seen));
+            }
+        }
+        for (folder, from) in more {
+            let total = self
+                .runs
+                .iter()
+                .filter(|o| o.run.folder == folder)
+                .map(|o| o.run.solves())
+                .max()
+                .unwrap_or(1);
+            for k in from..total {
+                self.next += 1;
+                if let Ok(r) = RunLog::open_solve(&folder, format!("r{}", self.next), k) {
+                    n += r.tables.iter().map(|t| t.rows.len()).sum::<usize>();
+                    self.add(r);
+                }
+            }
+        }
+        n
     }
 
     pub fn summary(&self) -> Value {
@@ -1131,5 +1181,46 @@ mod tests {
         s.plots[0].traces[0].column = "nope".into();
         let e = m.check(&s).unwrap_err();
         assert!(e.contains("ResU"), "{e}");
+    }
+
+    #[test]
+    fn each_solve_of_a_record_is_a_run_and_new_solves_join() {
+        // Invariant: opening a record of three solves lists three runs,
+        // and a solve that begins while followed joins as the next run
+        // (the card of 2026-12-08). Broken if the solves run on in one
+        // run, or if refresh reads the new solve into the old run; the
+        // runlog test opens solves one at a time, not through the monitor.
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-fixtures/runs/couette-levels/run.jsonl");
+        let text = std::fs::read_to_string(&src).unwrap();
+        let d = std::env::temp_dir().join(format!("murmel-solves-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let rec = d.join(crate::runjsonl::RUN_JSONL);
+        // Cut after the second solve's first iterations.
+        let mut seen = 0;
+        let mut cut = 0;
+        for (k, l) in text.split_inclusive('\n').enumerate() {
+            if l.contains("\"type\":\"iteration\",\"iteration\":1,") {
+                seen += 1;
+                if seen == 3 {
+                    cut = text.split_inclusive('\n').take(k).map(str::len).sum();
+                    break;
+                }
+            }
+        }
+        assert!(cut > 0);
+        std::fs::write(&rec, &text[..cut]).unwrap();
+        let mut m = Monitor::default();
+        m.open(&rec).unwrap();
+        assert_eq!(m.runs.len(), 2);
+        assert_eq!(m.runs[1].run.label, "taylor_couette_mrf · solve 2");
+        assert_eq!(m.open(&d).unwrap().run.id, "r1");
+        std::fs::write(&rec, &text).unwrap();
+        assert!(m.refresh() > 0);
+        assert_eq!(m.runs.len(), 3);
+        let rows = |k: usize| m.runs[k].run.table("residuals").unwrap().rows.len();
+        assert_eq!((rows(0), rows(1), rows(2)), (80, 80, 80));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
