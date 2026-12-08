@@ -193,3 +193,137 @@ fn readme_spacemouse() {
     }
     save(&mut h, "spacemouse.png");
 }
+
+/// Drag with the primary button from `from` to `to` (a window's title bar
+/// or its resize corner).
+fn drag(h: &mut Harness<'static, MurmelApp>, from: egui::Pos2, to: egui::Pos2) {
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    // Hover first: a window's resize edge answers only once hovered.
+    h.input_mut().events.push(egui::Event::PointerMoved(from));
+    h.run_steps(2);
+    h.input_mut().events.push(button(from, true));
+    h.run();
+    for k in 1..=8 {
+        let p = from + (to - from) * (k as f32 / 8.0);
+        h.input_mut().events.push(egui::Event::PointerMoved(p));
+        h.run();
+    }
+    h.input_mut().events.push(button(to, false));
+    h.run_steps(2);
+}
+
+/// The Run monitor (Shift+L) comparing FoehnCraft runs: no mesh needed.
+/// `MURMEL_README_RUNS` lists `folder=label` pairs separated by `;`,
+/// `MURMEL_README_PLOT` the `runs.plot` input (JSON), the optional
+/// `MURMEL_README_MESH` a field file drawn behind the window and
+/// `MURMEL_README_RECT` the window's left, top, right and bottom in points
+/// (the run monitor's own recipe is in tools/readme-runs/README.md).
+#[test]
+#[ignore = "README picture: needs MURMEL_README_RUNS, MURMEL_README_OUT and a GPU or lavapipe"]
+fn readme_run_monitor() {
+    let size = env_numbers("MURMEL_README_SIZE", &[1440.0, 900.0]);
+    let mesh = std::env::var("MURMEL_README_MESH").ok();
+    let light = std::env::var("MURMEL_README_THEME").is_ok_and(|t| t == "light");
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(size[0], size[1]))
+        .with_pixels_per_point(2.0)
+        .with_render_cursor(false)
+        .wgpu()
+        .build_eframe(move |cc| {
+            let mut app = MurmelApp::new(cc, None).unwrap();
+            app.session.config_dir = None;
+            app.bridge_path = None;
+            app
+        });
+    h.run_steps(2);
+    if light {
+        // Applied for this session; it is not saved without a config folder.
+        h.state_mut()
+            .call("settings.set_theme", json!({"theme": "light"}));
+    }
+    if let Some(m) = mesh {
+        call(&mut h, "mesh.open", json!({"path": m}));
+        if let Ok(f) = std::env::var("MURMEL_README_FIELD") {
+            call(
+                &mut h,
+                "display.color_by",
+                json!({"by": "field", "field": f}),
+            );
+        }
+        let view = std::env::var("MURMEL_README_VIEW").unwrap_or_else(|_| "top".into());
+        call(&mut h, "view.standard", json!({"view": view}));
+        call(&mut h, "view.fit", json!({}));
+        if let Ok(m) = std::env::var("MURMEL_README_MODE") {
+            call(&mut h, "display.render_mode", json!({"mode": m}));
+        }
+        let zoom = env_numbers("MURMEL_README_ZOOM", &[1.0])[0];
+        if zoom != 1.0 {
+            call(&mut h, "view.zoom", json!({"factor": zoom}));
+        }
+        let pan = env_numbers("MURMEL_README_PAN", &[0.0, 0.0]);
+        if pan != [0.0, 0.0] {
+            call(
+                &mut h,
+                "view.pan",
+                json!({"dx_px": pan[0], "dy_px": pan[1]}),
+            );
+        }
+        call(&mut h, "select.clear", json!({}));
+    }
+    let runs = std::env::var("MURMEL_README_RUNS").expect("MURMEL_README_RUNS is not set");
+    for (k, pair) in runs.split(';').filter(|p| !p.is_empty()).enumerate() {
+        let (path, label) = pair.split_once('=').unwrap_or((pair, ""));
+        call(&mut h, "runs.open", json!({"path": path}));
+        if !label.is_empty() {
+            call(
+                &mut h,
+                "runs.set",
+                json!({"run": format!("r{}", k + 1), "label": label}),
+            );
+        }
+    }
+    if let Ok(plot) = std::env::var("MURMEL_README_PLOT") {
+        let input: serde_json::Value = serde_json::from_str(&plot).unwrap();
+        call(&mut h, "runs.plot", input);
+    }
+    h.state_mut().show_tree = false;
+    h.state_mut().show_props = false;
+    h.state_mut().toggle_run_monitor();
+    h.run_steps(3);
+    // Move and size the window: its title bar to the top left wanted,
+    // then its bottom-right corner to the bottom right.
+    let id = egui::Id::unique("run-monitor");
+    let r0 = h
+        .ctx
+        .memory(|m| m.area_rect(id))
+        .expect("the window is shown");
+    let want = env_numbers("MURMEL_README_RECT", &[60.0, 70.0, 1380.0, 860.0]);
+    let grip = r0.left_top() + egui::vec2(120.0, 12.0);
+    drag(
+        &mut h,
+        grip,
+        egui::pos2(want[0], want[1]) + (grip - r0.left_top()),
+    );
+    h.run_steps(2);
+    let r1 = h.ctx.memory(|m| m.area_rect(id)).unwrap();
+    drag(
+        &mut h,
+        r1.right_bottom() - egui::vec2(3.0, 3.0),
+        egui::pos2(want[2], want[3]) - egui::vec2(3.0, 3.0),
+    );
+    h.run_steps(2);
+    // The pointer over the plots: the crosshair and the values under it.
+    if std::env::var("MURMEL_README_AT").is_ok() {
+        let at = env_numbers("MURMEL_README_AT", &[0.0, 0.0]);
+        let p = egui::pos2(at[0], at[1]);
+        h.input_mut().events.push(egui::Event::PointerMoved(p));
+        h.run_steps(2);
+    }
+    let name = std::env::var("MURMEL_README_NAME").unwrap_or_else(|_| "run-monitor.png".into());
+    save(&mut h, &name);
+}
