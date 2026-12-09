@@ -29,7 +29,7 @@ pub use brain::{
     Brain, Event, Link, Message, ScriptBrain, Step, ToolAnswer, ToolSpec, TurnRequest,
 };
 pub use conversation::{Conversation, Deferred, MAX_CALLS, MAX_RESULT_CHARS, Outcome, ToolHost};
-pub use model::{Answer, CallState, Chat, Entry, title_of};
+pub use model::{Answer, CallState, Chat, Entry, TextSize, title_of};
 pub use policy::{
     Judged, Kind, Place, RULES_FILE, Roots, Rule, Rules, ToolInfo, WRITE_FOLDERS, judge,
 };

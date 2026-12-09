@@ -110,6 +110,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Clear the search history | `search.clear_history` `{}` |
 | palette | Load session… | window, then `session.load` |
 | palette | Save a screenshot… | window, then `view.screenshot` |
+| palette | Chat in a window of its own | window, then `chat.send` |
 | palette | New chat | `chat.new` `{}` |
 | palette | Stop the chat's answer | `chat.stop` `{}` |
 | palette | Settings | window |

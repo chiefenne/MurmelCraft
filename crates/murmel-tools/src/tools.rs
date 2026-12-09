@@ -1645,6 +1645,7 @@ pub(crate) fn save_session_settings(s: &Session) -> Result<PathBuf, Diagnostic> 
                 models: s.chat.models.clone(),
                 local_url: s.chat.local_url.clone(),
                 cost_cap_usd: s.chat.cost_cap_usd,
+                text_size: s.chat.text_size,
             },
             ..Settings::default()
         },
@@ -2033,6 +2034,7 @@ struct SetChat {
     model: Option<String>,
     local_url: Option<String>,
     cost_cap_usd: Option<f64>,
+    text_size: Option<murmel_chat::TextSize>,
 }
 
 fn settings_set_chat(input: Value, s: &mut Session) -> Run {
@@ -2077,6 +2079,9 @@ fn settings_set_chat(input: Value, s: &mut Session) -> Run {
         }
         s.chat.cost_cap_usd = c;
     }
+    if let Some(t) = i.text_size {
+        s.chat.text_size = t;
+    }
     let path = save_session_settings(s)?;
     Ok(json!({
         "chat": {
@@ -2085,6 +2090,7 @@ fn settings_set_chat(input: Value, s: &mut Session) -> Run {
             "models": s.chat.models,
             "local_url": s.chat.local_url,
             "cost_cap_usd": s.chat.cost_cap_usd,
+            "text_size": s.chat.text_size,
         },
         "files": [path],
     }))
@@ -4705,7 +4711,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-chat-send",
-        summary: "Send a line to the chat's assistant (provider: commands, the offline reader of typed commands, unless settings.set_chat chose another). The assistant answers and calls MurmelCraft's tools; what looks and writes new files in the project's exports/, meshes/ or runs/ runs, what overwrites, closes or takes long asks first, and what reaches outside the project folder is refused (rules in murmel-agents.toml beside the session). Without a window nobody can answer a question, so those calls are refused. Returns the new entries of the chat.",
+        summary: "Send a line to the chat's assistant (provider: commands, the offline reader of typed commands, unless settings.set_chat chose another). The assistant answers and calls MurmelCraft's tools; what looks and writes new files in the project's exports/, meshes/ or runs/ runs, what overwrites, closes, takes long or reads a path outside the project folder and its readable list asks first, and what would write outside the project is refused (rules in murmel-agents.toml beside the session). Without a window nobody can answer a question, so those calls are refused. Returns the new entries of the chat.",
         outputs: &[],
         reads: &[],
         input_schema: || {
@@ -4874,7 +4880,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-settings-set-chat",
-        summary: "Choose the chat's assistant (provider: commands, claude-code, local, anthropic, openai, codex), the model of that assistant (model; empty for its default; chat.models lists them), a local server of your own (local_url, its base URL up to /v1; empty: Ollama or LM Studio, found by themselves), whether pictures of the view go to it (pictures, on by default) and the most one chat may cost with an API key (cost_cap_usd, US dollars at list prices; 0: no cap). Applied live; writes settings.toml in the config folder.",
+        summary: "Choose the chat's assistant (provider: commands, claude-code, local, anthropic, openai, codex), the model of that assistant (model; empty for its default; chat.models lists them), a local server of your own (local_url, its base URL up to /v1; empty: Ollama or LM Studio, found by themselves), whether pictures of the view go to it (pictures, on by default), the most one chat may cost with an API key (cost_cap_usd, US dollars at list prices; 0: no cap) and how large the conversation's text is in the window (text_size: small, normal, large). Applied live; writes settings.toml in the config folder.",
         outputs: &[],
         reads: &[],
         input_schema: || {
@@ -4884,7 +4890,8 @@ pub static TOOLS: &[Tool] = &[
                     "pictures": {"type": "boolean"},
                     "model": {"type": "string"},
                     "local_url": {"type": "string"},
-                    "cost_cap_usd": {"type": "number", "minimum": 0}
+                    "cost_cap_usd": {"type": "number", "minimum": 0},
+                    "text_size": {"type": "string", "enum": ["small", "normal", "large"]}
                 }),
                 &[],
             )

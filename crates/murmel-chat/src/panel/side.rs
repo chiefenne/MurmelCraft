@@ -448,6 +448,26 @@ fn settings(
             {
                 out.push(Action::Pictures(pictures));
             }
+            ui.horizontal(|ui| {
+                ui.label(tr("chat-text-size"))
+                    .on_hover_text(tr("chat-text-size-tip"));
+                for t in crate::model::TextSize::ALL {
+                    let words = tr(&format!("chat-text-{}", t.id()));
+                    let name = format!("{}: {words}", tr("chat-text-size"));
+                    let r = ui.selectable_label(conv.text_size == t, words);
+                    r.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::Role::RadioButton,
+                            true,
+                            conv.text_size == t,
+                            name.clone(),
+                        )
+                    });
+                    if r.clicked() && conv.text_size != t {
+                        out.push(Action::TextSize(t));
+                    }
+                }
+            });
             key_rows(ui, conv, state, look, tr, out);
             if view.theme_switch {
                 let dark = ui.visuals().dark_mode;

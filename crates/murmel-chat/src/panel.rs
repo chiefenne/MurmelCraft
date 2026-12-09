@@ -52,6 +52,10 @@ pub enum Action {
     Model(String),
     /// Let pictures go to the assistant, or not.
     Pictures(bool),
+    /// Move the chat into a window of its own (true) or dock it back.
+    OwnWindow(bool),
+    /// How large the conversation's text is.
+    TextSize(crate::model::TextSize),
     /// Keep this API key for the provider chosen.
     SetKey(String),
     /// Forget the provider's key.
@@ -121,6 +125,10 @@ pub struct View<'a> {
     pub notices: &'a [String],
     /// Whether Settings offers the light and dark theme.
     pub theme_switch: bool,
+    /// The chat can move into a window of its own and dock back
+    /// (MurmelCraft's window; the maintainer's card of 2026-12-09):
+    /// whether it is in its own window now. None: no such button.
+    pub own: Option<bool>,
 }
 
 /// What the panel keeps between frames.
@@ -175,6 +183,8 @@ pub const ENGLISH: &[(&str, &str)] = &[
         "Start a new chat; the old one stays in the list",
     ),
     ("chat-untitled", "New chat"),
+    ("chat-own", "Move the chat into a window of its own"),
+    ("chat-dock", "Dock the chat in the window again"),
     ("chat-side-hide", "Hide the side panel"),
     ("chat-side-show", "Show chats, folders and programs"),
     ("chat-files-band", "Folders and files"),
@@ -222,6 +232,14 @@ pub const ENGLISH: &[(&str, &str)] = &[
     ("chat-provider", "Assistant"),
     ("chat-provider-tip", "Choose the assistant and its model"),
     ("chat-pictures", "Send pictures"),
+    ("chat-text-size", "Text size"),
+    (
+        "chat-text-size-tip",
+        "How large the conversation and the message box are written",
+    ),
+    ("chat-text-small", "Small"),
+    ("chat-text-normal", "Normal"),
+    ("chat-text-large", "Large"),
     ("chat-model", "Model"),
     ("chat-model-default", "Default"),
     (
@@ -230,7 +248,8 @@ pub const ENGLISH: &[(&str, &str)] = &[
     ),
     ("chat-input", "Message"),
     ("chat-hint", "Ask, or drop files and folders here…"),
-    ("chat-keys", "Enter sends · Shift+Enter starts a new line"),
+    ("chat-keys", "Ctrl+Enter sends · Enter starts a new line"),
+    ("chat-keys-mac", "Cmd+Enter sends · Enter starts a new line"),
     ("chat-send", "Send"),
     ("chat-stop", "Stop"),
     (
@@ -276,6 +295,11 @@ pub const ENGLISH: &[(&str, &str)] = &[
     (
         "chat-always-tip",
         "Run this call and every later one of its kind in this project (saved in murmel-agents.toml)",
+    ),
+    ("chat-read-always", "Add its folder for good"),
+    (
+        "chat-read-always-tip",
+        "Run this call and add the folder of the path to Folders and files: the programs may read everything in it from now on (saved in murmel-agents.toml)",
     ),
     ("chat-refuse", "Refuse"),
     (

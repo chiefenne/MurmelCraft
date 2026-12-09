@@ -41,6 +41,14 @@ with **S**. The panel docks at the right edge of the window; drag its
 edge to make it wider. Press Shift + S again to close it; the chat stays.
 F6 reaches the chat like every other part of the window.
 
+**A window of its own.** The button at the right of the chat's title,
+*Move the chat into a window of its own* (or **Window ▸ Chat in a window
+of its own**), takes the chat out of the docked panel into a second
+window, for example on a second screen, and gives the view the whole
+main window. *Dock the chat in the window again*, the same button there,
+or closing that window, brings it back. Files dropped on that window go
+to the chat.
+
 *Ratsch* is the same chat in a window of its own; see
 [Ratsch, the standalone chat window](#ratsch-the-standalone-chat-window).
 
@@ -59,7 +67,9 @@ fold it.
 | *Programs* | MurmelCraft, KoflCraft and FoehnCraft with their logos and what each can do now | nothing; hover for more |
 
 *Chat settings* at the foot of the side panel holds *Send pictures*,
-the API key of the assistant chosen and, in Ratsch, the theme.
+the *Text size* (Small, Normal or Large, for the conversation and the
+message box), the API key of the assistant chosen and, in Ratsch, the
+theme.
 
 When the chat is narrower than 640 points (as the panel docked in
 MurmelCraft's window is at first), the side panel folds away. The button
@@ -77,10 +87,12 @@ the box.
 
 ## Writing a message
 
-Click the message box (or press F6 until it has the focus), type and
-press **Enter**. **Shift + Enter** starts a new line in the same message.
-The box shows four lines and grows to twelve; beyond that the text
-scrolls inside the box, and the box's frame stays where it is.
+Click the message box (or press F6 until it has the focus) and type.
+**Enter** starts a new line; **Cmd + Enter** (macOS) or **Ctrl + Enter**
+sends the message, as does the *Send* button (the maintainer's choice of
+2026-12-09: a prompt of several lines is never sent by accident). The
+box shows four lines and grows to twelve; beyond that the text scrolls
+inside the box, and the box's frame stays where it is.
 
 The row at the bottom of the box holds, from the left:
 
@@ -91,8 +103,8 @@ The row at the bottom of the box holds, from the left:
 - **Send**, or **Stop** while the assistant answers. *Stop* ends the
   answer; a call already running finishes first.
 
-While the assistant answers you can already type the next message; it is
-sent when you press Enter after the answer ended.
+While the assistant answers you can already write the next message; send
+it once the answer ended.
 
 ## Choose an assistant
 
@@ -261,6 +273,16 @@ can differ a little (discounts, long-prompt rates); its own console is
 the reference. The Claude API keeps the tools and the instructions in
 its prompt cache, so the second and later requests of a chat cost less.
 
+**Long chats.** Every request carries the chat so far. Once that passes
+about 120,000 characters (some 30,000 tokens), the results of tool calls
+older than your last three messages go to the model as their one-line
+summaries, with a note that it can call the tool again for the details
+(the maintainer's choice of 2026-12-09). What was said, the calls
+themselves and the newest results stay whole, and the chat on the screen
+and in the session file keeps everything. This holds for the services
+with a key and for local models; Claude Code and Codex keep their own
+memory of the chat.
+
 **A cap on the cost.** Give a chat a ceiling in dollars:
 
 ```sh
@@ -348,7 +370,9 @@ where `PROJECT` is the chat's project folder (see
 [Folders and files](#folders-and-files)). KoflCraft writes meshes only
 in `meshes/`, FoehnCraft runs cases only in `runs/`; both may read the
 whole project, and every folder and file you added (each is one more
-`--read-root`; the servers start again when the list changes). Their tools appear as `kofl.mesh.build`,
+`--read-root`). A program that is running learns of a new folder when a
+call first names a path in it: only then does that program's server
+start again, so adding a folder never ends a build or a run under way. Their tools appear as `kofl.mesh.build`,
 `foehn.run.start` and so on (`kofl__mesh__build` for services whose tool
 names cannot hold a dot). Local models and the services with a key find
 them with tool search; Claude Code and Codex see them all.
@@ -469,7 +493,8 @@ Every call is judged before it runs (the maintainer's choice of
 | Write | a new picture or file in `exports/`, `meshes/` or `runs/` | runs |
 | Overwrite or close | replace a file, close the mesh, load a session, change a setting, edit patches | asks |
 | Long job | a movie, a blocked copy of a mesh, a FoehnCraft post run | asks |
-| Outside your folders | reading a path that is neither in the project folder nor in *Folders and files*; writing anywhere but the project's `exports/`, `meshes/` and `runs/` | refused, always |
+| Outside your folders, reading | a path that is neither in the project folder nor in *Folders and files* | asks |
+| Outside your folders, writing | anywhere but the project's `exports/`, `meshes/` and `runs/` | refused, always |
 
 A call that asks shows a card pinned above the message box, so it is
 never scrolled out of sight: it names the step in plain words, the
@@ -487,8 +512,26 @@ long = "ask"
 ```
 
 Edit the file to change the rules (`allow`, `ask` or `refuse` for
-`look`, `write`, `overwrite` and `long`). `outside` is always refused,
-whatever the file says. Delete the file to go back to the defaults.
+`look`, `write`, `overwrite` and `long`). Delete the file to go back to
+the defaults.
+
+**A path outside your folders** (the maintainer's choice of 2026-12-09).
+When the assistant wants to read a file that is neither in the project
+folder nor in *Folders and files*, the card names the path and offers:
+
+- **Allow once** (Enter): this call may read it. The next call that
+  names the path asks again.
+- **Add its folder for good**: the folder the file lies in joins
+  *Folders and files* (and `[read]` in `murmel-agents.toml`), so every
+  file in it can be read from now on without a question.
+- **Refuse** (Esc).
+
+One card covers the whole call: for a mesh build from an STL outside your
+folders it says that the call starts a long job *and* reads that file.
+`outside = "refuse"` under `[actions]` refuses such calls without
+asking; `allow` there still asks, so nothing outside your folders is
+ever read unasked. Writing outside the project's three folders is always
+refused, whatever the file says.
 
 At most 60 calls run in one answer; the rest are refused, so a confused
 assistant cannot loop for ever.
@@ -521,6 +564,10 @@ path that no longer exists shows *not found*. The cross at the end of a
 row takes it out of the list again. What you add is **read only**: no
 program ever writes there or changes a file there. Results go to the
 project folder.
+
+You need not add a path before you ask for it: when the assistant names
+a file outside these folders, the chat asks on a card (see
+[What runs and what asks](#what-runs-and-what-asks)).
 
 A drop or the paper clip also puts a chip with the path into the message
 you are writing, and the message tells the assistant *Files and folders
@@ -611,7 +658,8 @@ murmel call chat.send --input '{"text": "view top; fit"}'
 
 Without a window nobody can answer a question, so a call that would ask
 is refused with a note that names the kind to allow in
-`murmel-agents.toml`.
+`murmel-agents.toml`, or, for a path outside your folders,
+`chat.allow_read`.
 
 ## Settings
 
@@ -624,14 +672,15 @@ pictures = true         # send pictures of the view to the assistant
 models = { claude-code = "sonnet", local = "qwen3", anthropic = "claude-opus-5-5" }
 local_url = ""          # your own local server, up to /v1
 cost_cap_usd = 0.0      # the most one chat may cost with an API key; 0: no cap
+text_size = "normal"    # small, normal or large: the conversation and the message box
 ```
 
 No key is ever kept here; see
 [the Claude API and the OpenAI API](#the-claude-api-and-the-openai-api-with-your-key).
 
 `settings.set_chat` changes them (`model` for the assistant chosen), as
-do the assistant chip in the message box and *Send pictures* in *Chat
-settings*; `chat.models` lists the models to choose from. The chat's
+do the assistant chip in the message box and *Send pictures* and *Text
+size* in *Chat settings*; `chat.models` lists the models to choose from. The chat's
 rows are as tall as the model tree's (**Settings**, *Tree rows*:
 Compact, Normal or Roomy).
 
@@ -639,7 +688,8 @@ Compact, Normal or Roomy).
 
 | You see | Why | What to do |
 |---|---|---|
-| *refused: … is outside … and not in the list of readable folders and files* | the path is neither in the project folder nor in *Folders and files* | drop the file or its folder into the chat, or add it with **+** in *Folders and files* |
+| *refused: it reads …, outside your folders, and nobody can answer here* | the line ran from the command line and named a path outside your folders | add the folder with `chat.allow_read`, or use the window, which asks on a card |
+| Enter does not send | Enter starts a new line | press Cmd + Enter (macOS) or Ctrl + Enter, or click *Send* |
 | *refused: … is outside the folders it may write* | a program wanted to write outside the project's `exports/`, `meshes/` or `runs/` | ask for the result in the project folder; folders you added are read only |
 | the side panel is gone | the chat is narrower than 640 points | click *Show chats, folders and programs* at the left of the chat's title, or make the chat wider |
 | a dropped file opens in the viewer | the drop landed outside the chat panel | drop it on the chat, or use the paper clip |

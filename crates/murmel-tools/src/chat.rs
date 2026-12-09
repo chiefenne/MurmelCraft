@@ -218,6 +218,10 @@ impl ToolHost for Host<'_> {
         }
     }
 
+    fn grant_read(&mut self, paths: &[PathBuf]) {
+        grant_read(paths);
+    }
+
     fn call(&mut self, tool: &str, input: Value) -> Outcome {
         let (input, shot) = prepare(tool, input);
         let steps = self.session.journal.undo.len();
@@ -268,8 +272,9 @@ pub fn tools_for(provider: &str, s: &Session, extra: &[PathBuf]) -> Vec<ToolInfo
 /// none for MurmelCraft's own tools.
 pub fn call_later(tool: &str, input: &Value, yours: bool) -> Option<murmel_chat::Deferred> {
     let (server, name, cancel) = {
-        let h = HUB.lock().ok()?;
-        let hub = h.as_ref()?;
+        let mut h = HUB.lock().ok()?;
+        let hub = h.as_mut()?;
+        hub.fresh(tool, input);
         let (server, name) = hub.route(tool)?;
         (server, name, hub.cancel.clone())
     };
@@ -288,6 +293,16 @@ pub fn call_later(tool: &str, input: &Value, yours: bool) -> Option<murmel_chat:
         outcome: rx,
         progress,
     })
+}
+
+/// A card let a call read `paths` outside your folders: KoflCraft and
+/// FoehnCraft may reach them too.
+pub fn grant_read(paths: &[PathBuf]) {
+    if let Ok(mut h) = HUB.lock()
+        && let Some(hub) = h.as_mut()
+    {
+        hub.grant(paths);
+    }
 }
 
 /// Stop the programs' calls under way.

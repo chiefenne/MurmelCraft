@@ -1,5 +1,5 @@
 +++
-covers = ["window.chat", "chat.*", "settings.set_chat"]
+covers = ["window.chat", "window.chat_window", "chat.*", "settings.set_chat"]
 related = ["palette", "undo", "sessions"]
 chapter = "getting-started"
 +++
@@ -9,7 +9,7 @@ The chat takes what you type and lets an assistant do it with MurmelCraft's own 
 
 ## Opening the chat
 
-Press **Shift + S**, or choose Window ▸ *Chat*. The panel docks on the right; drag its edge to make it wider. Type a message and press Enter; Shift + Enter starts a new line. A long message scrolls inside the message box, which stays where it is. *Stop* ends the answer; a call already running finishes.
+Press **Shift + S**, or choose Window ▸ *Chat*. The panel docks on the right; drag its edge to make it wider. Type a message; Enter starts a new line, and Cmd + Enter (macOS) or Ctrl + Enter sends it, as does *Send*. A long message scrolls inside the message box, which stays where it is. The button at the right of the chat's title moves the chat into a window of its own, for a second screen, and docks it again (also Window ▸ *Chat in a window of its own*). *Stop* ends the answer; a call already running finishes.
 
 ## The side panel
 
@@ -19,7 +19,7 @@ Press **Shift + S**, or choose Window ▸ *Chat*. The panel docks on the right; 
 - *Folders and files*: the project folder and what you added to it.
 - *Programs*: MurmelCraft, KoflCraft and FoehnCraft and what each can do now.
 
-*Chat settings* at the foot holds *Send pictures* and the API key.
+*Chat settings* at the foot holds *Send pictures*, the *Text size* of the conversation and the API key.
 
 ## Folders and files
 
@@ -49,7 +49,7 @@ With any assistant but *Typed commands* the chat also drives KoflCraft and Foehn
 - **Write**: a new file in `exports/`, `meshes/` or `runs/` of the project. Runs.
 - **Overwrite or close**: replacing a file, closing the mesh, loading a session, changing settings. Asks.
 - **Long job**: a movie, a blocked copy, a mesh build, a solver run. Asks.
-- **Outside your folders**: always refused.
+- **Outside your folders**: reading asks, with *Allow once*, *Add its folder for good* and *Refuse*; writing is always refused.
 
 A question shows as a card pinned above the message box: *Allow once* (Enter), *Always allow* (this kind of call from now on, kept in `murmel-agents.toml` in the project folder) or *Refuse* (Esc).
 

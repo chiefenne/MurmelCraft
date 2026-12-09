@@ -194,6 +194,8 @@ pub struct MurmelApp {
     pub(crate) show_patches: bool,
     /// The chat panel is open (Shift + S).
     pub(crate) show_chat: bool,
+    /// The chat is in a window of its own, not docked.
+    pub(crate) chat_own: bool,
     /// What the chat panel keeps between frames: the line typed, the
     /// rows opened.
     pub(crate) chat_state: murmel_chat::panel::PanelState,
@@ -287,6 +289,7 @@ impl MurmelApp {
             session.chat.models = st.chat.models;
             session.chat.local_url = st.chat.local_url;
             session.chat.cost_cap_usd = st.chat.cost_cap_usd;
+            session.chat.text_size = st.chat.text_size;
             session.memory_budget = st.memory.budget_gib;
             session.convert_large = st.memory.convert_large;
             murmel_engine::defaults::start_view(&mut session);
@@ -392,6 +395,7 @@ impl MurmelApp {
             patching: None,
             show_patches: false,
             show_chat: false,
+            chat_own: false,
             chat_state: Default::default(),
             chat_wake: false,
             chat_logos: None,
@@ -1887,7 +1891,10 @@ impl eframe::App for MurmelApp {
                     self.help_panel(ui)
                 });
         }
-        if self.show_chat {
+        if self.show_chat && self.chat_own {
+            self.chat_rect = None;
+            self.chat_window(&ctx);
+        } else if self.show_chat {
             // no margin: the chat paints its own grounds to the edges;
             // from 640 points on its side panel shows beside the chat
             let r = egui::Panel::right("chat")

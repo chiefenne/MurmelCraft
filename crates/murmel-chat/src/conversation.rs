@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::brain::{Brain, Event, Link, Message, ToolAnswer, ToolSpec, TurnRequest};
-use crate::model::{Answer, CallState, Chat, Entry, title_of};
+use crate::model::{Answer, CallState, Chat, Entry, TextSize, title_of};
 use crate::policy::{Judged, Kind, Roots, Rule, Rules, ToolInfo, judge};
 
 /// Tool calls one turn may make; past them every call is refused, so a
@@ -24,6 +24,20 @@ pub const MAX_CALLS: usize = 60;
 
 /// A tool result is cut to this many characters for the brain.
 pub const MAX_RESULT_CHARS: usize = 12_000;
+
+/// A chat's history up to this many characters (about 30 000 tokens)
+/// goes to the model whole. Past it, the results of calls older than the
+/// last [`KEEP_FULL_TURNS`] of your messages go as their one-line
+/// summaries (the maintainer's card of 2026-12-09); the chat on the
+/// screen and in the session file keeps everything.
+pub const HISTORY_BUDGET_CHARS: usize = 120_000;
+
+/// Your last messages whose answers keep their results in full.
+pub const KEEP_FULL_TURNS: usize = 3;
+
+/// What a shortened result ends with, so the model knows to ask again.
+pub const SHORTENED: &str =
+    "(result shortened in this long chat; call the tool again for the details)";
 
 /// What a tool call did.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -55,6 +69,10 @@ pub trait ToolHost {
     fn call_later(&mut self, _tool: &str, _input: &Value, _asked: bool) -> Option<Deferred> {
         None
     }
+    /// You allowed a call to read `paths` outside your folders: a host
+    /// whose programs are confined to their own read roots lets them
+    /// reach these too. The chat still asks before the next such call.
+    fn grant_read(&mut self, _paths: &[std::path::PathBuf]) {}
 }
 
 /// A call under way elsewhere: its outcome when it comes, and the last
@@ -120,6 +138,8 @@ pub struct Conversation {
     /// stopped and the chat takes no more turns (card of 2026-12-09:
     /// tokens and cost, an optional cap). 0: no cap.
     pub cost_cap_usd: f64,
+    /// How large the conversation's text is drawn.
+    pub text_size: TextSize,
     /// Run turns on their own thread and return at once (the window);
     /// off, `send` waits for the answer and refuses every question, as
     /// nobody is there to answer (the command line).
@@ -144,6 +164,7 @@ impl Default for Conversation {
             models: Default::default(),
             local_url: String::new(),
             cost_cap_usd: 0.0,
+            text_size: TextSize::Normal,
             background: false,
             system: String::new(),
             turn: None,
@@ -165,6 +186,7 @@ impl Clone for Conversation {
             models: self.models.clone(),
             local_url: self.local_url.clone(),
             cost_cap_usd: self.cost_cap_usd,
+            text_size: self.text_size,
             background: self.background,
             system: self.system.clone(),
             turn: None,
@@ -256,9 +278,17 @@ impl Conversation {
     }
 
     /// The history of a chat in the brains' form: what was said, and the
-    /// calls that ended with their results.
+    /// calls that ended with their results; old results shortened once
+    /// the chat is long ([`HISTORY_BUDGET_CHARS`]).
     pub fn history(chat: &Chat) -> Vec<Message> {
+        Self::history_within(chat, HISTORY_BUDGET_CHARS)
+    }
+
+    /// [`Conversation::history`] with the budget given.
+    pub fn history_within(chat: &Chat, budget: usize) -> Vec<Message> {
         let mut out = Vec::new();
+        // for each result: the call's one-line summary
+        let mut short: Vec<(usize, String)> = Vec::new();
         for e in &chat.entries {
             match e {
                 Entry::User { text } => out.push(Message::User(text.clone())),
@@ -282,6 +312,7 @@ impl Conversation {
                     } else {
                         result_text(result)
                     };
+                    short.push((out.len(), summary.clone()));
                     out.push(Message::Result {
                         id: id.clone(),
                         content,
@@ -289,6 +320,38 @@ impl Conversation {
                     });
                 }
                 _ => {}
+            }
+        }
+        let size = |m: &Message| match m {
+            Message::User(t) | Message::Assistant(t) => t.len(),
+            Message::Call { tool, input, .. } => tool.len() + input.to_string().len(),
+            Message::Result { content, .. } => content.len(),
+        };
+        if out.iter().map(size).sum::<usize>() <= budget {
+            return out;
+        }
+        // the answers to your last messages stay whole
+        let keep_from = out
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| matches!(m, Message::User(_)))
+            .map(|(i, _)| i)
+            .rev()
+            .nth(KEEP_FULL_TURNS - 1)
+            .unwrap_or(0);
+        for (at, summary) in short {
+            if at >= keep_from {
+                break;
+            }
+            if let Message::Result { content, .. } = &mut out[at] {
+                let brief = if summary.is_empty() {
+                    SHORTENED.to_string()
+                } else {
+                    format!("{summary} {SHORTENED}")
+                };
+                if content.len() > brief.len() {
+                    *content = brief;
+                }
             }
         }
         out
@@ -417,12 +480,20 @@ impl Conversation {
                 }
                 // Nobody can answer here: refuse, and say how to allow.
                 if let Some(p) = self.turn.as_mut().and_then(|t| t.pending.take()) {
-                    let why = format!(
-                        "refused: {} needs your answer, and nobody can answer here; \
-                         allow the kind {} in murmel-agents.toml to let it run",
-                        p.tool,
-                        p.judged.kind.id()
-                    );
+                    let why = if p.judged.kind == Kind::Outside {
+                        format!(
+                            "refused: {}, and nobody can answer here; add the folder \
+                             with chat.allow_read to let {} read it",
+                            p.judged.why, p.tool
+                        )
+                    } else {
+                        format!(
+                            "refused: {} needs your answer, and nobody can answer here; \
+                             allow the kind {} in murmel-agents.toml to let it run",
+                            p.tool,
+                            p.judged.kind.id()
+                        )
+                    };
                     self.close_ask(&p, Answer::Refuse);
                     self.refuse(&p.id, &why);
                 }
@@ -518,7 +589,8 @@ impl Conversation {
         };
         let judged = judge(&info, &input, &host.roots());
         let over = turn.calls > MAX_CALLS;
-        let rule = if over {
+        let rule = if over || (judged.kind == Kind::Outside && judged.ask_read.is_empty()) {
+            // only a read outside your folders can be allowed on a card
             Rule::Refuse
         } else {
             self.rules.rule(judged.kind)
@@ -767,7 +839,10 @@ impl Conversation {
 
     /// Your answer to the question about call `id`. "Always" also allows
     /// the kind from now on and writes the rules beside the session; the
-    /// result says whether they were written.
+    /// result says whether they were written. For a call that reads
+    /// outside your folders (the maintainer's card of 2026-12-09) "Once"
+    /// lets this call read there, and "Always" adds the folder of each
+    /// such path to the project's readable list for good.
     pub fn answer(&mut self, id: &str, a: Answer, host: &mut dyn ToolHost) -> Result<(), String> {
         let p = match self.turn.as_mut().and_then(|t| t.pending.take()) {
             Some(p) if p.id == id => p,
@@ -786,6 +861,27 @@ impl Conversation {
                 self.refuse(&p.id, "refused by you");
                 return Ok(());
             }
+            Answer::Always if p.judged.kind == Kind::Outside => {
+                let mut added = Vec::new();
+                for path in &p.judged.ask_read {
+                    let folder = match path.parent() {
+                        Some(d) if !path.is_dir() => d,
+                        _ => path.as_path(),
+                    };
+                    match self.rules.allow_read(folder) {
+                        Ok(_) => added.push(folder.to_path_buf()),
+                        Err(e) => problem = Some(e),
+                    }
+                }
+                if let Some(home) = host.roots().home
+                    && let Err(e) = self.rules.write(&home)
+                {
+                    problem = Some(e);
+                }
+                // the programs reach the folders for this call already
+                added.extend(p.judged.ask_read.iter().cloned());
+                host.grant_read(&added);
+            }
             Answer::Always => {
                 self.rules.kinds.insert(p.judged.kind, Rule::Allow);
                 if let Some(home) = host.roots().home
@@ -794,7 +890,7 @@ impl Conversation {
                     problem = Some(e);
                 }
             }
-            Answer::Once => {}
+            Answer::Once => host.grant_read(&p.judged.ask_read),
         }
         let chat = self.turn.as_ref().map_or(self.current, |t| t.chat);
         self.run(chat, &p.id, &p.tool, p.judged, true, host);
@@ -857,6 +953,10 @@ mod tests {
     #[derive(Default)]
     struct Host {
         home: Option<std::path::PathBuf>,
+        /// The readable list, as the windows hand it over.
+        extra: Vec<std::path::PathBuf>,
+        /// What a card let the programs reach.
+        granted: Vec<std::path::PathBuf>,
         ran: Vec<(String, Value)>,
     }
 
@@ -879,13 +979,21 @@ mod tests {
                     writes: vec!["path".into()],
                     ..Default::default()
                 },
+                ToolInfo {
+                    name: "surface.read".into(),
+                    reads: vec!["path".into()],
+                    ..Default::default()
+                },
             ]
         }
         fn roots(&self) -> Roots {
             Roots {
                 home: self.home.clone(),
-                ..Default::default()
+                extra: self.extra.clone(),
             }
+        }
+        fn grant_read(&mut self, paths: &[std::path::PathBuf]) {
+            self.granted.extend(paths.iter().cloned());
         }
         fn call(&mut self, tool: &str, input: Value) -> Outcome {
             self.ran.push((tool.into(), input.clone()));
@@ -948,6 +1056,154 @@ mod tests {
         // the next turn's history has the calls with their results
         let hist = Conversation::history(chat);
         assert!(hist.iter().any(|m| matches!(m, Message::Result { is_error: true, content, .. } if content.contains("nobody can answer"))));
+    }
+
+    /// Invariant (the maintainer's card of 2026-12-09): a call that reads
+    /// a path outside your folders asks instead of being refused. "Once"
+    /// runs that call and hands the host the path, and the next call
+    /// there asks again; "Always" adds the path's folder to the readable
+    /// list in murmel-agents.toml, so a later call in that folder runs
+    /// unasked; "Refuse" refuses. A headless turn refuses and names
+    /// chat.allow_read. Breaks when an outside read runs unasked, when
+    /// "Once" is remembered, or when "Always" allows the kind instead of
+    /// the folder. The policy's test judges paths, not answers.
+    #[test]
+    fn a_read_outside_your_folders_asks() {
+        let base = std::env::temp_dir().join(format!("murmel-chat-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let home = base.join("project");
+        let cad = base.join("cad");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&cad).unwrap();
+        let cad = cad.canonicalize().unwrap();
+        for f in ["a.stl", "b.stl"] {
+            std::fs::write(cad.join(f), b"solid").unwrap();
+        }
+        let read = |f: &str| Step::Call("surface.read".into(), json!({"path": cad.join(f)}));
+
+        // headless: refused, with the way to allow it
+        let mut c = Conversation::default();
+        let mut h = Host {
+            home: Some(home.clone()),
+            ..Default::default()
+        };
+        c.send("read", "script", script(vec![vec![read("a.stl")]]), &mut h)
+            .unwrap();
+        assert!(h.ran.is_empty());
+        let hist = Conversation::history(c.chat().unwrap());
+        assert!(
+            hist.iter()
+                .any(|m| matches!(m, Message::Result { content, .. }
+                if content.contains("chat.allow_read") && content.contains("a.stl"))),
+            "{hist:?}"
+        );
+
+        // in the window: once, once again, always, then unasked, refuse
+        let mut c = Conversation {
+            background: true,
+            ..Default::default()
+        };
+        let wait = |c: &mut Conversation, h: &mut Host| {
+            for _ in 0..2000 {
+                c.pump(h);
+                if c.waiting().is_some() || !c.busy() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            panic!("no question and no end");
+        };
+        let brain = script(vec![
+            vec![read("a.stl"), read("a.stl"), read("b.stl")],
+            vec![Step::Call(
+                "surface.read".into(),
+                json!({"path": base.join("other/c.stl")}),
+            )],
+        ]);
+        c.send("read", "script", brain, &mut h).unwrap();
+        wait(&mut c, &mut h);
+        let (id, kind) = c.waiting().map(|(i, _, k)| (i.to_string(), k)).unwrap();
+        assert_eq!(kind, Kind::Outside);
+        c.answer(&id, Answer::Once, &mut h).unwrap();
+        assert_eq!(h.granted, vec![cad.join("a.stl")]);
+        assert!(c.rules.read.is_empty(), "once is not kept");
+        wait(&mut c, &mut h);
+        assert_eq!(h.ran.len(), 1);
+        let id = c.waiting().expect("the same path asks again").0.to_string();
+        c.answer(&id, Answer::Always, &mut h).unwrap();
+        assert_eq!(c.rules.read_paths(), vec![cad.clone()]);
+        assert_eq!(Rules::read(&home).unwrap().read_paths(), vec![cad.clone()]);
+        assert!(h.granted.contains(&cad));
+        assert_eq!(
+            c.rules.rule(Kind::Outside),
+            Rule::Ask,
+            "the kind still asks"
+        );
+        h.extra = c.rules.read_paths();
+        wait(&mut c, &mut h);
+        assert!(!c.busy(), "b.stl lies in the folder added: no question");
+        assert_eq!(h.ran.len(), 3);
+
+        let b = c.take_brain("script").unwrap();
+        c.send("more", "script", b, &mut h).unwrap();
+        wait(&mut c, &mut h);
+        let id = c.waiting().unwrap().0.to_string();
+        c.answer(&id, Answer::Refuse, &mut h).unwrap();
+        wait(&mut c, &mut h);
+        assert!(!c.busy());
+        assert_eq!(h.ran.len(), 3);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Invariant (the maintainer's card of 2026-12-09): a short chat goes
+    /// to the model whole; past the budget, the results of calls older
+    /// than your last three messages go as their one-line summaries with
+    /// a note to call again, the newer ones stay whole, nothing else
+    /// changes and the chat itself keeps every result. Breaks when a long
+    /// chat's cost grows without bound again, when a recent result is
+    /// cut (the model loses what it just read), or when shortening
+    /// touches the stored chat. No other test builds a long history.
+    #[test]
+    fn a_long_chat_sends_old_results_as_summaries() {
+        let big = "x".repeat(2000);
+        let mut chat = Chat::default();
+        for turn in 0..5 {
+            chat.entries.push(Entry::User {
+                text: format!("ask {turn}"),
+            });
+            chat.entries.push(Entry::Call {
+                id: format!("c{turn}"),
+                tool: "mesh.info".into(),
+                input: json!({}),
+                state: CallState::Finished,
+                kind: Kind::Look,
+                summary: format!("{turn} M cells"),
+                result: json!({"cells": turn, "list": big}),
+                seconds: 0.1,
+                step: None,
+            });
+            chat.entries.push(Entry::Assistant {
+                text: format!("answer {turn}"),
+            });
+        }
+        let before = chat.clone();
+        let results = |h: &[Message]| -> Vec<String> {
+            h.iter()
+                .filter_map(|m| match m {
+                    Message::Result { content, .. } => Some(content.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let whole = Conversation::history(&chat);
+        assert!(results(&whole).iter().all(|c| c.len() > 2000));
+        let cut = Conversation::history_within(&chat, 5000);
+        assert_eq!(cut.len(), whole.len(), "only results change");
+        let r = results(&cut);
+        assert_eq!(r[0], format!("0 M cells {SHORTENED}"));
+        assert_eq!(r[1], format!("1 M cells {SHORTENED}"));
+        assert!(r[2..].iter().all(|c| c.len() > 2000), "the last three stay");
+        assert_eq!(chat, before);
     }
 
     /// Invariant: in the window a question waits for your answer while

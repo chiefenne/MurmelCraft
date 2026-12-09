@@ -56,8 +56,7 @@ impl Kind {
     pub fn default_rule(self) -> Rule {
         match self {
             Kind::Look | Kind::Write => Rule::Allow,
-            Kind::Overwrite | Kind::Long => Rule::Ask,
-            Kind::Outside => Rule::Refuse,
+            Kind::Overwrite | Kind::Long | Kind::Outside => Rule::Ask,
         }
     }
 }
@@ -71,8 +70,10 @@ pub enum Rule {
     Refuse,
 }
 
-/// Your rules: the kinds you changed. A call outside the folders is
-/// always refused, whatever the file says.
+/// Your rules: the kinds you changed. A call that reads outside your
+/// folders asks (the maintainer's card of 2026-12-09) or, with
+/// `outside = "refuse"`, is refused; it never runs without asking,
+/// whatever the file says. A write outside is always refused.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Rules {
     #[serde(default)]
@@ -109,13 +110,15 @@ struct RulesFile {
 
 impl Rules {
     pub fn rule(&self, kind: Kind) -> Rule {
-        if kind == Kind::Outside {
-            return Rule::Refuse;
-        }
-        self.kinds
+        let rule = self
+            .kinds
             .get(&kind)
             .copied()
-            .unwrap_or_else(|| kind.default_rule())
+            .unwrap_or_else(|| kind.default_rule());
+        if kind == Kind::Outside && rule == Rule::Allow {
+            return Rule::Ask;
+        }
+        rule
     }
 
     /// Read `murmel-agents.toml` in `dir`; a missing file is no rule, a
@@ -208,7 +211,8 @@ impl Rules {
         let body = toml::to_string(&f).map_err(|e| e.to_string())?;
         let text = format!(
             "# What the chat may do without asking (look, write, overwrite, long, outside):\n\
-             # allow, ask or refuse. Written by \"Allow always\"; outside is always refused.\n\
+             # allow, ask or refuse. Written by \"Always allow\". outside: reading a path\n\
+             # outside your folders asks (or refuse); writing there is always refused.\n\
              # [read]: folders and files beside the project that the programs may read\n\
              # (never write); added with Add folder / Add file in the chat.\n{body}"
         );
@@ -233,6 +237,9 @@ pub struct Roots {
 pub enum Place {
     /// Inside, made absolute.
     Inside(PathBuf),
+    /// A path to read that is outside your folders, made absolute, and
+    /// why: you can allow it on a card.
+    Elsewhere(PathBuf, String),
     Outside(String),
 }
 
@@ -269,11 +276,12 @@ impl Roots {
         if abs.starts_with(home) || self.extra.iter().any(|e| abs.starts_with(e)) {
             Place::Inside(abs)
         } else {
-            Place::Outside(format!(
+            let why = format!(
                 "{} is outside {} and not in the list of readable folders and files",
                 abs.display(),
                 home.display()
-            ))
+            );
+            Place::Elsewhere(abs, why)
         }
     }
 
@@ -324,6 +332,10 @@ pub struct Judged {
     pub kind: Kind,
     pub why: String,
     pub input: Value,
+    /// Paths the call reads outside your folders, when that is all that
+    /// is outside: you may allow them on a card. Empty when the call is
+    /// inside, or outside for good (a write, no project folder).
+    pub ask_read: Vec<PathBuf>,
 }
 
 /// Judge a call of `tool` with `input`: a path outside the roots makes it
@@ -337,6 +349,8 @@ pub fn judge(tool: &ToolInfo, input: &Value, roots: &Roots) -> Judged {
         Kind::Write
     });
     let mut why = String::new();
+    let mut ask_read = Vec::new();
+    let mut never = false;
     let fields = tool
         .reads
         .iter()
@@ -369,9 +383,16 @@ pub fn judge(tool: &ToolInfo, input: &Value, roots: &Roots) -> Judged {
                     }
                     *v = Value::String(abs.display().to_string());
                 }
+                Place::Elsewhere(abs, _) => {
+                    *v = Value::String(abs.display().to_string());
+                    if !ask_read.contains(&abs) {
+                        ask_read.push(abs);
+                    }
+                }
                 Place::Outside(reason) => {
                     kind = Kind::Outside;
                     why = reason;
+                    never = true;
                 }
             }
         }
@@ -382,10 +403,30 @@ pub fn judge(tool: &ToolInfo, input: &Value, roots: &Roots) -> Judged {
             Kind::Write => "it writes a new file in the project".into(),
             Kind::Overwrite => "it changes or replaces what you have open".into(),
             Kind::Long => "it starts a long job".into(),
-            Kind::Outside => "it reaches outside the project".into(),
+            Kind::Outside => "it reaches outside your folders".into(),
         };
     }
-    Judged { kind, why, input }
+    if never {
+        ask_read.clear();
+    } else if !ask_read.is_empty() {
+        // one question covers the call: what it is, and what it reads
+        let names = ask_read
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        why = match kind {
+            Kind::Look | Kind::Write => format!("it reads {names}, outside your folders"),
+            _ => format!("{why}, and it reads {names}, outside your folders"),
+        };
+        kind = Kind::Outside;
+    }
+    Judged {
+        kind,
+        why,
+        input,
+        ask_read,
+    }
 }
 
 /// The kind of a MurmelCraft tool, where its files alone do not tell:
@@ -469,8 +510,8 @@ mod tests {
             r.read("mesh.vtkhdf"),
             Place::Inside(home.join("mesh.vtkhdf"))
         );
-        assert!(matches!(r.read("../other/x"), Place::Outside(_)));
-        assert!(matches!(r.read("/etc/passwd"), Place::Outside(_)));
+        assert!(matches!(r.read("../other/x"), Place::Elsewhere(..)));
+        assert!(matches!(r.read("/etc/passwd"), Place::Elsewhere(..)));
         assert_eq!(r.write("a.png"), Place::Inside(home.join("exports/a.png")));
         assert_eq!(
             r.write("runs/r1/x.csv"),
@@ -526,16 +567,44 @@ mod tests {
         };
         let j = judge(&open, &json!({"path": "m.vtu"}), &roots);
         assert_eq!(j.kind, Kind::Overwrite);
+        assert!(j.ask_read.is_empty());
+        // a read outside your folders can be allowed on a card, and the
+        // question says what the call is besides; a write outside cannot
+        let j = judge(&open, &json!({"path": "/elsewhere/m.vtu"}), &roots);
+        assert_eq!(j.kind, Kind::Outside);
+        assert_eq!(j.ask_read, vec![PathBuf::from("/elsewhere/m.vtu")]);
+        assert!(j.why.contains("replaces what you have open"), "{}", j.why);
+        assert!(j.why.contains("/elsewhere/m.vtu"), "{}", j.why);
+        let copy = ToolInfo {
+            name: "mesh.copy".into(),
+            reads: vec!["from".into()],
+            writes: vec!["path".into()],
+            ..Default::default()
+        };
+        let j = judge(
+            &copy,
+            &json!({"from": "/elsewhere/m.vtu", "path": "/tmp/x.vtu"}),
+            &roots,
+        );
+        assert_eq!(j.kind, Kind::Outside);
+        assert!(j.ask_read.is_empty(), "a write outside is never asked");
+        let none = judge(
+            &open,
+            &json!({"path": "/elsewhere/m.vtu"}),
+            &Roots::default(),
+        );
+        assert!(none.ask_read.is_empty(), "no project folder: refused");
         let fit = ToolInfo::default();
         assert_eq!(judge(&fit, &json!({}), &roots).kind, Kind::Look);
     }
 
     /// Invariant: "Allow always" survives in murmel-agents.toml, a kind
-    /// left out keeps its default, and outside stays refused even when
-    /// the file allows it. Breaks when the file's names drift from
-    /// `Kind::id` or the outside guard reads the file.
+    /// left out keeps its default, and outside asks even when the file
+    /// allows it (it never runs unasked) and is refused when the file
+    /// says so. Breaks when the file's names drift from `Kind::id` or
+    /// the outside guard lets the file allow it.
     #[test]
-    fn rules_round_trip_and_outside_stays_refused() {
+    fn rules_round_trip_and_outside_never_runs_unasked() {
         let dir = scratch("rules");
         assert_eq!(Rules::read(&dir).unwrap(), Rules::default());
         let mut r = Rules::default();
@@ -545,6 +614,9 @@ mod tests {
         assert_eq!(back.rule(Kind::Long), Rule::Allow);
         assert_eq!(back.rule(Kind::Overwrite), Rule::Ask);
         std::fs::write(dir.join(RULES_FILE), "[actions]\noutside = \"allow\"\n").unwrap();
+        assert_eq!(Rules::read(&dir).unwrap().rule(Kind::Outside), Rule::Ask);
+        assert_eq!(Rules::default().rule(Kind::Outside), Rule::Ask);
+        std::fs::write(dir.join(RULES_FILE), "[actions]\noutside = \"refuse\"\n").unwrap();
         assert_eq!(Rules::read(&dir).unwrap().rule(Kind::Outside), Rule::Refuse);
         std::fs::write(dir.join(RULES_FILE), "[actions]\nsometimes = \"allow\"\n").unwrap();
         assert!(Rules::read(&dir).is_err());
@@ -594,11 +666,11 @@ mod tests {
         ));
         assert!(matches!(
             roots.read(&s(one.join("other.stl"))),
-            Place::Outside(_)
+            Place::Elsewhere(..)
         ));
         assert!(matches!(
             roots.read(&s(lib.join("../x.stl"))),
-            Place::Outside(_)
+            Place::Elsewhere(..)
         ));
         assert!(matches!(
             roots.write(&s(lib.join("parts/new.stl"))),

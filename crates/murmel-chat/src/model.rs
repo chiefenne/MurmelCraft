@@ -21,6 +21,47 @@ pub enum CallState {
     Refused,
 }
 
+/// How large the conversation's text and the message box's are (the
+/// maintainer's card of 2026-12-09: a size of the chat's own; the side
+/// panel's rows follow the model tree).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextSize {
+    Small,
+    #[default]
+    Normal,
+    Large,
+}
+
+impl TextSize {
+    pub const ALL: [TextSize; 3] = [TextSize::Small, TextSize::Normal, TextSize::Large];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            TextSize::Small => "small",
+            TextSize::Normal => "normal",
+            TextSize::Large => "large",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.id() == s)
+    }
+
+    /// The factor on the window's text sizes.
+    pub fn factor(self) -> f32 {
+        match self {
+            TextSize::Small => 0.9,
+            TextSize::Normal => 1.0,
+            TextSize::Large => 1.2,
+        }
+    }
+
+    pub fn is_normal(&self) -> bool {
+        *self == TextSize::Normal
+    }
+}
+
 /// Your answer to a question of the chat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -86,7 +86,8 @@ impl ToolHost for Host<'_> {
 
     fn call_later(&mut self, tool: &str, input: &Value, yours: bool) -> Option<Deferred> {
         let (server, name, cancel) = {
-            let h = self.hub.lock().ok()?;
+            let mut h = self.hub.lock().ok()?;
+            h.fresh(tool, input);
             let (server, name) = h.route(tool)?;
             (server, name, h.cancel.clone())
         };
@@ -110,6 +111,12 @@ impl ToolHost for Host<'_> {
         Roots {
             home: self.home.clone(),
             extra: self.extra.clone(),
+        }
+    }
+
+    fn grant_read(&mut self, paths: &[PathBuf]) {
+        if let Ok(mut h) = self.hub.lock() {
+            h.grant(paths);
         }
     }
 
@@ -185,6 +192,7 @@ impl RatschApp {
         conv.local_url.clone_from(&settings.local_url);
         conv.pictures = settings.pictures;
         conv.cost_cap_usd = settings.cost_cap_usd;
+        conv.text_size = settings.text_size;
         conv.background = true;
         conv.system = SYSTEM.into();
         let project = opts
@@ -368,6 +376,9 @@ impl RatschApp {
                 let r = conv.answer(&id, answer, &mut self.host());
                 self.conv = conv;
                 self.was_busy = true;
+                // "always" on a path outside your folders adds its folder
+                self.read = self.conv.rules.read_paths();
+                self.looked = None;
                 if let Err(e) = r {
                     self.problem = Some(e);
                 }
@@ -401,6 +412,13 @@ impl RatschApp {
             Action::Pictures(on) => {
                 self.conv.pictures = on;
                 self.settings.pictures = on;
+                self.save_settings();
+            }
+            // only MurmelCraft's docked chat moves into a window
+            Action::OwnWindow(_) => {}
+            Action::TextSize(t) => {
+                self.conv.text_size = t;
+                self.settings.text_size = t;
                 self.save_settings();
             }
             Action::SetKey(key) => {
@@ -599,6 +617,7 @@ impl RatschApp {
                     home: "murmel",
                     notices: &notices,
                     theme_switch: true,
+                    own: None,
                 };
                 let mut state = std::mem::take(&mut self.panel);
                 let actions = panel::show(ui, &self.conv, &mut state, &view, &|k| tr(k));

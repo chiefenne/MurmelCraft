@@ -319,6 +319,15 @@ pub fn commands() -> Vec<Command> {
             &["Shift+S"],
             Window(Some("chat.send")),
         ),
+        // The chat in a window of its own, for a second screen (the
+        // maintainer's card of 2026-12-09); the same again docks it.
+        cmd(
+            "window.chat_window",
+            "cmd-chat-window",
+            "window",
+            &[],
+            Window(Some("chat.send")),
+        ),
         cmd(
             "chat.new",
             "cmd-chat-new",

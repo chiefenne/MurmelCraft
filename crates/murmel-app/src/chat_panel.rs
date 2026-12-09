@@ -45,6 +45,10 @@ impl ToolHost for WindowHost<'_> {
         }
     }
 
+    fn grant_read(&mut self, paths: &[std::path::PathBuf]) {
+        murmel_tools::chat::grant_read(paths);
+    }
+
     fn call(&mut self, tool: &str, input: Value) -> Outcome {
         let (input, shot) = murmel_tools::chat::prepare(tool, input);
         // a picture without a size is taken at the viewport's size
@@ -64,6 +68,56 @@ impl MurmelApp {
         if self.show_chat {
             self.find_providers();
         }
+    }
+
+    /// Move the chat into a window of its own, for a second screen, or
+    /// dock it at the right again (the maintainer's card of 2026-12-09).
+    pub(crate) fn chat_own_window(&mut self, own: bool) {
+        self.chat_own = own;
+        if !self.show_chat {
+            self.toggle_chat();
+        }
+        self.chat_state.focus_input = true;
+    }
+
+    /// The chat in its own window: a second window of the system where
+    /// the backend can open one, else a window inside this one. Closing
+    /// it docks the chat again. Files dropped on it go to the chat.
+    pub(crate) fn chat_window(&mut self, ctx: &egui::Context) {
+        let p = self.palette(ctx).clone();
+        let title = self.chat_words("cmd-chat-window");
+        let builder = egui::ViewportBuilder::default()
+            .with_title(title)
+            .with_inner_size([820.0, 720.0])
+            .with_min_inner_size([380.0, 360.0])
+            .with_drag_and_drop(true);
+        let id = egui::ViewportId::from_hash_of("murmel-chat-window");
+        ctx.show_viewport_immediate(id, builder, |ui, class| {
+            let ctx = ui.ctx().clone();
+            if class == egui::ViewportClass::EmbeddedWindow {
+                // egui's own window frames it; give the chat its room
+                ui.set_min_size(egui::vec2(480.0, 520.0));
+                self.chat_panel(ui);
+            } else {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE.fill(color(p.bg_panel)))
+                    .show(ui, |ui| self.chat_panel(ui));
+                let dropped: Vec<PathBuf> = ctx.input(|i| {
+                    i.raw
+                        .dropped_files
+                        .iter()
+                        .map(|f| f.path().to_path_buf())
+                        .filter(|p| !p.as_os_str().is_empty())
+                        .collect()
+                });
+                if !dropped.is_empty() {
+                    self.chat_add_paths(dropped, true);
+                }
+            }
+            if ctx.input(|i| i.viewport().close_requested()) {
+                self.chat_own = false;
+            }
+        });
     }
 
     /// The assistants and why one cannot be used now (looked for when
@@ -275,6 +329,7 @@ impl MurmelApp {
             home: "murmel",
             notices: &[],
             theme_switch: false,
+            own: Some(self.chat_own),
         };
         let mut state = std::mem::take(&mut self.chat_state);
         let actions = panel::show(ui, &self.session.chat, &mut state, &view, &|k| {
@@ -296,6 +351,11 @@ impl MurmelApp {
                 Action::Provider(p) => ("settings.set_chat", json!({"provider": p})),
                 Action::Model(m) => ("settings.set_chat", json!({"model": m})),
                 Action::Pictures(on) => ("settings.set_chat", json!({"pictures": on})),
+                Action::OwnWindow(own) => {
+                    self.chat_own_window(own);
+                    continue;
+                }
+                Action::TextSize(t) => ("settings.set_chat", json!({"text_size": t})),
                 Action::SetKey(key) => (
                     "chat.set_key",
                     json!({"provider": self.session.chat.provider, "key": key}),

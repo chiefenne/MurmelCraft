@@ -108,7 +108,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `journal.list` | 1 | read | The steps to undo and to redo (oldest first, by tool), whether a group is open, and how many steps are kept. |
 | `help.get` | 1 | read | The help of a command, a tool or a topic (`id`, as in system.commands, the keys table, or a page name such as clip): its title, one-line tip, keys, the rich tip shown after a moment, the whole manual text (Markdown), related pages and the manual's chapter. In English. |
 | `settings.set_help` | 1 | write-files | When tips appear: tip_ms, how long the pointer rests on a control before its tip shows (250 by default), and rich_ms, how much longer before the tip shows more (1000); 0 to 10000 each. Writes settings.toml in the config folder. |
-| `chat.send` | 1 | write-files | Send a line to the chat's assistant (provider: commands, the offline reader of typed commands, unless settings.set_chat chose another). The assistant answers and calls MurmelCraft's tools; what looks and writes new files in the project's exports/, meshes/ or runs/ runs, what overwrites, closes or takes long asks first, and what reaches outside the project folder is refused (rules in murmel-agents.toml beside the session). Without a window nobody can answer a question, so those calls are refused. Returns the new entries of the chat. |
+| `chat.send` | 1 | write-files | Send a line to the chat's assistant (provider: commands, the offline reader of typed commands, unless settings.set_chat chose another). The assistant answers and calls MurmelCraft's tools; what looks and writes new files in the project's exports/, meshes/ or runs/ runs, what overwrites, closes, takes long or reads a path outside the project folder and its readable list asks first, and what would write outside the project is refused (rules in murmel-agents.toml beside the session). Without a window nobody can answer a question, so those calls are refused. Returns the new entries of the chat. |
 | `chat.stop` | 1 | read | Stop the assistant's answer: a call waiting for your answer is refused and the assistant is told to end; a call already running finishes. |
 | `chat.new` | 1 | read | Start a new chat (an empty one is reused); the others stay in the session. |
 | `chat.select` | 1 | read | Show the chat with this id (chat.list names them). |
@@ -120,7 +120,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `chat.allow_read` | 1 | read | Let the programs of the chat (MurmelCraft, KoflCraft, FoehnCraft) read a folder (with all below it) or a single file beside the project folder, read only: the chat sends them only names, never the bytes. The path is kept in the project's murmel-agents.toml ([read]) and counts in MurmelCraft's window and in Ratsch; the programs' servers restart with the new list. Meant for you: an assistant cannot call it from the chat, and over the MCP server the path must lie in the server's own read roots. |
 | `chat.forget_read` | 1 | read | Take a folder or file out of the list of what the programs of the chat may read beside the project folder (path as listed by chat.list). |
 | `chat.show` | 1 | read | The entries of a chat (the one shown unless id names another), from entry from on: your lines, the answers, each call with its state and result, the questions and notes. |
-| `settings.set_chat` | 1 | write-files | Choose the chat's assistant (provider: commands, claude-code, local, anthropic, openai, codex), the model of that assistant (model; empty for its default; chat.models lists them), a local server of your own (local_url, its base URL up to /v1; empty: Ollama or LM Studio, found by themselves), whether pictures of the view go to it (pictures, on by default) and the most one chat may cost with an API key (cost_cap_usd, US dollars at list prices; 0: no cap). Applied live; writes settings.toml in the config folder. |
+| `settings.set_chat` | 1 | write-files | Choose the chat's assistant (provider: commands, claude-code, local, anthropic, openai, codex), the model of that assistant (model; empty for its default; chat.models lists them), a local server of your own (local_url, its base URL up to /v1; empty: Ollama or LM Studio, found by themselves), whether pictures of the view go to it (pictures, on by default), the most one chat may cost with an API key (cost_cap_usd, US dollars at list prices; 0: no cap) and how large the conversation's text is in the window (text_size: small, normal, large). Applied live; writes settings.toml in the config folder. |
 | `settings.set_tree` | 1 | write-files | How tall the model tree's rows are: rows compact (22 points), normal (26, the default) or roomy (32). Writes settings.toml in the config folder. |
 | `settings.set_page` | 1 | write-files | The page of export.pdf and of Print (File > Page setup): paper (a4, a3, letter), orientation (landscape, portrait), margin_mm (0 to 50), header (title and a line above the view), dpi (72 to 600) and theme (light by default: dark backgrounds print badly); reset starts from the built-in page. Writes [page] in settings.toml. |
 | `recent.list` | 2 | read | The files opened lately in the window (File > Open recent), the latest first: path, kind (mesh, session, series, parcels, charts; the tool that opens it again is mesh.open, session.load, series.open, parcels.open or charts.open), for a mesh its origin (koflcraft, foehncraft, murmelcraft, openfoam, vtk) and whether it was imported, and whether it still exists. Empty without a config folder, and over the agent bridge. |
@@ -3947,6 +3947,14 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "type": "boolean"
     },
     "provider": {
+      "type": "string"
+    },
+    "text_size": {
+      "enum": [
+        "small",
+        "normal",
+        "large"
+      ],
       "type": "string"
     }
   },

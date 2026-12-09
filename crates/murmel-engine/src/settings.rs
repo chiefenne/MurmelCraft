@@ -129,6 +129,10 @@ pub struct ChatSettings {
     /// maintainer's card of 2026-12-09: an optional cap); 0: no cap.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cost_cap_usd: f64,
+    /// How large the conversation's text is: small, normal or large (the
+    /// maintainer's card of 2026-12-09).
+    #[serde(default, skip_serializing_if = "murmel_chat::TextSize::is_normal")]
+    pub text_size: murmel_chat::TextSize,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -147,6 +151,7 @@ impl Default for ChatSettings {
             models: Default::default(),
             local_url: String::new(),
             cost_cap_usd: 0.0,
+            text_size: Default::default(),
         }
     }
 }

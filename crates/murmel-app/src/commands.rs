@@ -119,6 +119,7 @@ impl MurmelApp {
                 "window.shortcuts" => self.shortcuts_open = !self.shortcuts_open,
                 "window.tree" => self.show_tree = !self.show_tree,
                 "window.chat" => self.toggle_chat(),
+                "window.chat_window" => self.chat_own_window(!self.chat_own),
                 "window.properties" => self.show_props = !self.show_props,
                 "window.filter" => {
                     self.show_tree = true;

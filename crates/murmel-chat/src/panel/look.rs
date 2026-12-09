@@ -29,6 +29,8 @@ pub mod icon {
     pub const PANEL_LEFT_CLOSE: &str = "\u{E21C}";
     pub const PANEL_LEFT_OPEN: &str = "\u{E21D}";
     pub const SQUARE_PEN: &str = "\u{E176}";
+    pub const EXTERNAL_LINK: &str = "\u{E0BD}";
+    pub const PANEL_RIGHT: &str = "\u{E436}";
     pub const ARROW_UP: &str = "\u{E04E}";
     pub const SPARKLES: &str = "\u{E417}";
     pub const SHIELD_QUESTION: &str = "\u{E413}";
@@ -107,6 +109,15 @@ impl Look {
 
 pub(super) fn icons(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(ICONS.into()))
+}
+
+/// Write the text of `ui` and what it holds `factor` times as large.
+pub(super) fn scale_text(ui: &mut Ui, factor: f32) {
+    if (factor - 1.0).abs() > f32::EPSILON {
+        for f in ui.style_mut().text_styles.values_mut() {
+            f.size *= factor;
+        }
+    }
 }
 
 pub(super) fn semibold(size: f32) -> FontId {

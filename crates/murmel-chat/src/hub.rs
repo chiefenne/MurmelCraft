@@ -224,6 +224,9 @@ pub struct Server {
     pub name: String,
     /// MurmelCraft only: it drives the open window (else it is headless).
     pub live: bool,
+    /// The folders and files beside the project it started with as read
+    /// roots.
+    pub roots: Vec<PathBuf>,
     child: Mutex<Child>,
     stdin: Arc<Mutex<ChildStdin>>,
     /// Requests waiting for their answer, by id.
@@ -334,6 +337,7 @@ impl Server {
             prefix: prefix.into(),
             name: name.into(),
             live: false,
+            roots: Vec::new(),
             child: Mutex::new(child),
             stdin: stdin.clone(),
             waiting: waiting.clone(),
@@ -663,10 +667,38 @@ pub struct Hub {
     /// Start MurmelCraft's own server too (the standalone chat window;
     /// MurmelCraft's window runs its tools itself).
     pub murmel: bool,
-    /// The folders and files you added, which the servers may read; the
-    /// servers start again when they change.
+    /// The folders and files you added, which the servers may read. A
+    /// running server keeps the read roots it started with; it starts
+    /// again only for a call that names a path it could not read yet
+    /// ([`Hub::fresh`]), so a run under way is not ended by a drop.
     pub read: Vec<PathBuf>,
-    started_read: Vec<PathBuf>,
+    /// Paths a card let a call read once: the servers may reach them
+    /// too; the chat still asks before each such call.
+    pub granted: Vec<PathBuf>,
+    state: Option<PathBuf>,
+}
+
+/// The absolute paths named anywhere in a call's input.
+fn paths_in(v: &Value, out: &mut Vec<PathBuf>) {
+    match v {
+        Value::String(s) if Path::new(s).is_absolute() => out.push(PathBuf::from(s)),
+        Value::Array(a) => a.iter().for_each(|x| paths_in(x, out)),
+        Value::Object(o) => o.values().for_each(|x| paths_in(x, out)),
+        _ => {}
+    }
+}
+
+/// Whether a server that started with the read roots `has` must start
+/// again for a call with `input`: the call names a path outside the
+/// project and its roots that the roots `wanted` now cover.
+pub fn lacks(has: &[PathBuf], home: &Path, wanted: &[PathBuf], input: &Value) -> bool {
+    let mut paths = Vec::new();
+    paths_in(input, &mut paths);
+    paths.iter().any(|p| {
+        !p.starts_with(home)
+            && !has.iter().any(|r| p.starts_with(r))
+            && wanted.iter().any(|r| p.starts_with(r))
+    })
 }
 
 impl Hub {
@@ -675,11 +707,13 @@ impl Hub {
     /// own files. MurmelCraft's server starts again when a window opened
     /// or closed since, so it drives the window whenever one is open.
     pub fn ensure(&mut self, home: &Path, state: &Path) {
-        if self.home.as_deref() != Some(home) || self.started_read != self.read {
+        if self.home.as_deref() != Some(home) {
             self.servers.clear();
+            self.granted.clear();
             self.home = Some(home.to_path_buf());
-            self.started_read.clone_from(&self.read);
         }
+        self.state = Some(state.to_path_buf());
+        let wanted = self.wanted();
         let live = self.murmel && window_open();
         self.servers
             .retain(|s| s.alive() && (s.prefix != "murmel" || s.live == live));
@@ -693,13 +727,14 @@ impl Hub {
             if self.servers.iter().any(|s| s.prefix == p.prefix) {
                 continue;
             }
-            let args = server_args(p.prefix, home, state, live, &self.read);
+            let args = server_args(p.prefix, home, state, live, &wanted);
             for d in ["meshes", "runs"] {
                 let _ = std::fs::create_dir_all(home.join(d));
             }
             match Server::start(p.prefix, p.name, &p.exe, &args, state) {
                 Ok(mut s) => {
                     s.live = p.prefix == "murmel" && live;
+                    s.roots.clone_from(&wanted);
                     self.servers.push(Arc::new(s));
                 }
                 Err(e) => self.problems.push(e),
@@ -708,6 +743,50 @@ impl Hub {
         // in the order of the programs: MurmelCraft, KoflCraft, FoehnCraft
         let at = |prefix: &str| found.iter().position(|p| p.prefix == prefix);
         self.servers.sort_by_key(|s| at(&s.prefix));
+    }
+
+    /// What the servers may read beside the project: your list and what
+    /// a card granted.
+    fn wanted(&self) -> Vec<PathBuf> {
+        let mut w = self.read.clone();
+        for g in &self.granted {
+            if !w.iter().any(|r| g.starts_with(r)) {
+                w.push(g.clone());
+            }
+        }
+        w
+    }
+
+    /// A card let a call read `paths`.
+    pub fn grant(&mut self, paths: &[PathBuf]) {
+        for p in paths {
+            if !self.granted.contains(p) {
+                self.granted.push(p.clone());
+            }
+        }
+    }
+
+    /// Before a call of `tool` with `input`: start its program again when
+    /// the call names a path the program may read now but could not when
+    /// it started (you added a folder since, or allowed the path on a
+    /// card). Other programs, and calls that stay in what the program
+    /// reads already, leave it running.
+    pub fn fresh(&mut self, tool: &str, input: &Value) {
+        let (Some(home), Some(state)) = (self.home.clone(), self.state.clone()) else {
+            return;
+        };
+        let Some((prefix, _)) = tool.split_once('.') else {
+            return;
+        };
+        let wanted = self.wanted();
+        let stale = self
+            .servers
+            .iter()
+            .any(|s| s.prefix == prefix && lacks(&s.roots, &home, &wanted, input));
+        if stale {
+            self.servers.retain(|s| s.prefix != prefix);
+            self.ensure(&home, &state);
+        }
     }
 
     /// The server of a prefixed tool and the tool's own name.
@@ -729,6 +808,26 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Invariant: a running program starts again only for a call that
+    /// names a path it could not read when it started and may read now;
+    /// calls in the project, in its own roots, or outside everything
+    /// leave it running. Breaks when a dropped folder ends a solver run
+    /// under way (every change of the list restarted all programs), or
+    /// when a program never learns of a folder added after it started.
+    #[test]
+    fn a_program_starts_again_only_for_a_path_it_lacks() {
+        let home = Path::new("/p");
+        let has = [PathBuf::from("/cad")];
+        let wanted = [PathBuf::from("/cad"), PathBuf::from("/new")];
+        let call = |v: Value| lacks(&has, home, &wanted, &v);
+        assert!(!call(json!({"path": "/p/meshes/a"})));
+        assert!(!call(json!({"path": "/cad/a.stl", "layers": 3})));
+        assert!(!call(json!({"path": "relative.stl"})));
+        assert!(!call(json!({"path": "/nowhere/a.stl"})));
+        assert!(call(json!({"path": "/new/a.stl"})));
+        assert!(call(json!({"parts": [{"file": "/new/sub/b.stl"}]})));
+    }
 
     /// Invariant: KoflCraft's policy file is written when missing, the
     /// file an earlier version wrote (64 MiB) is replaced, and a file you

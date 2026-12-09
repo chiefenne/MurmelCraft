@@ -49,6 +49,8 @@ pub struct Settings {
     /// The project folder last used.
     pub project: Option<PathBuf>,
     pub dark: bool,
+    /// How large the conversation's text is.
+    pub text_size: murmel_chat::TextSize,
 }
 
 impl Default for Settings {
@@ -61,6 +63,7 @@ impl Default for Settings {
             cost_cap_usd: 0.0,
             project: None,
             dark: true,
+            text_size: Default::default(),
         }
     }
 }

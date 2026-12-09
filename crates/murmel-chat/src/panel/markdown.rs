@@ -28,7 +28,9 @@ pub fn markdown(ui: &mut Ui, look: &Look, text: &str) {
         }
         let hashes = t.chars().take_while(|c| *c == '#').count();
         if (1..=6).contains(&hashes) && t[hashes..].starts_with(' ') {
-            ui.label(RichText::new(t[hashes..].trim()).font(super::look::semibold(15.0)));
+            // a heading: a little larger than the text around it
+            let body = egui::TextStyle::Body.resolve(ui.style()).size;
+            ui.label(RichText::new(t[hashes..].trim()).font(super::look::semibold(body * 1.15)));
             continue;
         }
         let body = t.trim_start();

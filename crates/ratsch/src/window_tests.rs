@@ -110,7 +110,7 @@ fn a_line_is_answered_and_kept() {
     }));
     h.get_by_label("Message").type_text("build the mesh");
     h.run_steps(1);
-    h.key_press(egui::Key::Enter);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
     settle(&mut h);
     let s = h.state();
     let chat = s.conv.chat().unwrap();
@@ -222,7 +222,7 @@ fn dropped_files_join_the_project_and_the_message() {
     }));
     h.get_by_label("Message").type_text("mesh these");
     h.run_steps(1);
-    h.key_press(egui::Key::Enter);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
     settle(&mut h);
     let chat = h.state().conv.chat().unwrap();
     let Some(murmel_chat::Entry::User { text }) = chat.entries.first() else {
@@ -301,8 +301,9 @@ impl Brain for Held {
 }
 
 /// Invariant: while the assistant answers, the message box still takes
-/// what you type, Enter does not send it into the running answer, and
-/// once the answer ended Enter sends it. Breaks if the box is switched
+/// what you type, Cmd/Ctrl+Enter does not send it into the running
+/// answer, and once the answer ended it sends; plain Enter never sends
+/// (the maintainer's card of 2026-12-09: Enter starts a new line). Breaks if the box is switched
 /// off for the whole answer again (the next thought had to wait), or if
 /// Enter sends a second line into a turn under way (`CHAT002`). No other
 /// test holds an answer open.
@@ -319,7 +320,7 @@ fn the_next_message_is_written_while_the_assistant_answers() {
     }));
     h.get_by_label("Message").type_text("first");
     h.run_steps(1);
-    h.key_press(egui::Key::Enter);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
     h.run_steps(3);
     assert!(h.state().conv.busy(), "the answer is held open");
     let input = h.get_by_label("Message");
@@ -330,7 +331,7 @@ fn the_next_message_is_written_while_the_assistant_answers() {
     input.focus();
     input.type_text("second");
     h.run_steps(2);
-    h.key_press(egui::Key::Enter);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
     h.run_steps(2);
     let users = |h: &Harness<'_, RatschApp>| {
         h.state()
@@ -344,7 +345,7 @@ fn the_next_message_is_written_while_the_assistant_answers() {
             })
             .unwrap_or(0)
     };
-    assert_eq!(users(&h), 1, "Enter does not send into a running answer");
+    assert_eq!(users(&h), 1, "nothing is sent into a running answer");
     assert!(shows(&h, "Stop"));
     go.store(true, Ordering::SeqCst);
     settle(&mut h);
@@ -352,6 +353,9 @@ fn the_next_message_is_written_while_the_assistant_answers() {
     h.get_by_label("Message").focus();
     h.run_steps(1);
     h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    assert_eq!(users(&h), 1, "plain Enter starts a new line");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
     settle(&mut h);
     assert_eq!(users(&h), 2, "the kept text is sent after the answer");
     let p = problems(&h);
@@ -428,7 +432,7 @@ fn pictures() {
             h.get_by_label("Message")
                 .type_text("Mesh wing_v7.stl with 5 prism layers and show me the worst cells.");
             h.run_steps(1);
-            h.key_press(egui::Key::Enter);
+            h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
             settle(&mut h);
             if !ask {
                 h.state_mut().panel.attach(lib.clone());

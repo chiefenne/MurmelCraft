@@ -4,14 +4,15 @@
 //! 2026-12-09: "the slider should work on the text inside").
 
 use egui::{
-    Align, Frame, Key, KeyboardShortcut, Layout, Margin, Modifiers, RichText, Role, ScrollArea,
-    Stroke, TextEdit, Ui, WidgetInfo, vec2,
+    Align, Frame, Key, Layout, Margin, RichText, Role, ScrollArea, Stroke, TextEdit, Ui,
+    WidgetInfo, vec2,
 };
 
 use super::look::{self, Look, icon};
 use super::{Action, INPUT_MAX_ROWS, INPUT_ROWS, PanelState, View, input_id, logos, side, talk};
 use crate::conversation::Conversation;
 use crate::model::{Answer, Entry, with_files};
+use crate::policy::Kind;
 
 pub(super) fn foot(
     ui: &mut Ui,
@@ -139,9 +140,15 @@ fn ask_card(
                 if once.clicked() {
                     answer(Answer::Once);
                 }
+                // a path outside your folders: "always" adds its folder
+                let always = if kind == Kind::Outside {
+                    ("chat-read-always", "chat-read-always-tip")
+                } else {
+                    ("chat-always", "chat-always-tip")
+                };
                 if ui
-                    .button(tr("chat-always"))
-                    .on_hover_text(tr("chat-always-tip"))
+                    .button(tr(always.0))
+                    .on_hover_text(tr(always.1))
                     .clicked()
                 {
                     answer(Answer::Always);
@@ -216,20 +223,24 @@ fn message_box(
                 }
             }
             // the text scrolls inside the box; the frame around it does
-            // not move
-            let row = ui.text_style_height(&egui::TextStyle::Body);
+            // not move. Enter starts a new line; Cmd/Ctrl+Enter sends
+            // (the maintainer's card of 2026-12-09)
+            let size = conv.text_size.factor();
+            let row = ui.text_style_height(&egui::TextStyle::Body) * size;
             let edit = TextEdit::multiline(&mut state.input)
                 .id(input_id())
                 .hint_text(tr("chat-hint"))
                 .desired_rows(INPUT_ROWS)
                 .desired_width(f32::INFINITY)
-                .frame(Frame::NONE)
-                .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter));
+                .frame(Frame::NONE);
             let r = ScrollArea::vertical()
                 .id_salt("murmel-chat-input-scroll")
                 .max_height(row * INPUT_MAX_ROWS as f32 + 4.0)
                 .auto_shrink([false, true])
-                .show(ui, |ui| ui.add_enabled(!asked, edit))
+                .show(ui, |ui| {
+                    look::scale_text(ui, size);
+                    ui.add_enabled(!asked, edit)
+                })
                 .inner;
             r.widget_info(|| WidgetInfo::labeled(Role::TextInput, !asked, tr("chat-input")));
             // you can write the next message while the assistant answers
@@ -240,7 +251,7 @@ fn message_box(
                 state.focus_input = false;
             }
             let enter =
-                r.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift);
+                r.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.command);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if busy {
                     let stop = ui
@@ -319,7 +330,13 @@ fn message_box(
                     } else {
                         ui.add(
                             egui::Label::new(
-                                RichText::new(tr("chat-keys")).small().color(look.faint),
+                                RichText::new(tr(if cfg!(target_os = "macos") {
+                                    "chat-keys-mac"
+                                } else {
+                                    "chat-keys"
+                                }))
+                                .small()
+                                .color(look.faint),
                             )
                             .truncate(),
                         );

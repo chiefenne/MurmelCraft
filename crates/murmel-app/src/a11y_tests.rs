@@ -3941,7 +3941,7 @@ fn chat_panel_runs_typed_lines() {
     let steps = h.state().session.journal.undo.len();
     h.get_by_label("Message").type_text("view top; fit");
     h.run_steps(1);
-    h.key_press(egui::Key::Enter);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
     settle_chat(&mut h);
     let tools: Vec<String> = h
         .state()
@@ -3964,7 +3964,7 @@ fn chat_panel_runs_typed_lines() {
     // closing the mesh asks first; Enter allows it once
     h.get_by_label("Message").type_text("mesh.close");
     h.run_steps(1);
-    h.key_press(egui::Key::Enter);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
     settle_chat(&mut h);
     assert!(
         h.state().session.chat.waiting().is_some(),
@@ -3980,6 +3980,59 @@ fn chat_panel_runs_typed_lines() {
     settle_chat(&mut h);
     assert!(h.state().session.mesh.is_none());
     assert!(!h.state().session.chat.busy());
+}
+
+/// Invariant (the maintainer's card of 2026-12-09): the chat's title row
+/// has a button that moves the chat out of the docked panel into a
+/// window of its own, where the same chat goes on (the message box is
+/// there, a typed line runs), and the button there docks it again; the
+/// command `window.chat_window` does the same. Breaks if the button
+/// loses its name, the chat is drawn twice or not at all while it is in
+/// its own window, or it cannot come back. No other test leaves the
+/// docked panel.
+#[test]
+fn the_chat_moves_into_its_own_window_and_back() {
+    let mut h = harness();
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::S);
+    h.run_steps(3);
+    assert!(h.state().show_chat && !h.state().chat_own);
+    h.get_by_label("Move the chat into a window of its own")
+        .click();
+    h.run_steps(3);
+    assert!(h.state().chat_own);
+    assert!(h.state().chat_rect.is_none(), "no docked panel beside it");
+    let problems_now = problems(&h);
+    assert!(problems_now.is_empty(), "{problems_now:?}");
+    h.get_by_label("Message").type_text("view top");
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    settle_chat(&mut h);
+    assert!(
+        h.state()
+            .session
+            .chat
+            .chat()
+            .is_some_and(|c| c.entries.len() >= 2)
+    );
+    h.get_by_label("Dock the chat in the window again").click();
+    h.run_steps(3);
+    assert!(!h.state().chat_own && h.state().show_chat);
+    assert!(h.state().chat_rect.is_some());
+    // the command opens the chat in its own window from nothing
+    h.state_mut().toggle_chat();
+    h.run_steps(2);
+    assert!(!h.state().show_chat);
+    let c = h
+        .state()
+        .commands
+        .iter()
+        .find(|c| c.id == "window.chat_window")
+        .cloned()
+        .expect("the command is in the table");
+    let ctx = h.ctx.clone();
+    h.state_mut().run_command(&ctx, &c);
+    h.run_steps(3);
+    assert!(h.state().show_chat && h.state().chat_own);
 }
 
 /// Invariant (the maintainer's card of 2026-12-09: keys in the system's
@@ -4082,11 +4135,11 @@ fn chat_pictures() {
     h.run_steps(3);
     h.get_by_label("Message").type_text("view top; fit");
     h.run_steps(1);
-    h.key_press(egui::Key::Enter);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
     settle_chat(&mut h);
     h.get_by_label("Message").type_text("mesh.close");
     h.run_steps(1);
-    h.key_press(egui::Key::Enter);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
     settle_chat(&mut h);
     h.run_steps(4);
     h.render()

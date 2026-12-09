@@ -31,6 +31,16 @@ pub(super) fn head(
         if new.clicked() {
             out.push(Action::NewChat);
         }
+        if let Some(own) = view.own {
+            let (glyph, words) = if own {
+                (icon::PANEL_RIGHT, "chat-dock")
+            } else {
+                (icon::EXTERNAL_LINK, "chat-own")
+            };
+            if look::icon_button(ui, look, glyph, &tr(words)).clicked() {
+                out.push(Action::OwnWindow(!own));
+            }
+        }
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             ui.add_space(8.0);
             if side_hidden {
@@ -152,6 +162,7 @@ pub(super) fn show(
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     ui.spacing_mut().item_spacing.y = 4.0;
+                    look::scale_text(ui, conv.text_size.factor());
                     let Some(chat) = conv.chat().filter(|c| !c.entries.is_empty()) else {
                         empty(ui, state, view, tr, conv.provider == "commands");
                         return;
