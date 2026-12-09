@@ -1,0 +1,27 @@
+[package]
+name = "ratsch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Ratsch, the small standalone chat window that drives MurmelCraft, KoflCraft and FoehnCraft"
+
+[[bin]]
+name = "ratsch"
+path = "src/main.rs"
+
+[dependencies]
+eframe.workspace = true
+egui.workspace = true
+murmel-chat = { workspace = true, features = ["panel"] }
+png.workspace = true
+# the folder picker, as in Kraxn (MIT)
+rfd = "0.18"
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+egui_kittest = { version = "0.37", features = ["eframe"] }

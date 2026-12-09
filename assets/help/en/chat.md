@@ -25,6 +25,10 @@ With any assistant but *Typed commands* the chat also drives KoflCraft and Foehn
 
 *Claude API* and *OpenAI API* need your own API key: choose one, paste the key into the *API key* field and press *Keep in keychain*. The key goes into the system's keychain (or set `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, which wins) and is shown only by its last four characters. Below the chat you see the tokens and what they cost; `cost_cap_usd` in the settings stops a chat that costs more. [The user guide](https://github.com/chiefenne/MurmelCraft/blob/main/docs/chat.md) has the details, and the assistants that follow.
 
+## Ratsch, the chat on its own
+
+`ratsch`, beside `murmelcraft` and `murmel`, is the same chat in a small window with the logos of all three programs. It drives this window while it is open (each change is an undo step here), else MurmelCraft runs headless for it, and KoflCraft and FoehnCraft as above. Choose its project folder at the top; the same rules, `murmel-agents.toml` and keychain keys count in both.
+
 ## What runs and what asks
 
 - **Look**: views, colours, slices, reading files in the project folder. Runs.

@@ -301,6 +301,59 @@ pub fn judge(tool: &ToolInfo, input: &Value, roots: &Roots) -> Judged {
     Judged { kind, why, input }
 }
 
+/// The kind of a MurmelCraft tool, where its files alone do not tell:
+/// what replaces or closes what you have open and what changes your
+/// settings asks first, as do long jobs (the maintainer's card of
+/// 2026-12-09). Read-only tools are told by the registry (MurmelCraft's
+/// window) or by `readOnlyHint` (the standalone window).
+pub fn murmel_kind(id: &str) -> Option<Kind> {
+    match id {
+        "mesh.close" | "session.load" | "recent.clear" | "search.clear_history" => {
+            Some(Kind::Overwrite)
+        }
+        "patch.rename" | "patch.set_role" | "patch.merge" | "patch.clear" | "patch.rest"
+        | "patch.load" | "patch.undo" => Some(Kind::Overwrite),
+        "export.movie" | "blocks.make" | "field.foehn_derive" => Some(Kind::Long),
+        _ if id.starts_with("settings.") => Some(Kind::Overwrite),
+        _ => None,
+    }
+}
+
+/// MurmelCraft's tools that a model of the built-in loop gets at once;
+/// it finds the others with tool search (the maintainer's card of
+/// 2026-12-09: a core set plus search). A test in murmel-tools checks
+/// each names a tool.
+pub const MURMEL_CORE: &[&str] = &[
+    "mesh.open",
+    "mesh.info",
+    "session.save",
+    "session.load",
+    "view.fit",
+    "view.standard",
+    "view.rotate",
+    "view.zoom",
+    "view.screenshot",
+    "display.color_by",
+    "display.render_mode",
+    "display.visibility",
+    "display.threshold",
+    "field.list",
+    "field.style",
+    "clip.set",
+    "clip.clear",
+    "slice.set",
+    "slice.clear",
+    "iso.set",
+    "arrows.set",
+    "stream.set",
+    "select.item",
+    "inspect.quality",
+    "export.image",
+    "runs.open",
+    "journal.undo",
+    "help.get",
+];
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

@@ -39,10 +39,19 @@ pub struct Program {
 }
 
 /// The programs found on this computer: `MURMEL_KOFL` / `MURMEL_FOEHN`,
-/// then the PATH and where Kraxn and cargo put them.
-pub fn programs() -> Vec<Program> {
+/// then the PATH and where Kraxn and cargo put them. With `murmel` (the
+/// standalone chat window) MurmelCraft's own `murmel` comes first:
+/// `MURMEL_CLI`, beside this program, then the same places.
+pub fn programs(murmel: bool) -> Vec<Program> {
     let dirs = &[".local/bin", ".cargo/bin", "bin"];
     let mut out = Vec::new();
+    if murmel && let Some(exe) = find_murmel(dirs) {
+        out.push(Program {
+            prefix: "murmel",
+            name: "MurmelCraft",
+            exe,
+        });
+    }
     if let Some(exe) = find_program("MURMEL_KOFL", "kofl", dirs) {
         out.push(Program {
             prefix: "kofl",
@@ -60,13 +69,80 @@ pub fn programs() -> Vec<Program> {
     out
 }
 
+/// MurmelCraft's command line: `MURMEL_CLI`, the `murmel` beside this
+/// program (a release folder or `target/release`), then the PATH.
+fn find_murmel(dirs: &[&str]) -> Option<PathBuf> {
+    if std::env::var_os("MURMEL_CLI").is_none() {
+        let name = if cfg!(windows) {
+            "murmel.exe"
+        } else {
+            "murmel"
+        };
+        let beside = std::env::current_exe()
+            .ok()
+            .and_then(|me| me.parent().map(|d| d.join(name)))
+            .filter(|p| p.is_file());
+        if beside.is_some() {
+            return beside;
+        }
+    }
+    find_program("MURMEL_CLI", "murmel", dirs)
+}
+
+/// Where an open MurmelCraft window listens for agents (the live bridge,
+/// docs/mcp.md): `MURMEL_LIVE_SOCKET`, else `murmelcraft/live.sock` in
+/// the per-user temporary folder (macOS) or `XDG_RUNTIME_DIR`. The same
+/// rule as `murmel_tools::live::socket_path` (a test there keeps them
+/// equal).
+pub fn live_socket() -> PathBuf {
+    if let Some(p) = std::env::var_os("MURMEL_LIVE_SOCKET") {
+        return PathBuf::from(p);
+    }
+    let dir = if cfg!(target_os = "macos") {
+        std::env::var_os("TMPDIR").map(PathBuf::from)
+    } else {
+        std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)
+    };
+    let dir = match dir {
+        Some(d) => d.join("murmelcraft"),
+        None => {
+            let user = std::env::var("USER").unwrap_or_else(|_| "user".into());
+            std::env::temp_dir().join(format!("murmelcraft-{user}"))
+        }
+    };
+    dir.join("live.sock")
+}
+
+/// Whether a MurmelCraft window answers at [`live_socket`] now.
+pub fn window_open() -> bool {
+    #[cfg(unix)]
+    {
+        std::os::unix::net::UnixStream::connect(live_socket()).is_ok()
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
+}
+
 /// The arguments of a program's MCP server for the project `home`:
-/// KoflCraft writes meshes in `meshes/`, FoehnCraft runs in `runs/`;
-/// both read the whole project. FoehnCraft's action table and journal
-/// stay in `state` (outside the project, where no tool can rewrite them).
-pub fn server_args(prefix: &str, home: &Path, state: &Path) -> Vec<String> {
+/// MurmelCraft reads and writes in the project (the chat asks before a
+/// write outside exports/, meshes/ and runs/) and drives the open window
+/// when `live`; KoflCraft writes meshes in `meshes/`, FoehnCraft runs in
+/// `runs/`; both read the whole project. FoehnCraft's action table and
+/// journal stay in `state` (outside the project, where no tool can
+/// rewrite them).
+pub fn server_args(prefix: &str, home: &Path, state: &Path, live: bool) -> Vec<String> {
     let s = |p: &Path| p.to_string_lossy().to_string();
     match prefix {
+        "murmel" => {
+            let mut a = vec!["mcp".to_string()];
+            if live {
+                a.push("--live".into());
+            }
+            a.extend(["--root".into(), s(home)]);
+            a
+        }
         "kofl" => vec![
             "mcp".into(),
             "--read-root".into(),
@@ -90,6 +166,8 @@ pub fn server_args(prefix: &str, home: &Path, state: &Path) -> Vec<String> {
 pub struct Server {
     pub prefix: String,
     pub name: String,
+    /// MurmelCraft only: it drives the open window (else it is headless).
+    pub live: bool,
     child: Mutex<Child>,
     stdin: Arc<Mutex<ChildStdin>>,
     /// Requests waiting for their answer, by id.
@@ -199,6 +277,7 @@ impl Server {
         let mut server = Self {
             prefix: prefix.into(),
             name: name.into(),
+            live: false,
             child: Mutex::new(child),
             stdin: stdin.clone(),
             waiting: waiting.clone(),
@@ -474,28 +553,45 @@ pub fn kind(name: &str, annotations: &Value) -> Kind {
     }
 }
 
-/// The tools of the servers, prefixed, for the chat.
+/// The tools of the servers, prefixed, for the chat. MurmelCraft's
+/// own chat tools are left out (a chat calling chat.send would wait on
+/// itself), its kinds and core set are MurmelCraft's.
 pub fn tool_infos(servers: &[Arc<Server>]) -> Vec<ToolInfo> {
-    let mut out = Vec::new();
-    for s in servers {
-        for t in &s.tools {
-            let Some(name) = t["name"].as_str() else {
-                continue;
-            };
-            out.push(ToolInfo {
-                name: format!("{}.{name}", s.prefix),
-                description: format!(
-                    "{}: {}",
-                    s.name,
-                    t["description"].as_str().unwrap_or_default()
-                ),
-                schema: t["inputSchema"].clone(),
-                kind: Some(kind(name, &t["annotations"])),
-                ..Default::default()
-            });
-        }
+    servers
+        .iter()
+        .flat_map(|s| {
+            s.tools
+                .iter()
+                .filter_map(|t| tool_info(&s.prefix, &s.name, t))
+        })
+        .collect()
+}
+
+/// One tool `t` as a program `prefix` (named `program`) listed it, for
+/// the chat; none for MurmelCraft's own chat tools.
+pub fn tool_info(prefix: &str, program: &str, t: &Value) -> Option<ToolInfo> {
+    let name = t["name"].as_str()?;
+    let murmel = prefix == "murmel";
+    if murmel && name.starts_with("chat.") {
+        return None;
     }
-    out
+    let annotations = &t["annotations"];
+    let kind = if murmel && annotations["readOnlyHint"] != true {
+        crate::policy::murmel_kind(name).unwrap_or_else(|| kind(name, annotations))
+    } else {
+        kind(name, annotations)
+    };
+    Some(ToolInfo {
+        name: format!("{prefix}.{name}"),
+        description: format!(
+            "{program}: {}",
+            t["description"].as_str().unwrap_or_default()
+        ),
+        schema: t["inputSchema"].clone(),
+        kind: Some(kind),
+        core: murmel && crate::policy::MURMEL_CORE.contains(&name),
+        ..Default::default()
+    })
 }
 
 /// The programs' servers for one project.
@@ -508,30 +604,46 @@ pub struct Hub {
     pub problems: Vec<String>,
     /// Set to stop the calls under way.
     pub cancel: Arc<AtomicBool>,
+    /// Start MurmelCraft's own server too (the standalone chat window;
+    /// MurmelCraft's window runs its tools itself).
+    pub murmel: bool,
 }
 
 impl Hub {
-    /// Start the programs found for the project `home` (again when the
-    /// project changed or one ended); `state` holds their own files.
+    /// Start the programs found for the project `home` that are not
+    /// running (all again when the project changed); `state` holds their
+    /// own files. MurmelCraft's server starts again when a window opened
+    /// or closed since, so it drives the window whenever one is open.
     pub fn ensure(&mut self, home: &Path, state: &Path) {
-        let same = self.home.as_deref() == Some(home);
-        if same && self.servers.iter().all(|s| s.alive()) {
-            return;
+        if self.home.as_deref() != Some(home) {
+            self.servers.clear();
+            self.home = Some(home.to_path_buf());
         }
-        self.servers.clear();
+        let live = self.murmel && window_open();
+        self.servers
+            .retain(|s| s.alive() && (s.prefix != "murmel" || s.live == live));
         self.problems.clear();
-        self.home = Some(home.to_path_buf());
         let _ = std::fs::create_dir_all(state);
-        for p in programs() {
-            let args = server_args(p.prefix, home, state);
+        let found = programs(self.murmel);
+        for p in &found {
+            if self.servers.iter().any(|s| s.prefix == p.prefix) {
+                continue;
+            }
+            let args = server_args(p.prefix, home, state, live);
             for d in ["meshes", "runs"] {
                 let _ = std::fs::create_dir_all(home.join(d));
             }
             match Server::start(p.prefix, p.name, &p.exe, &args, state) {
-                Ok(s) => self.servers.push(Arc::new(s)),
+                Ok(mut s) => {
+                    s.live = p.prefix == "murmel" && live;
+                    self.servers.push(Arc::new(s));
+                }
                 Err(e) => self.problems.push(e),
             }
         }
+        // in the order of the programs: MurmelCraft, KoflCraft, FoehnCraft
+        let at = |prefix: &str| found.iter().position(|p| p.prefix == prefix);
+        self.servers.sort_by_key(|s| at(&s.prefix));
     }
 
     /// The server of a prefixed tool and the tool's own name.
@@ -571,6 +683,43 @@ mod tests {
         assert_eq!(answer_question(&foehn, false)["action"], "decline");
     }
 
+    /// Invariant: MurmelCraft's tools seen through its server (the
+    /// standalone window) keep MurmelCraft's kinds and core set, and its
+    /// chat tools are not offered; its server drives the window only when
+    /// one is open. Breaks if the standalone chat could call chat.send on
+    /// itself or ran settings changes without asking.
+    #[test]
+    fn murmelcraft_tools_through_its_server() {
+        let t = |name: &str, ro: bool| {
+            json!({"name": name, "description": "d",
+            "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": ro}})
+        };
+        assert!(tool_info("murmel", "MurmelCraft", &t("chat.send", false)).is_none());
+        let set = tool_info("murmel", "MurmelCraft", &t("settings.set_theme", false)).unwrap();
+        assert_eq!(set.kind, Some(Kind::Overwrite));
+        assert_eq!(set.name, "murmel.settings.set_theme");
+        let fit = tool_info("murmel", "MurmelCraft", &t("view.fit", false)).unwrap();
+        assert_eq!(fit.kind, Some(Kind::Write));
+        assert!(fit.core);
+        let info = tool_info("murmel", "MurmelCraft", &t("mesh.info", true)).unwrap();
+        assert_eq!(info.kind, Some(Kind::Look));
+        // the same names elsewhere are no MurmelCraft core tools
+        assert!(
+            !tool_info("kofl", "KoflCraft", &t("mesh.info", true))
+                .unwrap()
+                .core
+        );
+        let home = Path::new("/p");
+        assert_eq!(
+            server_args("murmel", home, Path::new("/s"), true),
+            ["mcp", "--live", "--root", "/p"]
+        );
+        assert_eq!(
+            server_args("murmel", home, Path::new("/s"), false),
+            ["mcp", "--root", "/p"]
+        );
+    }
+
     /// Invariant: tools are named with their program's prefix, read-only
     /// ones look and builds and runs are long jobs; results are read from
     /// the structured content or the text, and a failed envelope fails.
@@ -600,7 +749,7 @@ mod tests {
             "25% meshing"
         );
         assert_eq!(
-            server_args("kofl", Path::new("/p"), Path::new("/s"))[4],
+            server_args("kofl", Path::new("/p"), Path::new("/s"), false)[4],
             "/p/meshes"
         );
     }

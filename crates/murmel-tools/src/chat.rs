@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 use crate::{Diagnostic, Envelope, Run, phrase, tools::parse};
 
 /// The assistants a chat can talk to: id and name.
+/// The offline one first, then the shared ones (a test keeps them
+/// equal to `murmel_chat::providers::ASSISTANTS`).
 pub const PROVIDERS: &[(&str, &str)] = &[
     ("commands", "Typed commands (offline)"),
     ("claude-code", "Claude Code"),
@@ -30,29 +32,7 @@ pub const PROVIDERS: &[(&str, &str)] = &[
     ("codex", "OpenAI Codex"),
 ];
 
-/// The providers that take an API key.
-pub const KEYED: &[&str] = &["anthropic", "openai"];
-
-/// Claude Code's model aliases (code.claude.com, "Model configuration").
-pub const CLAUDE_MODELS: &[&str] = &["sonnet", "opus", "haiku", "fable"];
-
-/// The models to choose from for `provider`, and where they came from;
-/// the local servers are asked (a quick request on this computer).
-pub fn models_of(provider: &str, local_url: &str) -> Value {
-    match provider {
-        "claude-code" => json!({"models": CLAUDE_MODELS, "servers": []}),
-        "anthropic" => json!({"models": murmel_chat::anthropic::MODELS, "servers": []}),
-        "openai" => json!({"models": murmel_chat::responses::MODELS, "servers": []}),
-        "local" => {
-            let servers = murmel_chat::openai::local_servers(Some(local_url));
-            json!({
-                "models": servers.iter().flat_map(|s| s.models.clone()).collect::<Vec<_>>(),
-                "servers": servers.iter().map(|s| json!({"name": s.name, "url": s.base, "models": s.models})).collect::<Vec<_>>(),
-            })
-        }
-        _ => json!({"models": [], "servers": []}),
-    }
-}
+pub use murmel_chat::providers::{CLAUDE_MODELS, KEYED, key_shown, keys_json, models_of};
 
 /// Serve the chat's relay if this program was started as one (see
 /// `murmel_chat::relay`); its exit code.
@@ -80,34 +60,10 @@ pub fn choice_problem(id: &str) -> Option<String> {
     }
 }
 
-/// The key of a keyed provider as the panel shows it: its last
-/// characters and where it comes from (empty: none yet).
-pub fn key_shown(id: &str) -> Option<(String, String)> {
-    if !KEYED.contains(&id) {
-        return None;
-    }
-    Some(match murmel_chat::keys::get(id) {
-        Ok(Some((k, src))) => (murmel_chat::keys::masked(&k), src.id().to_string()),
-        _ => (String::new(), String::new()),
-    })
-}
-
 /// Whether `id` names a provider, and why it cannot be used now.
 pub fn provider_problem(id: &str) -> Option<String> {
-    if id == "claude-code" {
-        murmel_chat::claude_code::problem()
-    } else if id == "codex" {
-        murmel_chat::codex::problem()
-    } else if KEYED.contains(&id) {
-        match murmel_chat::keys::source(id) {
-            murmel_chat::keys::Source::None => Some(format!(
-                "no API key for {id}: set {} or keep one with chat.set_key (Settings, Chat)",
-                murmel_chat::keys::env_var(id).unwrap_or_default()
-            )),
-            _ => None,
-        }
-    } else if PROVIDERS.iter().any(|(p, _)| *p == id) {
-        None
+    if PROVIDERS.iter().any(|(p, _)| *p == id) {
+        murmel_chat::providers::problem(id)
     } else {
         Some(format!(
             "no assistant {id}; choose one of {}",
@@ -128,16 +84,7 @@ pub fn kind_of(id: &str) -> Option<Kind> {
     if crate::reads_only(id) {
         return Some(Kind::Look);
     }
-    match id {
-        "mesh.close" | "session.load" | "recent.clear" | "search.clear_history" => {
-            Some(Kind::Overwrite)
-        }
-        "patch.rename" | "patch.set_role" | "patch.merge" | "patch.clear" | "patch.rest"
-        | "patch.load" | "patch.undo" => Some(Kind::Overwrite),
-        "export.movie" | "blocks.make" | "field.foehn_derive" => Some(Kind::Long),
-        _ if id.starts_with("settings.") => Some(Kind::Overwrite),
-        _ => None,
-    }
+    murmel_chat::policy::murmel_kind(id)
 }
 
 /// The tools the assistant may call: every tool but the chat's own.
@@ -160,36 +107,7 @@ pub fn tool_infos() -> Vec<ToolInfo> {
 /// The tools a model of the built-in loop gets at once; it finds the
 /// others with tool search (the maintainer's card of 2026-12-09: a core
 /// set plus search). A test checks each names a tool.
-pub const CORE: &[&str] = &[
-    "mesh.open",
-    "mesh.info",
-    "session.save",
-    "session.load",
-    "view.fit",
-    "view.standard",
-    "view.rotate",
-    "view.zoom",
-    "view.screenshot",
-    "display.color_by",
-    "display.render_mode",
-    "display.visibility",
-    "display.threshold",
-    "field.list",
-    "field.style",
-    "clip.set",
-    "clip.clear",
-    "slice.set",
-    "slice.clear",
-    "iso.set",
-    "arrows.set",
-    "stream.set",
-    "select.item",
-    "inspect.quality",
-    "export.image",
-    "runs.open",
-    "journal.undo",
-    "help.get",
-];
+pub use murmel_chat::policy::MURMEL_CORE as CORE;
 
 /// A call's input made ready: a screenshot without a path goes to a
 /// file of its own, whose picture goes to the assistant.
@@ -514,107 +432,14 @@ pub fn brain_for(
     if let Some(m) = provider_problem(provider) {
         return Err(Diagnostic::new("CHAT001", m));
     }
-    let first = s.chat.chat().map_or(1, |c| c.entries.len() + 1);
-    match provider {
-        "commands" => Ok(Box::new(Commands {
+    if provider == "commands" {
+        let first = s.chat.chat().map_or(1, |c| c.entries.len() + 1);
+        return Ok(Box::new(Commands {
             steps: command_steps(text, s),
             first,
-        })),
-        "claude-code" => {
-            let exe = murmel_chat::claude_code::find()
-                .ok_or_else(|| Diagnostic::new("CHAT001", "Claude Code is not installed"))?;
-            // the chat's own Claude Code session goes on
-            let session = s.chat.chat().map(|c| c.session.clone()).unwrap_or_default();
-            let mut b = murmel_chat::claude_code::ClaudeCode::new(exe, session);
-            b.model = s.chat.models.get(provider).cloned();
-            Ok(Box::new(b))
-        }
-        "local" => {
-            let servers = murmel_chat::openai::local_servers(Some(&s.chat.local_url));
-            let want = s.chat.models.get(provider).cloned();
-            // the server with the model chosen, else the first that answers
-            let server = servers
-                .iter()
-                .find(|sv| want.as_ref().is_some_and(|m| sv.models.contains(m)))
-                .or(servers.first())
-                .ok_or_else(|| {
-                    Diagnostic::new(
-                        "CHAT006",
-                        "no local model server answers: start Ollama (port 11434) or LM Studio's server (port 1234), or name yours with settings.set_chat local_url",
-                    )
-                })?;
-            let model = want
-                .filter(|m| server.models.contains(m))
-                .or_else(|| server.models.first().cloned())
-                .ok_or_else(|| {
-                    Diagnostic::new(
-                        "CHAT006",
-                        format!(
-                            "{} has no model; download one (ollama pull qwen3)",
-                            server.name
-                        ),
-                    )
-                })?;
-            Ok(Box::new(murmel_chat::openai::ChatCompletions {
-                base: server.base.clone(),
-                model,
-                key: None,
-                pictures: s.chat.pictures,
-            }))
-        }
-        "codex" => {
-            let exe = murmel_chat::codex::find()
-                .ok_or_else(|| Diagnostic::new("CHAT001", "Codex is not installed"))?;
-            // the chat's own Codex thread goes on
-            let session = s.chat.chat().map(|c| c.session.clone()).unwrap_or_default();
-            let mut b = murmel_chat::codex::Codex::new(exe, session);
-            b.model = s.chat.models.get(provider).cloned();
-            Ok(Box::new(b))
-        }
-        "anthropic" | "openai" => {
-            let (key, _) = murmel_chat::keys::get(provider)
-                .map_err(|m| Diagnostic::new("CHAT007", m))?
-                .ok_or_else(|| Diagnostic::new("CHAT001", format!("no API key for {provider}")))?;
-            let model = s.chat.models.get(provider).cloned();
-            if provider == "anthropic" {
-                Ok(Box::new(murmel_chat::anthropic::Messages {
-                    key,
-                    model: model.unwrap_or_else(|| murmel_chat::anthropic::MODELS[0].into()),
-                    url: std::env::var("MURMEL_ANTHROPIC_URL")
-                        .unwrap_or_else(|_| murmel_chat::anthropic::URL.into()),
-                }))
-            } else {
-                Ok(Box::new(murmel_chat::responses::Responses {
-                    key,
-                    model: model.unwrap_or_else(|| murmel_chat::responses::MODELS[0].into()),
-                    url: std::env::var("MURMEL_OPENAI_URL")
-                        .unwrap_or_else(|_| murmel_chat::responses::URL.into()),
-                    pictures: s.chat.pictures,
-                }))
-            }
-        }
-        _ => Err(Diagnostic::new(
-            "CHAT001",
-            format!("no assistant {provider}"),
-        )),
+        }));
     }
-}
-
-/// Whether each keyed provider has a key, where from and its last four
-/// characters; never the key.
-pub fn keys_json() -> Value {
-    KEYED
-        .iter()
-        .map(|p| {
-            let (source, shown) = match murmel_chat::keys::get(p) {
-                Ok(Some((k, src))) => (src.id(), murmel_chat::keys::masked(&k)),
-                Ok(None) => ("none", String::new()),
-                Err(_) => ("unreadable", String::new()),
-            };
-            ((*p).to_string(), json!({"source": source, "key": shown}))
-        })
-        .collect::<serde_json::Map<_, _>>()
-        .into()
+    murmel_chat::providers::brain(provider, &s.chat).map_err(|(code, m)| Diagnostic::new(code, m))
 }
 
 #[derive(Deserialize)]
@@ -908,6 +733,28 @@ mod tests {
         for c in CORE {
             assert!(crate::find(c).is_some(), "{c}");
         }
+    }
+
+    /// Invariant: the standalone chat window looks for MurmelCraft's
+    /// window where the window listens. Breaks if one of the two socket
+    /// rules changed alone; the standalone window would then always run
+    /// MurmelCraft headless.
+    #[test]
+    fn the_standalone_window_finds_the_live_bridge() {
+        assert_eq!(
+            Some(murmel_chat::hub::live_socket()),
+            crate::live::socket_path()
+        );
+    }
+
+    /// Invariant: the window offers the offline assistant first and then
+    /// exactly the assistants of the shared crate, in its order, so both
+    /// chat windows list the same ones. Breaks if one is added to only
+    /// one list; no other test compares them.
+    #[test]
+    fn providers_are_the_shared_assistants() {
+        assert_eq!(PROVIDERS[0].0, "commands");
+        assert_eq!(&PROVIDERS[1..], murmel_chat::providers::ASSISTANTS);
     }
 
     /// Invariant: the offline assistant runs each typed line as its

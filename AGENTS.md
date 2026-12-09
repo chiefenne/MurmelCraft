@@ -172,6 +172,8 @@ the same code path in the fast run.
 | `crates/murmel-app` | `murmelcraft`, the egui + eframe window: panels, viewport, view cube, command palette, shortcut sheet, keyboard focus (F6 regions, focus ring), large meshes read on their own thread with progress and Cancel (`opening.rs`), window tests with egui_kittest |
 | `crates/kraxn-core` | Kraxn, the installer of MurmelCraft, KoflCraft and FoehnCraft, without a window: catalogue (`assets/kraxn/catalogue.toml`), folders per system and scope, release lists (GitHub or a folder), downloads with the SHA-256 check, unpacking, install steps, versions side by side, removal, its tool registry ([docs/kraxn.md](docs/kraxn.md), [docs/kraxn-tools.md](docs/kraxn-tools.md)); none of the viewer's crates (a test checks) |
 | `crates/kraxn` | `kraxn`: the text mode, plan files, `kraxn call`, and the steps that need administrator rights (`kraxn admin-run`) |
+| `crates/murmel-chat` | the chat shared by the window and Ratsch: conversation, approval rules, assistants (`providers.rs`), the hub of the programs' MCP servers, the egui panel behind the `panel` feature; none of the viewer's crates (a test checks) |
+| `crates/ratsch` | `ratsch`, the standalone chat window ([docs/chat.md](docs/chat.md)): the three programs' logos, the project folder and the shared panel; MurmelCraft through `murmel mcp [--live]`; none of the viewer's crates (a test checks) |
 | `assets/` | tokens, fonts, icons, translations, with provenance |
 | `test-fixtures/` | KoflCraft meshes and OpenFOAM polyMesh cases, with provenance |
 

@@ -11,9 +11,8 @@ take back asks you first.
 > (Ollama, LM Studio and other OpenAI-compatible servers), the Claude
 > API and the OpenAI API with your own key, OpenAI Codex with your
 > ChatGPT sign-in, KoflCraft and FoehnCraft driven from the same chat,
-> the approval rules and the chats kept in the session. Coming next: a
-> small standalone chat window beside Kraxn, with the logos of all three
-> programs.
+> the approval rules, the chats kept in the session, and *Ratsch*, the
+> small standalone chat window with the logos of all three programs.
 
 - [Open the chat](#open-the-chat)
 - [Choose an assistant](#choose-an-assistant)
@@ -23,6 +22,7 @@ take back asks you first.
 - [The Claude API and the OpenAI API, with your key](#the-claude-api-and-the-openai-api-with-your-key)
 - [OpenAI Codex](#openai-codex)
 - [KoflCraft and FoehnCraft in the chat](#koflcraft-and-foehncraft-in-the-chat)
+- [Ratsch, the standalone chat window](#ratsch-the-standalone-chat-window)
 - [What runs and what asks](#what-runs-and-what-asks)
 - [The project folder](#the-project-folder)
 - [Reading a chat](#reading-a-chat)
@@ -311,6 +311,73 @@ cancel the call under way.
 
 `chat.list` says which programs run for the chat, with how many tools,
 and why one did not start.
+
+## Ratsch, the standalone chat window
+
+*Ratsch* (Austrian for a chat) is the same chat in a small window of its
+own, for when you want to talk to all three programs without the viewer
+in front: MurmelCraft, KoflCraft and FoehnCraft side by side, with their
+logos across the top.
+
+**Start it.** `ratsch` lies beside `murmelcraft` and `murmel` (in a
+release folder, or in `target/release` after `cargo build --release`).
+`ratsch --project DIR` starts in the project folder `DIR`; without it
+Ratsch opens the folder used last. Choose another with *Choose…* in the
+*Project folder* row.
+
+**The top row.** Each program's logo with what it can do now:
+
+| Shown | Means |
+|---|---|
+| *drives the open window · 152 tools* | MurmelCraft: a MurmelCraft window is open, so every call goes to that window (you see the view change, and each change is an undo step there) |
+| *headless (no window open) · 152 tools* | MurmelCraft: no window is open, so its calls run on a session without a window; pictures still come back to the assistant |
+| *found* | the program is installed; it starts with the first line you send |
+| *found · 53 tools* | it runs for this project folder |
+| *not installed* | not found: install it (for example with Kraxn) or name it with the variable below |
+
+The row is looked at again every few seconds, so a MurmelCraft window
+opened after Ratsch is used from the next line on.
+
+**How it runs.** Ratsch is a hub like MurmelCraft's window, with
+MurmelCraft itself as a third program. On the first line it starts, for
+the project folder `PROJECT`:
+
+```sh
+murmel mcp [--live] --root PROJECT
+kofl mcp   --read-root PROJECT --write-root PROJECT/meshes
+foehn mcp  --read-root PROJECT --write-root PROJECT/runs --policy CONFIG/programs/foehn-mcp.toml
+```
+
+`--live` is there while a MurmelCraft window is open (the live bridge,
+[mcp.md](mcp.md); macOS and Linux). MurmelCraft's tools appear as
+`murmel.view.fit`, `murmel.mesh.open` and so on, with the same kinds as
+in the window (closing, loading and settings ask first; the chat's own
+tools are left out). Every call is judged by the same rules
+([What runs and what asks](#what-runs-and-what-asks)), with
+`murmel-agents.toml` in the project folder, so *Always allow* in Ratsch
+also counts in MurmelCraft's window, and the other way round.
+
+**Assistants.** Claude Code, local models, the Claude API and the OpenAI
+API with your key, and OpenAI Codex, set up as in the sections above.
+Keys are the same keychain entries as in MurmelCraft's window: a key
+kept in one is there in the other. The offline *Typed commands* need
+MurmelCraft's window (they read its short commands).
+
+**What is kept.** In MurmelCraft's settings folder (`~/Library/Application
+Support/MurmelCraft` on macOS, `%APPDATA%\MurmelCraft` on Windows,
+`~/.config/murmelcraft` on Linux; `MURMEL_CONFIG_DIR` names another):
+
+- `ratsch.toml`: the assistant, its model, the pictures switch, the cost
+  cap (`cost_cap_usd`), the project folder used last and the theme;
+- `ratsch-chats.json`: the chats of each project folder; they come back
+  when you open that folder again.
+
+Never keys, never pictures.
+
+**Programs elsewhere.** `MURMEL_CLI`, `MURMEL_KOFL` and `MURMEL_FOEHN`
+name `murmel`, `kofl` and `foehn` by their full path. Without them Ratsch
+looks beside itself (MurmelCraft only), then on the `PATH`, in
+`~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
 
 ## What runs and what asks
 

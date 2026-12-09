@@ -17,6 +17,7 @@ pub mod keys;
 pub mod model;
 pub mod openai;
 pub mod policy;
+pub mod providers;
 pub mod relay;
 pub mod responses;
 pub mod toolset;

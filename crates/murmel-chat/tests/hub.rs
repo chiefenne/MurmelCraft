@@ -127,3 +127,50 @@ fn the_real_programs_run_under_the_hub_when_named() {
         assert!(o.ok, "{look}: {o:?}");
     }
 }
+
+/// Invariant: with MurmelCraft's command line named (`MURMEL_CLI`, the
+/// standalone chat window's case), the hub starts `murmel mcp` headless
+/// for the project when no window is open, offers its tools as
+/// `murmel.*` without the chat's own, with MurmelCraft's kinds, and runs
+/// a read-only one. Skipped without it (CI builds no `murmel` for this
+/// crate's tests); run it by hand after a change of the hub or of
+/// `murmel mcp`.
+#[test]
+fn murmelcraft_runs_under_the_hub_when_named() {
+    if std::env::var_os("MURMEL_CLI").is_none() {
+        eprintln!("MURMEL_CLI not set: MurmelCraft's server is not tried");
+        return;
+    }
+    let home = std::env::temp_dir().join(format!("murmel-hub-mc-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let mut hub = murmel_chat::hub::Hub {
+        murmel: true,
+        ..Default::default()
+    };
+    hub.ensure(&home, &home.join(".state"));
+    let s = hub.servers.iter().find(|s| s.prefix == "murmel").unwrap();
+    assert_eq!(s.live, murmel_chat::hub::window_open());
+    let infos = tool_infos(&hub.servers);
+    let murmel: Vec<_> = infos
+        .iter()
+        .filter(|t| t.name.starts_with("murmel."))
+        .collect();
+    assert!(murmel.len() > 100, "{}", murmel.len());
+    assert!(murmel.iter().all(|t| !t.name.starts_with("murmel.chat.")));
+    let close = murmel
+        .iter()
+        .find(|t| t.name == "murmel.mesh.close")
+        .unwrap();
+    assert_eq!(close.kind, Some(Kind::Overwrite));
+    assert!(murmel.iter().any(|t| t.name == "murmel.view.fit" && t.core));
+    let (s, name) = hub.route("murmel.diag.codes").unwrap();
+    let o = s.call(
+        &name,
+        serde_json::json!({}),
+        false,
+        &AtomicBool::new(false),
+        Arc::default(),
+    );
+    assert!(o.ok, "{o:?}");
+    let _ = std::fs::remove_dir_all(&home);
+}

@@ -108,6 +108,8 @@ jobs:
         run: |
           # Kraxn only where the tag has it (older tags: the programs only)
           kraxn=""; [ -d crates/kraxn ] && kraxn="-p kraxn"
+          # Ratsch, the chat window, where the tag has it
+          [ -d crates/ratsch ] && kraxn="$kraxn -p ratsch"
           cargo build --release --locked $PACKAGES $kraxn
       - name: Package
         env:
@@ -119,8 +121,9 @@ jobs:
           mkdir -p "dist/$name"
           cp target/release/murmelcraft target/release/murmel target/release/murmel-mcp \
              README.md LICENSE "dist/$name/"
+          [ -f target/release/ratsch ] && cp target/release/ratsch "dist/$name/"
           "dist/$name/murmel" help > /dev/null
-          bins="dist/$name/murmel*"
+          bins="$(ls dist/$name/murmel* dist/$name/ratsch 2>/dev/null | tr '\n' ' ')"
           if [ -f target/release/kraxn ]; then
             kv="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/kraxn/Cargo.toml | head -n1)"
             k="kraxn-$kv-linux-$ARCH"
@@ -159,6 +162,8 @@ jobs:
       - name: Build
         run: |
           kraxn=""; [ -d crates/kraxn ] && kraxn="-p kraxn"
+          # Ratsch, the chat window, where the tag has it
+          [ -d crates/ratsch ] && kraxn="$kraxn -p ratsch"
           cargo build --release --locked $PACKAGES $kraxn
       - name: Package
         run: |
@@ -168,6 +173,7 @@ jobs:
           mkdir -p "dist/$name"
           cp target/release/murmelcraft.exe target/release/murmel.exe target/release/murmel-mcp.exe \
              README.md LICENSE "dist/$name/"
+          [ -f target/release/ratsch.exe ] && cp target/release/ratsch.exe "dist/$name/"
           "dist/$name/murmel.exe" help > /dev/null
           (cd dist && 7z a -tzip -bso0 "$name.zip" "$name")
           rm -rf "dist/$name"
@@ -206,10 +212,14 @@ jobs:
       - name: Build for Apple silicon
         run: |
           kraxn=""; [ -d crates/kraxn ] && kraxn="-p kraxn"
+          # Ratsch, the chat window, where the tag has it
+          [ -d crates/ratsch ] && kraxn="$kraxn -p ratsch"
           cargo build --release --locked --target aarch64-apple-darwin $PACKAGES $kraxn
       - name: Build for Intel
         run: |
           kraxn=""; [ -d crates/kraxn ] && kraxn="-p kraxn"
+          # Ratsch, the chat window, where the tag has it
+          [ -d crates/ratsch ] && kraxn="$kraxn -p ratsch"
           cargo build --release --locked --target x86_64-apple-darwin $PACKAGES $kraxn
       - name: Import the Developer ID certificate
         env:
@@ -275,7 +285,9 @@ jobs:
             sign kuniversal/kraxn
             kuniversal/kraxn --version
           fi
-          for b in murmelcraft murmel murmel-mcp; do
+          progs="murmelcraft murmel murmel-mcp"
+          [ -f target/aarch64-apple-darwin/release/ratsch ] && progs="$progs ratsch"
+          for b in $progs; do
             lipo -create -output "universal/$b" \
               "target/aarch64-apple-darwin/release/$b" "target/x86_64-apple-darwin/release/$b"
             sign "universal/$b"

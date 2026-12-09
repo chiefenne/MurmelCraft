@@ -277,6 +277,10 @@ window, `murmel` and the MCP server.
   cost and an optional cost cap. The same chat drives KoflCraft and
   FoehnCraft through their MCP servers, builds and runs in the
   background with progress and Stop. Chats are kept in the session.
+- *Ratsch*, the same chat in a small window of its own (`ratsch`,
+  [chat.md](chat.md#ratsch-the-standalone-chat-window)), with the logos of
+  all three programs: it drives the open MurmelCraft window (or
+  MurmelCraft headless), KoflCraft and FoehnCraft, by the same rules.
 - An MCP server for agents (`murmel mcp`, [mcp.md](mcp.md)): every
   tool of the registry on one headless session, paths confined to read and
   write roots, screenshots returned as images; with `--live` the agent
