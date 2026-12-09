@@ -202,7 +202,7 @@ pub fn show(
     // the chat takes what the input left last frame: the input's height
     // depends on its rows and the window's fonts, so it is measured, not
     // guessed (a guess cut it off in the standalone window)
-    let id = ui.id().with("murmel-chat-input-height");
+    let id = ui.scope_id().with("murmel-chat-input-height");
     let input_h = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(140.0);
     let height = (ui.available_height() - input_h).max(60.0);
     ScrollArea::vertical()
