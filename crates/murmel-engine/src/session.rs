@@ -1383,6 +1383,9 @@ pub struct Session {
     pub extras_preview: Option<ExtrasPreview>,
     /// The preview grid of the field shown, kept for the next drag.
     slice_grid: Option<GridSlot<SliceGrid>>,
+    /// The line-of-sight schlieren image's work between frames
+    /// ([`crate::sight`]).
+    pub(crate) sight: crate::sight::SightSlot,
     /// The grid of the last iso-surface previewed, kept for the next.
     iso_grid: Option<GridSlot<IsoGrid>>,
     /// Build the preview grids before a change returns (benches and
@@ -1489,6 +1492,7 @@ impl Session {
             built_from: None,
             extras_preview: None,
             slice_grid: None,
+            sight: crate::sight::SightSlot::default(),
             preview_grids_wait: false,
             iso_grid: None,
             series: None,
@@ -1773,6 +1777,7 @@ impl Session {
     /// display and the tokens are still the ones it was built for.
     fn install(&mut self, mut l: Loaded) -> &OpenMesh {
         self.journal.clear();
+        self.sight.clear();
         self.patches = None;
         if let Some(h) = self.hashing.take() {
             h.stop();
@@ -1926,6 +1931,8 @@ impl Session {
     /// [`Session::defer_clips`], a change that only moves or turns clip
     /// planes starts a [`ClipPreview`] instead and returns at once.
     pub fn redraw(&mut self) {
+        // The line-of-sight image's view is orthographic while it shows.
+        self.settle_sight();
         // The first results shown set the geometry's look, once
         // ([`crate::geometry`]).
         let results = self.display.extracts_shown();

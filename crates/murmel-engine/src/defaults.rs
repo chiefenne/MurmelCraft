@@ -155,7 +155,7 @@ impl Kind {
             Kind::Derived => &["mean"],
             Kind::Patches => &["feature_angle_deg", "normal_angle_deg", "brush_px"],
             Kind::Monitor => &["plots", "x", "x_log", "follow"],
-            Kind::Schlieren => &["look", "sensitivity", "angle"],
+            Kind::Schlieren => &["look", "sensitivity", "angle", "line_of_sight"],
         }
     }
 

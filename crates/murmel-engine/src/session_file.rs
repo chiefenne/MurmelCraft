@@ -29,7 +29,8 @@
 //! 1.24), the geometries added beside the case's, their files read
 //! again on loading (since 1.25), what each clip plane cuts and the
 //! cutouts (since 1.26), the datum surfaces (since 1.27), the schlieren
-//! image and the density quantities of derived fields (since 1.28), the user's
+//! image and the density quantities of derived fields (since 1.28), the
+//! schlieren image along the line of sight (since 1.29), the user's
 //! mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
@@ -63,7 +64,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.28";
+pub const SESSION_VERSION: &str = "1.29";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -1129,10 +1130,19 @@ impl Session {
                         _ => None,
                     });
             d.schlieren = match (s.schlieren, made) {
-                (Some(x), Some(image)) => Some(crate::schlieren::Schlieren { image, ..x }),
+                // The line of sight is the display's (its field is the
+                // same either way).
+                (Some(x), Some(image)) => Some(crate::schlieren::Schlieren {
+                    image: crate::schlieren::Image {
+                        line_of_sight: x.image.line_of_sight,
+                        ..image
+                    },
+                    ..x
+                }),
                 (None, Some(image)) => Some(crate::schlieren::Schlieren {
                     image,
                     before: None,
+                    projection_before: None,
                 }),
                 (Some(_), None) => {
                     missing.push("schlieren".into());

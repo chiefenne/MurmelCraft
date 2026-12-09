@@ -1322,6 +1322,9 @@ pub enum Refusal {
     /// The schlieren image cannot be made from the result: why
     /// (SCHL001).
     Source(String),
+    /// The line-of-sight image cannot be made or the view cannot
+    /// change while it shows: why (SCHL004).
+    Sight(String),
 }
 
 impl Refusal {
@@ -1344,6 +1347,7 @@ impl Refusal {
             Refusal::Walls(_) => "FIELD017",
             Refusal::NoMean(_) => "FIELD021",
             Refusal::Source(_) => "SCHL001",
+            Refusal::Sight(_) => "SCHL004",
         }
     }
 
@@ -1371,7 +1375,8 @@ impl Refusal {
             | Refusal::Cycle(why)
             | Refusal::Rotation(why)
             | Refusal::Walls(why)
-            | Refusal::Source(why) => why.clone(),
+            | Refusal::Source(why)
+            | Refusal::Sight(why) => why.clone(),
             Refusal::NoMean(q) => format!(
                 "{} is not taken of the mean flow: it reads fields the statistics do not average",
                 q.key()

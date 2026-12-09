@@ -1,6 +1,7 @@
 //! Schlieren and shadowgraph images of a flow result (the maintainer's
 //! cards of 2026-12-09; stage 1: the image on slices, walls and 2-D
-//! results, a line-of-sight image through 3-D results comes after).
+//! results; stage 2, the image along the line of sight through a 3-D
+//! result, is [`crate::sight`]).
 //!
 //! Light that crosses a flow bends where its refractive index n changes.
 //! In a gas n − 1 = K ρ (Gladstone–Dale), and in a mixture
@@ -134,6 +135,10 @@ pub struct Image {
     /// temperature.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// Show the image along the line of sight through the volume
+    /// ([`crate::sight`]) instead of on the walls and slices.
+    #[serde(default)]
+    pub line_of_sight: bool,
 }
 
 fn default_sensitivity() -> f64 {
@@ -157,6 +162,7 @@ impl Default for Image {
             light: default_light(),
             up: default_up(),
             source: None,
+            line_of_sight: false,
         }
     }
 }
@@ -247,6 +253,15 @@ pub fn start_light(mesh: &Mesh, forward: [f64; 3], up: [f64; 3]) -> ([f64; 3], [
     let mut u = [0.0; 3];
     u[k] = if up[k] < 0.0 { -1.0 } else { 1.0 };
     (l, u)
+}
+
+/// Whether `mesh` is 2-D: far thinner along one axis than it is long.
+pub fn is_thin(mesh: &Mesh) -> bool {
+    let b = mesh.bounds();
+    let e: [f64; 3] = std::array::from_fn(|k| (b.max[k] - b.min[k]).max(0.0));
+    let longest = e.iter().copied().fold(0.0, f64::max);
+    let thin = e.iter().copied().fold(f64::INFINITY, f64::min);
+    longest > 0.0 && thin <= 0.1 * longest
 }
 
 /// A direction by its name: `x`, `-y`, `+z`.
@@ -489,7 +504,7 @@ type Index = (Location, Vec<f64>, Option<Vec<f64>>);
 
 /// n − 1 at each cell or node of `set` from `source`: its location, its
 /// values, and its values on the boundary faces when the file has them.
-fn index(mesh: &Mesh, set: &FieldSet, source: &Source) -> Result<Index, Refusal> {
+pub(crate) fn index(mesh: &Mesh, set: &FieldSet, source: &Source) -> Result<Index, Refusal> {
     let pick = |name: &str| -> Result<&Field, Refusal> {
         [Location::Cell, Location::Point]
             .into_iter()
@@ -604,7 +619,7 @@ pub fn percentile(xs: impl Iterator<Item = f64>, p: f64) -> f64 {
 /// The scale an image is drawn to: the [`PERCENTILE`] of `xs` (sizes),
 /// at least a thousandth of the largest; 1 for a field without a
 /// gradient.
-fn reference(xs: &[f64]) -> f64 {
+pub(crate) fn reference(xs: &[f64]) -> f64 {
     let max = xs
         .iter()
         .copied()
@@ -787,6 +802,10 @@ pub struct Schlieren {
     pub image: Image,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<Colouring>,
+    /// While the line-of-sight image shows, the projection the view had
+    /// before it went orthographic (card 7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projection_before: Option<crate::camera::Projection>,
 }
 
 /// The field's colouring when the image first shows: smooth, grey from
@@ -811,7 +830,9 @@ pub fn choice() -> FieldChoice {
 
 impl Session {
     /// The image a new schlieren image starts from: the defaults' look,
-    /// sensitivity and angle, and the view's light ([`start_light`]).
+    /// sensitivity and angle, and the view's light ([`start_light`]);
+    /// along the line of sight on a 3-D result whose volume is open,
+    /// on its walls and slices on a 2-D one, unless a default says.
     pub fn start_schlieren(&self) -> Image {
         let mut image = self.defaults.apply(Kind::Schlieren, Image::default());
         if let Some(m) = &self.mesh {
@@ -820,6 +841,11 @@ impl Session {
             let (l, u) = start_light(&m.mesh, forward.into(), up.into());
             image.light = l;
             image.up = u;
+            if self.defaults.get(Kind::Schlieren, "line_of_sight").is_none() {
+                image.line_of_sight = m.overview.is_none()
+                    && m.mesh.cell_count() > 0
+                    && !is_thin(&m.mesh);
+            }
         }
         image
     }
@@ -833,6 +859,23 @@ impl Session {
             return Err(Refusal::NoFields);
         };
         let src = source(&m.fields, &image)?;
+        // The line of sight alone changes nothing of the field on the
+        // planes: it is kept, and only what shows changes.
+        let same_field = m.fields.maker(FIELD).is_some()
+            && self.display.schlieren.as_ref().is_some_and(|x| {
+                Image {
+                    line_of_sight: image.line_of_sight,
+                    ..x.image.clone()
+                } == image
+            });
+        if same_field {
+            if let Some(x) = &mut self.display.schlieren {
+                x.image = image;
+            }
+            self.display.show_schlieren(show);
+            self.redraw();
+            return Ok(src);
+        }
         let d = &mut self.display;
         let kept = (
             d.schlieren.clone(),
@@ -841,9 +884,11 @@ impl Session {
             d.field_styles.get(FIELD).cloned(),
         );
         let before = d.schlieren.as_ref().and_then(|x| x.before.clone());
+        let projection_before = d.schlieren.as_ref().and_then(|x| x.projection_before);
         d.schlieren = Some(Schlieren {
             image: image.clone(),
             before,
+            projection_before,
         });
         d.field_styles.entry(FIELD.into()).or_insert_with(style);
         d.show_schlieren(show);
@@ -878,6 +923,7 @@ impl Session {
         }
         let shown = self.display.schlieren_shown();
         self.display.show_schlieren(false);
+        self.settle_sight();
         let made = self.fields().is_some_and(|f| f.maker(FIELD).is_some());
         if made && let Err(e) = self.unmake(FIELD) {
             self.display.show_schlieren(shown);
