@@ -274,7 +274,9 @@ window, `murmel` and the MCP server.
   computer with your own sign-in, local
   models (Ollama, LM Studio, any compatible server), and the Claude API
   or the OpenAI API with your key in the system's keychain, with tokens,
-  cost and an optional cost cap. Chats are kept in the session.
+  cost and an optional cost cap. The same chat drives KoflCraft and
+  FoehnCraft through their MCP servers, builds and runs in the
+  background with progress and Stop. Chats are kept in the session.
 - An MCP server for agents (`murmel mcp`, [mcp.md](mcp.md)): every
   tool of the registry on one headless session, paths confined to read and
   write roots, screenshots returned as images; with `--live` the agent

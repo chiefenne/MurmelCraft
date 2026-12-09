@@ -14,11 +14,23 @@ use crate::focus::Region;
 /// The assistant's calls go through the window.
 struct WindowHost<'a> {
     app: &'a mut MurmelApp,
+    provider: String,
 }
 
 impl ToolHost for WindowHost<'_> {
     fn tools(&self) -> Vec<ToolInfo> {
-        murmel_tools::chat::tool_infos()
+        // the conversation is out of the session while it runs: the
+        // provider was kept aside
+        murmel_tools::chat::tools_for(&self.provider, &self.app.session)
+    }
+
+    fn call_later(
+        &mut self,
+        tool: &str,
+        input: &Value,
+        yours: bool,
+    ) -> Option<murmel_chat::Deferred> {
+        murmel_tools::chat::call_later(tool, input, yours)
     }
 
     fn roots(&self) -> Roots {
@@ -90,8 +102,12 @@ impl MurmelApp {
         if !self.session.chat.busy() {
             return;
         }
+        let provider = self.session.chat.provider.clone();
         let mut conv = std::mem::take(&mut self.session.chat);
-        conv.pump(&mut WindowHost { app: self });
+        conv.pump(&mut WindowHost {
+            app: self,
+            provider,
+        });
         // a call may have loaded a session with chats of its own: the
         // conversation under way stays
         self.session.chat = conv;

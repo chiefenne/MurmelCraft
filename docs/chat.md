@@ -10,10 +10,10 @@ take back asks you first.
 > commands* assistant, Claude Code on this computer, local models
 > (Ollama, LM Studio and other OpenAI-compatible servers), the Claude
 > API and the OpenAI API with your own key, OpenAI Codex with your
-> ChatGPT sign-in, the approval rules and the chats kept in the session.
-> Coming next (the maintainer's choice of 2026-12-09): KoflCraft and
-> FoehnCraft driven from the same chat, and a small standalone chat
-> window beside Kraxn.
+> ChatGPT sign-in, KoflCraft and FoehnCraft driven from the same chat,
+> the approval rules and the chats kept in the session. Coming next: a
+> small standalone chat window beside Kraxn, with the logos of all three
+> programs.
 
 - [Open the chat](#open-the-chat)
 - [Choose an assistant](#choose-an-assistant)
@@ -22,6 +22,7 @@ take back asks you first.
 - [Local models](#local-models)
 - [The Claude API and the OpenAI API, with your key](#the-claude-api-and-the-openai-api-with-your-key)
 - [OpenAI Codex](#openai-codex)
+- [KoflCraft and FoehnCraft in the chat](#koflcraft-and-foehncraft-in-the-chat)
 - [What runs and what asks](#what-runs-and-what-asks)
 - [The project folder](#the-project-folder)
 - [Reading a chat](#reading-a-chat)
@@ -261,6 +262,56 @@ What goes to OpenAI: your lines, the descriptions of MurmelCraft's
 tools, each call's result and, with *Pictures* on, the pictures the
 tools make.
 
+## KoflCraft and FoehnCraft in the chat
+
+With an assistant that understands sentences (every one but *Typed
+commands*), the chat drives all three programs: *mesh the duct in
+geometry/duct.step with three prism layers, run the cold-flow case on
+it, then show me the pressure on a slice*. MurmelCraft is the hub (the
+maintainer's choice of 2026-12-09): it starts KoflCraft's and
+FoehnCraft's own MCP servers for the project and hands their tools to
+the assistant beside its own, so every call of every program is judged
+by the same rules, shows as a row in the same chat and stops with the
+same *Stop*.
+
+**What you need.** KoflCraft and FoehnCraft installed, for example with
+Kraxn, so that `kofl` and `foehn` are on the `PATH` (or in
+`~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin` or `/usr/local/bin`).
+Set `MURMEL_KOFL` or `MURMEL_FOEHN` to a program's full path if it is
+elsewhere. A program that is not installed is simply left out.
+
+**How it runs.** On the first line of a chat MurmelCraft starts
+
+```sh
+kofl mcp  --read-root PROJECT --write-root PROJECT/meshes
+foehn mcp --read-root PROJECT --write-root PROJECT/runs --policy CONFIG/programs/foehn-mcp.toml
+```
+
+where `PROJECT` is the chat's project folder (see
+[The project folder](#the-project-folder)). KoflCraft writes meshes only
+in `meshes/`, FoehnCraft runs cases only in `runs/`; both may read the
+whole project. Their tools appear as `kofl.mesh.build`,
+`foehn.run.start` and so on (`kofl__mesh__build` for services whose tool
+names cannot hold a dot). Local models and the services with a key find
+them with tool search; Claude Code and Codex see them all.
+
+**Kinds.** A program's read-only tool (as its server marks it) *looks*
+and runs; a build, a generation, a run, a post-processing pass or a
+sweep is a *long job* and asks first; anything else *writes* in the
+program's folder and runs. A program's own question (KoflCraft's *start
+this build beyond the limits?*, FoehnCraft's action table) is answered
+for you: yes when you allowed the call on its card, or its kind with
+*Always allow*; no otherwise. So a program never does more than you
+allowed in the chat.
+
+**Long jobs.** A build or a run goes on in the background: the window
+stays free, the call's row shows the program's progress (*35% meshing*),
+and the assistant waits for the result. *Stop* tells the program to
+cancel the call under way.
+
+`chat.list` says which programs run for the chat, with how many tools,
+and why one did not start.
+
 ## What runs and what asks
 
 Every call is judged before it runs (the maintainer's choice of
@@ -378,6 +429,8 @@ do the panel's *Assistant* and *Model* lists and *Pictures* switch;
 | *Claude Code ended without an answer; is it signed in?* | Claude Code is not signed in, or could not reach Anthropic | run `claude` once in a terminal and sign in |
 | *Claude Code ended: …* | Claude Code stopped with that message | the message says why; `claude --version` should work in a terminal |
 | *Codex ended without an answer; is it signed in?* | Codex is not signed in, or could not reach OpenAI | run `codex` once in a terminal and sign in with ChatGPT |
+| a program's tools are missing | `kofl` or `foehn` was not found, or its server did not start | `chat.list` names the problem under `programs`; install it or set `MURMEL_KOFL` / `MURMEL_FOEHN` |
+| *KoflCraft ended: …* (or FoehnCraft) | the program's server stopped | the message says why; the next line starts it again |
 | *Codex: …* | Codex reported that problem (a limit of your plan, a model it does not know) | the message says why; `codex --version` should work in a terminal |
 | `CHAT002` | the assistant is still answering | wait or press Stop |
 | `CHAT005` | `murmel-agents.toml` cannot be read | fix the file or delete it |

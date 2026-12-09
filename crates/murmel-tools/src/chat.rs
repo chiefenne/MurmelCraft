@@ -64,7 +64,9 @@ pub fn relay_if_asked() -> Option<i32> {
 pub const SYSTEM: &str = "You drive MurmelCraft, the desktop viewer of KoflCraft meshes and \
 FoehnCraft results, through its tools. Each tool's id names an area and a verb (view.fit, \
 display.color_by, slice.set); where tool names cannot hold a dot they read view__fit. Paths are relative to the project folder; write new files in \
-exports/, meshes/ or runs/ there. Call view.screenshot to see the view. Some calls wait for the \
+exports/, meshes/ or runs/ there. Call view.screenshot to see the view. Tools named kofl.* are KoflCraft's (the mesher: \
+it writes meshes in meshes/), foehn.* are FoehnCraft's (the solver: it runs cases in runs/); open \
+their results with mesh.open. Some calls wait for the \
 person's approval; a refused call says so in its result: do not try it another way. Answer \
 briefly, in the person's language.";
 
@@ -270,11 +272,22 @@ pub fn outcome(e: &Envelope, shot: Option<PathBuf>, step: Option<usize>) -> Outc
 /// command line, the MCP server, tests).
 pub struct Host<'a> {
     pub session: &'a mut Session,
+    /// The assistant answering (its tools differ).
+    pub provider: String,
 }
 
 impl ToolHost for Host<'_> {
     fn tools(&self) -> Vec<ToolInfo> {
-        tool_infos()
+        tools_for(&self.provider, self.session)
+    }
+
+    fn call_later(
+        &mut self,
+        tool: &str,
+        input: &Value,
+        yours: bool,
+    ) -> Option<murmel_chat::Deferred> {
+        call_later(tool, input, yours)
     }
 
     fn roots(&self) -> Roots {
@@ -291,10 +304,103 @@ impl ToolHost for Host<'_> {
     }
 }
 
+// ---- KoflCraft and FoehnCraft (the hub) -----------------------------------
+
+/// The programs' servers, shared by the window and the command line.
+static HUB: std::sync::Mutex<Option<murmel_chat::hub::Hub>> = std::sync::Mutex::new(None);
+
+/// Where the programs' own files go (FoehnCraft's action table and
+/// journal), outside every project.
+fn hub_state(s: &Session) -> std::path::PathBuf {
+    s.config_dir
+        .clone()
+        .unwrap_or_else(|| std::env::temp_dir().join("murmelcraft"))
+        .join("programs")
+}
+
+/// The tools of the assistant for `provider` in this session: all of
+/// MurmelCraft's, and for an assistant that understands sentences the
+/// tools of KoflCraft and FoehnCraft when they are installed (their
+/// servers start for the project on first use).
+pub fn tools_for(provider: &str, s: &Session) -> Vec<ToolInfo> {
+    let mut infos = tool_infos();
+    if provider == "commands" {
+        return infos;
+    }
+    let Some(home) = s.chat_roots().home else {
+        return infos;
+    };
+    let state = hub_state(s);
+    if let Ok(mut h) = HUB.lock() {
+        let hub = h.get_or_insert_with(Default::default);
+        hub.ensure(&home, &state);
+        infos.extend(murmel_chat::hub::tool_infos(&hub.servers));
+    }
+    infos
+}
+
+/// Start a program's tool (`kofl.…`, `foehn.…`) on a thread of its own;
+/// none for MurmelCraft's own tools.
+pub fn call_later(tool: &str, input: &Value, yours: bool) -> Option<murmel_chat::Deferred> {
+    let (server, name, cancel) = {
+        let h = HUB.lock().ok()?;
+        let hub = h.as_ref()?;
+        let (server, name) = hub.route(tool)?;
+        (server, name, hub.cancel.clone())
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let progress = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let p = progress.clone();
+    let input = input.clone();
+    let spawned = std::thread::Builder::new()
+        .name("murmel-hub-call".into())
+        .spawn(move || {
+            let o = server.call(&name, input, yours, &cancel, p);
+            let _ = tx.send(o);
+        });
+    spawned.ok()?;
+    Some(murmel_chat::Deferred {
+        outcome: rx,
+        progress,
+    })
+}
+
+/// Stop the programs' calls under way.
+pub fn stop_programs() {
+    if let Ok(mut h) = HUB.lock()
+        && let Some(hub) = h.as_mut()
+    {
+        hub.stop();
+    }
+}
+
+/// The programs running for the chat: name, tools, and why one did not
+/// start.
+pub fn programs_json() -> Value {
+    let Ok(h) = HUB.lock() else {
+        return json!({});
+    };
+    let Some(hub) = h.as_ref() else {
+        return json!({"running": [], "problems": []});
+    };
+    json!({
+        "project": hub.home,
+        "running": hub.servers.iter().map(|s| json!({"name": s.name, "prefix": s.prefix, "tools": s.tools.len()})).collect::<Vec<_>>(),
+        "problems": hub.problems,
+    })
+}
+
 /// Run `f` on the session's conversation with a host over the session.
 fn with_host<T>(s: &mut Session, f: impl FnOnce(&mut Conversation, &mut Host<'_>) -> T) -> T {
+    let provider = s.chat.provider.clone();
     let mut conv = std::mem::take(&mut s.chat);
-    let out = f(&mut conv, &mut Host { session: s });
+    let out = f(
+        &mut conv,
+        &mut Host {
+            session: s,
+            provider,
+        },
+    );
     s.chat = conv;
     out
 }
@@ -624,8 +730,11 @@ pub(crate) fn chat_send(input: Value, s: &mut Session) -> Run {
         s.chat.system = SYSTEM.into();
     }
     let from = s.chat.chat().map_or(0, |c| c.entries.len());
-    with_host(s, |conv, host| conv.send(&i.text, &provider, brain, host))
-        .map_err(|m| Diagnostic::new("CHAT002", m))?;
+    with_host(s, |conv, host| {
+        host.provider.clone_from(&provider);
+        conv.send(&i.text, &provider, brain, host)
+    })
+    .map_err(|m| Diagnostic::new("CHAT002", m))?;
     let c = &s.chat;
     Ok(json!({
         "chat": chat_json(c, c.current, from),
@@ -649,6 +758,7 @@ pub(crate) fn chat_models(input: Value, s: &mut Session) -> Run {
 }
 
 pub(crate) fn chat_stop(_input: Value, s: &mut Session) -> Run {
+    stop_programs();
     let stopped = s.chat.stop();
     Ok(json!({"stopped": stopped, "state": state_json(&s.chat)}))
 }
@@ -722,6 +832,7 @@ pub(crate) fn chat_list(_input: Value, s: &mut Session) -> Run {
         "providers": PROVIDERS.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
         "project": roots.home,
         "keys": keys_json(),
+        "programs": programs_json(),
         "cost_cap_usd": s.chat.cost_cap_usd,
         "rules": s.chat.rules.kinds.iter().map(|(k, r)| (k.id().to_string(), json!(r))).collect::<serde_json::Map<_, _>>(),
     }))

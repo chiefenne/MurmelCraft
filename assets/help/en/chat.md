@@ -19,6 +19,8 @@ Choose the assistant at the top of the panel. *Typed commands* works offline and
 
 *OpenAI Codex* works the same way with your ChatGPT sign-in: install Codex, run `codex` once in a terminal to sign in, then choose it here. Its own shell and tools are off; it uses only MurmelCraft's tools.
 
+With any assistant but *Typed commands* the chat also drives KoflCraft and FoehnCraft when they are installed: their tools appear as `kofl.…` and `foehn.…`, meshes go to `meshes/` and runs to `runs/` of the project, and builds and runs ask first, then go on in the background with their progress in the row.
+
 *Local model* talks to Ollama, LM Studio or another compatible server on your computer; nothing leaves it.
 
 *Claude API* and *OpenAI API* need your own API key: choose one, paste the key into the *API key* field and press *Keep in keychain*. The key goes into the system's keychain (or set `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, which wins) and is shown only by its last four characters. Below the chat you see the tokens and what they cost; `cost_cap_usd` in the settings stops a chat that costs more. [The user guide](https://github.com/chiefenne/MurmelCraft/blob/main/docs/chat.md) has the details, and the assistants that follow.

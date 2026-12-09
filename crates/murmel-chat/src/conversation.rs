@@ -48,6 +48,32 @@ pub trait ToolHost {
     fn roots(&self) -> Roots;
     /// Run a call already judged and allowed (paths absolute).
     fn call(&mut self, tool: &str, input: Value) -> Outcome;
+    /// Start a call that takes long elsewhere (a KoflCraft build, a
+    /// FoehnCraft run) and return at once; none: run it with
+    /// [`ToolHost::call`]. `asked` says the person allowed it (or the
+    /// rules allow its kind without asking: false).
+    fn call_later(&mut self, _tool: &str, _input: &Value, _asked: bool) -> Option<Deferred> {
+        None
+    }
+}
+
+/// A call under way elsewhere: its outcome when it comes, and the last
+/// word of its progress.
+pub struct Deferred {
+    pub outcome: Receiver<Outcome>,
+    pub progress: Arc<std::sync::Mutex<String>>,
+}
+
+/// A deferred call the turn waits for.
+struct Running {
+    id: String,
+    tool: String,
+    judged: Judged,
+    started: Instant,
+    /// In a mutex only so the session stays `Sync` (only `pump` reads).
+    outcome: std::sync::Mutex<Receiver<Outcome>>,
+    progress: Arc<std::sync::Mutex<String>>,
+    shown: String,
 }
 
 /// A call waiting for your answer.
@@ -68,6 +94,8 @@ struct Turn {
     handle: Option<JoinHandle<Box<dyn Brain>>>,
     tools: HashMap<String, ToolInfo>,
     pending: Option<Pending>,
+    /// A deferred call under way; the brain waits for it.
+    running: Option<Running>,
     calls: usize,
 }
 
@@ -342,6 +370,7 @@ impl Conversation {
             handle: Some(handle),
             tools: infos.into_iter().map(|t| (t.name.clone(), t)).collect(),
             pending: None,
+            running: None,
             calls: 0,
         });
         if !self.background {
@@ -370,6 +399,18 @@ impl Conversation {
             let Some(turn) = &self.turn else {
                 return changed;
             };
+            if turn.running.is_some() {
+                match self.poll_running() {
+                    Some(c) => {
+                        changed |= c;
+                        if self.turn.as_ref().is_some_and(|t| t.running.is_some()) {
+                            return changed;
+                        }
+                        continue;
+                    }
+                    None => return changed,
+                }
+            }
             if turn.pending.is_some() {
                 if self.background {
                     return changed;
@@ -483,7 +524,12 @@ impl Conversation {
             self.rules.rule(judged.kind)
         };
         match rule {
-            Rule::Allow => self.run(chat, &id, &tool, judged, host),
+            Rule::Allow => {
+                // these kinds ask by default: allowed here, you allowed
+                // them for good
+                let yours = matches!(judged.kind, Kind::Overwrite | Kind::Long);
+                self.run(chat, &id, &tool, judged, yours, host);
+            }
             Rule::Refuse => {
                 let why = if over {
                     format!("refused: more than {MAX_CALLS} calls in one turn")
@@ -555,8 +601,17 @@ impl Conversation {
         }
     }
 
-    /// Run an allowed call and answer the brain.
-    fn run(&mut self, chat: u32, id: &str, tool: &str, judged: Judged, host: &mut dyn ToolHost) {
+    /// Run an allowed call and answer the brain; `asked`: you allowed it
+    /// on its card.
+    fn run(
+        &mut self,
+        chat: u32,
+        id: &str,
+        tool: &str,
+        judged: Judged,
+        asked: bool,
+        host: &mut dyn ToolHost,
+    ) {
         // the folders a write goes to are made first
         if let Some(info) = self.turn.as_ref().and_then(|t| t.tools.get(tool)) {
             for f in &info.writes {
@@ -568,10 +623,96 @@ impl Conversation {
             }
         }
         let start = Instant::now();
+        if let Some(deferred) = host.call_later(tool, &judged.input, asked) {
+            let entry = Entry::Call {
+                id: id.into(),
+                tool: tool.into(),
+                input: judged.input.clone(),
+                state: CallState::Running,
+                kind: judged.kind,
+                summary: String::new(),
+                result: Value::Null,
+                seconds: 0.0,
+                step: None,
+            };
+            let replaced = self.chat_by(chat).and_then(|c| c.call_mut(id)).map(|e| {
+                *e = entry.clone();
+            });
+            if replaced.is_none() {
+                self.push(chat, entry);
+            }
+            if let Some(t) = self.turn.as_mut() {
+                t.running = Some(Running {
+                    id: id.into(),
+                    tool: tool.into(),
+                    judged,
+                    started: start,
+                    outcome: std::sync::Mutex::new(deferred.outcome),
+                    progress: deferred.progress,
+                    shown: String::new(),
+                });
+            }
+            return;
+        }
         let mut o = host.call(tool, judged.input.clone());
         if o.seconds == 0.0 {
             o.seconds = start.elapsed().as_secs_f64();
         }
+        self.finish(chat, id, tool, judged, o);
+    }
+
+    /// Look at the deferred call: its progress, or its outcome, which
+    /// finishes it. None: nothing changed.
+    fn poll_running(&mut self) -> Option<bool> {
+        let t = self.turn.as_mut()?;
+        let chat = t.chat;
+        let r = t.running.as_mut()?;
+        let got = match r.outcome.lock() {
+            Ok(rx) => rx.try_recv(),
+            Err(_) => Err(mpsc::TryRecvError::Disconnected),
+        };
+        match got {
+            Ok(mut o) => {
+                let Some(r) = self.turn.as_mut().and_then(|t| t.running.take()) else {
+                    return Some(true);
+                };
+                if o.seconds == 0.0 {
+                    o.seconds = r.started.elapsed().as_secs_f64();
+                }
+                self.finish(chat, &r.id, &r.tool, r.judged, o);
+                Some(true)
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                let now = r.progress.lock().map(|p| p.clone()).unwrap_or_default();
+                if now == r.shown {
+                    return None;
+                }
+                r.shown.clone_from(&now);
+                let id = r.id.clone();
+                if let Some(Entry::Call { summary, .. }) =
+                    self.chat_by(chat).and_then(|c| c.call_mut(&id))
+                {
+                    *summary = now;
+                }
+                Some(true)
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                let r = self.turn.as_mut().and_then(|t| t.running.take())?;
+                let o = Outcome {
+                    ok: false,
+                    result: json!({"error": "the call ended without an answer"}),
+                    summary: "ended without an answer".into(),
+                    seconds: r.started.elapsed().as_secs_f64(),
+                    ..Default::default()
+                };
+                self.finish(chat, &r.id, &r.tool, r.judged, o);
+                Some(true)
+            }
+        }
+    }
+
+    /// Show a call's outcome and answer the brain.
+    fn finish(&mut self, chat: u32, id: &str, tool: &str, judged: Judged, mut o: Outcome) {
         let images = if self.pictures {
             std::mem::take(&mut o.images)
         } else {
@@ -656,7 +797,7 @@ impl Conversation {
             Answer::Once => {}
         }
         let chat = self.turn.as_ref().map_or(self.current, |t| t.chat);
-        self.run(chat, &p.id, &p.tool, p.judged, host);
+        self.run(chat, &p.id, &p.tool, p.judged, true, host);
         match problem {
             Some(e) => Err(format!("allowed for this session only: {e}")),
             None => Ok(()),
@@ -949,5 +1090,101 @@ mod tests {
         assert!(e.contains("cap"), "{e}");
         c.new_chat();
         assert!(c.send("d", "script", script(vec![vec![]]), &mut h).is_ok());
+    }
+
+    /// A host whose `kofl.build` runs elsewhere: it reports progress,
+    /// then its outcome after a moment.
+    struct Later {
+        asked: Vec<bool>,
+    }
+
+    impl ToolHost for Later {
+        fn tools(&self) -> Vec<ToolInfo> {
+            vec![ToolInfo {
+                name: "kofl.build".into(),
+                kind: Some(Kind::Long),
+                ..Default::default()
+            }]
+        }
+        fn roots(&self) -> Roots {
+            Roots::default()
+        }
+        fn call(&mut self, _tool: &str, _input: Value) -> Outcome {
+            panic!("a deferred call must not run here");
+        }
+        fn call_later(&mut self, _tool: &str, _input: &Value, asked: bool) -> Option<Deferred> {
+            self.asked.push(asked);
+            let (tx, rx) = mpsc::channel();
+            let progress = Arc::new(std::sync::Mutex::new(String::new()));
+            let p = progress.clone();
+            std::thread::spawn(move || {
+                if let Ok(mut s) = p.lock() {
+                    *s = "half done".into();
+                }
+                std::thread::sleep(Duration::from_millis(30));
+                let _ = tx.send(Outcome {
+                    ok: true,
+                    result: json!({"cells": 1000}),
+                    summary: "built".into(),
+                    ..Default::default()
+                });
+            });
+            Some(Deferred {
+                outcome: rx,
+                progress,
+            })
+        }
+    }
+
+    /// Invariant: a call that runs elsewhere leaves the turn waiting with
+    /// a running row (its progress shown) and answers the brain when its
+    /// outcome comes, in a window (pumped each frame) as on the command
+    /// line; a long job you allowed on its card says so to the host.
+    /// Breaks if a deferred call blocks the pump, is lost, or never
+    /// finishes its row.
+    #[test]
+    fn deferred_calls_finish_later() {
+        let mut c = Conversation {
+            background: true,
+            ..Default::default()
+        };
+        let mut h = Later { asked: Vec::new() };
+        c.send(
+            "build",
+            "script",
+            script(vec![vec![
+                Step::Call("kofl.build".into(), json!({})),
+                Step::Say("done".into()),
+            ]]),
+            &mut h,
+        )
+        .unwrap();
+        let start = Instant::now();
+        let mut saw_running = false;
+        while c.busy() && start.elapsed() < Duration::from_secs(5) {
+            c.pump(&mut h);
+            if let Some((id, _, _)) = c.waiting() {
+                let id = id.to_string();
+                c.answer(&id, Answer::Once, &mut h).unwrap();
+            }
+            saw_running |= c.chat().unwrap().entries.iter().any(|e| {
+                matches!(
+                    e,
+                    Entry::Call {
+                        state: CallState::Running,
+                        ..
+                    }
+                )
+            });
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(saw_running);
+        assert_eq!(h.asked, [true]);
+        let chat = c.chat().unwrap();
+        assert!(chat.entries.iter().any(|e| matches!(
+            e,
+            Entry::Call { state: CallState::Finished, summary, .. } if summary == "built"
+        )));
+        assert!(matches!(chat.entries.last(), Some(Entry::Assistant { text }) if text == "done"));
     }
 }
