@@ -161,14 +161,20 @@ fn the_input_stays_in_the_window_at_any_size() {
     ] {
         h.set_size(size);
         h.run_steps(3);
+        // the window's panels keep a 10 px margin at the edges; the chat
+        // must end inside it, not under the frame
+        let margin = 10.0;
         let r = h.get_by_label("Message").rect();
         assert!(
-            r.bottom() <= size.y + 0.5 && r.top() >= 0.0,
+            r.bottom() <= size.y - margin + 0.5 && r.top() >= margin - 0.5,
             "{size:?}: input at {r:?}"
         );
         assert!(r.height() >= 4.0 * row, "{size:?}: input {r:?} row {row}");
         let send = h.get_by_label("Send").rect();
-        assert!(send.bottom() <= size.y + 0.5, "{size:?}: Send at {send:?}");
+        assert!(
+            send.bottom() <= size.y - margin + 0.5,
+            "{size:?}: Send at {send:?}"
+        );
     }
     let _ = std::fs::remove_dir_all(&config);
     let _ = std::fs::remove_dir_all(&project);
