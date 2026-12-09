@@ -102,6 +102,42 @@ pub struct Settings {
     /// The model tree (`[tree]`): how tall its rows are.
     #[serde(default, skip_serializing_if = "Tree::is_default")]
     pub tree: Tree,
+    /// The chat (`[chat]`): the assistant chosen and whether pictures go
+    /// to it.
+    #[serde(default, skip_serializing_if = "ChatSettings::is_default")]
+    pub chat: ChatSettings,
+}
+
+/// `[chat]` in settings.toml.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatSettings {
+    /// The assistant new lines go to (`commands`, `claude-code`, …).
+    #[serde(default = "commands")]
+    pub provider: String,
+    /// Send pictures of the view to the assistant (on by default, the
+    /// maintainer's card of 2026-12-09).
+    #[serde(default = "yes")]
+    pub pictures: bool,
+}
+
+fn commands() -> String {
+    "commands".into()
+}
+
+impl Default for ChatSettings {
+    fn default() -> Self {
+        Self {
+            provider: commands(),
+            pictures: true,
+        }
+    }
+}
+
+impl ChatSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// How tall the model tree's rows are (the maintainer's card of
@@ -324,6 +360,7 @@ impl Default for Settings {
             page: PageSetup::default(),
             spacemouse: SpaceMouse::default(),
             tree: Tree::default(),
+            chat: ChatSettings::default(),
         }
     }
 }

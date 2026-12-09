@@ -1639,6 +1639,10 @@ pub(crate) fn save_session_settings(s: &Session) -> Result<PathBuf, Diagnostic> 
             page: s.page,
             spacemouse: s.spacemouse.clone(),
             tree: s.tree,
+            chat: murmel_engine::settings::ChatSettings {
+                provider: s.chat.provider.clone(),
+                pictures: s.chat.pictures,
+            },
             ..Settings::default()
         },
     )
@@ -2018,6 +2022,34 @@ struct SetTree {
 }
 
 /// `settings.set_tree`: how tall the model tree's rows are.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetChat {
+    provider: Option<String>,
+    pictures: Option<bool>,
+}
+
+fn settings_set_chat(input: Value, s: &mut Session) -> Run {
+    let i: SetChat = parse(input)?;
+    if let Some(p) = &i.provider
+        && let Some(m) = crate::chat::provider_problem(p)
+    {
+        return Err(Diagnostic::new("CHAT001", m));
+    }
+    // Applied live first; see settings.set_bindings.
+    if let Some(p) = i.provider {
+        s.chat.provider = p;
+    }
+    if let Some(p) = i.pictures {
+        s.chat.pictures = p;
+    }
+    let path = save_session_settings(s)?;
+    Ok(json!({
+        "chat": {"provider": s.chat.provider, "pictures": s.chat.pictures},
+        "files": [path],
+    }))
+}
+
 fn settings_set_tree(input: Value, s: &mut Session) -> Run {
     let i: SetTree = parse(input)?;
     // Applied live first; see settings.set_bindings.
@@ -2128,6 +2160,7 @@ fn session_save(input: Value, s: &mut Session) -> Run {
     let f = SessionFile::of(s, &i.path);
     std::fs::write(&i.path, f.to_json())
         .map_err(|e| Diagnostic::new("SESS002", format!("{}: {e}", i.path.display())))?;
+    s.session_path = Some(absolute(&i.path));
     Ok(json!({"files": [i.path], "session": f}))
 }
 
@@ -2189,7 +2222,13 @@ fn session_load(input: Value, s: &mut Session) -> Run {
         g.path = p;
     }
     let series = f.series.clone().zip(f.series_path(&i.path));
+    let chats = std::mem::take(&mut f.chats);
     let mut missing = s.restore(f);
+    s.session_path = Some(absolute(&i.path));
+    // The session's chats; one under way keeps going in its own.
+    if !s.chat.busy() {
+        s.chat.restore(chats);
+    }
     // The series walked, at the step shown (its files are open already).
     if let Some((r, p)) = series {
         match murmel_engine::series::Series::read(&p) {
@@ -3060,6 +3099,20 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
     ("help.get", READS_ONLY),
     ("settings.set_help", "settings are files, not undone"),
     ("settings.set_tree", "settings are files, not undone"),
+    ("settings.set_chat", "settings are files, not undone"),
+    (
+        "chat.send",
+        "a chat is not undone; each call of the assistant is a step of its own",
+    ),
+    ("chat.stop", "a chat is not undone"),
+    ("chat.new", "a chat is not undone"),
+    ("chat.select", "a chat is not undone"),
+    (
+        "chat.answer",
+        "a chat is not undone; the call it allows is a step of its own",
+    ),
+    ("chat.list", READS_ONLY),
+    ("chat.show", READS_ONLY),
     (
         "recent.clear",
         "the list of recent files is a file, not undone",
@@ -4589,6 +4642,126 @@ pub static TOOLS: &[Tool] = &[
             )
         },
         run: settings_set_help,
+    },
+    Tool {
+        id: "chat.send",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-chat-send",
+        summary: "Send a line to the chat's assistant (provider: commands, the offline reader of typed commands, unless settings.set_chat chose another). The assistant answers and calls MurmelCraft's tools; what looks and writes new files in the project's exports/, meshes/ or runs/ runs, what overwrites, closes or takes long asks first, and what reaches outside the project folder is refused (rules in murmel-agents.toml beside the session). Without a window nobody can answer a question, so those calls are refused. Returns the new entries of the chat.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({
+                    "text": {"type": "string", "minLength": 1},
+                    "provider": {"type": "string", "description": "The assistant for this line (commands, …); left out: the one chosen"}
+                }),
+                &["text"],
+            )
+        },
+        run: crate::chat::chat_send,
+    },
+    Tool {
+        id: "chat.stop",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-stop",
+        summary: "Stop the assistant's answer: a call waiting for your answer is refused and the assistant is told to end; a call already running finishes.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || object(json!({}), &[]),
+        run: crate::chat::chat_stop,
+    },
+    Tool {
+        id: "chat.new",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-new",
+        summary: "Start a new chat (an empty one is reused); the others stay in the session.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || object(json!({}), &[]),
+        run: crate::chat::chat_new,
+    },
+    Tool {
+        id: "chat.select",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-select",
+        summary: "Show the chat with this id (chat.list names them).",
+        outputs: &[],
+        reads: &[],
+        input_schema: || object(json!({"id": {"type": "integer", "minimum": 1}}), &["id"]),
+        run: crate::chat::chat_select,
+    },
+    Tool {
+        id: "chat.answer",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-chat-answer",
+        summary: "Answer the question the assistant asked before a call: once runs it, always runs it and every later call of its kind in this project (written to murmel-agents.toml beside the session), refuse tells the assistant no.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({
+                    "call": {"type": "string", "description": "The id of the call asked about (chat.list, state.waiting)"},
+                    "answer": {"enum": ["once", "always", "refuse"]}
+                }),
+                &["call", "answer"],
+            )
+        },
+        run: crate::chat::chat_answer,
+    },
+    Tool {
+        id: "chat.list",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-list",
+        summary: "The session's chats, the one shown, whether the assistant is answering or waits for your answer, the assistants to choose from, the project folder and the rules of each kind of call.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || object(json!({}), &[]),
+        run: crate::chat::chat_list,
+    },
+    Tool {
+        id: "chat.show",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-show",
+        summary: "The entries of a chat (the one shown unless id names another), from entry from on: your lines, the answers, each call with its state and result, the questions and notes.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({
+                    "id": {"type": "integer", "minimum": 1},
+                    "from": {"type": "integer", "minimum": 0}
+                }),
+                &[],
+            )
+        },
+        run: crate::chat::chat_show,
+    },
+    Tool {
+        id: "settings.set_chat",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-settings-set-chat",
+        summary: "Choose the chat's assistant (provider: commands, …) and whether pictures of the view go to it (pictures, on by default). Applied live; writes settings.toml in the config folder.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({
+                    "provider": {"type": "string"},
+                    "pictures": {"type": "boolean"}
+                }),
+                &[],
+            )
+        },
+        run: settings_set_chat,
     },
     Tool {
         id: "settings.set_tree",

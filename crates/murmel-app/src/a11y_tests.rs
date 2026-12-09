@@ -3907,3 +3907,89 @@ fn tree_groups_fold_and_rows_follow_the_setting() {
 fn results_band<'a>(h: &'a Harness<'static, MurmelApp>) -> egui_kittest::Node<'a> {
     h.get_by(|n| n.role() == Role::DisclosureTriangle && n.label().as_deref() == Some("Results"))
 }
+
+/// Run frames until the chat's assistant is done or waits for an answer.
+fn settle_chat(h: &mut Harness<'_, MurmelApp>) {
+    for _ in 0..200 {
+        h.run_steps(1);
+        let c = &h.state().session.chat;
+        if !c.busy() || c.waiting().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    h.run_steps(2);
+}
+
+/// Invariant (the chat panel, the maintainer's cards of 2026-12-09):
+/// Shift + S opens the Chat pane with its input focused; a typed line
+/// sent with Enter runs through the window as tool calls, each an undo
+/// step; closing the mesh asks with a card that Enter answers; every
+/// control keeps a clean name. Breaks if the key opens nothing, the
+/// panel's actions bypass the chat tools, the window never pumps the
+/// assistant's calls, or the card's keys go to the input; the tool tests
+/// run headless, where every question is refused.
+#[test]
+fn chat_panel_runs_typed_lines() {
+    let mut h = harness();
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::S);
+    h.run_steps(3);
+    assert!(h.state().show_chat);
+    assert_eq!(focused_pane(&h).as_deref(), Some("Chat"));
+    let problems_now = problems(&h);
+    assert!(problems_now.is_empty(), "{problems_now:?}");
+    let steps = h.state().session.journal.undo.len();
+    h.get_by_label("Message").type_text("view top; fit");
+    h.run_steps(1);
+    h.key_press(egui::Key::Enter);
+    settle_chat(&mut h);
+    let tools: Vec<String> = h
+        .state()
+        .session
+        .chat
+        .chat()
+        .unwrap()
+        .entries
+        .iter()
+        .filter_map(|e| match e {
+            murmel_chat::Entry::Call { tool, state, .. } => {
+                assert_eq!(*state, murmel_chat::CallState::Finished);
+                Some(tool.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tools, ["view.standard", "view.fit"]);
+    assert!(h.state().session.journal.undo.len() > steps);
+    // closing the mesh asks first; Enter allows it once
+    h.get_by_label("Message").type_text("mesh.close");
+    h.run_steps(1);
+    h.key_press(egui::Key::Enter);
+    settle_chat(&mut h);
+    assert!(
+        h.state().session.chat.waiting().is_some(),
+        "{:?} input {:?}",
+        h.state().session.chat.chat().map(|c| &c.entries[2..]),
+        h.state().chat_state.input
+    );
+    assert!(named(&h, "Allow once") && named(&h, "Refuse"));
+    assert!(h.state().session.mesh.is_some());
+    let problems_now = problems(&h);
+    assert!(problems_now.is_empty(), "{problems_now:?}");
+    h.key_press(egui::Key::Enter);
+    settle_chat(&mut h);
+    assert!(h.state().session.mesh.is_none());
+    assert!(!h.state().session.chat.busy());
+}
+
+/// Invariant: the chat panel's words in the window are the shared
+/// crate's English (AGENTS.md: every visible string from murmel.ftl).
+/// Breaks when a word is added to murmel_chat::panel::ENGLISH but not to
+/// murmel.ftl, or the two drift apart.
+#[test]
+fn chat_words_are_translated() {
+    let i18n = murmel_engine::i18n::I18n::english().unwrap();
+    for (k, v) in murmel_chat::panel::ENGLISH {
+        assert_eq!(i18n.tr(k), *v, "{k}");
+    }
+}

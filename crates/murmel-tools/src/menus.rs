@@ -410,6 +410,7 @@ pub fn menus() -> Vec<Menu> {
                 C("window.tree"),
                 C("window.properties"),
                 C("window.run_monitor"),
+                C("window.chat"),
                 S,
                 C("window.next_region"),
                 C("window.previous_region"),

@@ -59,7 +59,7 @@ impl MurmelApp {
 
     /// A screenshot without a size is taken at the size of the viewport,
     /// so the agent sees what the person sees.
-    fn agent_input(&self, tool: &str, input: Value) -> Value {
+    pub(crate) fn agent_input(&self, tool: &str, input: Value) -> Value {
         let mut input = match input {
             Value::Null => json!({}),
             v => v,

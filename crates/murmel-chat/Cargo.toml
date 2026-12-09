@@ -1,0 +1,19 @@
+[package]
+name = "murmel-chat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The chat of MurmelCraft and of the standalone chat window: conversations, brains, approval kinds and the panel (no viewer)"
+
+[features]
+# The egui panel, for MurmelCraft's window and the standalone window.
+panel = ["dep:egui"]
+
+[dependencies]
+egui = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

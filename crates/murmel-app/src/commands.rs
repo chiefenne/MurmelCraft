@@ -118,6 +118,7 @@ impl MurmelApp {
                 "window.palette" => self.open_palette(String::new()),
                 "window.shortcuts" => self.shortcuts_open = !self.shortcuts_open,
                 "window.tree" => self.show_tree = !self.show_tree,
+                "window.chat" => self.toggle_chat(),
                 "window.properties" => self.show_props = !self.show_props,
                 "window.filter" => {
                     self.show_tree = true;

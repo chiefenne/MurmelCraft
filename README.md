@@ -269,6 +269,7 @@ release paths and what to do when it does not connect:
 | Boundary patches of an STL; the surface file | [docs/patches.md](docs/patches.md), [docs/surface-file.md](docs/surface-file.md) |
 | Keys, menus, mouse and SpaceMouse | [docs/keys.md](docs/keys.md), [docs/menus.md](docs/menus.md), [docs/spacemouse.md](docs/spacemouse.md) |
 | Session files, picture and movie export | [docs/sessions.md](docs/sessions.md), [docs/export.md](docs/export.md) |
+| The chat: assistants, what runs and what asks | [docs/chat.md](docs/chat.md) |
 | Large meshes and the blocked VTKHDF layout | [docs/performance.md](docs/performance.md), [docs/blocked-vtkhdf.md](docs/blocked-vtkhdf.md) |
 | AI assistants: setup, the MCP server, recorded chats | [docs/agents.md](docs/agents.md), [docs/mcp.md](docs/mcp.md), [docs/chats.md](docs/chats.md) |
 | Tools of the window, the CLI and the MCP server | [docs/tools.md](docs/tools.md) |

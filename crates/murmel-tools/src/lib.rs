@@ -16,6 +16,7 @@
 pub mod bench;
 mod blocks;
 pub mod charts;
+pub mod chat;
 pub mod commands;
 mod cutout;
 mod datum;

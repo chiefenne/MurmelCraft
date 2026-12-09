@@ -2122,6 +2122,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui_kittest",
+ "murmel-chat",
  "murmel-engine",
  "murmel-input",
  "murmel-mesh",
@@ -2131,6 +2132,16 @@ dependencies = [
  "rfd",
  "serde_json",
  "wgpu",
+]
+
+[[package]]
+name = "murmel-chat"
+version = "0.10.1"
+dependencies = [
+ "egui",
+ "serde",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]
@@ -2150,6 +2161,7 @@ version = "0.10.1"
 dependencies = [
  "fluent-bundle",
  "glam",
+ "murmel-chat",
  "murmel-mesh",
  "serde",
  "serde_json",
@@ -2211,6 +2223,7 @@ version = "0.10.1"
 dependencies = [
  "gif",
  "miniz_oxide 0.8.9",
+ "murmel-chat",
  "murmel-engine",
  "murmel-mesh",
  "murmel-render",

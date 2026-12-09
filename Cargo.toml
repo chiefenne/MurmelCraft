@@ -14,6 +14,7 @@ murmel-render = { path = "crates/murmel-render" }
 murmel-tools = { path = "crates/murmel-tools" }
 murmel-mcp = { path = "crates/murmel-mcp" }
 murmel-input = { path = "crates/murmel-input" }
+murmel-chat = { path = "crates/murmel-chat" }
 bytemuck = { version = "1.25", features = ["derive"] }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "links", "wgpu", "wayland", "x11", "persistence"] }
 egui = "0.37"

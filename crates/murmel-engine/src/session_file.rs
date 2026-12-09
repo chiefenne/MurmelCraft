@@ -62,7 +62,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.27";
+pub const SESSION_VERSION: &str = "1.28";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -254,6 +254,10 @@ pub struct SessionFile {
     /// The time series walked (1.13).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub series: Option<SeriesRef>,
+    /// The chats with an assistant (1.28): what you wrote, the answers
+    /// and each tool call with its result; never a key or a picture.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chats: Vec<murmel_chat::Chat>,
 }
 
 /// `path` made absolute from the working folder, without touching the
@@ -479,6 +483,7 @@ impl SessionFile {
                     looping: r.playback.looping,
                 }
             }),
+            chats: s.chat.chats.clone(),
         }
     }
 
@@ -1200,6 +1205,14 @@ mod tests {
                 }),
             ],
             series: None,
+            chats: vec![murmel_chat::Chat {
+                id: 1,
+                title: "fit the view".into(),
+                entries: vec![murmel_chat::Entry::User {
+                    text: "fit the view".into(),
+                }],
+                ..Default::default()
+            }],
         };
         assert!(SessionFile::parse(&ok.to_json()).is_ok());
         let with = |f: &dyn Fn(&mut serde_json::Value)| {

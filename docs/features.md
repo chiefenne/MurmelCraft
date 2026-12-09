@@ -264,6 +264,13 @@ window, `murmel` and the MCP server.
   through saved views, as an MP4 (with the ffmpeg installed on the
   machine), a GIF or PNG frames, made in the background with a progress
   bar and Cancel.
+- A chat in the window (Shift + S, Window ▸ Chat, [chat.md](chat.md)):
+  type what you want done and an assistant does it with these tools,
+  each call one row that opens on a click. Looks and new files in the
+  project's `exports/`, `meshes/` or `runs/` run; overwriting, closing,
+  settings and long jobs ask on a card; outside the project is refused
+  (`murmel-agents.toml`). The offline *Typed commands* assistant reads
+  the search's short commands; chats are kept in the session.
 - An MCP server for agents (`murmel mcp`, [mcp.md](mcp.md)): every
   tool of the registry on one headless session, paths confined to read and
   write roots, screenshots returned as images; with `--live` the agent

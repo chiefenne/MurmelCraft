@@ -419,6 +419,38 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "CHAT001",
+        severity: Severity::Error,
+        meaning: "The chat has no assistant of that name, or it cannot be used on this computer.",
+        fix: Some("Choose one of the assistants chat.list names (settings.set_chat)."),
+    },
+    Code {
+        code: "CHAT002",
+        severity: Severity::Error,
+        meaning: "The line was not sent: the assistant is still answering the last one, the line is empty, or the turn could not start.",
+        fix: Some("Wait for the answer or stop it (chat.stop), then send again."),
+    },
+    Code {
+        code: "CHAT003",
+        severity: Severity::Error,
+        meaning: "No chat with that id, or no question about that call is open.",
+        fix: Some("chat.list names the chats and the call waiting for an answer."),
+    },
+    Code {
+        code: "CHAT004",
+        severity: Severity::Warning,
+        meaning: "The call was allowed, but the rule could not be written to murmel-agents.toml; it holds for this session only.",
+        fix: Some("Save the session in a folder you can write to."),
+    },
+    Code {
+        code: "CHAT005",
+        severity: Severity::Error,
+        meaning: "murmel-agents.toml beside the session could not be read: it is not TOML or names an unknown kind or rule.",
+        fix: Some(
+            "Fix or delete the file; kinds are look, write, overwrite, long, outside; rules allow, ask, refuse.",
+        ),
+    },
+    Code {
         code: "SET001",
         severity: Severity::Error,
         meaning: "A settings file could not be written, or no config folder is known.",

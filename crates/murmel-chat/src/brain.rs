@@ -1,0 +1,212 @@
+//! A brain answers one turn of a chat: it reads the conversation and the
+//! tools, streams its answer as pieces of text and asks for tool calls,
+//! each of which it waits for. The conversation ([`crate::Conversation`])
+//! runs the turn on a thread of its own and judges and runs every call;
+//! a brain never runs a tool itself.
+//!
+//! Brains: the scripted one here (tests and the guide's examples), the
+//! offline commands brain of MurmelCraft (`murmel_tools::chat`), and the
+//! agent apps and model services of later stages.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::time::Duration;
+
+use serde_json::Value;
+
+/// A tool as a brain sees it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub schema: Value,
+}
+
+/// The conversation so far, in a form every provider can take.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Message {
+    User(String),
+    Assistant(String),
+    Call {
+        id: String,
+        tool: String,
+        input: Value,
+    },
+    Result {
+        id: String,
+        /// The result as text (JSON), shortened when long.
+        content: String,
+        is_error: bool,
+    },
+}
+
+/// What a brain gets for a turn.
+#[derive(Clone, Debug, Default)]
+pub struct TurnRequest {
+    pub system: String,
+    pub history: Vec<Message>,
+    pub tools: Vec<ToolSpec>,
+}
+
+/// What a brain sends while it answers.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// A piece of the answer (Markdown).
+    Text(String),
+    /// Call a tool; the brain waits for its answer.
+    Call {
+        id: String,
+        tool: String,
+        input: Value,
+    },
+    /// Tokens of this turn's requests, added to the chat's count.
+    Usage { input: u64, output: u64 },
+    /// The turn is over.
+    Done,
+    /// The turn ended with a problem (no connection, the app refused).
+    Failed(String),
+}
+
+/// The answer to a tool call.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolAnswer {
+    pub id: String,
+    /// The result envelope, or the reason it did not run.
+    pub content: Value,
+    pub is_error: bool,
+    /// Pictures the call made (PNG), for brains that can look at them.
+    pub images: Vec<Vec<u8>>,
+}
+
+/// A brain's line to the conversation.
+pub struct Link {
+    events: Sender<Event>,
+    answers: Receiver<ToolAnswer>,
+    stop: Arc<AtomicBool>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Link {
+    pub fn new(
+        events: Sender<Event>,
+        answers: Receiver<ToolAnswer>,
+        stop: Arc<AtomicBool>,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
+        Self {
+            events,
+            answers,
+            stop,
+            wake,
+        }
+    }
+
+    fn send(&self, e: Event) {
+        let _ = self.events.send(e);
+        (self.wake)();
+    }
+
+    /// Stream a piece of the answer.
+    pub fn say(&self, text: &str) {
+        if !text.is_empty() {
+            self.send(Event::Text(text.into()));
+        }
+    }
+
+    pub fn usage(&self, input: u64, output: u64) {
+        self.send(Event::Usage { input, output });
+    }
+
+    /// Whether you pressed Stop: a brain checks it between steps and
+    /// returns.
+    pub fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    /// Ask for a tool call and wait for its answer; `None` once the turn
+    /// is stopped.
+    pub fn call(&self, id: &str, tool: &str, input: Value) -> Option<ToolAnswer> {
+        if self.stopped() {
+            return None;
+        }
+        self.send(Event::Call {
+            id: id.into(),
+            tool: tool.into(),
+            input,
+        });
+        loop {
+            match self.answers.recv_timeout(Duration::from_millis(50)) {
+                Ok(a) if a.id == id => return Some(a),
+                Ok(_) => continue,
+                Err(RecvTimeoutError::Timeout) if !self.stopped() => continue,
+                Err(_) => return None,
+            }
+        }
+    }
+}
+
+/// Something that answers turns.
+pub trait Brain: Send + Sync {
+    /// Answer one turn: stream text with [`Link::say`], call tools with
+    /// [`Link::call`]. Return when the answer is complete or the turn
+    /// was stopped; an error ends the turn with a note.
+    fn turn(&mut self, req: TurnRequest, link: &Link) -> Result<(), String>;
+}
+
+/// One step of a scripted turn.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Step {
+    Say(String),
+    Call(String, Value),
+    Fail(String),
+}
+
+/// A brain that plays a script, one list of steps per turn: for tests
+/// and examples. Past the script it says so.
+#[derive(Clone, Debug, Default)]
+pub struct ScriptBrain {
+    pub turns: Vec<Vec<Step>>,
+    played: usize,
+    /// The requests it was given, for tests.
+    pub seen: Vec<TurnRequest>,
+}
+
+impl ScriptBrain {
+    pub fn new(turns: Vec<Vec<Step>>) -> Self {
+        Self {
+            turns,
+            played: 0,
+            seen: Vec::new(),
+        }
+    }
+}
+
+impl Brain for ScriptBrain {
+    fn turn(&mut self, req: TurnRequest, link: &Link) -> Result<(), String> {
+        self.seen.push(req);
+        let Some(steps) = self.turns.get(self.played).cloned() else {
+            link.say("(the script has no more turns)");
+            return Ok(());
+        };
+        self.played += 1;
+        for (i, s) in steps.into_iter().enumerate() {
+            if link.stopped() {
+                return Ok(());
+            }
+            match s {
+                Step::Say(t) => link.say(&t),
+                Step::Call(tool, input) => {
+                    let id = format!("s{}-{i}", self.played);
+                    let a = link.call(&id, &tool, input);
+                    if a.is_none() {
+                        return Ok(());
+                    }
+                }
+                Step::Fail(m) => return Err(m),
+            }
+        }
+        link.usage(10, 5);
+        Ok(())
+    }
+}

@@ -108,6 +108,14 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `journal.list` | 1 | read | The steps to undo and to redo (oldest first, by tool), whether a group is open, and how many steps are kept. |
 | `help.get` | 1 | read | The help of a command, a tool or a topic (`id`, as in system.commands, the keys table, or a page name such as clip): its title, one-line tip, keys, the rich tip shown after a moment, the whole manual text (Markdown), related pages and the manual's chapter. In English. |
 | `settings.set_help` | 1 | write-files | When tips appear: tip_ms, how long the pointer rests on a control before its tip shows (250 by default), and rich_ms, how much longer before the tip shows more (1000); 0 to 10000 each. Writes settings.toml in the config folder. |
+| `chat.send` | 1 | write-files | Send a line to the chat's assistant (provider: commands, the offline reader of typed commands, unless settings.set_chat chose another). The assistant answers and calls MurmelCraft's tools; what looks and writes new files in the project's exports/, meshes/ or runs/ runs, what overwrites, closes or takes long asks first, and what reaches outside the project folder is refused (rules in murmel-agents.toml beside the session). Without a window nobody can answer a question, so those calls are refused. Returns the new entries of the chat. |
+| `chat.stop` | 1 | read | Stop the assistant's answer: a call waiting for your answer is refused and the assistant is told to end; a call already running finishes. |
+| `chat.new` | 1 | read | Start a new chat (an empty one is reused); the others stay in the session. |
+| `chat.select` | 1 | read | Show the chat with this id (chat.list names them). |
+| `chat.answer` | 1 | write-files | Answer the question the assistant asked before a call: once runs it, always runs it and every later call of its kind in this project (written to murmel-agents.toml beside the session), refuse tells the assistant no. |
+| `chat.list` | 1 | read | The session's chats, the one shown, whether the assistant is answering or waits for your answer, the assistants to choose from, the project folder and the rules of each kind of call. |
+| `chat.show` | 1 | read | The entries of a chat (the one shown unless id names another), from entry from on: your lines, the answers, each call with its state and result, the questions and notes. |
+| `settings.set_chat` | 1 | write-files | Choose the chat's assistant (provider: commands, …) and whether pictures of the view go to it (pictures, on by default). Applied live; writes settings.toml in the config folder. |
 | `settings.set_tree` | 1 | write-files | How tall the model tree's rows are: rows compact (22 points), normal (26, the default) or roomy (32). Writes settings.toml in the config folder. |
 | `settings.set_page` | 1 | write-files | The page of export.pdf and of Print (File > Page setup): paper (a4, a3, letter), orientation (landscape, portrait), margin_mm (0 to 50), header (title and a line above the view), dpi (72 to 600) and theme (light by default: dark backgrounds print badly); reset starts from the built-in page. Writes [page] in settings.toml. |
 | `recent.list` | 2 | read | The files opened lately in the window (File > Open recent), the latest first: path, kind (mesh, session, series, parcels, charts; the tool that opens it again is mesh.open, session.load, series.open, parcels.open or charts.open), for a mesh its origin (koflcraft, foehncraft, murmelcraft, openfoam, vtk) and whether it was imported, and whether it still exists. Empty without a config folder, and over the agent bridge. |
@@ -3700,6 +3708,143 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `chat.send`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "provider": {
+      "description": "The assistant for this line (commands, …); left out: the one chosen",
+      "type": "string"
+    },
+    "text": {
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "text"
+  ],
+  "type": "object"
+}
+```
+
+### `chat.stop`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `chat.new`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `chat.select`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+### `chat.answer`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "answer": {
+      "enum": [
+        "once",
+        "always",
+        "refuse"
+      ]
+    },
+    "call": {
+      "description": "The id of the call asked about (chat.list, state.waiting)",
+      "type": "string"
+    }
+  },
+  "required": [
+    "call",
+    "answer"
+  ],
+  "type": "object"
+}
+```
+
+### `chat.list`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `chat.show`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "from": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "id": {
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `settings.set_chat`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "pictures": {
+      "type": "boolean"
+    },
+    "provider": {
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
 ### `settings.set_tree`
 
 ```json
@@ -6163,6 +6308,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `LIVE001` | error | No MurmelCraft window listens for agents (none is open, agents are switched off in its Settings, or the platform has no live bridge yet). | Open MurmelCraft and switch on Settings > Agents > Let agents drive this window, or start the MCP server without --live for a headless session. |
 | `LIVE002` | error | The window did not answer the call: the person stopped the agents, the window closed, or it took longer than two minutes. | Check the window; the next call connects again. |
 | `LIVE003` | error | The window could not listen for agents: another window listens already, or the socket folder is not private. | Close the other window, or make the socket folder private (chmod 700); MURMEL_LIVE_SOCKET names another socket. |
+| `CHAT001` | error | The chat has no assistant of that name, or it cannot be used on this computer. | Choose one of the assistants chat.list names (settings.set_chat). |
+| `CHAT002` | error | The line was not sent: the assistant is still answering the last one, the line is empty, or the turn could not start. | Wait for the answer or stop it (chat.stop), then send again. |
+| `CHAT003` | error | No chat with that id, or no question about that call is open. | chat.list names the chats and the call waiting for an answer. |
+| `CHAT004` | warning | The call was allowed, but the rule could not be written to murmel-agents.toml; it holds for this session only. | Save the session in a folder you can write to. |
+| `CHAT005` | error | murmel-agents.toml beside the session could not be read: it is not TOML or names an unknown kind or rule. | Fix or delete the file; kinds are look, write, overwrite, long, outside; rules allow, ask, refuse. |
 | `SET001` | error | A settings file could not be written, or no config folder is known. | Set MURMEL_CONFIG_DIR to a writable folder. |
 | `SET002` | error | The navigation bindings bind one input to two actions. | Give each gesture, button and modifier combination one action. |
 | `SET003` | error | A value cannot be a default: its kind has no such value, it does not fit, or it belongs to one mesh or field. | settings.get lists the values each kind can keep as a default (defaultable). |

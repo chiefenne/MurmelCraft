@@ -192,6 +192,13 @@ pub struct MurmelApp {
     pub(crate) patching: Option<crate::patching::Patching>,
     /// The patch panel shows (right of the viewport).
     pub(crate) show_patches: bool,
+    /// The chat panel is open (Shift + S).
+    pub(crate) show_chat: bool,
+    /// What the chat panel keeps between frames: the line typed, the
+    /// rows opened.
+    pub(crate) chat_state: murmel_chat::panel::PanelState,
+    /// The chat wakes the window when its assistant sends something.
+    pub(crate) chat_wake: bool,
     /// The role named last in the name popup; the next popup suggests
     /// the next free name of it.
     pub(crate) last_patch_role: murmel_mesh::PatchRole,
@@ -245,6 +252,9 @@ impl MurmelApp {
         // are remembered by name in patch-colors.toml.
         session.display.color_by = murmel_engine::ColorBy::Patch;
         session.remember_colors = true;
+        // The chat's assistant answers on a thread of its own; the window
+        // runs its calls every frame (chat_panel.rs).
+        session.chat.background = true;
         let mut error = None;
         if let Some(dir) = settings::config_dir() {
             let (st, nav, problems) = settings::load(&dir, cfg!(target_os = "macos"));
@@ -259,6 +269,8 @@ impl MurmelApp {
             session.help = st.help;
             session.tree = st.tree;
             session.page = st.page;
+            session.chat.provider = st.chat.provider;
+            session.chat.pictures = st.chat.pictures;
             session.memory_budget = st.memory.budget_gib;
             session.convert_large = st.memory.convert_large;
             murmel_engine::defaults::start_view(&mut session);
@@ -363,6 +375,9 @@ impl MurmelApp {
             measure_edit: None,
             patching: None,
             show_patches: false,
+            show_chat: false,
+            chat_state: Default::default(),
+            chat_wake: false,
             last_patch_role: murmel_mesh::PatchRole::Inlet,
             patch_list: None,
             patch_rename: None,
@@ -1743,6 +1758,7 @@ impl eframe::App for MurmelApp {
         self.puck(&ctx);
         self.group_steps(&ctx);
         self.serve_agents(&ctx);
+        self.pump_chat(&ctx);
         self.rebuild_commands();
         self.keys(&ctx);
         let dropped: Option<PathBuf> = ctx.input(|i| {
@@ -1843,6 +1859,22 @@ impl eframe::App for MurmelApp {
                 .show(ui, |ui| {
                     self.region(ui, Region::Help);
                     self.help_panel(ui)
+                });
+        }
+        if self.show_chat {
+            egui::Panel::right("chat")
+                .default_size(380.0)
+                .size_range(300.0..=720.0)
+                .resizable(true)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(color(p.bg_panel))
+                        .inner_margin(egui::Margin::symmetric(12, 6))
+                        .stroke(egui::Stroke::new(1.0, color(p.line))),
+                )
+                .show(ui, |ui| {
+                    self.region(ui, Region::Chat);
+                    self.chat_panel(ui)
                 });
         }
         if self.show_patches {

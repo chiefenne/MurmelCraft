@@ -58,6 +58,7 @@ pages!(
     "print",
     "quit",
     "palette",
+    "chat",
     "shortcuts",
     "panels",
     "settings",

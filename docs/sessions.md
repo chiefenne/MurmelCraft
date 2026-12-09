@@ -171,6 +171,15 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   (its shape then unused). One whose shape is unusable, or whose
   geometry is not there, is skipped as `datum:<n>`; their opacity is in
   `display.opacity` as `datum:1`.
+- **Chats** (format 1.28) are `chats`: each chat's `id`, `title`,
+  `provider`, the tokens counted and its `entries` in order: `{"entry":
+  "user", "text": "view top"}`, `{"entry": "assistant", "text": …}`,
+  `{"entry": "call", "id": "c1", "tool": "view.standard", "input": {…},
+  "state": "finished", "kind": "look", "summary": "done", "result": {…},
+  "step": 3}`, `{"entry": "ask", …, "answer": "once"}` and `{"entry":
+  "note", "text": "stopped"}` ([chat.md](chat.md)). No key and no
+  picture is ever written. Loading brings the chats back and shows the
+  last one.
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the

@@ -1447,9 +1447,35 @@ pub struct Session {
     /// The blocks of the open overview read for probes outside the cells
     /// shown, and the probe being found ([`crate::probe_blocks`]).
     pub probe_blocks: crate::probe_blocks::Cache,
+    /// The session file saved or loaded last; its folder is the project
+    /// the chat may use ([`Session::chat_roots`]).
+    pub session_path: Option<PathBuf>,
+    /// The chats with an assistant and the answer under way (`chat.*`,
+    /// crate murmel-chat), kept in the session file (1.28).
+    pub chat: murmel_chat::Conversation,
+}
+
+/// The chat of a new session: the offline assistant until the settings
+/// choose another.
+fn new_conversation() -> murmel_chat::Conversation {
+    let mut c = murmel_chat::Conversation::default();
+    c.provider = "commands".into();
+    c
 }
 
 impl Session {
+    /// The folder the chat's assistant may use (the maintainer's card of
+    /// 2026-12-09): the session file's folder, else the open mesh's.
+    pub fn chat_roots(&self) -> murmel_chat::Roots {
+        let home = self
+            .session_path
+            .as_deref()
+            .or(self.mesh.as_ref().map(|m| m.path.as_path()))
+            .map(crate::session_file::absolute)
+            .and_then(|p| p.parent().map(std::path::Path::to_path_buf));
+        murmel_chat::Roots { home }
+    }
+
     pub fn new(tokens: Tokens) -> Self {
         Self {
             tokens,
@@ -1507,6 +1533,8 @@ impl Session {
             preview_cells: murmel_mesh::vtkhdf::PREVIEW_CELLS,
             cache_dir: None,
             probe_blocks: crate::probe_blocks::Cache::default(),
+            session_path: None,
+            chat: new_conversation(),
         }
     }
 

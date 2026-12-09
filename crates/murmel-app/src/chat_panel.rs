@@ -1,0 +1,112 @@
+//! The chat panel of the window (Shift + S): the shared panel of crate
+//! murmel-chat, its actions turned into `chat.*` tool calls, and the
+//! assistant's calls run every frame the way the window's own clicks run
+//! (`call_envelope`), so the view flies, errors show and each change is
+//! an undo step.
+
+use murmel_chat::panel::{self, Action, Provider};
+use murmel_chat::{Outcome, Roots, ToolHost, ToolInfo};
+use serde_json::{Value, json};
+
+use crate::app::MurmelApp;
+use crate::focus::Region;
+
+/// The assistant's calls go through the window.
+struct WindowHost<'a> {
+    app: &'a mut MurmelApp,
+}
+
+impl ToolHost for WindowHost<'_> {
+    fn tools(&self) -> Vec<ToolInfo> {
+        murmel_tools::chat::tool_infos()
+    }
+
+    fn roots(&self) -> Roots {
+        self.app.session.chat_roots()
+    }
+
+    fn call(&mut self, tool: &str, input: Value) -> Outcome {
+        let (input, shot) = murmel_tools::chat::prepare(tool, input);
+        // a picture without a size is taken at the viewport's size
+        let input = self.app.agent_input(tool, input);
+        let steps = self.app.session.journal.undo.len();
+        let e = self.app.call_envelope(tool, input);
+        let now = self.app.session.journal.undo.len();
+        murmel_tools::chat::outcome(&e, shot, (now > steps).then_some(now))
+    }
+}
+
+impl MurmelApp {
+    /// Open or close the chat panel; opening puts the keyboard in it.
+    pub(crate) fn toggle_chat(&mut self) {
+        self.show_chat = !self.show_chat;
+        self.chat_state.focus_input = self.show_chat;
+    }
+
+    /// Take what the assistant sent and run its calls.
+    pub(crate) fn pump_chat(&mut self, ctx: &egui::Context) {
+        if !self.chat_wake {
+            let c = ctx.clone();
+            self.session
+                .chat
+                .set_wake(std::sync::Arc::new(move || c.request_repaint()));
+            self.chat_wake = true;
+        }
+        if !self.session.chat.busy() {
+            return;
+        }
+        let mut conv = std::mem::take(&mut self.session.chat);
+        conv.pump(&mut WindowHost { app: self });
+        // a call may have loaded a session with chats of its own: the
+        // conversation under way stays
+        self.session.chat = conv;
+        if self.session.chat.busy() {
+            // the brain's thread wakes the window when it sends; this
+            // keeps the spinner turning between
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
+    }
+
+    /// The words of the panel: the window's translations, the shared
+    /// English where a key is missing.
+    fn chat_words(&self, key: &str) -> String {
+        let s = self.i18n.tr(key);
+        if s == key { panel::english(key) } else { s }
+    }
+
+    pub(crate) fn chat_panel(&mut self, ui: &mut egui::Ui) {
+        self.chat_state.providers = murmel_tools::chat::PROVIDERS
+            .iter()
+            .map(|(id, label)| Provider {
+                id: (*id).to_string(),
+                label: (*label).to_string(),
+                missing: None,
+            })
+            .collect();
+        let mut state = std::mem::take(&mut self.chat_state);
+        let actions = panel::show(ui, &self.session.chat, &mut state, &|k| self.chat_words(k));
+        self.chat_state = state;
+        if !self.session.chat.busy() {
+            self.focus.offer_id(Region::Chat, panel::input_id());
+        }
+        for a in actions {
+            let (tool, input) = match a {
+                Action::Send(text) => ("chat.send", json!({"text": text})),
+                Action::Stop => ("chat.stop", json!({})),
+                Action::Answer { id, answer } => {
+                    ("chat.answer", json!({"call": id, "answer": answer}))
+                }
+                Action::NewChat => ("chat.new", json!({})),
+                Action::Select(id) => ("chat.select", json!({"id": id})),
+                Action::Provider(p) => ("settings.set_chat", json!({"provider": p})),
+                Action::Pictures(on) => ("settings.set_chat", json!({"pictures": on})),
+            };
+            let e = self.call_envelope(tool, input);
+            if !e.ok()
+                && let Some(d) = e.diagnostics.first()
+            {
+                self.set_error(Some(d.clone()));
+            }
+        }
+    }
+}
