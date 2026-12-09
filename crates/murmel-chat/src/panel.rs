@@ -37,6 +37,10 @@ pub enum Action {
     Model(String),
     /// Let pictures go to the assistant, or not.
     Pictures(bool),
+    /// Keep this API key for the provider chosen.
+    SetKey(String),
+    /// Forget the provider's key.
+    ForgetKey,
 }
 
 /// A provider in the picker: its id and the words shown.
@@ -44,8 +48,12 @@ pub enum Action {
 pub struct Provider {
     pub id: String,
     pub label: String,
-    /// Why it cannot be used now (not installed, no key), if so.
+    /// Why it cannot be chosen now (not installed), if so.
     pub missing: Option<String>,
+    /// For a service that takes an API key: the key's last characters
+    /// and where it comes from (`…abcd`, `keychain`), empty without one.
+    /// None: it takes no key.
+    pub key: Option<(String, String)>,
 }
 
 /// What the panel keeps between frames.
@@ -61,6 +69,8 @@ pub struct PanelState {
     pub open: HashSet<String>,
     /// Put the keyboard in the input next frame.
     pub focus_input: bool,
+    /// An API key being typed (hidden; cleared once kept).
+    pub key_input: String,
 }
 
 /// The panel's English words, by key; a window passes its own translator
@@ -124,6 +134,19 @@ pub const ENGLISH: &[(&str, &str)] = &[
     ("chat-result-label", "Result"),
     ("chat-undo-step", "undo step"),
     ("chat-missing", "not available"),
+    ("chat-key", "API key"),
+    ("chat-key-hint", "Paste your key"),
+    ("chat-key-keep", "Keep in keychain"),
+    (
+        "chat-key-keep-tip",
+        "Keep the key in the system's keychain; it never goes into a file or a chat",
+    ),
+    ("chat-key-forget", "Forget"),
+    ("chat-key-forget-tip", "Take the key out of the keychain"),
+    ("chat-key-env", "from the environment"),
+    ("chat-key-keychain", "in the keychain"),
+    ("chat-key-none", "No key yet: the assistant cannot answer"),
+    ("chat-cost", "cost"),
     ("kind-look", "look"),
     ("kind-write", "write"),
     ("kind-overwrite", "overwrite or close"),
@@ -153,6 +176,7 @@ pub fn show(
 ) -> Vec<Action> {
     let mut out = Vec::new();
     top_row(ui, conv, state, tr, &mut out);
+    key_row(ui, conv, state, tr, &mut out);
     ui.separator();
     let waiting = conv.waiting().map(|(id, _, _)| id.to_string());
     if let Some(id) = &waiting {
@@ -296,6 +320,70 @@ fn top_row(
             out.push(Action::Pictures(pictures));
         }
     });
+}
+
+/// The API key of the provider chosen, for a service that takes one.
+fn key_row(
+    ui: &mut Ui,
+    conv: &Conversation,
+    state: &mut PanelState,
+    tr: &dyn Fn(&str) -> String,
+    out: &mut Vec<Action>,
+) {
+    let Some((shown, source)) = state
+        .providers
+        .iter()
+        .find(|p| p.id == conv.provider)
+        .and_then(|p| p.key.clone())
+    else {
+        return;
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr("chat-key"));
+        if shown.is_empty() {
+            let edit = TextEdit::singleline(&mut state.key_input)
+                .password(true)
+                .hint_text(tr("chat-key-hint"))
+                .desired_width(180.0);
+            let r = ui.add(edit);
+            r.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("chat-key"))
+            });
+            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            let keep = ui
+                .add_enabled(
+                    !state.key_input.trim().is_empty(),
+                    egui::Button::new(tr("chat-key-keep")),
+                )
+                .on_hover_text(tr("chat-key-keep-tip"))
+                .clicked();
+            if (keep || enter) && !state.key_input.trim().is_empty() {
+                out.push(Action::SetKey(std::mem::take(&mut state.key_input)));
+            }
+        } else {
+            let from = if source == "env" {
+                tr("chat-key-env")
+            } else {
+                tr("chat-key-keychain")
+            };
+            ui.label(RichText::new(format!("{shown} {from}")).monospace());
+            if source != "env"
+                && ui
+                    .button(tr("chat-key-forget"))
+                    .on_hover_text(tr("chat-key-forget-tip"))
+                    .clicked()
+            {
+                out.push(Action::ForgetKey);
+            }
+        }
+    });
+    if shown.is_empty() {
+        ui.label(
+            RichText::new(tr("chat-key-none"))
+                .small()
+                .color(ui.visuals().weak_text_color()),
+        );
+    }
 }
 
 fn entries(
@@ -588,9 +676,19 @@ fn input_row(
         }
         if let Some(c) = conv.chat().filter(|c| c.tokens_in + c.tokens_out > 0) {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let cost = if c.cost_usd > 0.0 {
+                    let cap = if conv.cost_cap_usd > 0.0 {
+                        format!(" / ${:.2}", conv.cost_cap_usd)
+                    } else {
+                        String::new()
+                    };
+                    format!(", {} ${:.3}{cap}", tr("chat-cost"), c.cost_usd)
+                } else {
+                    String::new()
+                };
                 ui.label(
                     RichText::new(format!(
-                        "{} {} {}, {} {}",
+                        "{} {} {}, {} {}{cost}",
                         tr("chat-tokens"),
                         c.tokens_in,
                         tr("chat-tokens-in"),

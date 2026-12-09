@@ -1644,6 +1644,7 @@ pub(crate) fn save_session_settings(s: &Session) -> Result<PathBuf, Diagnostic> 
                 pictures: s.chat.pictures,
                 models: s.chat.models.clone(),
                 local_url: s.chat.local_url.clone(),
+                cost_cap_usd: s.chat.cost_cap_usd,
             },
             ..Settings::default()
         },
@@ -2031,12 +2032,13 @@ struct SetChat {
     pictures: Option<bool>,
     model: Option<String>,
     local_url: Option<String>,
+    cost_cap_usd: Option<f64>,
 }
 
 fn settings_set_chat(input: Value, s: &mut Session) -> Run {
     let i: SetChat = parse(input)?;
     if let Some(p) = &i.provider
-        && let Some(m) = crate::chat::provider_problem(p)
+        && let Some(m) = crate::chat::choice_problem(p)
     {
         return Err(Diagnostic::new("CHAT001", m));
     }
@@ -2066,6 +2068,15 @@ fn settings_set_chat(input: Value, s: &mut Session) -> Run {
         }
         s.chat.local_url = u;
     }
+    if let Some(c) = i.cost_cap_usd {
+        if !c.is_finite() || c < 0.0 {
+            return Err(Diagnostic::new(
+                "TOOL002",
+                format!("cost_cap_usd {c} is no amount of dollars (0 for no cap)"),
+            ));
+        }
+        s.chat.cost_cap_usd = c;
+    }
     let path = save_session_settings(s)?;
     Ok(json!({
         "chat": {
@@ -2073,6 +2084,7 @@ fn settings_set_chat(input: Value, s: &mut Session) -> Run {
             "pictures": s.chat.pictures,
             "models": s.chat.models,
             "local_url": s.chat.local_url,
+            "cost_cap_usd": s.chat.cost_cap_usd,
         },
         "files": [path],
     }))
@@ -3142,6 +3154,14 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
     ("chat.list", READS_ONLY),
     ("chat.show", READS_ONLY),
     ("chat.models", READS_ONLY),
+    (
+        "chat.set_key",
+        "keys live in the system's keychain, not undone",
+    ),
+    (
+        "chat.forget_key",
+        "keys live in the system's keychain, not undone",
+    ),
     (
         "recent.clear",
         "the list of recent files is a file, not undone",
@@ -4766,6 +4786,41 @@ pub static TOOLS: &[Tool] = &[
         run: crate::chat::chat_models,
     },
     Tool {
+        id: "chat.set_key",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-set-key",
+        summary: "Keep the API key of a service that takes one (provider: anthropic or openai) in the system's keychain: Keychain on macOS, Credential Manager on Windows, the Secret Service on Linux. The environment variable (ANTHROPIC_API_KEY, OPENAI_API_KEY) wins when it is set. The key never goes into a settings or session file, a chat or a result: results show its last four characters.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({
+                    "provider": {"type": "string", "enum": ["anthropic", "openai"]},
+                    "key": {"type": "string"}
+                }),
+                &["provider", "key"],
+            )
+        },
+        run: crate::chat::chat_set_key,
+    },
+    Tool {
+        id: "chat.forget_key",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-forget-key",
+        summary: "Take the API key of a service (provider: anthropic or openai) out of the system's keychain. An environment variable stays: unset it yourself.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({"provider": {"type": "string", "enum": ["anthropic", "openai"]}}),
+                &["provider"],
+            )
+        },
+        run: crate::chat::chat_forget_key,
+    },
+    Tool {
         id: "chat.show",
         version: 1,
         action: Action::Read,
@@ -4789,7 +4844,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-settings-set-chat",
-        summary: "Choose the chat's assistant (provider: commands, claude-code, local), the model of that assistant (model; empty for its default; chat.models lists them), a local server of your own (local_url, its base URL up to /v1; empty: Ollama or LM Studio, found by themselves) and whether pictures of the view go to it (pictures, on by default). Applied live; writes settings.toml in the config folder.",
+        summary: "Choose the chat's assistant (provider: commands, claude-code, local, anthropic, openai), the model of that assistant (model; empty for its default; chat.models lists them), a local server of your own (local_url, its base URL up to /v1; empty: Ollama or LM Studio, found by themselves), whether pictures of the view go to it (pictures, on by default) and the most one chat may cost with an API key (cost_cap_usd, US dollars at list prices; 0: no cap). Applied live; writes settings.toml in the config folder.",
         outputs: &[],
         reads: &[],
         input_schema: || {
@@ -4798,7 +4853,8 @@ pub static TOOLS: &[Tool] = &[
                     "provider": {"type": "string"},
                     "pictures": {"type": "boolean"},
                     "model": {"type": "string"},
-                    "local_url": {"type": "string"}
+                    "local_url": {"type": "string"},
+                    "cost_cap_usd": {"type": "number", "minimum": 0}
                 }),
                 &[],
             )

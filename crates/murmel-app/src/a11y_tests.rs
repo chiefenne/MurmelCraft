@@ -3982,6 +3982,60 @@ fn chat_panel_runs_typed_lines() {
     assert!(!h.state().session.chat.busy());
 }
 
+/// Invariant (the maintainer's card of 2026-12-09: keys in the system's
+/// keychain): choosing a service that takes a key shows a hidden *API
+/// key* field even without a key; *Keep in keychain* keeps it through
+/// chat.set_key, the field empties, and the panel then shows only the
+/// key's last four characters and *Forget*. Breaks if a keyed service
+/// cannot be chosen without its key, the key bypasses the tool, or the
+/// whole key is shown. Keys stay in memory: tests never touch the real
+/// keychain.
+#[test]
+fn chat_panel_keeps_an_api_key() {
+    murmel_chat::keys::use_memory_store();
+    let _ = murmel_chat::keys::forget("openai");
+    let mut h = harness();
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::S);
+    h.run_steps(3);
+    let e = h.state_mut().call_envelope(
+        "settings.set_chat",
+        serde_json::json!({"provider": "openai"}),
+    );
+    assert!(
+        e.ok() || e.diagnostics.iter().all(|d| d.code == "SET001"),
+        "{e:?}"
+    );
+    if std::env::var("OPENAI_API_KEY").is_ok() {
+        return;
+    }
+    h.state_mut().chat_state.providers.clear();
+    h.run_steps(2);
+    assert!(named(&h, "API key"));
+    h.get_by_role_and_label(Role::TextInput, "API key").click();
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::TextInput, "API key")
+        .type_text("sk-test-0000wxyz");
+    h.run_steps(1);
+    h.get_by_label("Keep in keychain").click();
+    h.run_steps(3);
+    assert_eq!(
+        murmel_chat::keys::get("openai")
+            .unwrap()
+            .map(|(k, _)| k)
+            .as_deref(),
+        Some("sk-test-0000wxyz")
+    );
+    assert!(h.state().chat_state.key_input.is_empty());
+    assert!(named(&h, "Forget"));
+    assert!(!named(&h, "Keep in keychain"));
+    let problems_now = problems(&h);
+    assert!(problems_now.is_empty(), "{problems_now:?}");
+    h.get_by_label("Forget").click();
+    h.run_steps(3);
+    assert!(murmel_chat::keys::get("openai").unwrap().is_none());
+    assert!(named(&h, "Keep in keychain"));
+}
+
 /// Invariant: the chat panel's words in the window are the shared
 /// crate's English (AGENTS.md: every visible string from murmel.ftl).
 /// Breaks when a word is added to murmel_chat::panel::ENGLISH but not to

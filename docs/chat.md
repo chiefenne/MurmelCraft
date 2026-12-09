@@ -8,17 +8,19 @@ take back asks you first.
 > **Where this stands.** This guide grows with the chat. Now on `main`
 > (or on the branch under test): the chat panel, the offline *Typed
 > commands* assistant, Claude Code on this computer, local models
-> (Ollama, LM Studio and other OpenAI-compatible servers), the approval
-> rules and the chats kept in the session. Coming next, in this order
-> (the maintainer's choice of 2026-12-09): API keys for Claude and
-> OpenAI, OpenAI Codex, then KoflCraft and FoehnCraft driven from the
-> same chat, and a small standalone chat window beside Kraxn.
+> (Ollama, LM Studio and other OpenAI-compatible servers), the Claude
+> API and the OpenAI API with your own key, the approval rules and the
+> chats kept in the session. Coming next, in this order (the
+> maintainer's choice of 2026-12-09): OpenAI Codex, then KoflCraft and
+> FoehnCraft driven from the same chat, and a small standalone chat
+> window beside Kraxn.
 
 - [Open the chat](#open-the-chat)
 - [Choose an assistant](#choose-an-assistant)
 - [Typed commands, offline](#typed-commands-offline)
 - [Claude Code](#claude-code)
 - [Local models](#local-models)
+- [The Claude API and the OpenAI API, with your key](#the-claude-api-and-the-openai-api-with-your-key)
 - [What runs and what asks](#what-runs-and-what-asks)
 - [The project folder](#the-project-folder)
 - [Reading a chat](#reading-a-chat)
@@ -51,7 +53,8 @@ choice is kept in `settings.toml` and used for the next line.
 | Typed commands (offline) | nothing | the short commands of the search | ready |
 | Claude Code | Claude Code installed and signed in | sentences, pictures | ready |
 | Local model | Ollama, LM Studio or another compatible server | sentences | ready |
-| Claude or OpenAI with an API key | a key, kept in the system's keychain | sentences, pictures | later stage |
+| Claude API (your key) | an Anthropic API key, kept in the system's keychain | sentences, pictures | ready |
+| OpenAI API (your key) | an OpenAI API key, kept in the system's keychain | sentences, pictures | ready |
 | OpenAI Codex | Codex installed and signed in | sentences | later stage |
 
 ## Typed commands, offline
@@ -151,6 +154,68 @@ small ones.
 model after the tool results; switch *Pictures* off for a model that
 cannot see, which may otherwise refuse the request.
 
+## The Claude API and the OpenAI API, with your key
+
+With an API key MurmelCraft talks to the service itself, without Claude
+Code or another program in between. You pay the service for what you
+use, by the token; the chat shows the tokens and what they cost.
+
+**Get a key.** For Claude, sign in at
+[platform.claude.com](https://platform.claude.com), open *API keys* and
+create one (it starts with `sk-ant-`). For OpenAI, sign in at
+[platform.openai.com](https://platform.openai.com), open *API keys* and
+create one (it starts with `sk-`). Both services need credit on the
+account before they answer.
+
+**Give it to MurmelCraft**, in one of two ways (the maintainer's choice of
+2026-12-09):
+
+1. *In the chat panel.* Choose *Claude API (your key)* or *OpenAI API
+   (your key)* as the assistant. An *API key* field shows below the
+   list: paste the key and press *Keep in keychain*. The key goes into
+   your system's keychain: Keychain on macOS (it shows as *MurmelCraft*),
+   Credential Manager on Windows, and the Secret Service on Linux (GNOME
+   Keyring or KWallet). From then on the field shows only the key's last
+   four characters, and *Forget* takes it out of the keychain again.
+2. *In the environment.* Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`
+   before you start MurmelCraft. The environment variable wins over a key
+   in the keychain; the panel then says *from the environment*.
+
+The key never goes into `settings.toml`, a session file, a chat, a log or
+a tool's result: those show only its last four characters. On the
+command line, prefer the environment variable, because a key typed into
+`murmel call chat.set_key` stays in your shell's history:
+
+```sh
+export ANTHROPIC_API_KEY=sk-ant-…
+murmel call settings.set_chat --input '{"provider": "anthropic"}'
+```
+
+**Models.** The *Model* list offers, for the Claude API, Claude Sonnet
+5.5 (the default), Opus 5.5, Haiku 5.5 and Fable 5.2; for OpenAI,
+GPT-6.2 Sol (the default) and GPT-6.2 Astra. Like the local models, both
+get the core tools with every request and find the others with tool
+search, and with *Pictures* on they see the pictures the tools make.
+
+**Tokens and cost.** Below the chat the panel shows the tokens sent and
+received and what they cost at the service's list prices, for example
+*tokens 12400 in, 310 out, cost $0.028*. What a service actually bills
+can differ a little (discounts, long-prompt rates); its own console is
+the reference. The Claude API keeps the tools and the instructions in
+its prompt cache, so the second and later requests of a chat cost less.
+
+**A cap on the cost.** Give a chat a ceiling in dollars:
+
+```sh
+murmel call settings.set_chat --input '{"cost_cap_usd": 2}'
+```
+
+or `cost_cap_usd = 2.0` under `[chat]` in `settings.toml`. When a chat
+passes it, the answer under way stops with a note (*stopped at the cost
+cap*), and the chat takes no more lines; *New chat* starts again from
+zero. `0` means no cap, the default. The panel shows the cap beside the
+cost (*$0.84 / $2.00*).
+
 ## What runs and what asks
 
 Every call is judged before it runs (the maintainer's choice of
@@ -215,16 +280,19 @@ Sending a line, stopping or answering a question are not undo steps.
 call with its input and result. Pictures and keys are never written
 there. Loading the session brings the chats back.
 
-The offline assistant sends nothing anywhere. Claude Code and the
-assistants of the next stages send your lines, the tools' descriptions
-and results, and (with *Pictures* on) pictures of the view to their
-provider.
+The offline assistant sends nothing anywhere, and a local model sends
+nothing off your computer. Claude Code, the Claude API and the OpenAI
+API send your lines, the tools' descriptions and results, and (with
+*Pictures* on) pictures of the view to their provider. API keys stay in
+the system's keychain (see above).
 
 ## The chat from the command line and from agents
 
 The chat is a set of tools like any other (`chat.send`, `chat.stop`,
 `chat.new`, `chat.select`, `chat.answer`, `chat.list`, `chat.show`,
-`settings.set_chat`; [tools.md](tools.md)):
+`chat.models`, `chat.set_key`, `chat.forget_key`, `settings.set_chat`;
+[tools.md](tools.md)). `chat.list` says for each service whether it has
+a key and where from, never the key itself.
 
 ```sh
 murmel call chat.send --input '{"text": "view top; fit"}'
@@ -240,11 +308,15 @@ is refused with a note that names the kind to allow in
 
 ```toml
 [chat]
-provider = "commands"   # the assistant new lines go to: commands, claude-code, local
+provider = "commands"   # commands, claude-code, local, anthropic, openai
 pictures = true         # send pictures of the view to the assistant
-models = { claude-code = "sonnet", local = "qwen3" }   # a model per assistant
+models = { claude-code = "sonnet", local = "qwen3", anthropic = "claude-opus-5-5" }
 local_url = ""          # your own local server, up to /v1
+cost_cap_usd = 0.0      # the most one chat may cost with an API key; 0: no cap
 ```
+
+No key is ever kept here; see
+[the Claude API and the OpenAI API](#the-claude-api-and-the-openai-api-with-your-key).
 
 `settings.set_chat` changes them (`model` for the assistant chosen), as
 do the panel's *Assistant* and *Model* lists and *Pictures* switch;
@@ -264,3 +336,11 @@ do the panel's *Assistant* and *Model* lists and *Pictures* switch;
 | `CHAT005` | `murmel-agents.toml` cannot be read | fix the file or delete it |
 | `CHAT006` | no local model server answers, or it has no model | start Ollama or LM Studio's server, download a model, or set `local_url` |
 | *… answered 400: … does not support tools* | the local model cannot call tools | choose a model that can (Qwen 3, Llama 3.1 and newer, Mistral) |
+| *no API key for anthropic* (or openai) | no key in the keychain or the environment | paste one in the panel's *API key* field, or set the environment variable |
+| *the Claude API answered 401* (or the OpenAI API) | the key is wrong or was revoked | *Forget* it and paste a new one |
+| *… answered 400: … credit balance is too low* | the account has no credit | add credit in the service's console |
+| *… answered 429* | too many requests or tokens per minute | wait a minute; a smaller model has higher limits |
+| `CHAT007` | the keychain cannot keep or give the key (locked, or no Secret Service on Linux) | unlock it, start GNOME Keyring or KWallet, or use the environment variable |
+| macOS asks whether *murmelcraft* may use *MurmelCraft* in your keychain | a new build of MurmelCraft reads the key the last build kept (unsigned builds look new to macOS) | enter your login password and choose *Always Allow* |
+| *stopped at the cost cap* | the chat cost more than `cost_cap_usd` | start a new chat, or raise the cap |
+| *Claude declined to answer this.* | Claude's safety checks stopped the answer | rephrase the request |

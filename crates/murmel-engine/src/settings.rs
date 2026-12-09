@@ -109,7 +109,7 @@ pub struct Settings {
 }
 
 /// `[chat]` in settings.toml.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChatSettings {
     /// The assistant new lines go to (`commands`, `claude-code`, …).
@@ -125,6 +125,14 @@ pub struct ChatSettings {
     /// A local server you named (base URL up to `/v1`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub local_url: String,
+    /// The most one chat may cost in US dollars with an API key (the
+    /// maintainer's card of 2026-12-09: an optional cap); 0: no cap.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cost_cap_usd: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 fn commands() -> String {
@@ -138,6 +146,7 @@ impl Default for ChatSettings {
             pictures: true,
             models: Default::default(),
             local_url: String::new(),
+            cost_cap_usd: 0.0,
         }
     }
 }

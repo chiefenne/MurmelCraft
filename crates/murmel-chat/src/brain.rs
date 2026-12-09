@@ -64,6 +64,9 @@ pub enum Event {
     },
     /// Tokens of this turn's requests, added to the chat's count.
     Usage { input: u64, output: u64 },
+    /// What this turn's requests cost in US dollars, as the provider's
+    /// list prices count it (services with keys only).
+    Cost(f64),
     /// The provider's own id of this conversation (Claude Code's session),
     /// kept in the chat so a later turn, or the session loaded again,
     /// goes on with it.
@@ -124,6 +127,13 @@ impl Link {
         self.send(Event::Usage { input, output });
     }
 
+    /// Dollars spent on a request.
+    pub fn cost(&self, usd: f64) {
+        if usd > 0.0 {
+            self.send(Event::Cost(usd));
+        }
+    }
+
     /// The provider's id of this conversation.
     pub fn session(&self, id: &str) {
         self.send(Event::Session(id.into()));
@@ -171,6 +181,8 @@ pub enum Step {
     Say(String),
     Call(String, Value),
     Fail(String),
+    /// Report dollars spent.
+    Cost(f64),
 }
 
 /// A brain that plays a script, one list of steps per turn: for tests
@@ -215,6 +227,7 @@ impl Brain for ScriptBrain {
                     }
                 }
                 Step::Fail(m) => return Err(m),
+                Step::Cost(usd) => link.cost(usd),
             }
         }
         link.usage(10, 5);

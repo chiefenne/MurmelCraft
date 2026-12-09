@@ -25,7 +25,12 @@ pub const PROVIDERS: &[(&str, &str)] = &[
     ("commands", "Typed commands (offline)"),
     ("claude-code", "Claude Code"),
     ("local", "Local model (Ollama, LM Studio, …)"),
+    ("anthropic", "Claude API (your key)"),
+    ("openai", "OpenAI API (your key)"),
 ];
+
+/// The providers that take an API key.
+pub const KEYED: &[&str] = &["anthropic", "openai"];
 
 /// Claude Code's model aliases (code.claude.com, "Model configuration").
 pub const CLAUDE_MODELS: &[&str] = &["sonnet", "opus", "haiku", "fable"];
@@ -35,6 +40,8 @@ pub const CLAUDE_MODELS: &[&str] = &["sonnet", "opus", "haiku", "fable"];
 pub fn models_of(provider: &str, local_url: &str) -> Value {
     match provider {
         "claude-code" => json!({"models": CLAUDE_MODELS, "servers": []}),
+        "anthropic" => json!({"models": murmel_chat::anthropic::MODELS, "servers": []}),
+        "openai" => json!({"models": murmel_chat::responses::MODELS, "servers": []}),
         "local" => {
             let servers = murmel_chat::openai::local_servers(Some(local_url));
             json!({
@@ -60,10 +67,40 @@ exports/, meshes/ or runs/ there. Call view.screenshot to see the view. Some cal
 person's approval; a refused call says so in its result: do not try it another way. Answer \
 briefly, in the person's language.";
 
+/// Why `id` cannot be chosen (not installed, unknown); a service
+/// without its key yet can be: its key is typed once it is chosen.
+pub fn choice_problem(id: &str) -> Option<String> {
+    if KEYED.contains(&id) {
+        None
+    } else {
+        provider_problem(id)
+    }
+}
+
+/// The key of a keyed provider as the panel shows it: its last
+/// characters and where it comes from (empty: none yet).
+pub fn key_shown(id: &str) -> Option<(String, String)> {
+    if !KEYED.contains(&id) {
+        return None;
+    }
+    Some(match murmel_chat::keys::get(id) {
+        Ok(Some((k, src))) => (murmel_chat::keys::masked(&k), src.id().to_string()),
+        _ => (String::new(), String::new()),
+    })
+}
+
 /// Whether `id` names a provider, and why it cannot be used now.
 pub fn provider_problem(id: &str) -> Option<String> {
     if id == "claude-code" {
         murmel_chat::claude_code::problem()
+    } else if KEYED.contains(&id) {
+        match murmel_chat::keys::source(id) {
+            murmel_chat::keys::Source::None => Some(format!(
+                "no API key for {id}: set {} or keep one with chat.set_key (Settings, Chat)",
+                murmel_chat::keys::env_var(id).unwrap_or_default()
+            )),
+            _ => None,
+        }
     } else if PROVIDERS.iter().any(|(p, _)| *p == id) {
         None
     } else {
@@ -285,6 +322,7 @@ impl Brain for Commands {
                     }
                 }
                 Step::Fail(m) => return Err(m),
+                Step::Cost(usd) => link.cost(usd),
             }
         }
         Ok(())
@@ -415,11 +453,101 @@ pub fn brain_for(
                 pictures: s.chat.pictures,
             }))
         }
+        "anthropic" | "openai" => {
+            let (key, _) = murmel_chat::keys::get(provider)
+                .map_err(|m| Diagnostic::new("CHAT007", m))?
+                .ok_or_else(|| Diagnostic::new("CHAT001", format!("no API key for {provider}")))?;
+            let model = s.chat.models.get(provider).cloned();
+            if provider == "anthropic" {
+                Ok(Box::new(murmel_chat::anthropic::Messages {
+                    key,
+                    model: model.unwrap_or_else(|| murmel_chat::anthropic::MODELS[0].into()),
+                    url: std::env::var("MURMEL_ANTHROPIC_URL")
+                        .unwrap_or_else(|_| murmel_chat::anthropic::URL.into()),
+                }))
+            } else {
+                Ok(Box::new(murmel_chat::responses::Responses {
+                    key,
+                    model: model.unwrap_or_else(|| murmel_chat::responses::MODELS[0].into()),
+                    url: std::env::var("MURMEL_OPENAI_URL")
+                        .unwrap_or_else(|_| murmel_chat::responses::URL.into()),
+                    pictures: s.chat.pictures,
+                }))
+            }
+        }
         _ => Err(Diagnostic::new(
             "CHAT001",
             format!("no assistant {provider}"),
         )),
     }
+}
+
+/// Whether each keyed provider has a key, where from and its last four
+/// characters; never the key.
+pub fn keys_json() -> Value {
+    KEYED
+        .iter()
+        .map(|p| {
+            let (source, shown) = match murmel_chat::keys::get(p) {
+                Ok(Some((k, src))) => (src.id(), murmel_chat::keys::masked(&k)),
+                Ok(None) => ("none", String::new()),
+                Err(_) => ("unreadable", String::new()),
+            };
+            ((*p).to_string(), json!({"source": source, "key": shown}))
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeyInput {
+    provider: String,
+    key: Option<String>,
+}
+
+fn keyed(p: &str) -> Result<(), Diagnostic> {
+    if KEYED.contains(&p) {
+        Ok(())
+    } else {
+        Err(Diagnostic::new(
+            "TOOL002",
+            format!("{p} takes no key; one of {}", KEYED.join(", ")),
+        ))
+    }
+}
+
+/// Keep an API key in the system's keychain. The result shows only its
+/// last four characters.
+pub(crate) fn chat_set_key(input: Value, _s: &mut Session) -> Run {
+    let i: KeyInput = parse(input)?;
+    keyed(&i.provider)?;
+    let key = i
+        .key
+        .ok_or_else(|| Diagnostic::new("TOOL002", "key is missing"))?;
+    murmel_chat::keys::set(&i.provider, &key).map_err(|m| Diagnostic::new("CHAT007", m))?;
+    let mut out = json!({"provider": i.provider, "keys": keys_json()});
+    if murmel_chat::keys::source(&i.provider) == murmel_chat::keys::Source::Env {
+        out["warnings"] = json!([Diagnostic::new(
+            "CHAT007",
+            format!(
+                "kept, but {} is set and wins over the keychain",
+                murmel_chat::keys::env_var(&i.provider).unwrap_or_default()
+            )
+        )]);
+    }
+    Ok(out)
+}
+
+/// Take an API key out of the system's keychain.
+pub(crate) fn chat_forget_key(input: Value, _s: &mut Session) -> Run {
+    let i: KeyInput = parse(input)?;
+    keyed(&i.provider)?;
+    if i.key.is_some() {
+        return Err(Diagnostic::new("TOOL002", "forget_key takes no key"));
+    }
+    let had = murmel_chat::keys::forget(&i.provider).map_err(|m| Diagnostic::new("CHAT007", m))?;
+    Ok(json!({"provider": i.provider, "forgotten": had, "keys": keys_json()}))
 }
 
 // ---- the tools -------------------------------------------------------------
@@ -581,6 +709,8 @@ pub(crate) fn chat_list(_input: Value, s: &mut Session) -> Run {
         "state": state_json(&s.chat),
         "providers": PROVIDERS.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
         "project": roots.home,
+        "keys": keys_json(),
+        "cost_cap_usd": s.chat.cost_cap_usd,
         "rules": s.chat.rules.kinds.iter().map(|(k, r)| (k.id().to_string(), json!(r))).collect::<serde_json::Map<_, _>>(),
     }))
 }
@@ -718,5 +848,55 @@ mod tests {
     fn unknown_providers_are_named() {
         assert!(provider_problem("commands").is_none());
         assert!(provider_problem("hal").unwrap().contains("commands"));
+    }
+
+    /// Invariant: an API key is kept and forgotten through the tools, and
+    /// no result ever holds it whole (only its last four characters); a
+    /// service without a key can be chosen but not asked, and the cost
+    /// cap is set and refused when negative. Breaks when a key leaks into
+    /// a result or a keyed service cannot be chosen to type its key.
+    /// Keys stay in memory here: tests never touch the real keychain.
+    #[test]
+    fn keys_are_kept_without_showing_them() {
+        murmel_chat::keys::use_memory_store();
+        let mut s = Session::new(murmel_engine::Tokens::builtin().unwrap());
+        let key = "sk-ant-secret-0123456789wxyz";
+        if std::env::var("ANTHROPIC_API_KEY").is_err() {
+            assert!(
+                provider_problem("anthropic")
+                    .unwrap()
+                    .contains("ANTHROPIC_API_KEY")
+            );
+            assert!(choice_problem("anthropic").is_none());
+            assert_eq!(key_shown("anthropic"), Some((String::new(), String::new())));
+        }
+        let e = crate::call(
+            "chat.set_key",
+            json!({"provider": "anthropic", "key": key}),
+            &mut s,
+        );
+        assert!(e.ok(), "{e:?}");
+        let text = serde_json::to_string(&e).unwrap();
+        assert!(!text.contains("secret"), "{text}");
+        if std::env::var("ANTHROPIC_API_KEY").is_err() {
+            assert_eq!(e.result["keys"]["anthropic"]["key"], "…wxyz");
+            assert!(provider_problem("anthropic").is_none());
+            let l = crate::call("chat.list", json!({}), &mut s);
+            assert_eq!(l.result["keys"]["anthropic"]["source"], "keychain");
+            assert!(!serde_json::to_string(&l).unwrap().contains("secret"));
+        }
+        assert!(
+            !crate::call(
+                "chat.set_key",
+                json!({"provider": "local", "key": "x"}),
+                &mut s
+            )
+            .ok()
+        );
+        let f = crate::call("chat.forget_key", json!({"provider": "anthropic"}), &mut s);
+        assert_eq!(f.result["forgotten"], true);
+        assert!(!crate::call("settings.set_chat", json!({"cost_cap_usd": -1.0}), &mut s).ok());
+        crate::call("settings.set_chat", json!({"cost_cap_usd": 2.5}), &mut s);
+        assert!((s.chat.cost_cap_usd - 2.5).abs() < 1e-12);
     }
 }

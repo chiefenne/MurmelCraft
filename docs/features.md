@@ -269,8 +269,11 @@ window, `murmel` and the MCP server.
   each call one row that opens on a click. Looks and new files in the
   project's `exports/`, `meshes/` or `runs/` run; overwriting, closing,
   settings and long jobs ask on a card; outside the project is refused
-  (`murmel-agents.toml`). The offline *Typed commands* assistant reads
-  the search's short commands; chats are kept in the session.
+  (`murmel-agents.toml`). Assistants: the offline *Typed commands*
+  (the search's short commands), Claude Code on this computer, local
+  models (Ollama, LM Studio, any compatible server), and the Claude API
+  or the OpenAI API with your key in the system's keychain, with tokens,
+  cost and an optional cost cap. Chats are kept in the session.
 - An MCP server for agents (`murmel mcp`, [mcp.md](mcp.md)): every
   tool of the registry on one headless session, paths confined to read and
   write roots, screenshots returned as images; with `--live` the agent

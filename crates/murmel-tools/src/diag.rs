@@ -459,6 +459,14 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "CHAT007",
+        severity: Severity::Error,
+        meaning: "The system's keychain cannot keep or give the API key, or the environment variable hides a kept key.",
+        fix: Some(
+            "Unlock the keychain (on Linux start a Secret Service such as GNOME Keyring or KWallet), or set ANTHROPIC_API_KEY / OPENAI_API_KEY instead.",
+        ),
+    },
+    Code {
         code: "SET001",
         severity: Severity::Error,
         meaning: "A settings file could not be written, or no config folder is known.",

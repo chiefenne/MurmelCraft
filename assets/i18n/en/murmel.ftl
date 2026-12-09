@@ -2121,7 +2121,9 @@ tool-chat-answer = Answer the chat's question
 tool-chat-list = List the chats
 tool-chat-show = Show a chat's entries
 tool-chat-models = List the chat's models
-tool-settings-set-chat = Chat assistant and pictures
+tool-settings-set-chat = Chat assistant, pictures and cost cap
+tool-chat-set-key = Keep an API key in the keychain
+tool-chat-forget-key = Forget an API key
 tool-settings-set-page = Page setup
 
 ## SpaceMouse probe (murmel spacemouse probe, murmelcraft --spacemouse-probe)
@@ -2307,6 +2309,16 @@ chat-input-label = Input
 chat-result-label = Result
 chat-undo-step = undo step
 chat-missing = not available
+chat-key = API key
+chat-key-hint = Paste your key
+chat-key-keep = Keep in keychain
+chat-key-keep-tip = Keep the key in the system's keychain; it never goes into a file or a chat
+chat-key-forget = Forget
+chat-key-forget-tip = Take the key out of the keychain
+chat-key-env = from the environment
+chat-key-keychain = in the keychain
+chat-key-none = No key yet: the assistant cannot answer
+chat-cost = cost
 kind-look = look
 kind-write = write
 kind-overwrite = overwrite or close

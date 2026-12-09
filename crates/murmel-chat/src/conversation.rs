@@ -88,6 +88,10 @@ pub struct Conversation {
     /// A local server you named (its base URL up to `/v1`); empty: the
     /// first of Ollama and LM Studio that answers.
     pub local_url: String,
+    /// The most a chat may cost in US dollars; a turn that passes it is
+    /// stopped and the chat takes no more turns (card of 2026-12-09:
+    /// tokens and cost, an optional cap). 0: no cap.
+    pub cost_cap_usd: f64,
     /// Run turns on their own thread and return at once (the window);
     /// off, `send` waits for the answer and refuses every question, as
     /// nobody is there to answer (the command line).
@@ -111,6 +115,7 @@ impl Default for Conversation {
             pictures: true,
             models: Default::default(),
             local_url: String::new(),
+            cost_cap_usd: 0.0,
             background: false,
             system: String::new(),
             turn: None,
@@ -131,6 +136,7 @@ impl Clone for Conversation {
             pictures: self.pictures,
             models: self.models.clone(),
             local_url: self.local_url.clone(),
+            cost_cap_usd: self.cost_cap_usd,
             background: self.background,
             system: self.system.clone(),
             turn: None,
@@ -281,7 +287,15 @@ impl Conversation {
             self.new_chat();
         }
         let current = self.current;
+        let cap = self.cost_cap_usd;
         let chat = self.chat_by(current).ok_or_else(|| "no chat".to_string())?;
+        if cap > 0.0 && chat.cost_usd >= cap {
+            return Err(format!(
+                "this chat has cost ${:.2}, at its cap of ${cap:.2}; start a new chat \
+                 or raise the cap in Settings",
+                chat.cost_usd
+            ));
+        }
         if chat.title.is_empty() {
             chat.title = title_of(text);
         }
@@ -397,6 +411,27 @@ impl Conversation {
                     if let Some(c) = self.chat_by(chat_id) {
                         c.tokens_in += input;
                         c.tokens_out += output;
+                    }
+                }
+                Event::Cost(usd) => {
+                    let cap = self.cost_cap_usd;
+                    let mut over = None;
+                    if let Some(c) = self.chat_by(chat_id) {
+                        c.cost_usd += usd;
+                        if cap > 0.0 && c.cost_usd >= cap {
+                            over = Some(c.cost_usd);
+                        }
+                    }
+                    if let Some(spent) = over {
+                        self.stop();
+                        self.push(
+                            chat_id,
+                            Entry::Note {
+                                text: format!("stopped at the cost cap: ${spent:.2} of ${cap:.2}"),
+                                problem: true,
+                            },
+                        );
+                        return true;
                     }
                 }
                 Event::Session(id) => {
@@ -872,5 +907,47 @@ mod tests {
             matches!(c.chat().unwrap().entries.last(), Some(Entry::Note { problem: true, text }) if text == "no connection")
         );
         assert!(c.send("y", "script", script(vec![]), &mut h).is_ok());
+    }
+
+    /// Invariant: dollars add up in the chat, a turn that passes the cap
+    /// stops with a note, and the chat then takes no more turns. Breaks
+    /// when a cap is ignored and a costly loop runs on.
+    #[test]
+    fn the_cost_cap_stops_a_chat() {
+        let mut c = Conversation {
+            cost_cap_usd: 0.05,
+            ..Default::default()
+        };
+        let mut h = Host::default();
+        c.send(
+            "a",
+            "script",
+            script(vec![vec![Step::Cost(0.02), Step::Say("one".into())]]),
+            &mut h,
+        )
+        .unwrap();
+        c.pump(&mut h);
+        assert!((c.chat().unwrap().cost_usd - 0.02).abs() < 1e-9);
+        c.send(
+            "b",
+            "script",
+            script(vec![vec![
+                Step::Cost(0.04),
+                Step::Say("two".into()),
+                Step::Cost(0.04),
+            ]]),
+            &mut h,
+        )
+        .unwrap();
+        c.pump(&mut h);
+        let chat = c.chat().unwrap();
+        assert!(chat.entries.iter().any(
+            |e| matches!(e, Entry::Note { problem: true, text } if text.contains("cost cap"))
+        ));
+        assert!(!c.busy());
+        let e = c.send("c", "script", script(vec![]), &mut h).unwrap_err();
+        assert!(e.contains("cap"), "{e}");
+        c.new_chat();
+        assert!(c.send("d", "script", script(vec![vec![]]), &mut h).is_ok());
     }
 }

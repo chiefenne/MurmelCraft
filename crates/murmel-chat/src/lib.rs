@@ -7,13 +7,16 @@
 //! window and the small standalone chat window use it alike. The egui panel
 //! sits behind the `panel` feature.
 
+pub mod anthropic;
 pub mod brain;
 pub mod claude_code;
 pub mod conversation;
+pub mod keys;
 pub mod model;
 pub mod openai;
 pub mod policy;
 pub mod relay;
+pub mod responses;
 pub mod toolset;
 
 #[cfg(feature = "panel")]

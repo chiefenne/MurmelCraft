@@ -12,6 +12,7 @@ panel = ["dep:egui"]
 [dependencies]
 base64.workspace = true
 egui = { workspace = true, optional = true }
+keyring = "4.2"
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true

@@ -109,6 +109,9 @@ pub struct Chat {
     pub tokens_in: u64,
     #[serde(default)]
     pub tokens_out: u64,
+    /// Dollars spent, at list prices (services with keys only).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cost_usd: f64,
     /// The provider's own id of the conversation (Claude Code's session
     /// id), to go on with it; empty for providers without one.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -141,6 +144,10 @@ impl Chat {
             self.entries.push(Entry::Assistant { text: text.into() });
         }
     }
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 /// The title of a chat from its first line: at most 48 characters, cut

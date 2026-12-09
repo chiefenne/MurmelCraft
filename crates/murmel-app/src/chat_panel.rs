@@ -54,7 +54,8 @@ impl MurmelApp {
             .map(|(id, label)| Provider {
                 id: (*id).to_string(),
                 label: (*label).to_string(),
-                missing: murmel_tools::chat::provider_problem(id),
+                missing: murmel_tools::chat::choice_problem(id),
+                key: murmel_tools::chat::key_shown(id),
             })
             .collect();
         self.find_models();
@@ -130,11 +131,23 @@ impl MurmelApp {
                 Action::Provider(p) => ("settings.set_chat", json!({"provider": p})),
                 Action::Model(m) => ("settings.set_chat", json!({"model": m})),
                 Action::Pictures(on) => ("settings.set_chat", json!({"pictures": on})),
+                Action::SetKey(key) => (
+                    "chat.set_key",
+                    json!({"provider": self.session.chat.provider, "key": key}),
+                ),
+                Action::ForgetKey => (
+                    "chat.forget_key",
+                    json!({"provider": self.session.chat.provider}),
+                ),
             };
+            let key_changed = matches!(tool, "chat.set_key" | "chat.forget_key");
             let provider_changed = tool == "settings.set_chat" && input.get("provider").is_some();
             let e = self.call_envelope(tool, input);
             if provider_changed {
                 self.find_models();
+            }
+            if key_changed {
+                self.find_providers();
             }
             if !e.ok()
                 && let Some(d) = e.diagnostics.first()
