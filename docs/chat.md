@@ -309,12 +309,16 @@ stays free, the call's row shows the program's progress (*35% meshing*),
 and the assistant waits for the result. *Stop* tells the program to
 cancel the call under way.
 
-**File size.** KoflCraft's server reads at most 8 MiB per file by its own
-default. MurmelCraft gives it a policy file, `kofl-mcp.toml`, in its
-settings folder (`programs/`, written when missing), with `max_file_bytes`
-set to 64 MiB, so an STL of several megabytes can be read. Builds over the
-other limits still ask first. Edit the file to change the size; restart
-the chat's program (quit Ratsch or MurmelCraft) for the change to count.
+**No size limit on files.** The chat never carries a file: it hands a
+program the file's *name*, and the program reads the file itself from the
+disk. So an STL or a mesh may be as large as the program can take.
+KoflCraft's server has limits of its own for assistants it does not know
+(8 MiB per file, 200,000 facets for the patch tools, 20,000 sites);
+MurmelCraft lifts them with a policy file, `kofl-mcp.toml`, in its settings
+folder (`programs/`). The file is written when missing, and the one an
+earlier version wrote (64 MiB) is replaced; a file you edited is kept. A
+build over KoflCraft's cell or output estimate still asks first, on a card
+in the chat.
 
 `chat.list` says which programs run for the chat, with how many tools,
 and why one did not start.

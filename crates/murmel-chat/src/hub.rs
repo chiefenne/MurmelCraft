@@ -125,30 +125,53 @@ pub fn window_open() -> bool {
     }
 }
 
-/// The largest file KoflCraft's MCP server reads for the chat, in MiB
-/// (its own default is 8; the furnace study of its docs needed 16). The
-/// policy file lets the server read it; its builds still ask first.
-pub const KOFL_READ_MIB: u64 = 64;
+/// No limit, as a TOML integer (the largest one).
+const NO_LIMIT: i64 = i64::MAX;
 
-/// The text of the policy file of KoflCraft's server: its read limit,
-/// nothing else (the rules keep their defaults).
-pub fn kofl_policy_text(read_mib: u64) -> String {
+/// The policy file the chat first wrote (64 MiB read limit): replaced by
+/// today's when it is found unchanged.
+const KOFL_POLICY_OLD: &[&str] = &[
+    "# KoflCraft's MCP server, as the chat starts it (see docs/chat.md).\n\
+     # Its largest file read, in bytes: 64 MiB. Builds over the other\n\
+     # limits still ask first. Edit this file to change it; it is written only when missing.\n\
+     [limits]\n\
+     max_file_bytes = 67108864\n",
+];
+
+/// The text of the policy file of KoflCraft's server: no limit on what
+/// it reads and takes in (the maintainer, 2026-12-09: a cap on an STL is
+/// meaningless for CFD work; KoflCraft's own defaults are 8 MiB per file,
+/// 200,000 facets for the patch tools, 20,000 sites). The chat sends the
+/// server a file's name, never its bytes, so a large file costs the chat
+/// nothing. The size of a build keeps its question (`max_build_cells`,
+/// `max_output_bytes`), which the chat shows you.
+pub fn kofl_policy_text() -> String {
     format!(
         "# KoflCraft's MCP server, as the chat starts it (see docs/chat.md).\n\
-         # Its largest file read, in bytes: {read_mib} MiB. Builds over the other\n\
-         # limits still ask first. Edit this file to change it; it is written only when missing.\n\
+         # No limit on the files it reads (STL, meshes) or on facets, sites and layers:\n\
+         # the chat hands it file names, the program reads the files itself.\n\
+         # A build over max_build_cells or max_output_bytes (KoflCraft's defaults) still asks first.\n\
+         # Edit this file to change it; your edits are kept.\n\
          [limits]\n\
-         max_file_bytes = {}\n",
-        read_mib * 1024 * 1024
+         max_file_bytes = {NO_LIMIT}\n\
+         max_patch_facets = {NO_LIMIT}\n\
+         max_duct_facets = {NO_LIMIT}\n\
+         max_duct_layers = {NO_LIMIT}\n\
+         max_sites = {NO_LIMIT}\n"
     )
 }
 
-/// Write `kofl-mcp.toml` in `state` when it is missing; its path.
+/// Write `kofl-mcp.toml` in `state` when it is missing, or still the
+/// file an earlier version wrote (yours is kept); its path.
 pub fn write_kofl_policy(state: &Path) -> Result<PathBuf, String> {
     let path = state.join("kofl-mcp.toml");
-    if !path.exists() {
+    let stale = match std::fs::read_to_string(&path) {
+        Ok(t) => KOFL_POLICY_OLD.contains(&t.as_str()),
+        Err(_) => !path.exists(),
+    };
+    if stale {
         std::fs::create_dir_all(state).map_err(|e| format!("{}: {e}", state.display()))?;
-        std::fs::write(&path, kofl_policy_text(KOFL_READ_MIB))
+        std::fs::write(&path, kofl_policy_text())
             .map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(path)
@@ -707,6 +730,26 @@ impl Hub {
 mod tests {
     use super::*;
 
+    /// Invariant: KoflCraft's policy file is written when missing, the
+    /// file an earlier version wrote (64 MiB) is replaced, and a file you
+    /// edited is kept. Breaks when an update leaves the old read limit in
+    /// place on a machine that ran the chat before, or overwrites yours.
+    #[test]
+    fn the_old_kofl_policy_file_is_replaced_and_yours_is_kept() {
+        let d = std::env::temp_dir().join(format!("murmel-chat-policy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let path = write_kofl_policy(&d).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), kofl_policy_text());
+        std::fs::write(&path, KOFL_POLICY_OLD[0]).unwrap();
+        write_kofl_policy(&d).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), kofl_policy_text());
+        let mine = "[limits]\nmax_file_bytes = 1000\n";
+        std::fs::write(&path, mine).unwrap();
+        write_kofl_policy(&d).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), mine);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// Invariant: a program's question is answered yes only for a call
     /// you allowed, with its form filled in the way each program asks
     /// (KoflCraft's approve flag, FoehnCraft's allow-once), and declined
@@ -793,13 +836,13 @@ mod tests {
             server_args("kofl", Path::new("/p"), Path::new("/s"), false, &[])[4],
             "/p/meshes"
         );
-        // KoflCraft reads the policy file, so its 8 MiB read limit can be
-        // raised (the STL of the chat's furnace case is 8.5 MB)
+        // KoflCraft reads the policy file, which lifts its 8 MiB read
+        // limit (an STL for a real case is hundreds of megabytes)
         assert_eq!(
             server_args("kofl", Path::new("/p"), Path::new("/s"), false, &[])[5],
             "--policy"
         );
-        assert!(kofl_policy_text(KOFL_READ_MIB).contains("max_file_bytes = 67108864"));
+        assert!(kofl_policy_text().contains("max_file_bytes = 9223372036854775807"));
         // what you added is read only: more read roots, the same write root
         let more = [PathBuf::from("/d"), PathBuf::from("/e")];
         let a = server_args("kofl", Path::new("/p"), Path::new("/s"), false, &more);
