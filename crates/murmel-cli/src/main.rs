@@ -309,6 +309,10 @@ fn bench(args: &[&str]) -> Result<ExitCode, String> {
 }
 
 fn main() -> ExitCode {
+    // Claude Code starts the chat's relay as this program (docs/chat.md)
+    if let Some(code) = murmel_tools::chat::relay_if_asked() {
+        return ExitCode::from(u8::try_from(code).unwrap_or(1));
+    }
     let mut os = std::env::args_os().skip(1);
     if os.next().is_some_and(|a| a == "mcp") {
         return murmel_mcp::main(os.collect());

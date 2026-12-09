@@ -91,7 +91,7 @@ pub struct Conversation {
     turn: Option<Turn>,
     /// The brain of the last turn, kept for the next (it may hold the
     /// provider's own session).
-    idle: Option<(String, Box<dyn Brain>)>,
+    idle: Option<(String, u32, Box<dyn Brain>)>,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -329,10 +329,11 @@ impl Conversation {
         Ok(())
     }
 
-    /// The brain kept from the last turn with `provider`, if any.
+    /// The brain kept from the last turn with `provider` in the chat
+    /// shown, if any; one of another chat or provider is dropped.
     pub fn take_brain(&mut self, provider: &str) -> Option<Box<dyn Brain>> {
         match self.idle.take() {
-            Some((p, b)) if p == provider => Some(b),
+            Some((p, c, b)) if p == provider && c == self.current => Some(b),
             _ => None,
         }
     }
@@ -385,6 +386,11 @@ impl Conversation {
                     if let Some(c) = self.chat_by(chat_id) {
                         c.tokens_in += input;
                         c.tokens_out += output;
+                    }
+                }
+                Event::Session(id) => {
+                    if let Some(c) = self.chat_by(chat_id) {
+                        c.session = id;
                     }
                 }
                 Event::Call { id, tool, input } => self.on_call(id, tool, input, host),
@@ -650,7 +656,7 @@ impl Conversation {
         if let Some(h) = t.handle.take()
             && let Ok(b) = h.join()
         {
-            self.idle = Some((t.provider, b));
+            self.idle = Some((t.provider, t.chat, b));
         }
     }
 }

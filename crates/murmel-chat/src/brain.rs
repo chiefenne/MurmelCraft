@@ -62,6 +62,10 @@ pub enum Event {
     },
     /// Tokens of this turn's requests, added to the chat's count.
     Usage { input: u64, output: u64 },
+    /// The provider's own id of this conversation (Claude Code's session),
+    /// kept in the chat so a later turn, or the session loaded again,
+    /// goes on with it.
+    Session(String),
     /// The turn is over.
     Done,
     /// The turn ended with a problem (no connection, the app refused).
@@ -116,6 +120,11 @@ impl Link {
 
     pub fn usage(&self, input: u64, output: u64) {
         self.send(Event::Usage { input, output });
+    }
+
+    /// The provider's id of this conversation.
+    pub fn session(&self, id: &str) {
+        self.send(Event::Session(id.into()));
     }
 
     /// Whether you pressed Stop: a brain checks it between steps and

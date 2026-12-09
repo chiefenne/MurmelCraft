@@ -13,7 +13,9 @@ Press **Shift + S**, or choose Window ▸ *Chat*. The panel docks on the right. 
 
 ## Assistants
 
-Choose the assistant at the top of the panel. *Typed commands* works offline and needs no account: each line is a short command of the search (`view top`, `slice z 0.3`, `hide outlet`), several lines or `;` run one after the other. Assistants that understand sentences come in the next versions; [the user guide](https://github.com/chiefenne/MurmelCraft/blob/main/docs/chat.md) says which and how to set them up.
+Choose the assistant at the top of the panel. *Typed commands* works offline and needs no account: each line is a short command of the search (`view top`, `slice z 0.3`, `hide outlet`), several lines or `;` run one after the other.
+
+*Claude Code* understands sentences. It runs on your computer with your own Claude sign-in: install it, run `claude` once in a terminal to sign in, then choose it here. It can use only MurmelCraft's tools, and each of its calls goes through the same rules. [The user guide](https://github.com/chiefenne/MurmelCraft/blob/main/docs/chat.md) has the details, and the assistants that follow.
 
 ## What runs and what asks
 

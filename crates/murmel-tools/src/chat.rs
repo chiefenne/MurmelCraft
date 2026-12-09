@@ -20,20 +20,31 @@ use serde_json::{Value, json};
 
 use crate::{Diagnostic, Envelope, Run, phrase, tools::parse};
 
-/// The assistants a chat can talk to: id, name, and what it needs.
-pub const PROVIDERS: &[(&str, &str)] = &[("commands", "Typed commands (offline)")];
+/// The assistants a chat can talk to: id and name.
+pub const PROVIDERS: &[(&str, &str)] = &[
+    ("commands", "Typed commands (offline)"),
+    ("claude-code", "Claude Code"),
+];
+
+/// Serve the chat's relay if this program was started as one (see
+/// `murmel_chat::relay`); its exit code.
+pub fn relay_if_asked() -> Option<i32> {
+    murmel_chat::relay::run_if_asked()
+}
 
 /// What the assistant is told about MurmelCraft before your first line.
 pub const SYSTEM: &str = "You drive MurmelCraft, the desktop viewer of KoflCraft meshes and \
 FoehnCraft results, through its tools. Each tool's id names an area and a verb (view.fit, \
-display.color_by, slice.set). Paths are relative to the project folder; write new files in \
+display.color_by, slice.set); where tool names cannot hold a dot they read view__fit. Paths are relative to the project folder; write new files in \
 exports/, meshes/ or runs/ there. Call view.screenshot to see the view. Some calls wait for the \
 person's approval; a refused call says so in its result: do not try it another way. Answer \
 briefly, in the person's language.";
 
 /// Whether `id` names a provider, and why it cannot be used now.
 pub fn provider_problem(id: &str) -> Option<String> {
-    if PROVIDERS.iter().any(|(p, _)| *p == id) {
+    if id == "claude-code" {
+        murmel_chat::claude_code::problem()
+    } else if PROVIDERS.iter().any(|(p, _)| *p == id) {
         None
     } else {
         Some(format!(
@@ -307,6 +318,15 @@ pub fn brain_for(
             steps: command_steps(text, s),
             first,
         })),
+        "claude-code" => {
+            let exe = murmel_chat::claude_code::find()
+                .ok_or_else(|| Diagnostic::new("CHAT001", "Claude Code is not installed"))?;
+            // the chat's own Claude Code session goes on
+            let session = s.chat.chat().map(|c| c.session.clone()).unwrap_or_default();
+            Ok(Box::new(murmel_chat::claude_code::ClaudeCode::new(
+                exe, session,
+            )))
+        }
         _ => Err(Diagnostic::new(
             "CHAT001",
             format!("no assistant {provider}"),

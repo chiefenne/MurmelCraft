@@ -7,16 +7,17 @@ take back asks you first.
 
 > **Where this stands.** This guide grows with the chat. Now on `main`
 > (or on the branch under test): the chat panel, the offline *Typed
-> commands* assistant, the approval rules and the chats kept in the
-> session. Coming next, in this order (the maintainer's choice of
-> 2026-12-09): Claude Code on this computer, local models (Ollama, LM
-> Studio and other OpenAI-compatible servers), API keys for Claude and
-> OpenAI, OpenAI Codex, then KoflCraft and FoehnCraft driven from the
-> same chat, and a small standalone chat window beside Kraxn.
+> commands* assistant, Claude Code on this computer, the approval rules
+> and the chats kept in the session. Coming next, in this order (the
+> maintainer's choice of 2026-12-09): local models (Ollama, LM Studio and
+> other OpenAI-compatible servers), API keys for Claude and OpenAI,
+> OpenAI Codex, then KoflCraft and FoehnCraft driven from the same chat,
+> and a small standalone chat window beside Kraxn.
 
 - [Open the chat](#open-the-chat)
 - [Choose an assistant](#choose-an-assistant)
 - [Typed commands, offline](#typed-commands-offline)
+- [Claude Code](#claude-code)
 - [What runs and what asks](#what-runs-and-what-asks)
 - [The project folder](#the-project-folder)
 - [Reading a chat](#reading-a-chat)
@@ -47,7 +48,7 @@ choice is kept in `settings.toml` and used for the next line.
 | Assistant | Needs | Understands | Status |
 |---|---|---|---|
 | Typed commands (offline) | nothing | the short commands of the search | ready |
-| Claude Code | Claude Code installed and signed in | sentences, pictures | next stage |
+| Claude Code | Claude Code installed and signed in | sentences, pictures | ready |
 | Local model | Ollama, LM Studio or another compatible server | sentences | later stage |
 | Claude or OpenAI with an API key | a key, kept in the system's keychain | sentences, pictures | later stage |
 | OpenAI Codex | Codex installed and signed in | sentences | later stage |
@@ -69,6 +70,43 @@ slice.set axis=y count=3
 
 A line it cannot read is answered with what was wrong and the nearest
 commands it knows (`slcie z` → *Did you mean `slice`?*).
+
+## Claude Code
+
+Claude Code runs on your computer with your own Claude sign-in (Pro,
+Max, Team or Enterprise, or a Console account), so MurmelCraft stores no
+key. Set it up once:
+
+1. Install it: see [claude.com/claude-code](https://claude.com/claude-code)
+   (on macOS and Linux `curl -fsSL https://claude.ai/install.sh | bash`).
+2. Start `claude` once in a terminal and sign in. Then quit it.
+3. In the chat panel choose *Claude Code* as the assistant.
+
+If the list shows Claude Code greyed out, MurmelCraft did not find the
+program. It looks in the `PATH`, `~/.local/bin`, `~/.claude/local`,
+`/opt/homebrew/bin` and `/usr/local/bin` (a window started from the
+Dock or Finder has a short `PATH`). Set `MURMEL_CLAUDE` to the full path
+of `claude` if it is elsewhere.
+
+Now write in sentences: *colour the mesh by cell quality and show me the
+worst cells*, *put three slices across the box and save a picture*.
+Claude Code answers with text and calls MurmelCraft's tools; with
+*Pictures* on it can look at the view (`view.screenshot`) to check its
+work.
+
+**How it runs.** Each chat starts one `claude -p` in the background,
+with only MurmelCraft's tools: its own tools (shell, files, web) are off,
+and its only MCP server is MurmelCraft's chat relay, which hands every
+call back to the chat. So every call is judged by the rules below, shows
+as a row and is an undo step, exactly as with the other assistants.
+Claude Code starts in a folder of its own (in the system's temporary
+folder), so no project's settings, hooks or MCP servers load. The chat
+keeps Claude Code's session id: after *Stop*, or when you load the
+session again later, the next line goes on with the same conversation.
+
+What goes to Anthropic: your lines, the descriptions of MurmelCraft's
+tools, each call's result and, with *Pictures* on, the pictures of the
+view the tools made. Tokens show under the chat.
 
 ## What runs and what asks
 
@@ -134,9 +172,10 @@ Sending a line, stopping or answering a question are not undo steps.
 call with its input and result. Pictures and keys are never written
 there. Loading the session brings the chats back.
 
-The offline assistant sends nothing anywhere. The assistants of the next
-stages send your lines, the tools' descriptions and results, and (with
-*Pictures* on) pictures of the view to their provider.
+The offline assistant sends nothing anywhere. Claude Code and the
+assistants of the next stages send your lines, the tools' descriptions
+and results, and (with *Pictures* on) pictures of the view to their
+provider.
 
 ## The chat from the command line and from agents
 
@@ -172,6 +211,8 @@ and *Pictures* switch.
 | *refused: … reaches outside the project* | the path is outside the project folder | save the session in the case folder, or move the file there |
 | every path refused | no project folder yet | open a mesh or save the session |
 | *nobody can answer here* | the line ran from the command line and needed an answer | allow the kind in `murmel-agents.toml`, or use the window |
-| `CHAT001` | that assistant is not known or not available | choose another in the panel |
+| `CHAT001` | that assistant is not known or not available | choose another in the panel; for Claude Code see [Claude Code](#claude-code) |
+| *Claude Code ended without an answer; is it signed in?* | Claude Code is not signed in, or could not reach Anthropic | run `claude` once in a terminal and sign in |
+| *Claude Code ended: …* | Claude Code stopped with that message | the message says why; `claude --version` should work in a terminal |
 | `CHAT002` | the assistant is still answering | wait or press Stop |
 | `CHAT005` | `murmel-agents.toml` cannot be read | fix the file or delete it |

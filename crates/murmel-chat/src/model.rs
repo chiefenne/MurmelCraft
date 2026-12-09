@@ -109,6 +109,10 @@ pub struct Chat {
     pub tokens_in: u64,
     #[serde(default)]
     pub tokens_out: u64,
+    /// The provider's own id of the conversation (Claude Code's session
+    /// id), to go on with it; empty for providers without one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub session: String,
 }
 
 impl Chat {

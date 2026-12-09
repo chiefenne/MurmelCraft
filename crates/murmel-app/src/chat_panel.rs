@@ -41,6 +41,22 @@ impl MurmelApp {
     pub(crate) fn toggle_chat(&mut self) {
         self.show_chat = !self.show_chat;
         self.chat_state.focus_input = self.show_chat;
+        if self.show_chat {
+            self.find_providers();
+        }
+    }
+
+    /// The assistants and why one cannot be used now (looked for when
+    /// the panel opens: finding Claude Code reads folders).
+    fn find_providers(&mut self) {
+        self.chat_state.providers = murmel_tools::chat::PROVIDERS
+            .iter()
+            .map(|(id, label)| Provider {
+                id: (*id).to_string(),
+                label: (*label).to_string(),
+                missing: murmel_tools::chat::provider_problem(id),
+            })
+            .collect();
     }
 
     /// Take what the assistant sent and run its calls.
@@ -75,14 +91,9 @@ impl MurmelApp {
     }
 
     pub(crate) fn chat_panel(&mut self, ui: &mut egui::Ui) {
-        self.chat_state.providers = murmel_tools::chat::PROVIDERS
-            .iter()
-            .map(|(id, label)| Provider {
-                id: (*id).to_string(),
-                label: (*label).to_string(),
-                missing: None,
-            })
-            .collect();
+        if self.chat_state.providers.is_empty() {
+            self.find_providers();
+        }
         let mut state = std::mem::take(&mut self.chat_state);
         let actions = panel::show(ui, &self.session.chat, &mut state, &|k| self.chat_words(k));
         self.chat_state = state;

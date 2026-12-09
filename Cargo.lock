@@ -2138,6 +2138,7 @@ dependencies = [
 name = "murmel-chat"
 version = "0.10.1"
 dependencies = [
+ "base64",
  "egui",
  "serde",
  "serde_json",

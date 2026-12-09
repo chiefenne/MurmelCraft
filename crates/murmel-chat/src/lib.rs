@@ -8,9 +8,11 @@
 //! sits behind the `panel` feature.
 
 pub mod brain;
+pub mod claude_code;
 pub mod conversation;
 pub mod model;
 pub mod policy;
+pub mod relay;
 
 #[cfg(feature = "panel")]
 pub mod panel;
