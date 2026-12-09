@@ -7,17 +7,18 @@ take back asks you first.
 
 > **Where this stands.** This guide grows with the chat. Now on `main`
 > (or on the branch under test): the chat panel, the offline *Typed
-> commands* assistant, Claude Code on this computer, the approval rules
-> and the chats kept in the session. Coming next, in this order (the
-> maintainer's choice of 2026-12-09): local models (Ollama, LM Studio and
-> other OpenAI-compatible servers), API keys for Claude and OpenAI,
-> OpenAI Codex, then KoflCraft and FoehnCraft driven from the same chat,
-> and a small standalone chat window beside Kraxn.
+> commands* assistant, Claude Code on this computer, local models
+> (Ollama, LM Studio and other OpenAI-compatible servers), the approval
+> rules and the chats kept in the session. Coming next, in this order
+> (the maintainer's choice of 2026-12-09): API keys for Claude and
+> OpenAI, OpenAI Codex, then KoflCraft and FoehnCraft driven from the
+> same chat, and a small standalone chat window beside Kraxn.
 
 - [Open the chat](#open-the-chat)
 - [Choose an assistant](#choose-an-assistant)
 - [Typed commands, offline](#typed-commands-offline)
 - [Claude Code](#claude-code)
+- [Local models](#local-models)
 - [What runs and what asks](#what-runs-and-what-asks)
 - [The project folder](#the-project-folder)
 - [Reading a chat](#reading-a-chat)
@@ -49,7 +50,7 @@ choice is kept in `settings.toml` and used for the next line.
 |---|---|---|---|
 | Typed commands (offline) | nothing | the short commands of the search | ready |
 | Claude Code | Claude Code installed and signed in | sentences, pictures | ready |
-| Local model | Ollama, LM Studio or another compatible server | sentences | later stage |
+| Local model | Ollama, LM Studio or another compatible server | sentences | ready |
 | Claude or OpenAI with an API key | a key, kept in the system's keychain | sentences, pictures | later stage |
 | OpenAI Codex | Codex installed and signed in | sentences | later stage |
 
@@ -107,6 +108,48 @@ session again later, the next line goes on with the same conversation.
 What goes to Anthropic: your lines, the descriptions of MurmelCraft's
 tools, each call's result and, with *Pictures* on, the pictures of the
 view the tools made. Tokens show under the chat.
+
+## Local models
+
+A model on your own computer answers without an account, and nothing
+leaves the computer. MurmelCraft speaks the OpenAI Chat Completions API,
+which Ollama, LM Studio, llama.cpp's `llama-server`, vLLM and others
+offer.
+
+1. Install [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai).
+2. Download a model that can call tools, for example
+   `ollama pull qwen3` (or in LM Studio, a model marked *Tool use*, and
+   start its server on the *Developer* tab).
+3. In the chat panel choose *Local model*; the *Model* list shows the
+   models of the servers that answer. *Default* takes the first.
+
+MurmelCraft finds Ollama at `http://127.0.0.1:11434/v1` and LM Studio at
+`http://127.0.0.1:1234/v1` by itself. For another server name its
+address up to `/v1`:
+
+```sh
+murmel call settings.set_chat --input '{"local_url": "http://127.0.0.1:8080/v1"}'
+```
+
+or in `settings.toml`:
+
+```toml
+[chat]
+provider = "local"
+local_url = "http://127.0.0.1:8080/v1"
+models = { local = "qwen3:14b" }
+```
+
+**Tools at once and by search.** A local model gets about 30 core tools
+(open, views, colours, slices, clip planes, pictures, undo, help) with
+every request, and two more, `tools_search` and `tools_call`, to find and
+use the other 120. So a small model is not handed every tool with each
+line. Bigger models (14 B and up) pick tools much more reliably than
+small ones.
+
+**Pictures.** With *Pictures* on, the pictures the tools make go to the
+model after the tool results; switch *Pictures* off for a model that
+cannot see, which may otherwise refuse the request.
 
 ## What runs and what asks
 
@@ -197,12 +240,15 @@ is refused with a note that names the kind to allow in
 
 ```toml
 [chat]
-provider = "commands"   # the assistant new lines go to
+provider = "commands"   # the assistant new lines go to: commands, claude-code, local
 pictures = true         # send pictures of the view to the assistant
+models = { claude-code = "sonnet", local = "qwen3" }   # a model per assistant
+local_url = ""          # your own local server, up to /v1
 ```
 
-`settings.set_chat` changes both, as do the panel's *Assistant* list
-and *Pictures* switch.
+`settings.set_chat` changes them (`model` for the assistant chosen), as
+do the panel's *Assistant* and *Model* lists and *Pictures* switch;
+`chat.models` lists the models to choose from.
 
 ## Troubleshooting
 
@@ -216,3 +262,5 @@ and *Pictures* switch.
 | *Claude Code ended: …* | Claude Code stopped with that message | the message says why; `claude --version` should work in a terminal |
 | `CHAT002` | the assistant is still answering | wait or press Stop |
 | `CHAT005` | `murmel-agents.toml` cannot be read | fix the file or delete it |
+| `CHAT006` | no local model server answers, or it has no model | start Ollama or LM Studio's server, download a model, or set `local_url` |
+| *… answered 400: … does not support tools* | the local model cannot call tools | choose a model that can (Qwen 3, Llama 3.1 and newer, Mistral) |

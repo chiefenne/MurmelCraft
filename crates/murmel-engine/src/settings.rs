@@ -119,6 +119,12 @@ pub struct ChatSettings {
     /// maintainer's card of 2026-12-09).
     #[serde(default = "yes")]
     pub pictures: bool,
+    /// The model chosen for each assistant that has several.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub models: std::collections::BTreeMap<String, String>,
+    /// A local server you named (base URL up to `/v1`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub local_url: String,
 }
 
 fn commands() -> String {
@@ -130,6 +136,8 @@ impl Default for ChatSettings {
         Self {
             provider: commands(),
             pictures: true,
+            models: Default::default(),
+            local_url: String::new(),
         }
     }
 }

@@ -3,3 +3,4 @@
 - Session files 1.28 keep the chats (never keys or pictures).
 - New crate `murmel-chat`: the conversation, approval rules and panel shared with the coming standalone chat window.
 - **Claude Code in the chat**: choose *Claude Code* as the assistant and write in sentences. It runs on your computer with your own sign-in (no key stored), with its own tools off and only MurmelCraft's tools, through the chat's MCP relay (`murmelcraft --chat-relay`), so each call is judged, shown and undoable like the others. The chat keeps Claude Code's session to go on after Stop or a reload. `MURMEL_CLAUDE` names the program if it is not found.
+- **Local models in the chat**: choose *Local model* and a model of Ollama or LM Studio, found on this computer by themselves, or of any OpenAI-compatible server you name (`local_url`). The model gets a core set of tools and finds the others with tool search. New tool `chat.models`, code `CHAT006`; `[chat]` keeps `models` and `local_url`.

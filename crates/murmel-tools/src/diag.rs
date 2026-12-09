@@ -451,6 +451,14 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "CHAT006",
+        severity: Severity::Error,
+        meaning: "No local model server answers, or it has no model.",
+        fix: Some(
+            "Start Ollama or LM Studio's server and download a model, or name your server with settings.set_chat local_url.",
+        ),
+    },
+    Code {
         code: "SET001",
         severity: Severity::Error,
         meaning: "A settings file could not be written, or no config folder is known.",

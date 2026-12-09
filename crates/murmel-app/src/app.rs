@@ -271,6 +271,8 @@ impl MurmelApp {
             session.page = st.page;
             session.chat.provider = st.chat.provider;
             session.chat.pictures = st.chat.pictures;
+            session.chat.models = st.chat.models;
+            session.chat.local_url = st.chat.local_url;
             session.memory_budget = st.memory.budget_gib;
             session.convert_large = st.memory.convert_large;
             murmel_engine::defaults::start_view(&mut session);

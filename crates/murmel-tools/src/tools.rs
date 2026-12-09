@@ -1642,6 +1642,8 @@ pub(crate) fn save_session_settings(s: &Session) -> Result<PathBuf, Diagnostic> 
             chat: murmel_engine::settings::ChatSettings {
                 provider: s.chat.provider.clone(),
                 pictures: s.chat.pictures,
+                models: s.chat.models.clone(),
+                local_url: s.chat.local_url.clone(),
             },
             ..Settings::default()
         },
@@ -2027,6 +2029,8 @@ struct SetTree {
 struct SetChat {
     provider: Option<String>,
     pictures: Option<bool>,
+    model: Option<String>,
+    local_url: Option<String>,
 }
 
 fn settings_set_chat(input: Value, s: &mut Session) -> Run {
@@ -2043,9 +2047,33 @@ fn settings_set_chat(input: Value, s: &mut Session) -> Run {
     if let Some(p) = i.pictures {
         s.chat.pictures = p;
     }
+    // the model of the assistant chosen (after a provider given with it)
+    if let Some(m) = i.model {
+        let p = s.chat.provider.clone();
+        if m.is_empty() {
+            s.chat.models.remove(&p);
+        } else {
+            s.chat.models.insert(p, m);
+        }
+    }
+    if let Some(u) = i.local_url {
+        let u = u.trim().trim_end_matches('/').to_string();
+        if !u.is_empty() && !u.starts_with("http://") && !u.starts_with("https://") {
+            return Err(Diagnostic::new(
+                "TOOL002",
+                format!("local_url {u} is no http:// or https:// address"),
+            ));
+        }
+        s.chat.local_url = u;
+    }
     let path = save_session_settings(s)?;
     Ok(json!({
-        "chat": {"provider": s.chat.provider, "pictures": s.chat.pictures},
+        "chat": {
+            "provider": s.chat.provider,
+            "pictures": s.chat.pictures,
+            "models": s.chat.models,
+            "local_url": s.chat.local_url,
+        },
         "files": [path],
     }))
 }
@@ -3113,6 +3141,7 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
     ),
     ("chat.list", READS_ONLY),
     ("chat.show", READS_ONLY),
+    ("chat.models", READS_ONLY),
     (
         "recent.clear",
         "the list of recent files is a file, not undone",
@@ -4726,6 +4755,17 @@ pub static TOOLS: &[Tool] = &[
         run: crate::chat::chat_list,
     },
     Tool {
+        id: "chat.models",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-models",
+        summary: "The models to choose from for an assistant (the one chosen unless provider names another): Claude Code's model names, or the models of the local servers that answer (Ollama, LM Studio, yours), with the one chosen.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || object(json!({"provider": {"type": "string"}}), &[]),
+        run: crate::chat::chat_models,
+    },
+    Tool {
         id: "chat.show",
         version: 1,
         action: Action::Read,
@@ -4749,14 +4789,16 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-settings-set-chat",
-        summary: "Choose the chat's assistant (provider: commands, …) and whether pictures of the view go to it (pictures, on by default). Applied live; writes settings.toml in the config folder.",
+        summary: "Choose the chat's assistant (provider: commands, claude-code, local), the model of that assistant (model; empty for its default; chat.models lists them), a local server of your own (local_url, its base URL up to /v1; empty: Ollama or LM Studio, found by themselves) and whether pictures of the view go to it (pictures, on by default). Applied live; writes settings.toml in the config folder.",
         outputs: &[],
         reads: &[],
         input_schema: || {
             object(
                 json!({
                     "provider": {"type": "string"},
-                    "pictures": {"type": "boolean"}
+                    "pictures": {"type": "boolean"},
+                    "model": {"type": "string"},
+                    "local_url": {"type": "string"}
                 }),
                 &[],
             )

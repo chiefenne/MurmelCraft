@@ -225,6 +225,9 @@ pub struct ToolInfo {
     pub writes: Vec<String>,
     /// Input fields that name files or folders the call reads.
     pub reads: Vec<String>,
+    /// One of the tools a model is given at once; the others it finds
+    /// with `tools_search` (the maintainer's card of 2026-12-09).
+    pub core: bool,
 }
 
 /// A call judged: its kind, why, and its input with the paths made

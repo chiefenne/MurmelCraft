@@ -11,8 +11,10 @@ pub mod brain;
 pub mod claude_code;
 pub mod conversation;
 pub mod model;
+pub mod openai;
 pub mod policy;
 pub mod relay;
+pub mod toolset;
 
 #[cfg(feature = "panel")]
 pub mod panel;

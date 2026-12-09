@@ -57,6 +57,24 @@ impl MurmelApp {
                 missing: murmel_tools::chat::provider_problem(id),
             })
             .collect();
+        self.find_models();
+    }
+
+    /// The models of the assistant chosen (a quick request to the local
+    /// servers on this computer for a local model).
+    fn find_models(&mut self) {
+        let v = murmel_tools::chat::models_of(
+            &self.session.chat.provider,
+            &self.session.chat.local_url,
+        );
+        self.chat_state.models = v["models"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|m| m.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
     }
 
     /// Take what the assistant sent and run its calls.
@@ -110,9 +128,14 @@ impl MurmelApp {
                 Action::NewChat => ("chat.new", json!({})),
                 Action::Select(id) => ("chat.select", json!({"id": id})),
                 Action::Provider(p) => ("settings.set_chat", json!({"provider": p})),
+                Action::Model(m) => ("settings.set_chat", json!({"model": m})),
                 Action::Pictures(on) => ("settings.set_chat", json!({"pictures": on})),
             };
+            let provider_changed = tool == "settings.set_chat" && input.get("provider").is_some();
             let e = self.call_envelope(tool, input);
+            if provider_changed {
+                self.find_models();
+            }
             if !e.ok()
                 && let Some(d) = e.diagnostics.first()
             {

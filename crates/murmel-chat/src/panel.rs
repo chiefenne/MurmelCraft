@@ -33,6 +33,8 @@ pub enum Action {
     Select(u32),
     /// Send the next lines to this provider.
     Provider(String),
+    /// Use this model of the provider (empty: its default).
+    Model(String),
     /// Let pictures go to the assistant, or not.
     Pictures(bool),
 }
@@ -53,6 +55,8 @@ pub struct PanelState {
     pub input: String,
     /// The providers to choose from.
     pub providers: Vec<Provider>,
+    /// The models of the provider chosen (none: no model list).
+    pub models: Vec<String>,
     /// The call rows opened by a click.
     pub open: HashSet<String>,
     /// Put the keyboard in the input next frame.
@@ -72,6 +76,8 @@ pub const ENGLISH: &[(&str, &str)] = &[
     ("chat-untitled", "New chat"),
     ("chat-provider", "Assistant"),
     ("chat-pictures", "Pictures"),
+    ("chat-model", "Model"),
+    ("chat-model-default", "Default"),
     (
         "chat-pictures-tip",
         "Send pictures of the view to the assistant when a tool makes one",
@@ -250,6 +256,35 @@ fn top_row(
                 .response
                 .widget_info(|| {
                     egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr("chat-provider"))
+                });
+        }
+        if !state.models.is_empty() {
+            let chosen = conv.models.get(&conv.provider).cloned().unwrap_or_default();
+            let shown = if chosen.is_empty() {
+                tr("chat-model-default")
+            } else {
+                chosen.clone()
+            };
+            ui.label(tr("chat-model"));
+            egui::ComboBox::from_id_salt("murmel-chat-model")
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(chosen.is_empty(), tr("chat-model-default"))
+                        .clicked()
+                        && !chosen.is_empty()
+                    {
+                        out.push(Action::Model(String::new()));
+                    }
+                    for m in &state.models {
+                        if ui.selectable_label(*m == chosen, m).clicked() && *m != chosen {
+                            out.push(Action::Model(m.clone()));
+                        }
+                    }
+                })
+                .response
+                .widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr("chat-model"))
                 });
         }
         let mut pictures = conv.pictures;

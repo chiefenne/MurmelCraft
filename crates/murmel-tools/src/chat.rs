@@ -24,7 +24,27 @@ use crate::{Diagnostic, Envelope, Run, phrase, tools::parse};
 pub const PROVIDERS: &[(&str, &str)] = &[
     ("commands", "Typed commands (offline)"),
     ("claude-code", "Claude Code"),
+    ("local", "Local model (Ollama, LM Studio, …)"),
 ];
+
+/// Claude Code's model aliases (code.claude.com, "Model configuration").
+pub const CLAUDE_MODELS: &[&str] = &["sonnet", "opus", "haiku", "fable"];
+
+/// The models to choose from for `provider`, and where they came from;
+/// the local servers are asked (a quick request on this computer).
+pub fn models_of(provider: &str, local_url: &str) -> Value {
+    match provider {
+        "claude-code" => json!({"models": CLAUDE_MODELS, "servers": []}),
+        "local" => {
+            let servers = murmel_chat::openai::local_servers(Some(local_url));
+            json!({
+                "models": servers.iter().flat_map(|s| s.models.clone()).collect::<Vec<_>>(),
+                "servers": servers.iter().map(|s| json!({"name": s.name, "url": s.base, "models": s.models})).collect::<Vec<_>>(),
+            })
+        }
+        _ => json!({"models": [], "servers": []}),
+    }
+}
 
 /// Serve the chat's relay if this program was started as one (see
 /// `murmel_chat::relay`); its exit code.
@@ -90,9 +110,44 @@ pub fn tool_infos() -> Vec<ToolInfo> {
             kind: kind_of(t.id),
             writes: t.outputs.iter().map(|s| s.to_string()).collect(),
             reads: t.reads.iter().map(|s| s.to_string()).collect(),
+            core: CORE.contains(&t.id),
         })
         .collect()
 }
+
+/// The tools a model of the built-in loop gets at once; it finds the
+/// others with tool search (the maintainer's card of 2026-12-09: a core
+/// set plus search). A test checks each names a tool.
+pub const CORE: &[&str] = &[
+    "mesh.open",
+    "mesh.info",
+    "session.save",
+    "session.load",
+    "view.fit",
+    "view.standard",
+    "view.rotate",
+    "view.zoom",
+    "view.screenshot",
+    "display.color_by",
+    "display.render_mode",
+    "display.visibility",
+    "display.threshold",
+    "field.list",
+    "field.style",
+    "clip.set",
+    "clip.clear",
+    "slice.set",
+    "slice.clear",
+    "iso.set",
+    "arrows.set",
+    "stream.set",
+    "select.item",
+    "inspect.quality",
+    "export.image",
+    "runs.open",
+    "journal.undo",
+    "help.get",
+];
 
 /// A call's input made ready: a screenshot without a path goes to a
 /// file of its own, whose picture goes to the assistant.
@@ -323,9 +378,42 @@ pub fn brain_for(
                 .ok_or_else(|| Diagnostic::new("CHAT001", "Claude Code is not installed"))?;
             // the chat's own Claude Code session goes on
             let session = s.chat.chat().map(|c| c.session.clone()).unwrap_or_default();
-            Ok(Box::new(murmel_chat::claude_code::ClaudeCode::new(
-                exe, session,
-            )))
+            let mut b = murmel_chat::claude_code::ClaudeCode::new(exe, session);
+            b.model = s.chat.models.get(provider).cloned();
+            Ok(Box::new(b))
+        }
+        "local" => {
+            let servers = murmel_chat::openai::local_servers(Some(&s.chat.local_url));
+            let want = s.chat.models.get(provider).cloned();
+            // the server with the model chosen, else the first that answers
+            let server = servers
+                .iter()
+                .find(|sv| want.as_ref().is_some_and(|m| sv.models.contains(m)))
+                .or(servers.first())
+                .ok_or_else(|| {
+                    Diagnostic::new(
+                        "CHAT006",
+                        "no local model server answers: start Ollama (port 11434) or LM Studio's server (port 1234), or name yours with settings.set_chat local_url",
+                    )
+                })?;
+            let model = want
+                .filter(|m| server.models.contains(m))
+                .or_else(|| server.models.first().cloned())
+                .ok_or_else(|| {
+                    Diagnostic::new(
+                        "CHAT006",
+                        format!(
+                            "{} has no model; download one (ollama pull qwen3)",
+                            server.name
+                        ),
+                    )
+                })?;
+            Ok(Box::new(murmel_chat::openai::ChatCompletions {
+                base: server.base.clone(),
+                model,
+                key: None,
+                pictures: s.chat.pictures,
+            }))
         }
         _ => Err(Diagnostic::new(
             "CHAT001",
@@ -403,6 +491,21 @@ pub(crate) fn chat_send(input: Value, s: &mut Session) -> Run {
         "chat": chat_json(c, c.current, from),
         "state": state_json(c),
     }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ModelsInput {
+    provider: Option<String>,
+}
+
+pub(crate) fn chat_models(input: Value, s: &mut Session) -> Run {
+    let i: ModelsInput = parse(input)?;
+    let p = i.provider.unwrap_or_else(|| s.chat.provider.clone());
+    let mut v = models_of(&p, &s.chat.local_url);
+    v["provider"] = json!(p);
+    v["chosen"] = json!(s.chat.models.get(&p));
+    Ok(v)
 }
 
 pub(crate) fn chat_stop(_input: Value, s: &mut Session) -> Run {
@@ -549,6 +652,9 @@ mod tests {
         assert_eq!(kind_of("mesh.close"), Some(Kind::Overwrite));
         assert_eq!(kind_of("settings.set_theme"), Some(Kind::Overwrite));
         assert_eq!(kind_of("export.movie"), Some(Kind::Long));
+        for c in CORE {
+            assert!(crate::find(c).is_some(), "{c}");
+        }
     }
 
     /// Invariant: the offline assistant runs each typed line as its

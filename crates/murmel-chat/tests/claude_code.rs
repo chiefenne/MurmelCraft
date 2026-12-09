@@ -3,6 +3,8 @@
 //! the call comes back through MCP to the conversation and runs, the
 //! answer streams back with its tokens and the session id is kept.
 
+#![allow(clippy::unwrap_used)]
+
 use std::path::PathBuf;
 
 use murmel_chat::claude_code::ClaudeCode;

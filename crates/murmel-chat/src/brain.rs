@@ -21,6 +21,8 @@ pub struct ToolSpec {
     pub name: String,
     pub description: String,
     pub schema: Value,
+    /// Given to a model at once; the rest through tool search.
+    pub core: bool,
 }
 
 /// The conversation so far, in a form every provider can take.

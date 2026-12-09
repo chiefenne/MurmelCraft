@@ -2120,6 +2120,7 @@ tool-chat-select = Show a chat
 tool-chat-answer = Answer the chat's question
 tool-chat-list = List the chats
 tool-chat-show = Show a chat's entries
+tool-chat-models = List the chat's models
 tool-settings-set-chat = Chat assistant and pictures
 tool-settings-set-page = Page setup
 
@@ -2276,6 +2277,8 @@ chat-pick = Chat
 chat-untitled = New chat
 chat-provider = Assistant
 chat-pictures = Pictures
+chat-model = Model
+chat-model-default = Default
 chat-pictures-tip = Send pictures of the view to the assistant when a tool makes one
 chat-input = Message
 chat-hint = Ask or tell the assistant (Enter sends, Shift+Enter starts a new line)

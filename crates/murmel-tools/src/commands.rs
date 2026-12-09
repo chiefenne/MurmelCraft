@@ -2459,6 +2459,7 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
     ),
     ("chat.list", "the chat panel shows the chats"),
     ("chat.show", "the chat panel shows the chat"),
+    ("chat.models", "the chat panel's model list"),
     (
         "settings.set_chat",
         "the chat panel chooses the assistant and the pictures switch",

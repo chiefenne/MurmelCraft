@@ -82,6 +82,12 @@ pub struct Conversation {
     /// Whether pictures may go to the assistant (card of 2026-12-09:
     /// on, with a switch).
     pub pictures: bool,
+    /// The model chosen for each provider that has several (`local` →
+    /// `qwen3`, `claude-code` → `sonnet`); none: the provider's default.
+    pub models: std::collections::BTreeMap<String, String>,
+    /// A local server you named (its base URL up to `/v1`); empty: the
+    /// first of Ollama and LM Studio that answers.
+    pub local_url: String,
     /// Run turns on their own thread and return at once (the window);
     /// off, `send` waits for the answer and refuses every question, as
     /// nobody is there to answer (the command line).
@@ -103,6 +109,8 @@ impl Default for Conversation {
             rules: Rules::default(),
             provider: String::new(),
             pictures: true,
+            models: Default::default(),
+            local_url: String::new(),
             background: false,
             system: String::new(),
             turn: None,
@@ -121,6 +129,8 @@ impl Clone for Conversation {
             rules: self.rules.clone(),
             provider: self.provider.clone(),
             pictures: self.pictures,
+            models: self.models.clone(),
+            local_url: self.local_url.clone(),
             background: self.background,
             system: self.system.clone(),
             turn: None,
@@ -288,6 +298,7 @@ impl Conversation {
                     name: t.name.clone(),
                     description: t.description.clone(),
                     schema: t.schema.clone(),
+                    core: t.core,
                 })
                 .collect(),
         };

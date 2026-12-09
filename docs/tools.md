@@ -114,8 +114,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `chat.select` | 1 | read | Show the chat with this id (chat.list names them). |
 | `chat.answer` | 1 | write-files | Answer the question the assistant asked before a call: once runs it, always runs it and every later call of its kind in this project (written to murmel-agents.toml beside the session), refuse tells the assistant no. |
 | `chat.list` | 1 | read | The session's chats, the one shown, whether the assistant is answering or waits for your answer, the assistants to choose from, the project folder and the rules of each kind of call. |
+| `chat.models` | 1 | read | The models to choose from for an assistant (the one chosen unless provider names another): Claude Code's model names, or the models of the local servers that answer (Ollama, LM Studio, yours), with the one chosen. |
 | `chat.show` | 1 | read | The entries of a chat (the one shown unless id names another), from entry from on: your lines, the answers, each call with its state and result, the questions and notes. |
-| `settings.set_chat` | 1 | write-files | Choose the chat's assistant (provider: commands, …) and whether pictures of the view go to it (pictures, on by default). Applied live; writes settings.toml in the config folder. |
+| `settings.set_chat` | 1 | write-files | Choose the chat's assistant (provider: commands, claude-code, local), the model of that assistant (model; empty for its default; chat.models lists them), a local server of your own (local_url, its base URL up to /v1; empty: Ollama or LM Studio, found by themselves) and whether pictures of the view go to it (pictures, on by default). Applied live; writes settings.toml in the config folder. |
 | `settings.set_tree` | 1 | write-files | How tall the model tree's rows are: rows compact (22 points), normal (26, the default) or roomy (32). Writes settings.toml in the config folder. |
 | `settings.set_page` | 1 | write-files | The page of export.pdf and of Print (File > Page setup): paper (a4, a3, letter), orientation (landscape, portrait), margin_mm (0 to 50), header (title and a line above the view), dpi (72 to 600) and theme (light by default: dark backgrounds print badly); reset starts from the built-in page. Writes [page] in settings.toml. |
 | `recent.list` | 2 | read | The files opened lately in the window (File > Open recent), the latest first: path, kind (mesh, session, series, parcels, charts; the tool that opens it again is mesh.open, session.load, series.open, parcels.open or charts.open), for a mesh its origin (koflcraft, foehncraft, murmelcraft, openfoam, vtk) and whether it was imported, and whether it still exists. Empty without a config folder, and over the agent bridge. |
@@ -3807,6 +3808,21 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `chat.models`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "provider": {
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
 ### `chat.show`
 
 ```json
@@ -3833,6 +3849,12 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 {
   "additionalProperties": false,
   "properties": {
+    "local_url": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
     "pictures": {
       "type": "boolean"
     },
@@ -6313,6 +6335,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `CHAT003` | error | No chat with that id, or no question about that call is open. | chat.list names the chats and the call waiting for an answer. |
 | `CHAT004` | warning | The call was allowed, but the rule could not be written to murmel-agents.toml; it holds for this session only. | Save the session in a folder you can write to. |
 | `CHAT005` | error | murmel-agents.toml beside the session could not be read: it is not TOML or names an unknown kind or rule. | Fix or delete the file; kinds are look, write, overwrite, long, outside; rules allow, ask, refuse. |
+| `CHAT006` | error | No local model server answers, or it has no model. | Start Ollama or LM Studio's server and download a model, or name your server with settings.set_chat local_url. |
 | `SET001` | error | A settings file could not be written, or no config folder is known. | Set MURMEL_CONFIG_DIR to a writable folder. |
 | `SET002` | error | The navigation bindings bind one input to two actions. | Give each gesture, button and modifier combination one action. |
 | `SET003` | error | A value cannot be a default: its kind has no such value, it does not fit, or it belongs to one mesh or field. | settings.get lists the values each kind can keep as a default (defaultable). |
