@@ -3,42 +3,56 @@ covers = ["window.chat", "chat.*", "settings.set_chat"]
 related = ["palette", "undo", "sessions"]
 chapter = "getting-started"
 +++
-The chat takes what you type and lets an assistant do it with MurmelCraft's own tools: `fit the view and colour by quality`. Each call shows as one short row; what overwrites, closes or takes long asks you first.
+The chat takes what you type and lets an assistant do it with MurmelCraft's own tools: `fit the view and colour by quality`. What it did shows as a short list of steps under its answer; what overwrites, closes or takes long asks you first.
 
 <!-- more -->
 
 ## Opening the chat
 
-Press **Shift + S**, or choose Window ▸ *Chat*. The panel docks on the right. Type a line and press Enter; Shift + Enter starts a new line. *Stop* ends the answer; a call already running finishes.
+Press **Shift + S**, or choose Window ▸ *Chat*. The panel docks on the right; drag its edge to make it wider. Type a message and press Enter; Shift + Enter starts a new line. A long message scrolls inside the message box, which stays where it is. *Stop* ends the answer; a call already running finishes.
+
+## The side panel
+
+*Show chats, folders and programs*, at the left of the chat's title, brings up three bands in the look of the model tree. When the chat is 640 points wide or more they stay beside the conversation.
+
+- *Chats*: the chats of this session; **+** starts a new one.
+- *Folders and files*: the project folder and what you added to it.
+- *Programs*: MurmelCraft, KoflCraft and FoehnCraft and what each can do now.
+
+*Chat settings* at the foot holds *Send pictures* and the API key.
+
+## Folders and files
+
+The programs read the project folder (the folder of the saved session, or else of the open mesh) and write new files only in its `exports/`, `meshes/` and `runs/`. To let them read more, drop files or folders on the chat, or use the paper clip in the message box, or **+** in the band. A folder counts with everything in it. What you add is read only and is named in your message as a chip. The chat hands the programs only the names; each program reads the file from the disk itself, so a mesh or an STL may be of any size.
 
 ## Assistants
 
-Choose the assistant at the top of the panel. *Typed commands* works offline and needs no account: each line is a short command of the search (`view top`, `slice z 0.3`, `hide outlet`), several lines or `;` run one after the other.
+Click the assistant chip in the message box to choose who answers and with which model. *Typed commands* works offline and needs no account: each line is a short command of the search (`view top`, `slice z 0.3`, `hide outlet`), several lines or `;` run one after the other.
 
 *Claude Code* understands sentences. It runs on your computer with your own Claude sign-in: install it, run `claude` once in a terminal to sign in, then choose it here. It can use only MurmelCraft's tools, and each of its calls goes through the same rules.
 
 *OpenAI Codex* works the same way with your ChatGPT sign-in: install Codex, run `codex` once in a terminal to sign in, then choose it here. Its own shell and tools are off; it uses only MurmelCraft's tools.
 
-With any assistant but *Typed commands* the chat also drives KoflCraft and FoehnCraft when they are installed: their tools appear as `kofl.…` and `foehn.…`, meshes go to `meshes/` and runs to `runs/` of the project, and builds and runs ask first, then go on in the background with their progress in the row.
+With any assistant but *Typed commands* the chat also drives KoflCraft and FoehnCraft when they are installed: their tools appear as `kofl.…` and `foehn.…`, meshes go to `meshes/` and runs to `runs/` of the project, and builds and runs ask first, then go on in the background with a progress bar in their step.
 
 *Local model* talks to Ollama, LM Studio or another compatible server on your computer; nothing leaves it.
 
-*Claude API* and *OpenAI API* need your own API key: choose one, paste the key into the *API key* field and press *Keep in keychain*. The key goes into the system's keychain (or set `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, which wins) and is shown only by its last four characters. Below the chat you see the tokens and what they cost; `cost_cap_usd` in the settings stops a chat that costs more. [The user guide](https://github.com/chiefenne/MurmelCraft/blob/main/docs/chat.md) has the details, and the assistants that follow.
+*Claude API* and *OpenAI API* need your own API key: choose one, paste the key into the *API key* field above the message box and press *Keep in keychain*. The key goes into the system's keychain (or set `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, which wins) and is shown only by its last four characters; *Forget* in *Chat settings* takes it out. Beside the chat's title you see the tokens and what they cost; `cost_cap_usd` in the settings stops a chat that costs more. [The user guide](https://github.com/chiefenne/MurmelCraft/blob/main/docs/chat.md) has the details.
 
 ## Ratsch, the chat on its own
 
-`ratsch`, beside `murmelcraft` and `murmel`, is the same chat in a small window with the logos of all three programs. It drives this window while it is open (each change is an undo step here), else MurmelCraft runs headless for it, and KoflCraft and FoehnCraft as above. Choose its project folder at the top; the same rules, `murmel-agents.toml` and keychain keys count in both.
+`ratsch`, beside `murmelcraft` and `murmel`, is the same chat in a window of its own for all three programs. It drives this window while it is open (each change is an undo step here), else MurmelCraft runs headless for it, and KoflCraft and FoehnCraft as above. Choose its project folder with a click on the first row of *Folders and files*; the same rules, folders, `murmel-agents.toml` and keychain keys count in both.
 
 ## What runs and what asks
 
-- **Look**: views, colours, slices, reading files in the project folder. Runs.
-- **Write**: a new file in `exports/`, `meshes/` or `runs/` beside the session. Runs.
+- **Look**: views, colours, slices, reading files in the project folder and in the folders you added. Runs.
+- **Write**: a new file in `exports/`, `meshes/` or `runs/` of the project. Runs.
 - **Overwrite or close**: replacing a file, closing the mesh, loading a session, changing settings. Asks.
-- **Long job**: a movie, a blocked copy, a FoehnCraft post run. Asks.
-- **Outside the project**: always refused.
+- **Long job**: a movie, a blocked copy, a mesh build, a solver run. Asks.
+- **Outside your folders**: always refused.
 
-A question shows as a card: *Allow once* (Enter), *Always allow* (this kind of call from now on, kept in `murmel-agents.toml` beside the session) or *Refuse* (Esc). The project folder is the folder of the saved session, or else of the open mesh.
+A question shows as a card pinned above the message box: *Allow once* (Enter), *Always allow* (this kind of call from now on, kept in `murmel-agents.toml` in the project folder) or *Refuse* (Esc).
 
-## Rows, undo and sessions
+## Steps, undo and sessions
 
-Click a call's row to see its input and result. Each call that changes the view is an undo step of its own, so Ctrl + Z takes the assistant's steps back one by one. The chats are kept in the session file; keys and pictures never are.
+The calls of one answer are gathered in a box of steps, each in plain words with the program's logo; click the box's head to fold it and a step to see its input and result. Each call that changes the view is an undo step of its own, so Ctrl + Z takes the assistant's steps back one by one. The chats are kept in the session file; keys and pictures never are.

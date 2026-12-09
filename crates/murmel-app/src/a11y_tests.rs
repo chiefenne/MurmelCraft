@@ -3985,8 +3985,10 @@ fn chat_panel_runs_typed_lines() {
 /// Invariant (the maintainer's card of 2026-12-09: keys in the system's
 /// keychain): choosing a service that takes a key shows a hidden *API
 /// key* field even without a key; *Keep in keychain* keeps it through
-/// chat.set_key, the field empties, and the panel then shows only the
-/// key's last four characters and *Forget*. Breaks if a keyed service
+/// chat.set_key, the field empties, and Settings in the chat's side panel
+/// then shows only the key's last four characters and *Forget* (the
+/// field above the message box is there only while the key is missing).
+/// Breaks if a keyed service
 /// cannot be chosen without its key, the key bypasses the tool, or the
 /// whole key is shown. Keys stay in memory: tests never touch the real
 /// keychain.
@@ -4026,8 +4028,14 @@ fn chat_panel_keeps_an_api_key() {
         Some("sk-test-0000wxyz")
     );
     assert!(h.state().chat_state.key_input.is_empty());
-    assert!(named(&h, "Forget"));
     assert!(!named(&h, "Keep in keychain"));
+    // the docked panel is narrow: its side panel opens over the chat
+    h.get_by_label("Show chats, folders and programs").click();
+    h.run_steps(2);
+    h.get_by_label("Chat settings").click();
+    h.run_steps(2);
+    assert!(named(&h, "Forget"));
+    assert!(!named_from(&h, "sk-test"));
     let problems_now = problems(&h);
     assert!(problems_now.is_empty(), "{problems_now:?}");
     h.get_by_label("Forget").click();
@@ -4046,4 +4054,43 @@ fn chat_words_are_translated() {
     for (k, v) in murmel_chat::panel::ENGLISH {
         assert_eq!(i18n.tr(k), *v, "{k}");
     }
+}
+
+/// The recipe of the chat's pictures in MurmelCraft's window (not a
+/// check): with `MURMEL_CHAT_PICTURES=<folder>` it draws the window with
+/// the chat docked while a call asks first, drawn with wgpu (needs a GPU
+/// or lavapipe).
+#[test]
+fn chat_pictures() {
+    let Ok(out) = std::env::var("MURMEL_CHAT_PICTURES") else {
+        return;
+    };
+    let out = std::path::PathBuf::from(out);
+    std::fs::create_dir_all(&out).unwrap();
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1440.0, 900.0))
+        .wgpu()
+        .build_eframe(|cc| {
+            let mut app = MurmelApp::new(cc, None).unwrap();
+            app.session.config_dir = None;
+            app.bridge_path = None;
+            app.open_path(channel());
+            app
+        });
+    h.run_steps(3);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::S);
+    h.run_steps(3);
+    h.get_by_label("Message").type_text("view top; fit");
+    h.run_steps(1);
+    h.key_press(egui::Key::Enter);
+    settle_chat(&mut h);
+    h.get_by_label("Message").type_text("mesh.close");
+    h.run_steps(1);
+    h.key_press(egui::Key::Enter);
+    settle_chat(&mut h);
+    h.run_steps(4);
+    h.render()
+        .unwrap()
+        .save(out.join("murmel-chat-ask.png"))
+        .unwrap();
 }

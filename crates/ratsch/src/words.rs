@@ -2,23 +2,13 @@
 //! `murmel_chat::panel::ENGLISH`. A key without a word reads as itself.
 
 pub const ENGLISH: &[(&str, &str)] = &[
-    ("ratsch-project", "Project folder"),
-    ("ratsch-project-none", "No project folder yet"),
-    ("ratsch-project-choose", "Choose…"),
-    (
-        "ratsch-project-choose-tip",
-        "The folder the programs read and write in; new files go in its exports, meshes and runs folders",
-    ),
-    ("ratsch-theme", "Light or dark"),
+    ("ratsch-project-none", "Choose a project folder first"),
     ("ratsch-window", "drives the open window"),
-    ("ratsch-headless", "headless (no window open)"),
-    ("ratsch-ready", "found"),
+    ("ratsch-headless", "no window open"),
+    ("ratsch-ready", "ready"),
+    ("ratsch-found", "starts with the first line"),
+    ("ratsch-working", "working"),
     ("ratsch-missing", "not installed"),
-    ("ratsch-tools", "tools"),
-    (
-        "ratsch-programs-tip",
-        "The programs the assistant can use; they start when the first line is sent",
-    ),
 ];
 
 /// The words for `key`: Ratsch's own, then the panel's.

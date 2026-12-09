@@ -7,11 +7,12 @@ description = "The chat of MurmelCraft and of the standalone chat window: conver
 
 [features]
 # The egui panel, for MurmelCraft's window and the standalone window.
-panel = ["dep:egui"]
+panel = ["dep:egui", "dep:png"]
 
 [dependencies]
 base64.workspace = true
 egui = { workspace = true, optional = true }
+png = { workspace = true, optional = true }
 keyring = "4.2"
 serde.workspace = true
 serde_json.workspace = true

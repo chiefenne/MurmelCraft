@@ -13,7 +13,6 @@ path = "src/main.rs"
 eframe.workspace = true
 egui.workspace = true
 murmel-chat = { workspace = true, features = ["panel"] }
-png.workspace = true
 # the folder picker, as in Kraxn (MIT)
 rfd = "0.18"
 serde.workspace = true
@@ -24,4 +23,4 @@ toml.workspace = true
 workspace = true
 
 [dev-dependencies]
-egui_kittest = { version = "0.37", features = ["eframe"] }
+egui_kittest = { version = "0.37", features = ["eframe", "wgpu"] }

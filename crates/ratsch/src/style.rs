@@ -24,8 +24,27 @@ pub struct Palette {
     pub text_primary: Hex,
     pub text_secondary: Hex,
     pub accent: Hex,
+    pub status_ok: Hex,
     pub status_warn: Hex,
     pub status_error: Hex,
+    pub group_model: Hex,
+    pub group_model_band: Hex,
+    pub group_results: Hex,
+    pub group_results_band: Hex,
+    pub group_inspect: Hex,
+    pub group_inspect_band: Hex,
+}
+
+impl Palette {
+    /// The colours of the chat's bands: the model tree's three groups.
+    pub fn bands(&self) -> murmel_chat::panel::Bands {
+        murmel_chat::panel::Bands {
+            ok: self.status_ok.c(),
+            chats: (self.group_model.c(), self.group_model_band.c()),
+            files: (self.group_results.c(), self.group_results_band.c()),
+            programs: (self.group_inspect.c(), self.group_inspect_band.c()),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -105,6 +124,11 @@ pub fn fonts() -> FontDefinitions {
         FontFamily::Name(SEMIBOLD.into()),
         vec!["inter-semibold".into(), "inter".into(), "lucide".into()],
     );
+    // the chat panel paints its glyphs from this family
+    f.families.insert(
+        FontFamily::Name(murmel_chat::panel::look::ICONS.into()),
+        vec!["lucide".into(), "inter".into()],
+    );
     f
 }
 
@@ -174,12 +198,6 @@ pub fn install(ctx: &egui::Context, tokens: &Tokens) {
             s.spacing.interact_size.y = 32.0;
         });
     }
-}
-
-/// Lucide glyphs (lucide-static 0.460.0, in `assets/icons/lucide-subset.ttf`).
-pub mod icon {
-    pub const SUN: &str = "\u{E17C}";
-    pub const MOON: &str = "\u{E122}";
 }
 
 #[cfg(test)]

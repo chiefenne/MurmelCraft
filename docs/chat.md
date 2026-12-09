@@ -2,8 +2,8 @@
 
 Type what you want done, and an assistant does it with MurmelCraft's own
 tools: the same tools as the menus, the keys, the command line and the
-MCP server. Each call shows as one short row in the chat; what you cannot
-take back asks you first.
+MCP server. What it did shows as a short list of steps under its answer;
+what you cannot take back asks you first.
 
 > **Where this stands.** This guide grows with the chat. Now on `main`
 > (or on the branch under test): the chat panel, the offline *Typed
@@ -11,10 +11,13 @@ take back asks you first.
 > (Ollama, LM Studio and other OpenAI-compatible servers), the Claude
 > API and the OpenAI API with your own key, OpenAI Codex with your
 > ChatGPT sign-in, KoflCraft and FoehnCraft driven from the same chat,
-> the approval rules, the chats kept in the session, and *Ratsch*, the
-> small standalone chat window with the logos of all three programs.
+> the approval rules, the chats kept in the session, the folders and
+> files you drop in, and *Ratsch*, the standalone chat window for all
+> three programs.
 
 - [Open the chat](#open-the-chat)
+- [The window at a glance](#the-window-at-a-glance)
+- [Writing a message](#writing-a-message)
 - [Choose an assistant](#choose-an-assistant)
 - [Typed commands, offline](#typed-commands-offline)
 - [Claude Code](#claude-code)
@@ -24,7 +27,7 @@ take back asks you first.
 - [KoflCraft and FoehnCraft in the chat](#koflcraft-and-foehncraft-in-the-chat)
 - [Ratsch, the standalone chat window](#ratsch-the-standalone-chat-window)
 - [What runs and what asks](#what-runs-and-what-asks)
-- [The project folder](#the-project-folder)
+- [Folders and files](#folders-and-files)
 - [Reading a chat](#reading-a-chat)
 - [Undo, sessions and privacy](#undo-sessions-and-privacy)
 - [The chat from the command line and from agents](#the-chat-from-the-command-line-and-from-agents)
@@ -36,19 +39,67 @@ take back asks you first.
 Press **Shift + S**, or choose **Window ▸ Chat**, or search for *Chat*
 with **S**. The panel docks at the right edge of the window; drag its
 edge to make it wider. Press Shift + S again to close it; the chat stays.
+F6 reaches the chat like every other part of the window.
 
-Type a line and press **Enter**. **Shift + Enter** starts a new line in
-the same message. While the assistant answers, the input is greyed and
-**Stop** ends the answer (a call already running finishes first). F6
-reaches the chat like every other part of the window.
+*Ratsch* is the same chat in a window of its own; see
+[Ratsch, the standalone chat window](#ratsch-the-standalone-chat-window).
 
-*New chat* starts an empty chat; the list beside it brings back an older
-one of this session.
+## The window at a glance
+
+The chat has two parts, in the look of the model tree (tinted bands,
+icons, rows of the tree's height).
+
+**The side panel**, on the left, has three bands. Click a band's head to
+fold it.
+
+| Band | Shows | Click |
+|---|---|---|
+| *Chats* | the chats of this session (in Ratsch: of this project folder), newest first | a chat to go on with it; **+** in the band's head starts a new chat |
+| *Folders and files* | the project folder, then every folder and file you added, with how many files or how large | a row to name it in your message; **+** to add a folder or a file; the cross at the end of a row to take it out |
+| *Programs* | MurmelCraft, KoflCraft and FoehnCraft with their logos and what each can do now | nothing; hover for more |
+
+*Chat settings* at the foot of the side panel holds *Send pictures*,
+the API key of the assistant chosen and, in Ratsch, the theme.
+
+When the chat is narrower than 640 points (as the panel docked in
+MurmelCraft's window is at first), the side panel folds away. The button
+at the left of the chat's title, *Show chats, folders and programs*,
+brings it up in place of the conversation; choosing a chat, or *Hide the
+side panel* in its head, goes back. Make the chat wider and the side
+panel stays beside the conversation, where the same button folds it
+when you want the room.
+
+**The conversation**, on the right, has a title row (the chat's name,
+its tokens and cost, and *New chat*), the messages, and the message box
+at the bottom. The message box never moves: a long conversation scrolls
+between the title row and the box, and a long message scrolls *inside*
+the box.
+
+## Writing a message
+
+Click the message box (or press F6 until it has the focus), type and
+press **Enter**. **Shift + Enter** starts a new line in the same message.
+The box shows four lines and grows to twelve; beyond that the text
+scrolls inside the box, and the box's frame stays where it is.
+
+The row at the bottom of the box holds, from the left:
+
+- the **paper clip**: add a folder or a file to the message (see
+  [Folders and files](#folders-and-files));
+- the **assistant chip** (for example *Claude Code · sonnet*): click it to
+  choose who answers and with which model;
+- **Send**, or **Stop** while the assistant answers. *Stop* ends the
+  answer; a call already running finishes first.
+
+While the assistant answers you can already type the next message; it is
+sent when you press Enter after the answer ended.
 
 ## Choose an assistant
 
-The *Assistant* list at the top of the panel chooses who answers. Your
-choice is kept in `settings.toml` and used for the next line.
+The assistant chip at the bottom of the message box chooses who answers
+and, for assistants with several models, which model. Your choice is
+kept in `settings.toml` (in Ratsch: `ratsch.toml`) and used for the next
+message. An assistant that is not installed is greyed in the list.
 
 | Assistant | Needs | Understands | Status |
 |---|---|---|---|
@@ -86,7 +137,7 @@ key. Set it up once:
 1. Install it: see [claude.com/claude-code](https://claude.com/claude-code)
    (on macOS and Linux `curl -fsSL https://claude.ai/install.sh | bash`).
 2. Start `claude` once in a terminal and sign in. Then quit it.
-3. In the chat panel choose *Claude Code* as the assistant.
+3. Click the assistant chip in the message box and choose *Claude Code*.
 
 If the list shows Claude Code greyed out, MurmelCraft did not find the
 program. It looks in the `PATH`, `~/.local/bin`, `~/.claude/local`,
@@ -104,7 +155,7 @@ work.
 with only MurmelCraft's tools: its own tools (shell, files, web) are off,
 and its only MCP server is MurmelCraft's chat relay, which hands every
 call back to the chat. So every call is judged by the rules below, shows
-as a row and is an undo step, exactly as with the other assistants.
+as a step and is an undo step, exactly as with the other assistants.
 Claude Code starts in a folder of its own (in the system's temporary
 folder), so no project's settings, hooks or MCP servers load. The chat
 keeps Claude Code's session id: after *Stop*, or when you load the
@@ -112,7 +163,7 @@ session again later, the next line goes on with the same conversation.
 
 What goes to Anthropic: your lines, the descriptions of MurmelCraft's
 tools, each call's result and, with *Pictures* on, the pictures of the
-view the tools made. Tokens show under the chat.
+view the tools made. Tokens show beside the chat's title.
 
 ## Local models
 
@@ -125,8 +176,9 @@ offer.
 2. Download a model that can call tools, for example
    `ollama pull qwen3` (or in LM Studio, a model marked *Tool use*, and
    start its server on the *Developer* tab).
-3. In the chat panel choose *Local model*; the *Model* list shows the
-   models of the servers that answer. *Default* takes the first.
+3. Click the assistant chip and choose *Local model*; below it the
+   list shows the models of the servers that answer. *Default* takes the
+   first.
 
 MurmelCraft finds Ollama at `http://127.0.0.1:11434/v1` and LM Studio at
 `http://127.0.0.1:1234/v1` by itself. For another server name its
@@ -152,9 +204,10 @@ use the other 120. So a small model is not handed every tool with each
 line. Bigger models (14 B and up) pick tools much more reliably than
 small ones.
 
-**Pictures.** With *Pictures* on, the pictures the tools make go to the
-model after the tool results; switch *Pictures* off for a model that
-cannot see, which may otherwise refuse the request.
+**Pictures.** With *Send pictures* on (*Chat settings*, at the foot of
+the side panel), the pictures the tools make go to the model after the
+tool results; switch it off for a model that cannot see, which may
+otherwise refuse the request.
 
 ## The Claude API and the OpenAI API, with your key
 
@@ -172,16 +225,18 @@ account before they answer.
 **Give it to MurmelCraft**, in one of two ways (the maintainer's choice of
 2026-12-09):
 
-1. *In the chat panel.* Choose *Claude API (your key)* or *OpenAI API
-   (your key)* as the assistant. An *API key* field shows below the
-   list: paste the key and press *Keep in keychain*. The key goes into
-   your system's keychain: Keychain on macOS (it shows as *MurmelCraft*),
-   Credential Manager on Windows, and the Secret Service on Linux (GNOME
-   Keyring or KWallet). From then on the field shows only the key's last
-   four characters, and *Forget* takes it out of the keychain again.
+1. *In the chat.* Choose *Claude API (your key)* or *OpenAI API
+   (your key)* with the assistant chip. While there is no key, an *API
+   key* field shows above the message box: paste the key and press
+   *Keep in keychain*. The key goes into your system's keychain:
+   Keychain on macOS (it shows as *MurmelCraft*), Credential Manager on
+   Windows, and the Secret Service on Linux (GNOME Keyring or KWallet).
+   From then on *Chat settings* (at the foot of the side panel) shows
+   only the key's last four characters, and *Forget* there takes it out
+   of the keychain again.
 2. *In the environment.* Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`
    before you start MurmelCraft. The environment variable wins over a key
-   in the keychain; the panel then says *from the environment*.
+   in the keychain; *Chat settings* then says *from the environment*.
 
 The key never goes into `settings.toml`, a session file, a chat, a log or
 a tool's result: those show only its last four characters. On the
@@ -199,9 +254,9 @@ GPT-6.2 Sol (the default) and GPT-6.2 Astra. Like the local models, both
 get the core tools with every request and find the others with tool
 search, and with *Pictures* on they see the pictures the tools make.
 
-**Tokens and cost.** Below the chat the panel shows the tokens sent and
-received and what they cost at the service's list prices, for example
-*tokens 12400 in, 310 out, cost $0.028*. What a service actually bills
+**Tokens and cost.** Beside the chat's title you see the tokens sent
+and received and what they cost at the service's list prices, for
+example *12 400 in · 310 out · $0.028*. What a service actually bills
 can differ a little (discounts, long-prompt rates); its own console is
 the reference. The Claude API keeps the tools and the instructions in
 its prompt cache, so the second and later requests of a chat cost less.
@@ -215,8 +270,8 @@ murmel call settings.set_chat --input '{"cost_cap_usd": 2}'
 or `cost_cap_usd = 2.0` under `[chat]` in `settings.toml`. When a chat
 passes it, the answer under way stops with a note (*stopped at the cost
 cap*), and the chat takes no more lines; *New chat* starts again from
-zero. `0` means no cap, the default. The panel shows the cap beside the
-cost (*$0.84 / $2.00*).
+zero. `0` means no cap, the default. The title row shows the cap beside
+the cost (*$0.84 / $2.00*).
 
 ## OpenAI Codex
 
@@ -228,7 +283,7 @@ counts against your ChatGPT plan's Codex limits. Set it up once:
    on macOS (see [developers.openai.com/codex](https://developers.openai.com/codex)).
 2. Start `codex` once in a terminal and choose *Sign in with ChatGPT*.
    Then quit it.
-3. In the chat panel choose *OpenAI Codex* as the assistant.
+3. Click the assistant chip in the message box and choose *OpenAI Codex*.
 
 If the list shows Codex greyed out, MurmelCraft did not find the
 program. It looks in the `PATH`, `~/.local/bin`, `~/.npm-global/bin`,
@@ -242,7 +297,7 @@ starts with only MurmelCraft's tools:
 - Codex's shell, image viewer, apps and web search are switched off;
 - its only MCP server is MurmelCraft's chat relay, which hands every call
   back to the chat, so every call is judged by the rules below, shows as
-  a row and is an undo step;
+  a step and is an undo step;
 - the MCP servers of your own `~/.codex/config.toml` (for example the
   `murmelcraft` server from the README) are switched off for this run
   only; your file is not changed;
@@ -256,7 +311,8 @@ session again later, the next line goes on with the same thread.
 **Model.** Codex uses the model of your Codex configuration (`model` in
 `~/.codex/config.toml`). To choose another for the chat only, name it:
 `murmel call settings.set_chat --input '{"provider": "codex", "model": "gpt-6.2-sol"}'`.
-Tokens show below the chat; there is no cost, as the ChatGPT plan pays.
+Tokens show beside the chat's title; there is no cost, as the ChatGPT
+plan pays.
 
 What goes to OpenAI: your lines, the descriptions of MurmelCraft's
 tools, each call's result and, with *Pictures* on, the pictures the
@@ -271,8 +327,9 @@ it, then show me the pressure on a slice*. MurmelCraft is the hub (the
 maintainer's choice of 2026-12-09): it starts KoflCraft's and
 FoehnCraft's own MCP servers for the project and hands their tools to
 the assistant beside its own, so every call of every program is judged
-by the same rules, shows as a row in the same chat and stops with the
-same *Stop*.
+by the same rules, shows as a step in the same chat (with the program's
+logo in front) and stops with the same *Stop*. The *Programs* band of the
+side panel says what each program can do now.
 
 **What you need.** KoflCraft and FoehnCraft installed, for example with
 Kraxn, so that `kofl` and `foehn` are on the `PATH` (or in
@@ -288,9 +345,10 @@ foehn mcp --read-root PROJECT --write-root PROJECT/runs --policy CONFIG/programs
 ```
 
 where `PROJECT` is the chat's project folder (see
-[The project folder](#the-project-folder)). KoflCraft writes meshes only
+[Folders and files](#folders-and-files)). KoflCraft writes meshes only
 in `meshes/`, FoehnCraft runs cases only in `runs/`; both may read the
-whole project. Their tools appear as `kofl.mesh.build`,
+whole project, and every folder and file you added (each is one more
+`--read-root`; the servers start again when the list changes). Their tools appear as `kofl.mesh.build`,
 `foehn.run.start` and so on (`kofl__mesh__build` for services whose tool
 names cannot hold a dot). Local models and the services with a key find
 them with tool search; Claude Code and Codex see them all.
@@ -305,8 +363,8 @@ for you: yes when you allowed the call on its card, or its kind with
 allowed in the chat.
 
 **Long jobs.** A build or a run goes on in the background: the window
-stays free, the call's row shows the program's progress (*35% meshing*),
-and the assistant waits for the result. *Stop* tells the program to
+stays free, the step shows the program's progress as a bar with its
+words (*35% meshing*), and the assistant waits for the result. *Stop* tells the program to
 cancel the call under way.
 
 **No size limit on files.** The chat never carries a file: it hands a
@@ -325,33 +383,38 @@ and why one did not start.
 
 ## Ratsch, the standalone chat window
 
-*Ratsch* (Austrian for a chat) is the same chat in a small window of its
-own, for when you want to talk to all three programs without the viewer
-in front: MurmelCraft, KoflCraft and FoehnCraft side by side, with their
-logos across the top.
+*Ratsch* (Austrian for a chat) is the same chat in a window of its own,
+for when you want to talk to all three programs without the viewer in
+front: MurmelCraft, KoflCraft and FoehnCraft side by side in the
+*Programs* band, each with its logo.
 
 **Start it.** `ratsch` lies beside `murmelcraft` and `murmel` (in a
 release folder, or in `target/release` after `cargo build --release`).
 `ratsch --project DIR` starts in the project folder `DIR`; without it
-Ratsch opens the folder used last. Choose another with *Choose…* in the
-*Project folder* row.
+Ratsch opens the folder used last. To choose another, click the project
+folder (the first row of *Folders and files*).
 
-**The top row.** Each program's logo with what it can do now:
+**The Programs band.** Each program's logo with what it can do now:
 
 | Shown | Means |
 |---|---|
-| *drives the open window · 152 tools* | MurmelCraft: a MurmelCraft window is open, so every call goes to that window (you see the view change, and each change is an undo step there) |
-| *headless (no window open) · 152 tools* | MurmelCraft: no window is open, so its calls run on a session without a window; pictures still come back to the assistant |
-| *found* | the program is installed; it starts with the first line you send |
-| *found · 53 tools* | it runs for this project folder |
+| *drives the open window* | MurmelCraft: a MurmelCraft window is open, so every call goes to that window (you see the view change, and each change is an undo step there) |
+| *no window open* | MurmelCraft: no window is open, so its calls run on a session without a window; pictures still come back to the assistant |
+| *starts with the first line* | the program is installed; it starts with the first message you send |
+| *ready* | it runs for this project folder |
+| *working* | a call of this program is under way |
 | *not installed* | not found: install it (for example with Kraxn) or name it with the variable below |
 
-The row is looked at again every few seconds, so a MurmelCraft window
-opened after Ratsch is used from the next line on.
+The dot in front is green when the program can work, amber while it
+works, and grey when it is not installed. The band is looked at again
+every few seconds, so a MurmelCraft window opened after Ratsch is used
+from the next message on. In MurmelCraft's own window the band says
+*this window* for MurmelCraft. `chat.list` gives each program's number of
+tools.
 
 **How it runs.** Ratsch is a hub like MurmelCraft's window, with
-MurmelCraft itself as a third program. On the first line it starts, for
-the project folder `PROJECT`:
+MurmelCraft itself as a third program. On the first message it starts,
+for the project folder `PROJECT`:
 
 ```sh
 murmel mcp [--live] --root PROJECT
@@ -359,20 +422,25 @@ kofl mcp   --read-root PROJECT --write-root PROJECT/meshes
 foehn mcp  --read-root PROJECT --write-root PROJECT/runs --policy CONFIG/programs/foehn-mcp.toml
 ```
 
+each with one more `--read-root` for every folder and file you added.
 `--live` is there while a MurmelCraft window is open (the live bridge,
 [mcp.md](mcp.md); macOS and Linux). MurmelCraft's tools appear as
 `murmel.view.fit`, `murmel.mesh.open` and so on, with the same kinds as
 in the window (closing, loading and settings ask first; the chat's own
 tools are left out). Every call is judged by the same rules
 ([What runs and what asks](#what-runs-and-what-asks)), with
-`murmel-agents.toml` in the project folder, so *Always allow* in Ratsch
-also counts in MurmelCraft's window, and the other way round.
+`murmel-agents.toml` in the project folder, so *Always allow* and the
+folders and files you added in Ratsch also count in MurmelCraft's
+window, and the other way round.
 
 **Assistants.** Claude Code, local models, the Claude API and the OpenAI
 API with your key, and OpenAI Codex, set up as in the sections above.
 Keys are the same keychain entries as in MurmelCraft's window: a key
 kept in one is there in the other. The offline *Typed commands* need
 MurmelCraft's window (they read its short commands).
+
+**Theme.** *Chat settings* at the foot of the side panel switches
+between the dark and the light theme.
 
 **What is kept.** In MurmelCraft's settings folder (`~/Library/Application
 Support/MurmelCraft` on macOS, `%APPDATA%\MurmelCraft` on Windows,
@@ -397,15 +465,19 @@ Every call is judged before it runs (the maintainer's choice of
 
 | Kind | Examples | Rule |
 |---|---|---|
-| Look | turn the view, colour, slice, read a file in the project | runs |
+| Look | turn the view, colour, slice, read a file in the project or in a folder you added | runs |
 | Write | a new picture or file in `exports/`, `meshes/` or `runs/` | runs |
 | Overwrite or close | replace a file, close the mesh, load a session, change a setting, edit patches | asks |
 | Long job | a movie, a blocked copy of a mesh, a FoehnCraft post run | asks |
-| Outside the project | any path outside the project folder | refused, always |
+| Outside your folders | reading a path that is neither in the project folder nor in *Folders and files*; writing anywhere but the project's `exports/`, `meshes/` and `runs/` | refused, always |
 
-A call that asks shows a card: **Allow once** (Enter), **Always allow**
-or **Refuse** (Esc). *Always allow* allows that kind from now on in this
-project and writes it to `murmel-agents.toml` beside the session:
+A call that asks shows a card pinned above the message box, so it is
+never scrolled out of sight: it names the step in plain words, the
+program, the kind and what the call would do, with **Allow once**
+(Enter), **Always allow** and **Refuse** (Esc). While a card waits, the
+message box is off, so Enter cannot be taken for a new line. *Always
+allow* allows that kind from now on in this project and writes it to
+`murmel-agents.toml` in the project folder:
 
 ```toml
 # What the chat's assistant may do without asking, by kind of call.
@@ -421,27 +493,92 @@ whatever the file says. Delete the file to go back to the defaults.
 At most 60 calls run in one answer; the rest are refused, so a confused
 assistant cannot loop for ever.
 
-## The project folder
+## Folders and files
 
-The assistant works in one folder: the folder of the session file saved
-or loaded last, or else the folder of the open mesh. It reads files there
-and below, and writes new files only in its `exports/`, `meshes/` and
-`runs/` subfolders (created when needed). A bare file name such as
-`flow.png` goes to `exports/flow.png`. With no session and no mesh there
-is no project folder, and every call that names a path is refused: open
-a mesh or save the session first.
+The programs work with the folders and files listed in the *Folders and
+files* band of the side panel (the maintainer's choices of 2026-12-09).
+
+**The project folder** is the first row. In MurmelCraft's window it is
+the folder of the session file saved or loaded last, or else the folder
+of the open mesh; in Ratsch you choose it with a click on the row. The
+programs read everything there and below, and write new files only in
+its `exports/`, `meshes/` and `runs/` subfolders (created when needed).
+A bare file name such as `flow.png` goes to `exports/flow.png`. With no
+project folder every call that names a path is refused: open a mesh,
+save the session, or choose a folder in Ratsch.
+
+**More folders and files to read.** Geometry, older runs or a reference
+mesh often lie elsewhere. Add them in any of three ways:
+
+- **drop** files or folders from Finder or the Explorer anywhere on the
+  chat;
+- the **paper clip** in the message box, *Add folder…* or *Add file…*;
+- **+** in the head of the *Folders and files* band.
+
+A folder counts with everything in it and below it, however many files.
+Each row shows the number of files in a folder or the size of a file; a
+path that no longer exists shows *not found*. The cross at the end of a
+row takes it out of the list again. What you add is **read only**: no
+program ever writes there or changes a file there. Results go to the
+project folder.
+
+A drop or the paper clip also puts a chip with the path into the message
+you are writing, and the message tells the assistant *Files and folders
+for this message:* with those paths, so *mesh this with five prism
+layers* means the file you dropped. Click a chip's cross to take it out
+of the message (it stays in the list); click a row of the band to name
+it in a later message.
+
+**Only names cross the chat.** The chat never reads or copies your
+files. It hands the assistant and the programs a file's *path*; the
+program that needs the file opens it from the disk itself. So there is
+**no limit on the size** of a mesh, an STL or a result (see *No size
+limit on files* above), and nothing is stored a second time.
+
+The list is kept per project in `murmel-agents.toml`, beside the rules:
+
+```toml
+[read]
+folders = ["/Users/you/cad/duct", "/Volumes/nas/runs/2026-11"]
+files = ["/Users/you/Downloads/inlet.stl"]
+```
+
+`chat.allow_read` and `chat.forget_read` change it from the command line
+and from agents; `chat.list` shows it. A drop into the project folder
+itself adds nothing to the list (it is readable already) and only names
+the path in the message.
+
+In MurmelCraft's window a drop on the chat goes to the chat, and a drop
+anywhere else opens the file in the viewer, as before.
 
 ## Reading a chat
 
-- Your lines are on the right, the assistant's answers on the left.
-- Each tool call is one row: a dot (filled when it finished, red when it
-  failed, hollow when it was refused), the tool, one line on its result,
-  and how long it took. Click the row to see its input and result, and
-  its undo step.
+- **Your messages** are on the right, in a tinted bubble, with a chip
+  for each file or folder you named.
+- **The assistant's answers** are on the left as plain text: headings,
+  lists, **bold** and `code` are laid out, and a block of code stands on
+  a ground of its own.
+- **Steps.** The tool calls of one answer are gathered in one box, *3
+  steps · 4.2 s*. It is open while the assistant works and folds when
+  the answer is there; click its head to open or fold it. Each step is
+  one row: the program's logo, the step in plain words (*Fit the view*,
+  *Mesh build*), one line on its result, and how long it took. The dot
+  is filled when the step finished, red when it failed and hollow when
+  it was refused. A long job shows a progress bar. Click a step to see
+  the tool's id, its input and result, and its undo step.
+- **A question** of the assistant (a call that asks first) is a card
+  pinned above the message box; see
+  [What runs and what asks](#what-runs-and-what-asks).
 - A grey line in italics is a note of the chat itself, such as *stopped*;
   a red one is a problem with the assistant.
-- Assistants that count tokens show them under the chat (tokens in and
-  out of this chat).
+- **Tokens and cost** of the chat show beside its title, for assistants
+  that count them.
+- An empty chat offers three example requests; click one to put it into
+  the message box.
+
+A long conversation scrolls between the title row and the message box
+and follows the newest text while the assistant answers; scroll up to
+read back, and it stays where you are.
 
 ## Undo, sessions and privacy
 
@@ -493,17 +630,22 @@ No key is ever kept here; see
 [the Claude API and the OpenAI API](#the-claude-api-and-the-openai-api-with-your-key).
 
 `settings.set_chat` changes them (`model` for the assistant chosen), as
-do the panel's *Assistant* and *Model* lists and *Pictures* switch;
-`chat.models` lists the models to choose from.
+do the assistant chip in the message box and *Send pictures* in *Chat
+settings*; `chat.models` lists the models to choose from. The chat's
+rows are as tall as the model tree's (**Settings**, *Tree rows*:
+Compact, Normal or Roomy).
 
 ## Troubleshooting
 
 | You see | Why | What to do |
 |---|---|---|
-| *refused: … reaches outside the project* | the path is outside the project folder | save the session in the case folder, or move the file there |
-| every path refused | no project folder yet | open a mesh or save the session |
+| *refused: … is outside … and not in the list of readable folders and files* | the path is neither in the project folder nor in *Folders and files* | drop the file or its folder into the chat, or add it with **+** in *Folders and files* |
+| *refused: … is outside the folders it may write* | a program wanted to write outside the project's `exports/`, `meshes/` or `runs/` | ask for the result in the project folder; folders you added are read only |
+| the side panel is gone | the chat is narrower than 640 points | click *Show chats, folders and programs* at the left of the chat's title, or make the chat wider |
+| a dropped file opens in the viewer | the drop landed outside the chat panel | drop it on the chat, or use the paper clip |
+| every path refused | no project folder yet | open a mesh or save the session; in Ratsch click the first row of *Folders and files* |
 | *nobody can answer here* | the line ran from the command line and needed an answer | allow the kind in `murmel-agents.toml`, or use the window |
-| `CHAT001` | that assistant is not known or not available | choose another in the panel; for Claude Code see [Claude Code](#claude-code) |
+| `CHAT001` | that assistant is not known or not available | choose another with the assistant chip; for Claude Code see [Claude Code](#claude-code) |
 | *Claude Code ended without an answer; is it signed in?* | Claude Code is not signed in, or could not reach Anthropic | run `claude` once in a terminal and sign in |
 | *Claude Code ended: …* | Claude Code stopped with that message | the message says why; `claude --version` should work in a terminal |
 | *Codex ended without an answer; is it signed in?* | Codex is not signed in, or could not reach OpenAI | run `codex` once in a terminal and sign in with ChatGPT |
@@ -514,8 +656,8 @@ do the panel's *Assistant* and *Model* lists and *Pictures* switch;
 | `CHAT005` | `murmel-agents.toml` cannot be read | fix the file or delete it |
 | `CHAT006` | no local model server answers, or it has no model | start Ollama or LM Studio's server, download a model, or set `local_url` |
 | *… answered 400: … does not support tools* | the local model cannot call tools | choose a model that can (Qwen 3, Llama 3.1 and newer, Mistral) |
-| *no API key for anthropic* (or openai) | no key in the keychain or the environment | paste one in the panel's *API key* field, or set the environment variable |
-| *the Claude API answered 401* (or the OpenAI API) | the key is wrong or was revoked | *Forget* it and paste a new one |
+| *no API key for anthropic* (or openai) | no key in the keychain or the environment | paste one in the *API key* field above the message box, or set the environment variable |
+| *the Claude API answered 401* (or the OpenAI API) | the key is wrong or was revoked | *Forget* it in *Chat settings* and paste a new one |
 | *… answered 400: … credit balance is too low* | the account has no credit | add credit in the service's console |
 | *… answered 429* | too many requests or tokens per minute | wait a minute; a smaller model has higher limits |
 | `CHAT008` | the list of readable folders and files cannot change (no project folder yet, or the path does not exist) | save the session or open a mesh first; name a path that exists |

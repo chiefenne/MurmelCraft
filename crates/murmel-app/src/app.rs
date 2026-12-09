@@ -199,6 +199,19 @@ pub struct MurmelApp {
     pub(crate) chat_state: murmel_chat::panel::PanelState,
     /// The chat wakes the window when its assistant sends something.
     pub(crate) chat_wake: bool,
+    /// The three programs' logos for the chat's rows (loaded when the
+    /// panel first shows).
+    pub(crate) chat_logos: Option<murmel_chat::panel::Logos>,
+    /// The programs as the chat's side panel shows them, and when they
+    /// were looked at.
+    pub(crate) chat_programs: Vec<murmel_chat::panel::Program>,
+    pub(crate) chat_looked: Option<std::time::Instant>,
+    /// Where the chat panel was drawn last frame: files dropped there go
+    /// to the chat, not to File, Open.
+    pub(crate) chat_rect: Option<egui::Rect>,
+    /// Files dropped while the chat shows, and when: they wait for the
+    /// pointer's place (a drag from another program reports none).
+    pub(crate) chat_drop: Option<(Vec<PathBuf>, f64)>,
     /// The role named last in the name popup; the next popup suggests
     /// the next free name of it.
     pub(crate) last_patch_role: murmel_mesh::PatchRole,
@@ -381,6 +394,11 @@ impl MurmelApp {
             show_chat: false,
             chat_state: Default::default(),
             chat_wake: false,
+            chat_logos: None,
+            chat_programs: Vec::new(),
+            chat_looked: None,
+            chat_rect: None,
+            chat_drop: None,
             last_patch_role: murmel_mesh::PatchRole::Inlet,
             patch_list: None,
             patch_rename: None,
@@ -1764,13 +1782,18 @@ impl eframe::App for MurmelApp {
         self.pump_chat(&ctx);
         self.rebuild_commands();
         self.keys(&ctx);
-        let dropped: Option<PathBuf> = ctx.input(|i| {
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
                 .dropped_files
                 .iter()
-                .find_map(|f| Some(f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()))
+                .map(|f| f.path().to_path_buf())
+                .filter(|p| !p.as_os_str().is_empty())
+                .collect()
         });
-        if let Some(p) = dropped {
+        // with the chat open, a drop on it goes to the chat
+        if let Some(paths) = self.route_drop(&ctx, dropped)
+            && let Some(p) = paths.into_iter().next()
+        {
             if crate::run_monitor::is_run_path(&p) {
                 self.open_run(p);
             } else {
@@ -1865,20 +1888,24 @@ impl eframe::App for MurmelApp {
                 });
         }
         if self.show_chat {
-            egui::Panel::right("chat")
-                .default_size(380.0)
-                .size_range(300.0..=720.0)
+            // no margin: the chat paints its own grounds to the edges;
+            // from 640 points on its side panel shows beside the chat
+            let r = egui::Panel::right("chat")
+                .default_size(420.0)
+                .size_range(320.0..=1100.0)
                 .resizable(true)
                 .frame(
                     egui::Frame::NONE
                         .fill(color(p.bg_panel))
-                        .inner_margin(egui::Margin::symmetric(12, 6))
                         .stroke(egui::Stroke::new(1.0, color(p.line))),
                 )
                 .show(ui, |ui| {
                     self.region(ui, Region::Chat);
                     self.chat_panel(ui)
                 });
+            self.chat_rect = Some(r.response.rect);
+        } else {
+            self.chat_rect = None;
         }
         if self.show_patches {
             egui::Panel::right("patches")

@@ -153,6 +153,20 @@ fn is_zero(v: &f64) -> bool {
 /// The title of a chat from its first line: at most 48 characters, cut
 /// at a word.
 pub fn title_of(line: &str) -> String {
+    // the paths attached are not what you asked: the title is your
+    // words, or the names of the files when you typed none
+    let (typed, files) = split_files(line);
+    let named;
+    let line = if typed.trim().is_empty() && !files.is_empty() {
+        named = files
+            .iter()
+            .map(|f| f.rsplit(['/', '\\']).next().unwrap_or(f))
+            .collect::<Vec<_>>()
+            .join(", ");
+        named.as_str()
+    } else {
+        typed
+    };
     let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= 48 {
         return line;
@@ -203,5 +217,76 @@ mod tests {
                 text: "Hello".into()
             }
         );
+    }
+}
+
+/// The line that starts the list of files and folders named in a
+/// message (what you dropped in or attached).
+pub const FILES_MARK: &str = "Files and folders for this message:";
+
+/// `text` with the paths you attached named after it, one per line, the
+/// way the assistant reads them and [`split_files`] finds them again.
+pub fn with_files(text: &str, paths: &[std::path::PathBuf]) -> String {
+    if paths.is_empty() {
+        return text.to_string();
+    }
+    let mut s = text.trim_end().to_string();
+    if !s.is_empty() {
+        s.push_str("\n\n");
+    }
+    s.push_str(FILES_MARK);
+    for p in paths {
+        s.push_str("\n- ");
+        s.push_str(&p.display().to_string());
+    }
+    s
+}
+
+/// A message as what you typed and the paths attached to it.
+pub fn split_files(text: &str) -> (&str, Vec<&str>) {
+    let Some(at) = text.rfind(FILES_MARK) else {
+        return (text, Vec::new());
+    };
+    let list = &text[at + FILES_MARK.len()..];
+    let mut paths = Vec::new();
+    for line in list.lines().filter(|l| !l.trim().is_empty()) {
+        match line.strip_prefix("- ") {
+            Some(p) => paths.push(p.trim()),
+            // not our list: the mark was part of what you typed
+            None => return (text, Vec::new()),
+        }
+    }
+    if paths.is_empty() {
+        return (text, Vec::new());
+    }
+    (text[..at].trim_end(), paths)
+}
+
+#[cfg(test)]
+mod files_tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    /// Invariant: the paths attached to a message come back exactly, and
+    /// a message without any, or one that only quotes the mark, is left
+    /// as typed. Breaks when the bubble shows the raw list instead of
+    /// chips, or cuts off text you typed.
+    #[test]
+    fn attached_paths_round_trip() {
+        let p = [
+            PathBuf::from("/cad/wing v7.stl"),
+            PathBuf::from("/cad/parts"),
+        ];
+        let m = with_files("Mesh this.", &p);
+        assert_eq!(
+            split_files(&m),
+            ("Mesh this.", vec!["/cad/wing v7.stl", "/cad/parts"])
+        );
+        assert_eq!(split_files(&with_files("", &p[..1])).0, "");
+        assert_eq!(with_files("plain", &[]), "plain");
+        assert_eq!(split_files("plain"), ("plain", vec![]));
+        let quoted = format!("what does \"{FILES_MARK}\" mean?");
+        assert_eq!(split_files(&quoted), (quoted.as_str(), vec![]));
     }
 }

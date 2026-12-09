@@ -1,6 +1,7 @@
-//! The window, driven headless through egui_kittest: the three programs
-//! in the top row, a line sent and answered, a call that asks first, and
-//! the accessibility tree a screen reader sees.
+//! The window, driven headless through egui_kittest: the side panel with
+//! the chats, the folders and files and the three programs, a line sent
+//! and answered, files dropped on the window, the message box at any
+//! size, and the accessibility tree a screen reader sees.
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 
@@ -22,7 +23,7 @@ fn tmp(name: &str) -> PathBuf {
 
 fn harness(config: PathBuf, project: PathBuf) -> Harness<'static, RatschApp> {
     let mut h = Harness::builder()
-        .with_size(egui::vec2(560.0, 760.0))
+        .with_size(egui::vec2(920.0, 680.0))
         .build_eframe(move |cc| {
             RatschApp::new(
                 cc,
@@ -75,7 +76,8 @@ fn settle(h: &mut Harness<'_, RatschApp>) {
 }
 
 /// Invariant: the window shows the three programs by name with what each
-/// can do, the project folder, and the shared chat panel; a line typed
+/// can do, the project folder by its name, and the shared chat panel; a
+/// line typed
 /// and sent with Enter is answered in the chat and the chat is kept in
 /// the chats file for that folder, so it comes back at the next start;
 /// a call of a program that is not running is refused in the chat, not
@@ -91,7 +93,11 @@ fn a_line_is_answered_and_kept() {
     for name in ["MurmelCraft", "KoflCraft", "FoehnCraft"] {
         assert!(shows(&h, name), "{name}");
     }
-    assert!(shows(&h, &project.display().to_string()));
+    for band in ["Chats", "Folders and files", "Programs"] {
+        assert!(shows(&h, band), "{band}");
+    }
+    let folder = project.file_name().unwrap().to_string_lossy().to_string();
+    assert!(shows(&h, &folder));
     let p = problems(&h);
     assert!(p.is_empty(), "{p:?}");
 
@@ -161,8 +167,8 @@ fn the_input_stays_in_the_window_at_any_size() {
     ] {
         h.set_size(size);
         h.run_steps(3);
-        // the window's panels keep a 10 px margin at the edges; the chat
-        // must end inside it, not under the frame
+        // the message box keeps a margin to the window's edge: its
+        // frame must not end under the window's
         let margin = 10.0;
         let r = h.get_by_label("Message").rect();
         assert!(
@@ -178,4 +184,259 @@ fn the_input_stays_in_the_window_at_any_size() {
     }
     let _ = std::fs::remove_dir_all(&config);
     let _ = std::fs::remove_dir_all(&project);
+}
+
+/// Invariant (the maintainer's cards of 2026-12-09): a file and a folder
+/// dropped on the window join the project's Folders and files (kept in
+/// murmel-agents.toml, read only) and are named in the message being
+/// written; sending it tells the assistant their paths; a path inside the
+/// project is named but needs no entry; Remove takes an entry out again.
+/// Breaks when a drop is ignored, opens something, lands in the list
+/// twice, or the message goes out without the paths.
+#[test]
+fn dropped_files_join_the_project_and_the_message() {
+    let config = tmp("config-drop");
+    let project = tmp("project-drop");
+    let lib = tmp("lib-drop");
+    std::fs::write(lib.join("wing.stl"), b"solid").unwrap();
+    std::fs::write(project.join("inside.stl"), b"solid").unwrap();
+    let mut h = harness(config.clone(), project.clone());
+    let file = lib.join("wing.stl").canonicalize().unwrap();
+    let folder = lib.canonicalize().unwrap();
+    h.state_mut().add_paths(
+        vec![file.clone(), folder.clone(), project.join("inside.stl")],
+        true,
+    );
+    h.state_mut().add_paths(vec![file.clone()], true);
+    h.run_steps(2);
+    let rules = murmel_chat::Rules::read(&project).unwrap();
+    // the file lists folders first
+    assert_eq!(rules.read_paths(), vec![folder.clone(), file.clone()]);
+    assert_eq!(h.state().panel.attached.len(), 3);
+    assert!(shows(&h, "wing.stl"));
+    let p = problems(&h);
+    assert!(p.is_empty(), "{p:?}");
+
+    h.state_mut().test_brain = Some(Box::new(|| -> Box<dyn Brain> {
+        Box::new(ScriptBrain::new(vec![vec![Step::Say("Read.".into())]]))
+    }));
+    h.get_by_label("Message").type_text("mesh these");
+    h.run_steps(1);
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    let chat = h.state().conv.chat().unwrap();
+    let Some(murmel_chat::Entry::User { text }) = chat.entries.first() else {
+        panic!("{:?}", chat.entries);
+    };
+    let (typed, files) = murmel_chat::model::split_files(text);
+    assert_eq!(typed, "mesh these");
+    assert_eq!(files.len(), 3);
+    assert_eq!(files[0], file.display().to_string());
+    assert_eq!(chat.title, "mesh these");
+    assert!(h.state().panel.attached.is_empty());
+
+    // Remove takes the folder out of the list again
+    let name = format!("Remove {}", folder.display());
+    h.get_by_label(&name).click();
+    h.run_steps(2);
+    assert_eq!(
+        murmel_chat::Rules::read(&project).unwrap().read_paths(),
+        vec![file]
+    );
+    for d in [&config, &project, &lib] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// Invariant: in a narrow window the side panel is folded away and one
+/// button brings it over the conversation; in a wide one it shows beside
+/// it and can be hidden. Breaks when a narrow window (MurmelCraft's
+/// docked chat) loses the chats, folders and programs altogether, or the
+/// side panel squeezes the conversation.
+#[test]
+fn the_side_panel_folds_in_a_narrow_window() {
+    let config = tmp("config-narrow");
+    let project = tmp("project-narrow");
+    let mut h = harness(config.clone(), project.clone());
+    assert!(shows(&h, "Programs"));
+    h.get_by_label("Hide the side panel").click();
+    h.run_steps(2);
+    assert!(!shows(&h, "Programs"));
+    h.get_by_label("Show chats, folders and programs").click();
+    h.run_steps(2);
+    assert!(shows(&h, "Programs"));
+
+    h.set_size(egui::vec2(420.0, 600.0));
+    h.run_steps(3);
+    assert!(!shows(&h, "Programs"));
+    assert!(h.query_by_label("Message").is_some());
+    h.get_by_label("Show chats, folders and programs").click();
+    h.run_steps(2);
+    assert!(shows(&h, "Programs"));
+    assert!(h.query_by_label("Message").is_none());
+    h.get_by_label("Hide the side panel").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Message").is_some());
+    let p = problems(&h);
+    assert!(p.is_empty(), "{p:?}");
+    let _ = std::fs::remove_dir_all(&config);
+    let _ = std::fs::remove_dir_all(&project);
+}
+
+/// A brain that answers only once the test lets it.
+struct Held(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Brain for Held {
+    fn turn(
+        &mut self,
+        _: murmel_chat::TurnRequest,
+        link: &murmel_chat::Link,
+    ) -> Result<(), String> {
+        while !self.0.load(std::sync::atomic::Ordering::SeqCst) && !link.stopped() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        link.say("Here.");
+        Ok(())
+    }
+}
+
+/// Invariant: while the assistant answers, the message box still takes
+/// what you type, Enter does not send it into the running answer, and
+/// once the answer ended Enter sends it. Breaks if the box is switched
+/// off for the whole answer again (the next thought had to wait), or if
+/// Enter sends a second line into a turn under way (`CHAT002`). No other
+/// test holds an answer open.
+#[test]
+fn the_next_message_is_written_while_the_assistant_answers() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let config = tmp("held-config");
+    let project = tmp("held-project");
+    let mut h = harness(config.clone(), project.clone());
+    let go = std::sync::Arc::new(AtomicBool::new(false));
+    let g = go.clone();
+    h.state_mut().test_brain = Some(Box::new(move || -> Box<dyn Brain> {
+        Box::new(Held(g.clone()))
+    }));
+    h.get_by_label("Message").type_text("first");
+    h.run_steps(1);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert!(h.state().conv.busy(), "the answer is held open");
+    let input = h.get_by_label("Message");
+    assert!(
+        !input.accesskit_node().is_disabled(),
+        "the box takes typing"
+    );
+    input.focus();
+    input.type_text("second");
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    let users = |h: &Harness<'_, RatschApp>| {
+        h.state()
+            .conv
+            .chat()
+            .map(|c| {
+                c.entries
+                    .iter()
+                    .filter(|e| matches!(e, murmel_chat::Entry::User { .. }))
+                    .count()
+            })
+            .unwrap_or(0)
+    };
+    assert_eq!(users(&h), 1, "Enter does not send into a running answer");
+    assert!(shows(&h, "Stop"));
+    go.store(true, Ordering::SeqCst);
+    settle(&mut h);
+    assert!(shows(&h, "Here."));
+    h.get_by_label("Message").focus();
+    h.run_steps(1);
+    h.key_press(egui::Key::Enter);
+    settle(&mut h);
+    assert_eq!(users(&h), 2, "the kept text is sent after the answer");
+    let p = problems(&h);
+    assert!(p.is_empty(), "{p:?}");
+    let _ = std::fs::remove_dir_all(&config);
+    let _ = std::fs::remove_dir_all(&project);
+}
+
+/// The recipe of the window's pictures (not a check): with
+/// `RATSCH_PICTURES=<folder>` it draws the window with a chat under way,
+/// wide and narrow, dark and light, with wgpu (needs a GPU or lavapipe).
+#[test]
+fn pictures() {
+    let Ok(out) = std::env::var("RATSCH_PICTURES") else {
+        return;
+    };
+    let out = PathBuf::from(out);
+    std::fs::create_dir_all(&out).unwrap();
+    for (name, size, dark) in [
+        ("wide-dark", egui::vec2(920.0, 680.0), true),
+        ("wide-light", egui::vec2(920.0, 680.0), false),
+        ("narrow-dark", egui::vec2(420.0, 680.0), true),
+        ("empty-dark", egui::vec2(920.0, 680.0), true),
+        ("ask-dark", egui::vec2(920.0, 680.0), true),
+    ] {
+        let config = tmp("config-pic");
+        let project = std::env::temp_dir().join("heatsink");
+        let lib = std::env::temp_dir().join("cad").join("parts");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&lib).unwrap();
+        let _ = std::fs::remove_file(project.join("murmel-agents.toml"));
+        std::fs::write(lib.join("wing_v7.stl"), vec![0u8; 4_120_000]).unwrap();
+        std::fs::write(lib.join("flap.stl"), b"x").unwrap();
+        let (c, p) = (config.clone(), project.clone());
+        let mut h = Harness::builder()
+            .with_size(size)
+            .with_pixels_per_point(2.0)
+            .wgpu()
+            .build_eframe(move |cc| {
+                RatschApp::new(
+                    cc,
+                    Options {
+                        config: Some(c.clone()),
+                        project: Some(p.clone()),
+                    },
+                )
+            });
+        h.state_mut().settings.dark = dark;
+        h.run_steps(3);
+        if name != "empty-dark" {
+            h.state_mut()
+                .add_paths(vec![lib.clone(), lib.join("wing_v7.stl")], false);
+            let ask = name == "ask-dark";
+            h.state_mut().test_brain = Some(Box::new(move || -> Box<dyn Brain> {
+                let mut steps = vec![
+                    Step::Call("murmel.view.fit".into(), json!({})),
+                    Step::Call("kofl.surface.check".into(), json!({"path": "wing_v7.stl"})),
+                ];
+                if ask {
+                    steps.push(Step::Call(
+                        "kofl.mesh.build".into(),
+                        json!({"path": "wing_v7.stl"}),
+                    ));
+                }
+                steps.push(Step::Say(
+                    "The surface is closed and in one piece. I started the build into \
+                     `meshes/wing_v7` with **5 prism layers**.\n\n- 4.1 M cells\n- worst \
+                     cells at the trailing edge"
+                        .into(),
+                ));
+                Box::new(ScriptBrain::new(vec![steps]))
+            }));
+            h.state_mut().panel.attach(lib.join("wing_v7.stl"));
+            h.get_by_label("Message")
+                .type_text("Mesh wing_v7.stl with 5 prism layers and show me the worst cells.");
+            h.run_steps(1);
+            h.key_press(egui::Key::Enter);
+            settle(&mut h);
+            if !ask {
+                h.state_mut().panel.attach(lib.clone());
+            }
+        }
+        h.run_steps(4);
+        let img = h.render().unwrap();
+        img.save(out.join(format!("ratsch-{name}.png"))).unwrap();
+        let _ = std::fs::remove_dir_all(&config);
+    }
 }

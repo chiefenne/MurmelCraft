@@ -4,12 +4,15 @@
 //! (`call_envelope`), so the view flies, errors show and each change is
 //! an undo step.
 
-use murmel_chat::panel::{self, Action, Provider};
+use std::path::PathBuf;
+
+use murmel_chat::panel::{self, Action, Bands, Logos, Look, Program, Provider, Tone, View};
 use murmel_chat::{Outcome, Roots, ToolHost, ToolInfo};
 use serde_json::{Value, json};
 
 use crate::app::MurmelApp;
 use crate::focus::Region;
+use crate::style::color;
 
 /// The assistant's calls go through the window.
 struct WindowHost<'a> {
@@ -132,12 +135,151 @@ impl MurmelApp {
         if s == key { panel::english(key) } else { s }
     }
 
+    /// Files dropped on the window: on the chat panel they go to the
+    /// chat (returns none), anywhere else they are opened as before
+    /// (returned). A drag from another program tells the window no
+    /// pointer place until the pointer moves again, so with the chat
+    /// open the drop waits for it, at most 0.4 s.
+    pub(crate) fn route_drop(
+        &mut self,
+        ctx: &egui::Context,
+        dropped: Vec<PathBuf>,
+    ) -> Option<Vec<PathBuf>> {
+        let now = ctx.input(|i| i.time);
+        if !dropped.is_empty() {
+            let Some(_) = self.chat_rect else {
+                return Some(dropped);
+            };
+            self.chat_drop = Some((dropped, now));
+            ctx.request_repaint();
+            return None;
+        }
+        let (_, at) = self.chat_drop.as_ref()?;
+        let waited = now - *at;
+        let (pos, moved) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.is_moving()));
+        if waited < 0.4 && !(moved && pos.is_some()) {
+            ctx.request_repaint();
+            return None;
+        }
+        let (paths, _) = self.chat_drop.take()?;
+        let on_chat = self.chat_rect.zip(pos).is_some_and(|(r, p)| r.contains(p));
+        if on_chat {
+            self.chat_add_paths(paths, true);
+            None
+        } else {
+            Some(paths)
+        }
+    }
+
+    /// Let the chat's programs read these files and folders, and name
+    /// them in the message being written when `attach`. A path inside
+    /// the project needs no entry in the list.
+    pub(crate) fn chat_add_paths(&mut self, paths: Vec<PathBuf>, attach: bool) {
+        let home = self
+            .session
+            .chat_roots()
+            .home
+            .map(|h| std::fs::canonicalize(&h).unwrap_or(h));
+        for p in paths {
+            let p = std::fs::canonicalize(&p).unwrap_or(p);
+            if !home.as_ref().is_some_and(|h| p.starts_with(h)) {
+                let e = self.call_envelope("chat.allow_read", json!({"path": p}));
+                if !e.ok() {
+                    if let Some(d) = e.diagnostics.first() {
+                        self.set_error(Some(d.clone()));
+                    }
+                    continue;
+                }
+            }
+            if attach {
+                self.chat_state.attach(p);
+            }
+        }
+    }
+
+    /// The programs as the side panel shows them (looked at every few
+    /// seconds: finding them reads folders).
+    fn chat_look(&mut self, ctx: &egui::Context) {
+        const AGAIN: std::time::Duration = std::time::Duration::from_secs(3);
+        if self.chat_looked.is_some_and(|t| t.elapsed() < AGAIN) {
+            return;
+        }
+        self.chat_looked = Some(std::time::Instant::now());
+        let found = murmel_chat::hub::programs(false);
+        let running = murmel_tools::chat::programs_json();
+        let runs = |prefix: &str| {
+            running["running"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|s| s["prefix"] == prefix))
+        };
+        let words = |k: &str| self.chat_words(k);
+        self.chat_programs = panel::logos::PROGRAMS
+            .iter()
+            .map(|(prefix, name, _)| {
+                let (state, tone) = if *prefix == "murmel" {
+                    (words("chat-program-here"), Tone::Ok)
+                } else if runs(prefix) {
+                    (words("chat-program-ready"), Tone::Ok)
+                } else if found.iter().any(|p| p.prefix == *prefix) {
+                    (words("chat-program-found"), Tone::Ok)
+                } else {
+                    (words("chat-program-missing"), Tone::Off)
+                };
+                Program {
+                    prefix: (*prefix).to_string(),
+                    name: (*name).to_string(),
+                    state,
+                    tone,
+                }
+            })
+            .collect();
+        ctx.request_repaint_after(AGAIN);
+    }
+
     pub(crate) fn chat_panel(&mut self, ui: &mut egui::Ui) {
         if self.chat_state.providers.is_empty() {
             self.find_providers();
         }
+        let ctx = ui.ctx().clone();
+        self.chat_look(&ctx);
+        let logos = self
+            .chat_logos
+            .get_or_insert_with(|| Logos::load(&ctx))
+            .clone();
+        let p = self.palette(&ctx).clone();
+        let mut look = Look::of(
+            ui.visuals(),
+            Bands {
+                ok: color(p.status_ok),
+                chats: (color(p.group_model), color(p.group_model_band)),
+                files: (color(p.group_results), color(p.group_results_band)),
+                programs: (color(p.group_inspect), color(p.group_inspect_band)),
+            },
+        );
+        look.text = color(p.text_primary);
+        look.dim = color(p.text_secondary);
+        look.accent = color(p.accent);
+        look.panel = color(p.bg_panel);
+        look.side = color(p.bg_app);
+        look.raised = color(p.bg_raised);
+        look.line = color(p.line);
+        look.row = crate::tree_ui::row_height(self.session.tree.rows);
+        let home = self.session.chat_roots().home;
+        let programs = self.chat_programs.clone();
+        let view = View {
+            look,
+            project: home.as_deref(),
+            choose_project: false,
+            programs: &programs,
+            logos: &logos,
+            home: "murmel",
+            notices: &[],
+            theme_switch: false,
+        };
         let mut state = std::mem::take(&mut self.chat_state);
-        let actions = panel::show(ui, &self.session.chat, &mut state, &|k| self.chat_words(k));
+        let actions = panel::show(ui, &self.session.chat, &mut state, &view, &|k| {
+            self.chat_words(k)
+        });
         self.chat_state = state;
         if !self.session.chat.busy() {
             self.focus.offer_id(Region::Chat, panel::input_id());
@@ -162,17 +304,22 @@ impl MurmelApp {
                     "chat.forget_key",
                     json!({"provider": self.session.chat.provider}),
                 ),
-                Action::AddRead { file } => {
+                Action::AddRead { file, attach } => {
                     let mut d = rfd::FileDialog::new();
                     if let Some(h) = self.session.chat_roots().home {
                         d = d.set_directory(h);
                     }
-                    let picked = if file { d.pick_file() } else { d.pick_folder() };
-                    match picked {
-                        Some(p) => ("chat.allow_read", json!({"path": p})),
-                        None => continue,
-                    }
+                    let picked = if file {
+                        d.pick_files()
+                    } else {
+                        d.pick_folders()
+                    };
+                    self.chat_add_paths(picked.unwrap_or_default(), attach);
+                    continue;
                 }
+                // the window's project is its session's folder, its
+                // theme its own setting: neither is offered here
+                Action::ChooseProject | Action::ToggleTheme => continue,
                 Action::RemoveRead(p) => ("chat.forget_read", json!({"path": p})),
             };
             let key_changed = matches!(tool, "chat.set_key" | "chat.forget_key");

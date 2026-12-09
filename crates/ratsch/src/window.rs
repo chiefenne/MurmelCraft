@@ -1,6 +1,9 @@
-//! Ratsch's window: the three programs' logos with what each can do now,
-//! the project folder, and the chat panel shared with MurmelCraft's window
-//! (`murmel_chat::panel`), whose actions are applied here directly.
+//! Ratsch's window: the chat panel shared with MurmelCraft's window
+//! (`murmel_chat::panel`) from edge to edge, with the three programs and
+//! what each can do now, the project folder and the folders and files
+//! you added in its side panel. The panel's actions are applied here
+//! directly; files and folders dropped on the window join the project's
+//! list and the message being written.
 //!
 //! Every program is reached through its own MCP server, started by the
 //! hub for the project folder: MurmelCraft's `murmel mcp` (with `--live`
@@ -13,9 +16,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use egui::{Align, Layout, RichText, TextureHandle};
 use murmel_chat::hub::{self, Hub};
-use murmel_chat::panel::{self, Action, PanelState, Provider};
+use murmel_chat::panel::logos::PROGRAMS;
+use murmel_chat::panel::{self, Action, Logos, PanelState, Program, Provider, Tone, View};
 use murmel_chat::providers;
 use murmel_chat::{Brain, Conversation, Deferred, Outcome, Roots, Rules, ToolHost, ToolInfo};
 use serde_json::Value;
@@ -133,7 +136,10 @@ pub struct RatschApp {
     hub: Mutex<Hub>,
     chats: Chats,
     config: Option<PathBuf>,
-    logos: Vec<TextureHandle>,
+    logos: Logos,
+    /// The design tokens (none: they did not load; the theme's own
+    /// colours stand in).
+    tokens: Option<style::Tokens>,
     pub status: Vec<Status>,
     looked: Option<Instant>,
     /// A problem to show above the chat (a brain that cannot start, a
@@ -158,10 +164,16 @@ impl RatschApp {
             }
             None => (Settings::default(), Chats::default()),
         };
-        match style::Tokens::builtin() {
-            Ok(t) => style::install(&cc.egui_ctx, &t),
-            Err(e) => problem = Some(e),
-        }
+        let tokens = match style::Tokens::builtin() {
+            Ok(t) => {
+                style::install(&cc.egui_ctx, &t);
+                Some(t)
+            }
+            Err(e) => {
+                problem = Some(e);
+                None
+            }
+        };
         cc.egui_ctx.set_theme(if settings.dark {
             egui::Theme::Dark
         } else {
@@ -190,8 +202,9 @@ impl RatschApp {
             hub: Mutex::new(hub),
             chats,
             config: opts.config,
-            logos: crate::logos::load(&cc.egui_ctx).unwrap_or_default(),
-            status: vec![Status::default(); crate::logos::PROGRAMS.len()],
+            logos: Logos::load(&cc.egui_ctx),
+            tokens,
+            status: vec![Status::default(); PROGRAMS.len()],
             looked: None,
             problem,
             was_busy: false,
@@ -397,15 +410,30 @@ impl RatschApp {
                 }
                 self.find_providers();
             }
-            Action::AddRead { file } => {
+            Action::AddRead { file, attach } => {
                 let mut d = rfd::FileDialog::new();
                 if let Some(p) = &self.project {
                     d = d.set_directory(p);
                 }
-                let picked = if file { d.pick_file() } else { d.pick_folder() };
-                if let Some(p) = picked {
-                    self.change_read(&p, true);
+                let picked = if file {
+                    d.pick_files()
+                } else {
+                    d.pick_folders()
+                };
+                self.add_paths(picked.unwrap_or_default(), attach);
+            }
+            Action::ChooseProject => {
+                let mut d = rfd::FileDialog::new();
+                if let Some(p) = &self.project {
+                    d = d.set_directory(p);
                 }
+                if let Some(p) = d.pick_folder() {
+                    self.set_project(p);
+                }
+            }
+            Action::ToggleTheme => {
+                self.settings.dark = !self.settings.dark;
+                self.save_settings();
             }
             Action::RemoveRead(p) => self.change_read(std::path::Path::new(&p), false),
             Action::ForgetKey => {
@@ -447,7 +475,7 @@ impl RatschApp {
         self.looked = Some(Instant::now());
         let found = hub::programs(true);
         let Ok(h) = self.hub.lock() else { return };
-        self.status = crate::logos::PROGRAMS
+        self.status = PROGRAMS
             .iter()
             .map(|(prefix, _, _)| {
                 let server = h.servers.iter().find(|s| s.prefix == *prefix && s.alive());
@@ -461,107 +489,58 @@ impl RatschApp {
         ctx.request_repaint_after(LOOK_AGAIN);
     }
 
-    fn status_text(&self, i: usize) -> String {
+    /// Let the programs read these files and folders (dropped on the
+    /// window or picked); `attach` also names them in the message.
+    /// Paths inside the project need no entry in the list.
+    pub fn add_paths(&mut self, paths: Vec<PathBuf>, attach: bool) {
+        for p in paths {
+            let p = std::fs::canonicalize(&p).unwrap_or(p);
+            let inside = self
+                .project
+                .as_ref()
+                .is_some_and(|h| p.starts_with(std::fs::canonicalize(h).unwrap_or(h.clone())));
+            if !inside {
+                self.change_read(&p, true);
+                if self.problem.is_some() {
+                    continue;
+                }
+            }
+            if attach {
+                self.panel.attach(p);
+            }
+        }
+    }
+
+    /// What a program can do now, in a few words, and its dot.
+    fn program(&self, i: usize) -> Program {
+        let (prefix, name, _) = PROGRAMS[i];
         let s = self.status.get(i).cloned().unwrap_or_default();
-        if !s.found && s.tools.is_none() {
-            return tr("ratsch-missing");
-        }
-        let what = match (i, s.tools) {
-            (0, Some(_)) if s.live => tr("ratsch-window"),
-            (0, Some(_)) => tr("ratsch-headless"),
-            _ => tr("ratsch-ready"),
+        let working = self.conv.busy()
+            && self.conv.chat().is_some_and(|c| {
+                c.entries.iter().any(|e| {
+                    matches!(e, murmel_chat::Entry::Call { tool, state, .. }
+                        if *state == murmel_chat::CallState::Running
+                            && panel::logos::program_of(tool, "") == prefix)
+                })
+            });
+        let (state, tone) = if !s.found && s.tools.is_none() {
+            (tr("ratsch-missing"), Tone::Off)
+        } else if working {
+            (tr("ratsch-working"), Tone::Busy)
+        } else {
+            let what = match (i, s.tools) {
+                (0, Some(_)) if s.live => tr("ratsch-window"),
+                (0, Some(_)) => tr("ratsch-headless"),
+                (_, Some(_)) => tr("ratsch-ready"),
+                (_, None) => tr("ratsch-found"),
+            };
+            (what, Tone::Ok)
         };
-        match s.tools {
-            Some(n) => format!("{what} · {n} {}", tr("ratsch-tools")),
-            None => what,
-        }
-    }
-
-    fn programs_row(&mut self, ui: &mut egui::Ui) {
-        // a narrow window puts a program on the next line instead of
-        // squeezing its words
-        ui.horizontal_wrapped(|ui| {
-            for (i, (_, name, _)) in crate::logos::PROGRAMS.iter().enumerate() {
-                // a logo and its words stay together
-                ui.horizontal(|ui| {
-                    if let Some(t) = self.logos.get(i) {
-                        ui.add(egui::Image::new(t).fit_to_exact_size(egui::vec2(36.0, 36.0)));
-                    }
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                        ui.label(RichText::new(*name).strong());
-                        let found = self
-                            .status
-                            .get(i)
-                            .is_some_and(|s| s.found || s.tools.is_some());
-                        let text = RichText::new(self.status_text(i)).small();
-                        let text = if found {
-                            text.weak()
-                        } else {
-                            text.color(ui.visuals().warn_fg_color)
-                        };
-                        ui.label(text).on_hover_text(tr("ratsch-programs-tip"));
-                    });
-                });
-                ui.add_space(12.0);
-            }
-        });
-    }
-
-    /// Light or dark, at the right end of the project row.
-    fn theme_button(&mut self, ui: &mut egui::Ui) {
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let dark = ui.visuals().dark_mode;
-            let glyph = if dark {
-                style::icon::SUN
-            } else {
-                style::icon::MOON
-            };
-            let name = tr("ratsch-theme");
-            let r = ui.button(glyph).on_hover_text(name.clone());
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, &name));
-            if r.clicked() {
-                ui.ctx().set_theme(if dark {
-                    egui::Theme::Light
-                } else {
-                    egui::Theme::Dark
-                });
-                self.settings.dark = !dark;
-                self.save_settings();
-            }
-        });
-    }
-
-    fn project_row(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(tr("ratsch-project")).weak());
-            match &self.project {
-                Some(p) => ui.label(RichText::new(p.display().to_string()).monospace()),
-                None => ui.label(RichText::new(tr("ratsch-project-none")).italics()),
-            };
-            if ui
-                .button(tr("ratsch-project-choose"))
-                .on_hover_text(tr("ratsch-project-choose-tip"))
-                .clicked()
-            {
-                let mut d = rfd::FileDialog::new();
-                if let Some(p) = &self.project {
-                    d = d.set_directory(p);
-                }
-                if let Some(p) = d.pick_folder() {
-                    self.set_project(p);
-                }
-            }
-            self.theme_button(ui);
-        });
-        let problems = self
-            .hub
-            .lock()
-            .map(|h| h.problems.clone())
-            .unwrap_or_default();
-        for p in self.problem.iter().chain(problems.iter()) {
-            ui.label(RichText::new(p).color(ui.visuals().warn_fg_color));
+        Program {
+            prefix: prefix.into(),
+            name: name.into(),
+            state,
+            tone,
         }
     }
 
@@ -570,27 +549,59 @@ impl RatschApp {
         let ctx = ui.ctx().clone();
         self.pump(&ctx);
         self.look(&ctx);
-        let fill = ui.visuals().panel_fill;
-        egui::Panel::top("ratsch-top")
-            .frame(
-                egui::Frame::new()
-                    .fill(ui.visuals().extreme_bg_color)
-                    .inner_margin(egui::Margin::symmetric(16, 10)),
-            )
-            .show(ui, |ui| {
-                self.programs_row(ui);
-                ui.add_space(4.0);
-                self.project_row(ui);
+        // what is dropped on the window joins the project's folders and
+        // files and is named in the message being written
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .collect()
+        });
+        if !dropped.is_empty() {
+            self.add_paths(dropped, true);
+        }
+        let dark = self.settings.dark;
+        if ui.visuals().dark_mode != dark {
+            ctx.set_theme(if dark {
+                egui::Theme::Dark
+            } else {
+                egui::Theme::Light
             });
+        }
+        let bands = match &self.tokens {
+            Some(t) => t.palette(ui.visuals().dark_mode).bands(),
+            None => {
+                let v = ui.visuals();
+                let pair = (v.selection.stroke.color, v.faint_bg_color);
+                panel::Bands {
+                    ok: v.selection.stroke.color,
+                    chats: pair,
+                    files: pair,
+                    programs: pair,
+                }
+            }
+        };
+        let programs: Vec<Program> = (0..PROGRAMS.len()).map(|i| self.program(i)).collect();
+        let mut notices: Vec<String> = self.problem.iter().cloned().collect();
+        if let Ok(h) = self.hub.lock() {
+            notices.extend(h.problems.iter().cloned());
+        }
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(fill)
-                    .inner_margin(egui::Margin::symmetric(16, 10)),
-            )
+            .frame(egui::Frame::NONE)
             .show(ui, |ui| {
+                let view = View {
+                    look: panel::Look::of(ui.visuals(), bands),
+                    project: self.project.as_deref(),
+                    choose_project: true,
+                    programs: &programs,
+                    logos: &self.logos,
+                    home: "murmel",
+                    notices: &notices,
+                    theme_switch: true,
+                };
                 let mut state = std::mem::take(&mut self.panel);
-                let actions = panel::show(ui, &self.conv, &mut state, &|k| tr(k));
+                let actions = panel::show(ui, &self.conv, &mut state, &view, &|k| tr(k));
                 self.panel = state;
                 for a in actions {
                     self.apply(a);
@@ -614,8 +625,9 @@ pub fn run(project: Option<PathBuf>) -> Result<(), String> {
     let options = eframe::NativeOptions {
         viewport: viewport
             .with_title("Ratsch")
-            .with_inner_size([560.0, 760.0])
-            .with_min_inner_size([420.0, 480.0]),
+            .with_inner_size([920.0, 680.0])
+            .with_min_inner_size([420.0, 480.0])
+            .with_drag_and_drop(true),
         ..Default::default()
     };
     let opts = Options {
