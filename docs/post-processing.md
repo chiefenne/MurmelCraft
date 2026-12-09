@@ -356,6 +356,9 @@ streamlines of them.
 | Swirling strength | `swirling_strength` | λ_ci, the imaginary part of the complex eigenvalues of ∇u | 1/s |
 | Turbulence intensity | `turbulence_intensity` | √(2k/3) / U_ref | 1 |
 | Local turbulence intensity | `local_turbulence_intensity` | √(2k/3) / \|u\| (no value where the flow stands) | 1 |
+| Density gradient | `density_gradient` (vector) | ∇ρ | kg/m⁴ |
+| Density gradient magnitude | `density_gradient_magnitude` | \|∇ρ\|, what a schlieren image shows | kg/m⁴ |
+| Density Laplacian | `density_laplacian` | ∇²ρ, what a shadowgraph shows | kg/m⁵ |
 
 S and Ω are the symmetric and antisymmetric parts of the velocity
 gradient, taken in each cell by least squares from the cells around it;
@@ -413,6 +416,44 @@ with only the means (`statistics.vtkhdf`) starts on the mean flow;
 right-click the switch to keep your choice as the default. The tool takes
 `"mean": true`; quantities of fields the statistics do not average (ω, ε,
 ν_t, the wall distance) are refused (FIELD021).
+
+### Schlieren and shadowgraph
+
+A compressible result shown as a schlieren system or a shadowgraph would
+see it (stage 1: on the walls, slices, iso-surfaces and datum surfaces,
+and on 2-D results; an image along the light through a 3-D flow comes
+next).
+
+| What | Window | Tool |
+|---|---|---|
+| Make it, show or hide it | Results ▸ Schlieren ▸ show or hide, **Alt + K**, or the tree's Add schlieren image | `schlieren.set` |
+| Its look | right-click its row in the tree; Results ▸ Schlieren | `schlieren.set` `look` |
+| Light along the view again | right-click its row | `schlieren.set` `{"light": "view"}` |
+| Sensitivity, knife edge angle | under its row (right-click to save as default) | `schlieren.set` `sensitivity`, `angle` |
+| The field it is made from | right-click its row ▸ Made from | `schlieren.set` `source` |
+| Remove it | right-click its row | `schlieren.clear` |
+
+Light bends where the refractive index n changes; in a gas
+n − 1 = K ρ (Gladstone–Dale), with K = Σ Kᵢ Yᵢ over FoehnCraft's species
+`Y_…` (measured K for air, N₂, O₂, H₂, He, Ar, CO₂ and CH₄; the others
+from their atoms' refractions, Lorentz–Lorenz). Without a density the
+image is made from the temperature at constant pressure (ρ = p₀/(R T)),
+or from a scalar you name. The light is a parallel beam along the view
+(on a 2-D result across its plane); each point shows the part of ∇n
+across the light, g⊥, and the shadowgraph the Laplacian across it.
+
+| Look | Image (0 black, 1 white) |
+|---|---|
+| `exponential` | exp(−k \|g⊥\| / g_ref) (Quirk and Karni, J. Fluid Mech. 318, 1996) |
+| `knife_edge` | ½ + ½ tanh(k g⊥·d / g_ref), d at `angle` in the image |
+| `colour` | hue the direction of g⊥ in the image, brightness 1 − exp(−k \|g⊥\| / g_ref) |
+| `shadowgraph` | ½ − ½ tanh(k ∇⊥²n / s_ref) |
+
+g_ref and s_ref are the 99th percentile over the cells (at least a
+thousandth of the largest), so one extreme corner of a shock does not
+wash the rest out; k (default 3) is the sensitivity. The image is the
+field `schlieren` (three components for the colour look), made again at
+every step of a series and kept in session files (format 1.28).
 
 ## 9. The field calculator
 

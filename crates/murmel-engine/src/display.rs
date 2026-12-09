@@ -163,6 +163,9 @@ pub enum Item {
     /// The boxes of the blocks of a mesh open as an overview (`blocks`),
     /// when `Display::block_boxes` is set.
     Blocks,
+    /// The schlieren image (`schlieren`), when `Display::schlieren` is
+    /// set.
+    Schlieren,
 }
 
 impl Item {
@@ -194,6 +197,7 @@ impl Item {
             Item::Parcels => "parcels".into(),
             Item::Devices => "devices".into(),
             Item::Blocks => "blocks".into(),
+            Item::Schlieren => "schlieren".into(),
             Item::Surface(i) => format!("surface:{}", i + 1),
             Item::Geometry(i) => format!("geometry:{}", i + 1),
             Item::Cutout(i) => format!("cutout:{}", i + 1),
@@ -222,6 +226,9 @@ impl Item {
         }
         if id == "blocks" {
             return Some(Item::Blocks);
+        }
+        if id == "schlieren" {
+            return Some(Item::Schlieren);
         }
 
         let (area, name) = id.split_once(':')?;
@@ -453,6 +460,10 @@ pub struct Display {
     /// Datum surfaces (`datum.set`, plan stage 6): the field on a shape
     /// or on an added geometry, in the order they were added.
     pub datums: Vec<crate::datum::Datum>,
+    /// The schlieren image (`schlieren.set`): its settings and the
+    /// colouring it took the place of; its field is made with the
+    /// result's ([`crate::schlieren`]).
+    pub schlieren: Option<crate::schlieren::Schlieren>,
     /// Their traces, made when their seeds, field or limits change
     /// (`Session::redraw`); `None` while there are none.
     pub stream_traces: Option<Arc<Traces>>,
@@ -645,6 +656,7 @@ impl Display {
                     }
                 }
                 (Item::Blocks, Some(on)) => self.show_blocks = on,
+                (Item::Schlieren, Some(on)) => self.show_schlieren(on),
                 (Item::Region(k), Some(on)) => {
                     if let Some(r) = self.regions.get_mut(k as usize) {
                         r.enabled = on;
@@ -961,6 +973,7 @@ impl Display {
             Item::Parcels => self.parcels.is_some(),
             Item::Devices => self.devices.is_some(),
             Item::Blocks => self.block_boxes.is_some(),
+            Item::Schlieren => self.schlieren.is_some(),
             Item::Region(k) => (k as usize) < self.regions.len(),
             Item::Stream(k) => (k as usize) < self.streams.len(),
             Item::Surface(k) => (k as usize) < self.surfaces.len(),
@@ -1244,6 +1257,55 @@ impl Display {
             || self.blocks_shown()
             || self.surfaces_shown()
             || self.datums_shown()
+    }
+
+    /// Whether the schlieren image shows: the colouring is its field.
+    pub fn schlieren_shown(&self) -> bool {
+        self.schlieren.is_some()
+            && self.color_by == ColorBy::Field
+            && self
+                .field
+                .as_ref()
+                .is_some_and(|f| f.name == crate::schlieren::FIELD)
+    }
+
+    /// Show the schlieren image (colour by its field, keeping the
+    /// colouring it takes the place of) or hide it (that colouring back).
+    pub fn show_schlieren(&mut self, on: bool) {
+        let shown = self.schlieren_shown();
+        let Some(s) = &mut self.schlieren else {
+            return;
+        };
+        if on && !shown {
+            s.before = Some(crate::schlieren::Colouring {
+                color_by: self.color_by,
+                field: self.field.clone(),
+            });
+            self.color_by = ColorBy::Field;
+            self.field = Some(crate::schlieren::choice());
+        } else if !on && shown {
+            let b = s.before.take().unwrap_or_default();
+            self.color_by = b.color_by;
+            self.field = b.field;
+            // A colouring by the image itself is no way back.
+            if self.color_by == ColorBy::Field
+                && self
+                    .field
+                    .as_ref()
+                    .is_none_or(|f| f.name == crate::schlieren::FIELD)
+            {
+                self.color_by = ColorBy::Solid;
+                self.field = None;
+            }
+        }
+    }
+
+    /// The image's frame while the colour look shows: its hue comes from
+    /// the field's vector projected on it.
+    pub fn schlieren_hue(&self) -> Option<crate::schlieren::Frame> {
+        let s = self.schlieren.as_ref()?;
+        (s.image.look == crate::schlieren::Look::Colour && self.schlieren_shown())
+            .then(|| s.image.frame())
     }
 
     /// Whether datum surfaces are drawn.
@@ -1738,7 +1800,8 @@ impl Display {
             | Item::Surface(_)
             | Item::Geometry(_)
             | Item::Cutout(_)
-            | Item::Datum(_) => false,
+            | Item::Datum(_)
+            | Item::Schlieren => false,
         }
     }
 

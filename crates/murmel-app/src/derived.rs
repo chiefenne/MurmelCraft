@@ -97,7 +97,7 @@ impl MurmelApp {
         let own = self.session.fields().and_then(|f| {
             f.made().iter().find_map(|m| match m {
                 Made::Quantity(r) => r.reference,
-                Made::Formula(_) => None,
+                Made::Formula(_) | Made::Schlieren(_) => None,
             })
         });
         match own {
@@ -115,7 +115,7 @@ impl MurmelApp {
         let own = self.session.fields().and_then(|f| {
             f.made().iter().find_map(|m| match m {
                 Made::Quantity(r) => r.rotation.clone(),
-                Made::Formula(_) => None,
+                Made::Formula(_) | Made::Schlieren(_) => None,
             })
         });
         match own {
@@ -281,6 +281,13 @@ impl MurmelApp {
                         Group::Statistics => {
                             ui.label(
                                 RichText::new(self.i18n.tr("derived-statistics"))
+                                    .small()
+                                    .color(secondary),
+                            );
+                        }
+                        Group::Density => {
+                            ui.label(
+                                RichText::new(self.i18n.tr("derived-density"))
                                     .small()
                                     .color(secondary),
                             );

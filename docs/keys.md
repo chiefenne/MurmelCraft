@@ -79,6 +79,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Alt + U` | Add surface values (the field on every patch) | `surface.set` (input from the session) |
 | `Alt + D` | Add a datum surface | `datum.set` (input from the session) |
 | `Alt + V` | Vector arrows: show or hide | `arrows.set` (input from the session) |
+| `Alt + K` | Schlieren image: show or hide | `schlieren.set` (input from the session) |
 | `Space` | Play or pause the time series | `series.play` (input from the session) |
 | `Period` | Next time step | `series.go` (input from the session) |
 | `Comma` | Previous time step | `series.go` (input from the session) |
@@ -230,6 +231,9 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Derive anisotropy η | `field.derive` `{"quantity":"anisotropy-eta"}` |
 | palette | Derive anisotropy ξ | `field.derive` `{"quantity":"anisotropy-xi"}` |
 | palette | Derive turbulent heat flux | `field.derive` `{"quantity":"turbulent-heat-flux"}` |
+| palette | Derive density gradient | `field.derive` `{"quantity":"density-gradient"}` |
+| palette | Derive density gradient magnitude | `field.derive` `{"quantity":"density-gradient-magnitude"}` |
+| palette | Derive density Laplacian | `field.derive` `{"quantity":"density-laplacian"}` |
 | palette | Colour by: quality, non-orthogonality | `display.color_by` `{"by":"quality","metric":"non_orthogonality"}` |
 | palette | Colour by: quality, skewness | `display.color_by` `{"by":"quality","metric":"skewness"}` |
 | palette | Colour by: quality, volume ratio | `display.color_by` `{"by":"quality","metric":"volume_ratio"}` |
@@ -287,6 +291,14 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Vector arrows: as long as the magnitude, at least a quarter of the longest | `arrows.set` (input from the session) |
 | palette | Vector arrows: all the same length | `arrows.set` (input from the session) |
 | palette | Remove the vector arrows | `arrows.clear` (input from the session) |
+| palette | Schlieren image: exponential | `schlieren.set` (input from the session) |
+| palette | Schlieren image: knife edge | `schlieren.set` (input from the session) |
+| palette | Schlieren image: colour | `schlieren.set` (input from the session) |
+| palette | Schlieren image: shadowgraph | `schlieren.set` (input from the session) |
+| palette | Light along the view | `schlieren.set` (input from the session) |
+| palette | Schlieren image: more sensitive | `schlieren.set` (input from the session) |
+| palette | Schlieren image: less sensitive | `schlieren.set` (input from the session) |
+| palette | Remove the schlieren image | `schlieren.clear` (input from the session) |
 | palette | Open spray parcels… | window, then `parcels.open` |
 | palette | Spray parcels: show or hide | `parcels.set` (input from the session) |
 | palette | Spray parcels: size by diameter, or all the same | `parcels.set` (input from the session) |

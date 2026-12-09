@@ -197,6 +197,28 @@ const OWN: &[Code] = &[
         fix: Some("Give sizes above zero and an axis that is not zero."),
     },
     Code {
+        code: "SCHL001",
+        severity: Severity::Error,
+        meaning: "The schlieren image cannot be made: the result has no density or temperature field, the field named in source is not a scalar in the cells or at the nodes, or a value is out of range.",
+        fix: Some(
+            "Name the field to make it from with source (field.list lists the fields), or open a result with a density.",
+        ),
+    },
+    Code {
+        code: "SCHL002",
+        severity: Severity::Error,
+        meaning: "A setting of the schlieren image makes no sense: an unknown look, a sensitivity outside 0.001 to 1000, an angle outside -360 to 360, or a light without a direction.",
+        fix: Some(
+            "Give a look exponential, knife_edge, colour or shadowgraph, and the values in range.",
+        ),
+    },
+    Code {
+        code: "SCHL003",
+        severity: Severity::Error,
+        meaning: "There is no schlieren image to change or take away.",
+        fix: Some("Make one with schlieren.set."),
+    },
+    Code {
         code: "GEOM004",
         severity: Severity::Error,
         meaning: "The case's geometry cannot be removed: it is the open mesh.",

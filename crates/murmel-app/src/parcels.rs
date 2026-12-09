@@ -247,7 +247,7 @@ impl MurmelApp {
                     .find(|(o, _)| *o == Owner::Parcels)
                     .and_then(|(_, l)| match l.body {
                         Body::Ramp(r) => Some((r.sample(0.15), r.sample(0.85))),
-                        Body::Categories(_) => None,
+                        Body::Categories(_) | Body::Hue => None,
                     });
                 match (v.color.is_some(), ends) {
                     (true, Some((lo, hi))) => {

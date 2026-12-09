@@ -36,7 +36,7 @@ struct PartReference {
 
 impl DeriveInput {
     /// The fields named for the inputs, in the order of [`Input::ALL`].
-    fn inputs(&mut self) -> [(Input, Option<String>); 13] {
+    fn inputs(&mut self) -> [(Input, Option<String>); 14] {
         [
             (Input::Velocity, self.velocity.take()),
             (Input::Pressure, self.pressure.take()),
@@ -51,6 +51,7 @@ impl DeriveInput {
             (Input::HeatFluxX, self.heat_flux_x.take()),
             (Input::HeatFluxY, self.heat_flux_y.take()),
             (Input::HeatFluxZ, self.heat_flux_z.take()),
+            (Input::Density, self.density.take()),
         ]
     }
 }
@@ -98,6 +99,8 @@ struct DeriveInput {
     #[serde(default)]
     heat_flux_z: Option<String>,
     #[serde(default)]
+    density: Option<String>,
+    #[serde(default)]
     reference: Option<PartReference>,
     #[serde(default)]
     rotation: Option<Rotation>,
@@ -126,6 +129,7 @@ pub(crate) fn field_derive_schema() -> Value {
             "heat_flux_x": {"type": "string", "description": "<u'T'> (a scalar, covariance_velocity_x_temperature); left out: found by its name"},
             "heat_flux_y": {"type": "string", "description": "<v'T'> (a scalar, covariance_velocity_y_temperature); left out: found by its name"},
             "heat_flux_z": {"type": "string", "description": "<w'T'> (a scalar, covariance_velocity_z_temperature); left out: found by its name"},
+            "density": {"type": "string", "description": "the density field (a scalar; density gradient quantities); left out: found by its name"},
             "reference": object(json!({
                 "density": {"type": "number", "exclusiveMinimum": 0},
                 "pressure": {"type": "number"},
@@ -546,7 +550,7 @@ pub(crate) fn field_catalogue(_: Value, s: &mut Session) -> Run {
                 "reads": calc::reads(&f.formula, set),
                 "kept": s.formulas.iter().any(|k| k == f),
             })),
-            derive::Made::Quantity(_) => None,
+            derive::Made::Quantity(_) | derive::Made::Schlieren(_) => None,
         })
         .collect();
     Ok(json!({

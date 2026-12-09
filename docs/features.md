@@ -64,6 +64,13 @@ window, `murmel` and the MCP server.
 - Datum surfaces (`datum.set`, Alt + D): the field shown on a box,
   sphere or cylinder, cut through the cells as slices are, or on an
   added geometry (a sensor or a car body inside the domain).
+- Schlieren and shadowgraph (`schlieren.set`, Alt + K): a compressible
+  result as a schlieren system sees it, on the walls, slices and 2-D
+  results: exponential (Quirk and Karni), knife edge at any angle, colour
+  schlieren with a colour wheel, or shadowgraph, from the density by
+  Gladstone–Dale (with FoehnCraft's species), else the temperature or a
+  scalar you name; the sensitivity scaled to the 99th percentile of the
+  gradient, savable as your default.
 - Vector arrows (`arrows.set`, Alt + V): shaded 3D arrows of the velocity
   (or another vector field) on every slice, on an even grid of 40 across
   each slice (a density setting), and on the mesh surface on request; as

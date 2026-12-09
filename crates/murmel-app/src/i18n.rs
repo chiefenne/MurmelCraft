@@ -156,8 +156,21 @@ mod tests {
             assert!(t.has(&format!("validity-{v}")));
         }
         for a in [
-            "mesh", "zone", "kind", "patch", "cell", "face", "clip", "measure", "probe", "slice",
-            "iso", "arrows", "stream", "region",
+            "mesh",
+            "zone",
+            "kind",
+            "patch",
+            "cell",
+            "face",
+            "clip",
+            "measure",
+            "probe",
+            "slice",
+            "iso",
+            "arrows",
+            "stream",
+            "region",
+            "schlieren",
         ] {
             assert!(t.has(&format!("props-area-{a}")));
         }
@@ -189,6 +202,10 @@ mod tests {
         }
         for d in murmel_engine::Direction::ALL {
             assert!(t.has(&format!("stream-direction-{}", d.key())));
+        }
+        for l in murmel_engine::schlieren::Look::ALL {
+            assert!(t.has(&format!("schlieren-look-{}", l.key())));
+            assert!(t.has(&format!("legend-schlieren-{}", l.key())));
         }
         for l in [murmel_engine::Look::Lines, murmel_engine::Look::Tubes] {
             assert!(t.has(&format!("stream-look-{}", l.key())));
@@ -283,6 +300,10 @@ mod tests {
                         "stream.set",
                         serde_json::json!({"new": true, "seed": "plane", "count": 9}),
                     ),
+                    (
+                        "schlieren.set",
+                        serde_json::json!({"look": "knife_edge", "source": "pressure"}),
+                    ),
                 ] {
                     let e = murmel_tools::call(tool, input, &mut s);
                     assert!(e.ok(), "{tool}: {:?}", e.diagnostics);
@@ -295,6 +316,7 @@ mod tests {
                     murmel_engine::Item::Stream(1),
                     murmel_engine::Item::Stream(2),
                     murmel_engine::Item::Stream(3),
+                    murmel_engine::Item::Schlieren,
                 ]);
             }
             let (Some(m), d) = (&s.mesh, &s.display) else {

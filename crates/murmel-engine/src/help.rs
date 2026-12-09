@@ -91,6 +91,7 @@ pages!(
     "surface-values",
     "cutout",
     "datum",
+    "schlieren",
     "measure",
     "probes",
     "patches",

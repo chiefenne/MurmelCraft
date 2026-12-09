@@ -15,7 +15,7 @@ on 2026-11-23. Nothing here was edited by hand.
 Written by `python3 -I test-fixtures/vtkhdf/make_vtkhdf.py` with h5py (BSD)
 on the HDF5 library, so MurmelCraft's own HDF5 and VTKHDF readers are
 checked against an independent writer. The meshes are `box/` and
-`channel/` above; the layout follows FoehnCraft's `fields.vtkhdf` (MIT,
+`channel/` above, and a plane channel the script makes; the layout follows FoehnCraft's `fields.vtkhdf` (MIT,
 github.com/chiefenne/Foehncraft, `docs/interfaces.md`, "Files of a run").
 The fields are analytic functions of the cell and face centres, so the
 tests know every value.
@@ -25,6 +25,7 @@ tests know every value.
 | `vtkhdf/channel_fields.vtkhdf` | a PartitionedDataSetCollection with the cells in `internal` and one PolyData block per patch; cell fields velocity (vector), speed, pressure, k, omega, nu_t with units; boundary fields wall_shear_stress and y_plus; the run's root attributes (iteration 250) |
 | `vtkhdf/box_chunked.vtkhdf` | the 4 Voronoi polyhedra of `box/` with 14 cell fields (two chunks each, deflate with the shuffle filter), units in one attribute, step and time |
 | `vtkhdf/box_latest.vtkhdf` | the same written with the newest HDF5 file format (`libver="latest"`): compact datasets, a single-chunk dataset, a big-endian dataset and many root attributes |
+| `vtkhdf/shock_fields.vtkhdf` | a plane channel one hexahedron thick (60 × 30 cells, made by the script, not by KoflCraft), as FoehnCraft's 2-D cases are, with the oblique shock of a Mach 2 flow over a 10° wedge (shock angle 39.3°, density ratio 1.458, pressure ratio 1.707 from the oblique shock tables, NACA 1135) smeared over 0.02 m and a hot bubble behind it: density, pressure, temperature and velocity, deflate with the shuffle filter; the schlieren images' tests and help picture |
 
 ## Blocked VTKHDF from KoflCraft (`vtkhdf/koflcraft/`)
 

@@ -38,6 +38,7 @@ pub mod phrase;
 pub mod probe;
 mod region;
 pub mod runs;
+mod schlieren;
 pub mod search;
 pub mod series;
 pub mod shots;

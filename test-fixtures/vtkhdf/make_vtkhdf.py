@@ -15,8 +15,8 @@ every value.
 
     python3 -I test-fixtures/vtkhdf/make_vtkhdf.py
 
-writes channel_fields.vtkhdf, box_chunked.vtkhdf and box_latest.vtkhdf
-beside this script.
+writes channel_fields.vtkhdf, box_chunked.vtkhdf, box_latest.vtkhdf and
+shock_fields.vtkhdf beside this script.
 """
 
 import math
@@ -337,6 +337,79 @@ def channel_fields(pts, cells, bpolys, bpatch, patch_names):
     return fields, [("wall_shear_stress", tau), ("y_plus", yplus)]
 
 
+def shock_mesh(nx=60, ny=30, x1=2.0, y1=1.0, z1=0.04):
+    """A plane channel one hexahedron thick, as FoehnCraft's 2-D cases
+    are: inlet at x = 0, outlet at x = x1, wall at y = 0, far field at
+    y = y1, front and back at z = 0 and z1."""
+    xs, ys, zs = np.linspace(0, x1, nx + 1), np.linspace(0, y1, ny + 1), [0.0, z1]
+    pts = np.array([[x, y, z] for z in zs for y in ys for x in xs])
+
+    def n(i, j, k):
+        return (k * (ny + 1) + j) * (nx + 1) + i
+
+    names = {0: "inlet", 1: "outlet", 2: "wall", 3: "farfield", 4: "front", 5: "back"}
+    cells, bpolys, bpatch = [], [], []
+    for j in range(ny):
+        for i in range(nx):
+            c = pts[[n(i + a, j + b, k) for a in (0, 1) for b in (0, 1) for k in (0, 1)]].mean(0)
+            sides = [
+                ([n(i, j, 0), n(i, j, 1), n(i, j + 1, 1), n(i, j + 1, 0)], 0 if i == 0 else None),
+                ([n(i + 1, j, 0), n(i + 1, j + 1, 0), n(i + 1, j + 1, 1), n(i + 1, j, 1)],
+                 1 if i == nx - 1 else None),
+                ([n(i, j, 0), n(i + 1, j, 0), n(i + 1, j, 1), n(i, j, 1)], 2 if j == 0 else None),
+                ([n(i, j + 1, 0), n(i, j + 1, 1), n(i + 1, j + 1, 1), n(i + 1, j + 1, 0)],
+                 3 if j == ny - 1 else None),
+                ([n(i, j, 0), n(i, j + 1, 0), n(i + 1, j + 1, 0), n(i + 1, j, 0)], 4),
+                ([n(i, j, 1), n(i + 1, j, 1), n(i + 1, j + 1, 1), n(i, j + 1, 1)], 5),
+            ]
+            faces = []
+            for f, patch in sides:
+                a, b, d = pts[f[0]], pts[f[1]], pts[f[3]]
+                if np.dot(np.cross(b - a, d - a), a - c) < 0:
+                    f = f[::-1]
+                faces.append(f)
+                if patch is not None:
+                    bpolys.append(f)
+                    bpatch.append(patch)
+            cells.append(faces)
+    return pts, cells, [0] * len(cells), bpolys, bpatch, names
+
+
+# The oblique shock of a Mach 2 flow over a 10 degree wedge whose edge is
+# at (0.5, 0): shock angle 39.3 degrees, density ratio 1.458, pressure
+# ratio 1.707 (NACA 1135, oblique shock tables), smeared over DELTA as a
+# shock-capturing solver smears it, and a hot bubble downstream.
+SHOCK_BETA = math.radians(39.31)
+SHOCK_EDGE = 0.5
+SHOCK_DELTA = 0.02
+BUBBLE = (1.4, 0.7, 0.15)
+
+
+def shock_fields(pts, cells):
+    """Density, pressure, temperature and velocity of the shock, analytic
+    in the cell centres: s = (1 + tanh(d / DELTA)) / 2 across the shock
+    line at signed distance d, rho = 1.2 (1 + 0.458 s) - 0.3 exp(-r^2 /
+    R^2) about the bubble."""
+    c = centres(pts, cells)
+    d = (c[:, 0] - SHOCK_EDGE) * math.sin(SHOCK_BETA) - c[:, 1] * math.cos(SHOCK_BETA)
+    s = 0.5 * (1.0 + np.tanh(d / SHOCK_DELTA))
+    bx, by, br = BUBBLE
+    r2 = (c[:, 0] - bx) ** 2 + (c[:, 1] - by) ** 2
+    rho = 1.2 * (1.0 + 0.458 * s) - 0.3 * np.exp(-r2 / br**2)
+    p = 101325.0 * (1.0 + 0.707 * s)
+    t = p / (287.05 * rho)
+    turn = math.radians(10.0) * s
+    speed = 680.0 * (1.0 - 0.12 * s)
+    return [
+        ("density", rho),
+        ("pressure", p),
+        ("temperature", t),
+        ("velocity_x", speed * np.cos(turn)),
+        ("velocity_y", speed * np.sin(turn)),
+        ("velocity_z", np.zeros_like(s)),
+    ]
+
+
 UNITS = (
     "coordinates m; velocity_x m/s; velocity_y m/s; velocity_z m/s; speed m/s; "
     "pressure Pa; velocity_error m/s; k m2/s2; omega 1/s; nu_t m2/s; "
@@ -376,6 +449,16 @@ def main():
                  special={"s0": "single_chunk", "s1": "compact", "s2": "big_endian",
                           "Points": "compact"}),
           libver="latest")
+
+    pts, cells, zone, bpolys, bpatch, names = shock_mesh()
+    attrs_s = attrs[:3] + [
+        ("case", "shock"),
+        ("units", "coordinates m; density kg/m3; pressure Pa; temperature K; "
+                  "velocity_x m/s; velocity_y m/s; velocity_z m/s"),
+        ("iteration", 950),
+    ]
+    write(os.path.join(HERE, "shock_fields.vtkhdf"), pts, cells, zone, bpolys, bpatch, names,
+          shock_fields(pts, cells), [], attrs_s, Writer(chunks=8192, compress=True, shuffle=True))
 
 
 if __name__ == "__main__":

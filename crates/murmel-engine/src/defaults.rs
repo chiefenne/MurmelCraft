@@ -71,10 +71,13 @@ pub enum Kind {
     /// What the Run monitor shows for a first run: its plots, x axis and
     /// whether it follows the files.
     Monitor,
+    /// How a new schlieren image looks: its look, sensitivity and knife
+    /// edge angle (the maintainer's card of 2026-12-09).
+    Schlieren,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 15] = [
+    pub const ALL: [Kind; 16] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -90,6 +93,7 @@ impl Kind {
         Kind::Derived,
         Kind::Patches,
         Kind::Monitor,
+        Kind::Schlieren,
     ];
 
     pub fn key(self) -> &'static str {
@@ -109,6 +113,7 @@ impl Kind {
             Kind::Derived => "derived",
             Kind::Patches => "patches",
             Kind::Monitor => "monitor",
+            Kind::Schlieren => "schlieren",
         }
     }
 
@@ -150,6 +155,7 @@ impl Kind {
             Kind::Derived => &["mean"],
             Kind::Patches => &["feature_angle_deg", "normal_angle_deg", "brush_px"],
             Kind::Monitor => &["plots", "x", "x_log", "follow"],
+            Kind::Schlieren => &["look", "sensitivity", "angle"],
         }
     }
 
@@ -164,6 +170,7 @@ impl Kind {
             Item::Clip(_) => Kind::Clip,
             Item::Region(_) => Kind::Region,
             Item::Parcels => Kind::Parcels,
+            Item::Schlieren => Kind::Schlieren,
             _ => return None,
         })
     }
@@ -205,6 +212,7 @@ impl Kind {
             Kind::Derived => serde_json::to_value(crate::derive::DerivedChoice::default()),
             Kind::Patches => serde_json::to_value(crate::patches::PickSettings::default()),
             Kind::Monitor => serde_json::to_value(crate::monitor::MonitorSpec::default()),
+            Kind::Schlieren => serde_json::to_value(crate::schlieren::Image::default()),
         };
         v.unwrap_or(Value::Null)
     }
@@ -259,6 +267,10 @@ impl Kind {
             Kind::Monitor => {
                 serde_json::from_value::<crate::monitor::MonitorSpec>(item).map(|_| ())
             }
+            Kind::Schlieren => serde_json::from_value::<crate::schlieren::Image>(item)
+                .map_err(|e| e.to_string())
+                .and_then(|i| i.check())
+                .map_err(serde::de::Error::custom),
         };
         typed.map_err(|e| format!("{}.{key} = {value}: {e}", self.key()))?;
         let number = value.as_f64().unwrap_or(f64::NAN);

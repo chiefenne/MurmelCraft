@@ -223,6 +223,16 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Datum surface: show or hide → `datum.set`
   - Remove the datum surface → `datum.clear`
   - Remove all datum surfaces → `datum.clear`
+- **Schlieren** ▸
+  - Schlieren image: show or hide `Alt + K` → `schlieren.set`
+  - Schlieren image: exponential → `schlieren.set`
+  - Schlieren image: knife edge → `schlieren.set`
+  - Schlieren image: colour → `schlieren.set`
+  - Schlieren image: shadowgraph → `schlieren.set`
+  - Light along the view → `schlieren.set`
+  - Schlieren image: more sensitive → `schlieren.set`
+  - Schlieren image: less sensitive → `schlieren.set`
+  - Remove the schlieren image → `schlieren.clear`
 - **Vector arrows** ▸
   - Vector arrows: show or hide `Alt + V` → `arrows.set`
   - Vector arrows: on the surface too, or not → `arrows.set`

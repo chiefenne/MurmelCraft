@@ -53,6 +53,7 @@ pub mod recent;
 pub mod region;
 pub mod runjsonl;
 pub mod runlog;
+pub mod schlieren;
 pub mod search_history;
 pub mod series;
 pub mod session;

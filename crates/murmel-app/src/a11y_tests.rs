@@ -941,6 +941,75 @@ fn vector_arrows_in_the_window() {
     assert_eq!(problems(&h), Vec::<String>::new(), "arrows on a slice");
 }
 
+/// Invariant (the maintainer's cards of 2026-12-09, stage 1): the tree's
+/// "Add schlieren image" makes the image of a 2-D result, its row named
+/// after its look and its Properties headed "Schlieren image"; the
+/// sensitivity box is a named spin button that makes the image again
+/// through schlieren.set once the edit lands; the eye hides it and the
+/// colouring before comes back. Breaks if the add button calls nothing,
+/// the row or the box loses its name, or the box changes the image behind
+/// the tools' back; the tool tests do not click.
+#[test]
+fn schlieren_image_in_the_window() {
+    let mut h = harness();
+    let result = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/vtkhdf/shock_fields.vtkhdf");
+    h.state_mut().open_path(result);
+    h.state_mut().call(
+        "display.color_by",
+        serde_json::json!({"by": "field", "field": "pressure"}),
+    );
+    h.run_steps(3);
+    add_from(
+        &mut h,
+        "Slices and surfaces",
+        "Add schlieren image (Alt + K)",
+    );
+    h.run_steps(3);
+    assert!(
+        h.state().session.display.schlieren_shown(),
+        "made and shown"
+    );
+    assert!(named(&h, "Schlieren: Exponential"), "the row");
+    assert!(
+        named(&h, "Field settings: Schlieren · exponential"),
+        "the legend title"
+    );
+    assert_eq!(problems(&h), Vec::<String>::new(), "the image");
+
+    h.get_by_label("Schlieren: Exponential").click();
+    h.run_steps(3);
+    assert_eq!(
+        h.state().session.display.selection,
+        [murmel_engine::Item::Schlieren]
+    );
+    assert!(shows(&h, "Schlieren image"), "Properties heading");
+
+    h.get_by_role_and_label(Role::SpinButton, "Sensitivity")
+        .click();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::SpinButton, "Sensitivity")
+        .type_text("12");
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    let x = h.state().session.display.schlieren.clone().unwrap();
+    assert_eq!(x.image.sensitivity, 12.0);
+    assert!(matches!(
+        h.state().session.fields().unwrap().maker("schlieren"),
+        Some(murmel_engine::derive::Made::Schlieren(i)) if i.sensitivity == 12.0
+    ));
+
+    h.get_by_label("Hide Schlieren: Exponential").click();
+    h.run_steps(3);
+    let d = &h.state().session.display;
+    assert!(!d.schlieren_shown());
+    assert_eq!(d.field.as_ref().map(|f| f.name.as_str()), Some("pressure"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "hidden");
+}
+
 /// Invariant (stage 4 of field results, the maintainer's cards of
 /// 2026-11-24): the tree's "Add streamlines" menu adds a set from a seed
 /// line, named after its field and seeds, with its own named colour bar
