@@ -1473,7 +1473,10 @@ impl Session {
             .or(self.mesh.as_ref().map(|m| m.path.as_path()))
             .map(crate::session_file::absolute)
             .and_then(|p| p.parent().map(std::path::Path::to_path_buf));
-        murmel_chat::Roots { home }
+        murmel_chat::Roots {
+            home,
+            ..Default::default()
+        }
     }
 
     pub fn new(tokens: Tokens) -> Self {

@@ -64,6 +64,8 @@ struct Host<'a> {
     hub: &'a Mutex<Hub>,
     home: Option<PathBuf>,
     state: PathBuf,
+    /// The folders and files beside the project it may read.
+    extra: Vec<PathBuf>,
 }
 
 impl ToolHost for Host<'_> {
@@ -74,6 +76,7 @@ impl ToolHost for Host<'_> {
         let Ok(mut h) = self.hub.lock() else {
             return Vec::new();
         };
+        h.read.clone_from(&self.extra);
         h.ensure(home, &self.state);
         hub::tool_infos(&h.servers)
     }
@@ -103,6 +106,7 @@ impl ToolHost for Host<'_> {
     fn roots(&self) -> Roots {
         Roots {
             home: self.home.clone(),
+            extra: self.extra.clone(),
         }
     }
 
@@ -123,6 +127,9 @@ pub struct RatschApp {
     pub panel: PanelState,
     pub settings: Settings,
     pub project: Option<PathBuf>,
+    /// The folders and files beside the project the programs may read
+    /// (the conversation's rules, kept here while a turn has them).
+    read: Vec<PathBuf>,
     hub: Mutex<Hub>,
     chats: Chats,
     config: Option<PathBuf>,
@@ -172,15 +179,15 @@ impl RatschApp {
             .project
             .or_else(|| settings.project.clone())
             .map(|p| std::path::absolute(&p).unwrap_or(p));
+        let mut hub = Hub::default();
+        hub.murmel = true;
         let mut app = Self {
             conv,
             panel: PanelState::default(),
             settings,
             project: None,
-            hub: Mutex::new(Hub {
-                murmel: true,
-                ..Default::default()
-            }),
+            read: Vec::new(),
+            hub: Mutex::new(hub),
             chats,
             config: opts.config,
             logos: crate::logos::load(&cc.egui_ctx).unwrap_or_default(),
@@ -226,7 +233,29 @@ impl RatschApp {
         });
         self.settings.project = Some(p.clone());
         self.project = Some(p);
+        self.read = self.conv.rules.read_paths();
         self.save_settings();
+        self.looked = None;
+    }
+
+    /// Let the programs read `path` too, or no longer; kept in the
+    /// project's murmel-agents.toml.
+    fn change_read(&mut self, path: &std::path::Path, add: bool) {
+        let Some(home) = self.project.clone() else {
+            self.problem = Some(tr("ratsch-project-none"));
+            return;
+        };
+        let r = if add {
+            self.conv.rules.allow_read(path).map(|_| ())
+        } else {
+            self.conv.rules.forget_read(path);
+            Ok(())
+        };
+        match r.and_then(|()| self.conv.rules.write(&home)) {
+            Ok(()) => self.problem = None,
+            Err(e) => self.problem = Some(e),
+        }
+        self.read = self.conv.rules.read_paths();
         self.looked = None;
     }
 
@@ -270,6 +299,7 @@ impl RatschApp {
             hub: &self.hub,
             home: self.project.clone(),
             state: self.hub_state(),
+            extra: self.read.clone(),
         }
     }
 
@@ -297,6 +327,7 @@ impl RatschApp {
                 Ok(r) => self.conv.rules = r,
                 Err(e) => self.problem = Some(e),
             }
+            self.read = self.conv.rules.read_paths();
         }
         self.problem = None;
         let mut conv = std::mem::take(&mut self.conv);
@@ -366,6 +397,17 @@ impl RatschApp {
                 }
                 self.find_providers();
             }
+            Action::AddRead { file } => {
+                let mut d = rfd::FileDialog::new();
+                if let Some(p) = &self.project {
+                    d = d.set_directory(p);
+                }
+                let picked = if file { d.pick_file() } else { d.pick_folder() };
+                if let Some(p) = picked {
+                    self.change_read(&p, true);
+                }
+            }
+            Action::RemoveRead(p) => self.change_read(std::path::Path::new(&p), false),
             Action::ForgetKey => {
                 if let Err(e) = murmel_chat::keys::forget(&self.conv.provider) {
                     self.problem = Some(e);

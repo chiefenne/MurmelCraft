@@ -3163,6 +3163,14 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
         "keys live in the system's keychain, not undone",
     ),
     (
+        "chat.allow_read",
+        "the list of folders the chat may read is a file, not undone",
+    ),
+    (
+        "chat.forget_read",
+        "the list of folders the chat may read is a file, not undone",
+    ),
+    (
         "recent.clear",
         "the list of recent files is a file, not undone",
     ),
@@ -4819,6 +4827,28 @@ pub static TOOLS: &[Tool] = &[
             )
         },
         run: crate::chat::chat_forget_key,
+    },
+    Tool {
+        id: "chat.allow_read",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-allow-read",
+        summary: "Let the programs of the chat (MurmelCraft, KoflCraft, FoehnCraft) read a folder (with all below it) or a single file beside the project folder, read only: the chat sends them only names, never the bytes. The path is kept in the project's murmel-agents.toml ([read]) and counts in MurmelCraft's window and in Ratsch; the programs' servers restart with the new list. Meant for you: an assistant cannot call it from the chat, and over the MCP server the path must lie in the server's own read roots.",
+        outputs: &[],
+        reads: &["path"],
+        input_schema: || object(json!({"path": {"type": "string"}}), &["path"]),
+        run: crate::chat::chat_allow_read,
+    },
+    Tool {
+        id: "chat.forget_read",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-forget-read",
+        summary: "Take a folder or file out of the list of what the programs of the chat may read beside the project folder (path as listed by chat.list).",
+        outputs: &[],
+        reads: &["path"],
+        input_schema: || object(json!({"path": {"type": "string"}}), &["path"]),
+        run: crate::chat::chat_forget_read,
     },
     Tool {
         id: "chat.show",

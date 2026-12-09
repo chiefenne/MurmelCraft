@@ -514,6 +514,7 @@ do the panel's *Assistant* and *Model* lists and *Pictures* switch;
 | *the Claude API answered 401* (or the OpenAI API) | the key is wrong or was revoked | *Forget* it and paste a new one |
 | *… answered 400: … credit balance is too low* | the account has no credit | add credit in the service's console |
 | *… answered 429* | too many requests or tokens per minute | wait a minute; a smaller model has higher limits |
+| `CHAT008` | the list of readable folders and files cannot change (no project folder yet, or the path does not exist) | save the session or open a mesh first; name a path that exists |
 | `CHAT007` | the keychain cannot keep or give the key (locked, or no Secret Service on Linux) | unlock it, start GNOME Keyring or KWallet, or use the environment variable |
 | macOS asks whether *murmelcraft* may use *MurmelCraft* in your keychain | a new build of MurmelCraft reads the key the last build kept (unsigned builds look new to macOS) | enter your login password and choose *Always Allow* |
 | *stopped at the cost cap* | the chat cost more than `cost_cap_usd` | start a new chat, or raise the cap |

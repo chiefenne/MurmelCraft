@@ -2124,6 +2124,8 @@ tool-chat-models = List the chat's models
 tool-settings-set-chat = Chat assistant, pictures and cost cap
 tool-chat-set-key = Keep an API key in the keychain
 tool-chat-forget-key = Forget an API key
+tool-chat-allow-read = Let the chat read a folder or file
+tool-chat-forget-read = Stop the chat reading a folder or file
 tool-settings-set-page = Page setup
 
 ## SpaceMouse probe (murmel spacemouse probe, murmelcraft --spacemouse-probe)
@@ -2319,6 +2321,17 @@ chat-key-env = from the environment
 chat-key-keychain = in the keychain
 chat-key-none = No key yet: the assistant cannot answer
 chat-cost = cost
+chat-read = Also readable
+chat-read-tip = Folders and files beside the project that the programs may read (never write)
+chat-read-none = Only the project folder
+chat-read-folder = Add folder…
+chat-read-folder-tip = Let the programs read everything in a folder; the chat sends only names
+chat-read-file = Add file…
+chat-read-file-tip = Let the programs read one file (they also see its folder)
+chat-read-kind-file = file
+chat-read-kind-folder = folder
+chat-read-remove = Remove
+chat-read-remove-tip = Take this path out of the list
 kind-look = look
 kind-write = write
 kind-overwrite = overwrite or close

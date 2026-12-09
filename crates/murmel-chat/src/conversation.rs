@@ -884,6 +884,7 @@ mod tests {
         fn roots(&self) -> Roots {
             Roots {
                 home: self.home.clone(),
+                ..Default::default()
             }
         }
         fn call(&mut self, tool: &str, input: Value) -> Outcome {

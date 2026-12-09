@@ -77,12 +77,34 @@ pub enum Rule {
 pub struct Rules {
     #[serde(default)]
     pub kinds: BTreeMap<Kind, Rule>,
+    /// Folders and files beside the project that the programs may read
+    /// (the maintainer's request of 2026-12-09): never written.
+    #[serde(default)]
+    pub read: Vec<Readable>,
+}
+
+/// A folder or a file the programs may read beside the project folder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Readable {
+    pub path: PathBuf,
+    /// A single file (else a folder and all below it).
+    pub file: bool,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct ReadFile {
+    #[serde(default)]
+    folders: Vec<String>,
+    #[serde(default)]
+    files: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct RulesFile {
     #[serde(default)]
     actions: BTreeMap<String, Rule>,
+    #[serde(default)]
+    read: ReadFile,
 }
 
 impl Rules {
@@ -114,7 +136,50 @@ impl Rules {
                 .ok_or_else(|| format!("{}: no kind {k}", path.display()))?;
             kinds.insert(kind, r);
         }
-        Ok(Rules { kinds })
+        let mut read = Vec::new();
+        for (list, file) in [(&f.read.folders, false), (&f.read.files, true)] {
+            for p in list {
+                let entry = PathBuf::from(p);
+                if !entry.is_absolute() {
+                    return Err(format!(
+                        "{}: read {} must be an absolute path, not {p}",
+                        path.display(),
+                        if file { "file" } else { "folder" }
+                    ));
+                }
+                if !read.iter().any(|r: &Readable| r.path == entry) {
+                    read.push(Readable { path: entry, file });
+                }
+            }
+        }
+        Ok(Rules { kinds, read })
+    }
+
+    /// Let the programs read `path` too (a file or a folder, taken from
+    /// the disk); false when it is in the list already.
+    pub fn allow_read(&mut self, path: &Path) -> Result<bool, String> {
+        let path = std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let file = path.is_file();
+        if !file && !path.is_dir() {
+            return Err(format!("{} is neither a file nor a folder", path.display()));
+        }
+        if self.read.iter().any(|r| r.path == path) {
+            return Ok(false);
+        }
+        self.read.push(Readable { path, file });
+        Ok(true)
+    }
+
+    /// Take `path` out of the list; whether it was in it.
+    pub fn forget_read(&mut self, path: &Path) -> bool {
+        let n = self.read.len();
+        self.read.retain(|r| r.path != path);
+        self.read.len() != n
+    }
+
+    /// The paths of the list, for the judge.
+    pub fn read_paths(&self) -> Vec<PathBuf> {
+        self.read.iter().map(|r| r.path.clone()).collect()
     }
 
     /// Write the rules to `murmel-agents.toml` in `dir`.
@@ -125,11 +190,27 @@ impl Rules {
                 .iter()
                 .map(|(k, r)| (k.id().to_string(), *r))
                 .collect(),
+            read: ReadFile {
+                folders: self
+                    .read
+                    .iter()
+                    .filter(|r| !r.file)
+                    .map(|r| r.path.display().to_string())
+                    .collect(),
+                files: self
+                    .read
+                    .iter()
+                    .filter(|r| r.file)
+                    .map(|r| r.path.display().to_string())
+                    .collect(),
+            },
         };
         let body = toml::to_string(&f).map_err(|e| e.to_string())?;
         let text = format!(
             "# What the chat may do without asking (look, write, overwrite, long, outside):\n\
-             # allow, ask or refuse. Written by \"Allow always\"; outside is always refused.\n{body}"
+             # allow, ask or refuse. Written by \"Allow always\"; outside is always refused.\n\
+             # [read]: folders and files beside the project that the programs may read\n\
+             # (never write); added with Add folder / Add file in the chat.\n{body}"
         );
         let path = dir.join(RULES_FILE);
         std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
@@ -143,6 +224,8 @@ pub struct Roots {
     /// The project folder (the session file's folder); `None` until a
     /// session is saved or a mesh opened.
     pub home: Option<PathBuf>,
+    /// More folders and files the programs may read (not write).
+    pub extra: Vec<PathBuf>,
 }
 
 /// A path judged against the roots.
@@ -183,10 +266,14 @@ impl Roots {
             return Place::Outside("no project folder yet: save the session first".into());
         };
         let abs = fold(&home.join(p));
-        if abs.starts_with(home) {
+        if abs.starts_with(home) || self.extra.iter().any(|e| abs.starts_with(e)) {
             Place::Inside(abs)
         } else {
-            Place::Outside(format!("{} is outside {}", abs.display(), home.display()))
+            Place::Outside(format!(
+                "{} is outside {} and not in the list of readable folders and files",
+                abs.display(),
+                home.display()
+            ))
         }
     }
 
@@ -376,6 +463,7 @@ mod tests {
         let home = PathBuf::from("/p/case");
         let r = Roots {
             home: Some(home.clone()),
+            ..Default::default()
         };
         assert_eq!(
             r.read("mesh.vtkhdf"),
@@ -409,6 +497,7 @@ mod tests {
         std::fs::write(home.join("exports/old.png"), b"x").unwrap();
         let roots = Roots {
             home: Some(home.clone()),
+            ..Default::default()
         };
         let shot = ToolInfo {
             name: "export.image".into(),
@@ -458,6 +547,70 @@ mod tests {
         std::fs::write(dir.join(RULES_FILE), "[actions]\noutside = \"allow\"\n").unwrap();
         assert_eq!(Rules::read(&dir).unwrap().rule(Kind::Outside), Rule::Refuse);
         std::fs::write(dir.join(RULES_FILE), "[actions]\nsometimes = \"allow\"\n").unwrap();
+        assert!(Rules::read(&dir).is_err());
+    }
+
+    /// Invariant: the folders and files you add are kept in
+    /// murmel-agents.toml beside the rules, each once, are read from then
+    /// on (a folder with all below it, a file alone) and never written;
+    /// removing one closes it again. Breaks when a file opens its whole
+    /// folder, a listed folder becomes writable, or the list is lost when
+    /// "Allow always" rewrites the file.
+    #[test]
+    fn readable_folders_and_files_are_kept_and_only_read() {
+        let dir = scratch("read-list");
+        let lib = scratch("read-list-lib");
+        std::fs::create_dir_all(lib.join("parts")).unwrap();
+        std::fs::write(lib.join("parts/a.stl"), b"x").unwrap();
+        let one = scratch("read-list-one");
+        std::fs::write(one.join("wing.stl"), b"x").unwrap();
+        std::fs::write(one.join("other.stl"), b"x").unwrap();
+
+        let mut r = Rules::default();
+        assert!(r.allow_read(&lib).unwrap());
+        assert!(!r.allow_read(&lib).unwrap());
+        assert!(r.allow_read(&one.join("wing.stl")).unwrap());
+        assert!(r.allow_read(&one.join("gone.stl")).is_err());
+        r.kinds.insert(Kind::Long, Rule::Allow);
+        r.write(&dir).unwrap();
+        let back = Rules::read(&dir).unwrap();
+        assert_eq!(back, r);
+        assert_eq!(back.read.iter().filter(|x| x.file).count(), 1);
+
+        let roots = Roots {
+            home: Some(dir.clone()),
+            extra: back.read_paths(),
+        };
+        let lib = lib.canonicalize().unwrap();
+        let one = one.canonicalize().unwrap();
+        let s = |p: PathBuf| p.display().to_string();
+        assert!(matches!(
+            roots.read(&s(lib.join("parts/a.stl"))),
+            Place::Inside(_)
+        ));
+        assert!(matches!(
+            roots.read(&s(one.join("wing.stl"))),
+            Place::Inside(_)
+        ));
+        assert!(matches!(
+            roots.read(&s(one.join("other.stl"))),
+            Place::Outside(_)
+        ));
+        assert!(matches!(
+            roots.read(&s(lib.join("../x.stl"))),
+            Place::Outside(_)
+        ));
+        assert!(matches!(
+            roots.write(&s(lib.join("parts/new.stl"))),
+            Place::Outside(_)
+        ));
+
+        let mut back = back;
+        assert!(back.forget_read(&lib));
+        assert!(!back.forget_read(&lib));
+        back.write(&dir).unwrap();
+        assert_eq!(Rules::read(&dir).unwrap().read.len(), 1);
+        std::fs::write(dir.join(RULES_FILE), "[read]\nfolders = [\"parts\"]\n").unwrap();
         assert!(Rules::read(&dir).is_err());
     }
 }

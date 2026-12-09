@@ -15,13 +15,15 @@ use crate::focus::Region;
 struct WindowHost<'a> {
     app: &'a mut MurmelApp,
     provider: String,
+    /// The folders and files beside the project it may read.
+    extra: Vec<std::path::PathBuf>,
 }
 
 impl ToolHost for WindowHost<'_> {
     fn tools(&self) -> Vec<ToolInfo> {
         // the conversation is out of the session while it runs: the
         // provider was kept aside
-        murmel_tools::chat::tools_for(&self.provider, &self.app.session)
+        murmel_tools::chat::tools_for(&self.provider, &self.app.session, &self.extra)
     }
 
     fn call_later(
@@ -34,7 +36,10 @@ impl ToolHost for WindowHost<'_> {
     }
 
     fn roots(&self) -> Roots {
-        self.app.session.chat_roots()
+        Roots {
+            extra: self.extra.clone(),
+            ..self.app.session.chat_roots()
+        }
     }
 
     fn call(&mut self, tool: &str, input: Value) -> Outcome {
@@ -103,10 +108,12 @@ impl MurmelApp {
             return;
         }
         let provider = self.session.chat.provider.clone();
+        let extra = self.session.chat.rules.read_paths();
         let mut conv = std::mem::take(&mut self.session.chat);
         conv.pump(&mut WindowHost {
             app: self,
             provider,
+            extra,
         });
         // a call may have loaded a session with chats of its own: the
         // conversation under way stays
@@ -155,6 +162,18 @@ impl MurmelApp {
                     "chat.forget_key",
                     json!({"provider": self.session.chat.provider}),
                 ),
+                Action::AddRead { file } => {
+                    let mut d = rfd::FileDialog::new();
+                    if let Some(h) = self.session.chat_roots().home {
+                        d = d.set_directory(h);
+                    }
+                    let picked = if file { d.pick_file() } else { d.pick_folder() };
+                    match picked {
+                        Some(p) => ("chat.allow_read", json!({"path": p})),
+                        None => continue,
+                    }
+                }
+                Action::RemoveRead(p) => ("chat.forget_read", json!({"path": p})),
             };
             let key_changed = matches!(tool, "chat.set_key" | "chat.forget_key");
             let provider_changed = tool == "settings.set_chat" && input.get("provider").is_some();

@@ -192,11 +192,14 @@ pub struct Host<'a> {
     pub session: &'a mut Session,
     /// The assistant answering (its tools differ).
     pub provider: String,
+    /// The folders and files beside the project it may read (the
+    /// conversation is out of the session while it runs).
+    pub extra: Vec<PathBuf>,
 }
 
 impl ToolHost for Host<'_> {
     fn tools(&self) -> Vec<ToolInfo> {
-        tools_for(&self.provider, self.session)
+        tools_for(&self.provider, self.session, &self.extra)
     }
 
     fn call_later(
@@ -209,7 +212,10 @@ impl ToolHost for Host<'_> {
     }
 
     fn roots(&self) -> Roots {
-        self.session.chat_roots()
+        Roots {
+            extra: self.extra.clone(),
+            ..self.session.chat_roots()
+        }
     }
 
     fn call(&mut self, tool: &str, input: Value) -> Outcome {
@@ -240,7 +246,7 @@ fn hub_state(s: &Session) -> std::path::PathBuf {
 /// MurmelCraft's, and for an assistant that understands sentences the
 /// tools of KoflCraft and FoehnCraft when they are installed (their
 /// servers start for the project on first use).
-pub fn tools_for(provider: &str, s: &Session) -> Vec<ToolInfo> {
+pub fn tools_for(provider: &str, s: &Session, extra: &[PathBuf]) -> Vec<ToolInfo> {
     let mut infos = tool_infos();
     if provider == "commands" {
         return infos;
@@ -251,6 +257,7 @@ pub fn tools_for(provider: &str, s: &Session) -> Vec<ToolInfo> {
     let state = hub_state(s);
     if let Ok(mut h) = HUB.lock() {
         let hub = h.get_or_insert_with(Default::default);
+        hub.read = extra.to_vec();
         hub.ensure(&home, &state);
         infos.extend(murmel_chat::hub::tool_infos(&hub.servers));
     }
@@ -311,12 +318,14 @@ pub fn programs_json() -> Value {
 /// Run `f` on the session's conversation with a host over the session.
 fn with_host<T>(s: &mut Session, f: impl FnOnce(&mut Conversation, &mut Host<'_>) -> T) -> T {
     let provider = s.chat.provider.clone();
+    let extra = s.chat.rules.read_paths();
     let mut conv = std::mem::take(&mut s.chat);
     let out = f(
         &mut conv,
         &mut Host {
             session: s,
             provider,
+            extra,
         },
     );
     s.chat = conv;
@@ -493,6 +502,71 @@ pub(crate) fn chat_forget_key(input: Value, _s: &mut Session) -> Run {
     Ok(json!({"provider": i.provider, "forgotten": had, "keys": keys_json()}))
 }
 
+/// The list of folders and files beside the project, as the tools
+/// return it.
+fn read_json(conv: &Conversation) -> Value {
+    conv.rules
+        .read
+        .iter()
+        .map(|r| json!({"path": r.path, "file": r.file}))
+        .collect::<Vec<_>>()
+        .into()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadInput {
+    path: String,
+}
+
+/// Where the rules (and the list) of the chat are kept: the project
+/// folder.
+fn rules_home(s: &Session) -> Result<PathBuf, Diagnostic> {
+    s.chat_roots().home.ok_or_else(|| {
+        Diagnostic::new(
+            "CHAT008",
+            "no project folder yet: save the session or open a mesh first",
+        )
+    })
+}
+
+/// Let the programs of the chat read a folder or file beside the
+/// project (read only; saved in the project's `murmel-agents.toml`).
+pub(crate) fn chat_allow_read(input: Value, s: &mut Session) -> Run {
+    let i: ReadInput = parse(input)?;
+    let home = rules_home(s)?;
+    // the file as it is now, so a list read from the disk is not lost
+    s.chat.rules.read = murmel_chat::Rules::read(&home)
+        .map_err(|m| Diagnostic::new("CHAT005", m))?
+        .read;
+    let added = s
+        .chat
+        .rules
+        .allow_read(std::path::Path::new(&i.path))
+        .map_err(|m| Diagnostic::new("CHAT008", m))?;
+    s.chat
+        .rules
+        .write(&home)
+        .map_err(|m| Diagnostic::new("CHAT005", m))?;
+    Ok(json!({"added": added, "read": read_json(&s.chat)}))
+}
+
+/// Take a folder or file out of the list.
+pub(crate) fn chat_forget_read(input: Value, s: &mut Session) -> Run {
+    let i: ReadInput = parse(input)?;
+    let home = rules_home(s)?;
+    s.chat.rules.read = murmel_chat::Rules::read(&home)
+        .map_err(|m| Diagnostic::new("CHAT005", m))?
+        .read;
+    let path = std::fs::canonicalize(&i.path).unwrap_or_else(|_| PathBuf::from(&i.path));
+    let had = s.chat.rules.forget_read(&path);
+    s.chat
+        .rules
+        .write(&home)
+        .map_err(|m| Diagnostic::new("CHAT005", m))?;
+    Ok(json!({"forgotten": had, "read": read_json(&s.chat)}))
+}
+
 // ---- the tools -------------------------------------------------------------
 
 /// A chat as the tools return it.
@@ -517,6 +591,7 @@ fn state_json(conv: &Conversation) -> Value {
         "waiting": conv.waiting().map(|(id, tool, kind)| json!({"call": id, "tool": tool, "kind": kind})),
         "provider": conv.provider,
         "pictures": conv.pictures,
+        "read": read_json(conv),
     })
 }
 

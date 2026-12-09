@@ -143,10 +143,8 @@ fn murmelcraft_runs_under_the_hub_when_named() {
     }
     let home = std::env::temp_dir().join(format!("murmel-hub-mc-{}", std::process::id()));
     std::fs::create_dir_all(&home).unwrap();
-    let mut hub = murmel_chat::hub::Hub {
-        murmel: true,
-        ..Default::default()
-    };
+    let mut hub = murmel_chat::hub::Hub::default();
+    hub.murmel = true;
     hub.ensure(&home, &home.join(".state"));
     let s = hub.servers.iter().find(|s| s.prefix == "murmel").unwrap();
     assert_eq!(s.live, murmel_chat::hub::window_open());

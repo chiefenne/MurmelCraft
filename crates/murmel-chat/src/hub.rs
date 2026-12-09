@@ -161,36 +161,38 @@ pub fn write_kofl_policy(state: &Path) -> Result<PathBuf, String> {
 /// `runs/`; both read the whole project. FoehnCraft's action table and
 /// journal stay in `state` (outside the project, where no tool can
 /// rewrite them).
-pub fn server_args(prefix: &str, home: &Path, state: &Path, live: bool) -> Vec<String> {
+pub fn server_args(
+    prefix: &str,
+    home: &Path,
+    state: &Path,
+    live: bool,
+    read: &[PathBuf],
+) -> Vec<String> {
     let s = |p: &Path| p.to_string_lossy().to_string();
+    // the project, then what you added: read only
+    let mut a = vec!["mcp".to_string()];
+    if prefix == "murmel" && live {
+        a.push("--live".into());
+    }
+    for r in std::iter::once(home).chain(read.iter().map(PathBuf::as_path)) {
+        a.extend(["--read-root".into(), s(r)]);
+    }
     match prefix {
-        "murmel" => {
-            let mut a = vec!["mcp".to_string()];
-            if live {
-                a.push("--live".into());
-            }
-            a.extend(["--root".into(), s(home)]);
-            a
-        }
-        "kofl" => vec![
-            "mcp".into(),
-            "--read-root".into(),
-            s(home),
+        "murmel" => a.extend(["--write-root".into(), s(home)]),
+        "kofl" => a.extend([
             "--write-root".into(),
             s(&home.join("meshes")),
             "--policy".into(),
             s(&state.join("kofl-mcp.toml")),
-        ],
-        _ => vec![
-            "mcp".into(),
-            "--read-root".into(),
-            s(home),
+        ]),
+        _ => a.extend([
             "--write-root".into(),
             s(&home.join("runs")),
             "--policy".into(),
             s(&state.join("foehn-mcp.toml")),
-        ],
+        ]),
     }
+    a
 }
 
 /// A running program's MCP server.
@@ -638,6 +640,10 @@ pub struct Hub {
     /// Start MurmelCraft's own server too (the standalone chat window;
     /// MurmelCraft's window runs its tools itself).
     pub murmel: bool,
+    /// The folders and files you added, which the servers may read; the
+    /// servers start again when they change.
+    pub read: Vec<PathBuf>,
+    started_read: Vec<PathBuf>,
 }
 
 impl Hub {
@@ -646,9 +652,10 @@ impl Hub {
     /// own files. MurmelCraft's server starts again when a window opened
     /// or closed since, so it drives the window whenever one is open.
     pub fn ensure(&mut self, home: &Path, state: &Path) {
-        if self.home.as_deref() != Some(home) {
+        if self.home.as_deref() != Some(home) || self.started_read != self.read {
             self.servers.clear();
             self.home = Some(home.to_path_buf());
+            self.started_read.clone_from(&self.read);
         }
         let live = self.murmel && window_open();
         self.servers
@@ -663,7 +670,7 @@ impl Hub {
             if self.servers.iter().any(|s| s.prefix == p.prefix) {
                 continue;
             }
-            let args = server_args(p.prefix, home, state, live);
+            let args = server_args(p.prefix, home, state, live, &self.read);
             for d in ["meshes", "runs"] {
                 let _ = std::fs::create_dir_all(home.join(d));
             }
@@ -745,12 +752,12 @@ mod tests {
         );
         let home = Path::new("/p");
         assert_eq!(
-            server_args("murmel", home, Path::new("/s"), true),
-            ["mcp", "--live", "--root", "/p"]
+            server_args("murmel", home, Path::new("/s"), true, &[]),
+            ["mcp", "--live", "--read-root", "/p", "--write-root", "/p"]
         );
         assert_eq!(
-            server_args("murmel", home, Path::new("/s"), false),
-            ["mcp", "--root", "/p"]
+            server_args("murmel", home, Path::new("/s"), false, &[]),
+            ["mcp", "--read-root", "/p", "--write-root", "/p"]
         );
     }
 
@@ -783,15 +790,32 @@ mod tests {
             "25% meshing"
         );
         assert_eq!(
-            server_args("kofl", Path::new("/p"), Path::new("/s"), false)[4],
+            server_args("kofl", Path::new("/p"), Path::new("/s"), false, &[])[4],
             "/p/meshes"
         );
         // KoflCraft reads the policy file, so its 8 MiB read limit can be
         // raised (the STL of the chat's furnace case is 8.5 MB)
         assert_eq!(
-            server_args("kofl", Path::new("/p"), Path::new("/s"), false)[5],
+            server_args("kofl", Path::new("/p"), Path::new("/s"), false, &[])[5],
             "--policy"
         );
         assert!(kofl_policy_text(KOFL_READ_MIB).contains("max_file_bytes = 67108864"));
+        // what you added is read only: more read roots, the same write root
+        let more = [PathBuf::from("/d"), PathBuf::from("/e")];
+        let a = server_args("kofl", Path::new("/p"), Path::new("/s"), false, &more);
+        assert_eq!(
+            a[..7],
+            [
+                "mcp",
+                "--read-root",
+                "/p",
+                "--read-root",
+                "/d",
+                "--read-root",
+                "/e"
+            ]
+        );
+        assert_eq!(a[7], "--write-root");
+        assert_eq!(a[8], "/p/meshes");
     }
 }

@@ -467,6 +467,12 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "CHAT008",
+        severity: Severity::Error,
+        meaning: "The chat's list of readable folders and files cannot change: there is no project folder yet, or the path is neither a file nor a folder.",
+        fix: Some("Save the session or open a mesh first; name a path that exists."),
+    },
+    Code {
         code: "SET001",
         severity: Severity::Error,
         meaning: "A settings file could not be written, or no config folder is known.",

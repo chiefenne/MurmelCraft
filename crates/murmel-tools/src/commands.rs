@@ -2466,6 +2466,11 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
     ),
     ("chat.forget_key", "the chat panel's key field"),
     (
+        "chat.allow_read",
+        "the chat panel's Add folder and Add file buttons (a path chosen in a dialog)",
+    ),
+    ("chat.forget_read", "the chat panel's Remove buttons"),
+    (
         "settings.set_chat",
         "the chat panel chooses the assistant and the pictures switch",
     ),

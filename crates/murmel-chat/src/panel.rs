@@ -41,6 +41,11 @@ pub enum Action {
     SetKey(String),
     /// Forget the provider's key.
     ForgetKey,
+    /// Add a folder (`file` false) or a file the programs may read: the
+    /// window asks which.
+    AddRead { file: bool },
+    /// Take a folder or file out of the list (its path).
+    RemoveRead(String),
 }
 
 /// A provider in the picker: its id and the words shown.
@@ -147,6 +152,26 @@ pub const ENGLISH: &[(&str, &str)] = &[
     ("chat-key-keychain", "in the keychain"),
     ("chat-key-none", "No key yet: the assistant cannot answer"),
     ("chat-cost", "cost"),
+    ("chat-read", "Also readable"),
+    (
+        "chat-read-tip",
+        "Folders and files beside the project that the programs may read (never write)",
+    ),
+    ("chat-read-none", "Only the project folder"),
+    ("chat-read-folder", "Add folder…"),
+    (
+        "chat-read-folder-tip",
+        "Let the programs read everything in a folder; the chat sends only names",
+    ),
+    ("chat-read-file", "Add file…"),
+    (
+        "chat-read-file-tip",
+        "Let the programs read one file (they also see its folder)",
+    ),
+    ("chat-read-kind-file", "file"),
+    ("chat-read-kind-folder", "folder"),
+    ("chat-read-remove", "Remove"),
+    ("chat-read-remove-tip", "Take this path out of the list"),
     ("kind-look", "look"),
     ("kind-write", "write"),
     ("kind-overwrite", "overwrite or close"),
@@ -177,6 +202,7 @@ pub fn show(
     let mut out = Vec::new();
     top_row(ui, conv, state, tr, &mut out);
     key_row(ui, conv, state, tr, &mut out);
+    read_row(ui, conv, tr, &mut out);
     ui.separator();
     let waiting = conv.waiting().map(|(id, _, _)| id.to_string());
     if let Some(id) = &waiting {
@@ -230,6 +256,69 @@ pub const INPUT_ROWS: usize = 4;
 pub const INPUT_MAX_ROWS: usize = 12;
 /// The space the input's focus line keeps from the scroll area's edge.
 const INPUT_INSET: f32 = 4.0;
+
+/// The folders and files beside the project that the programs may read:
+/// a closed section with the list and the buttons that add to it.
+fn read_row(ui: &mut Ui, conv: &Conversation, tr: &dyn Fn(&str) -> String, out: &mut Vec<Action>) {
+    let n = conv.rules.read.len();
+    let title = if n == 0 {
+        tr("chat-read")
+    } else {
+        format!("{} ({n})", tr("chat-read"))
+    };
+    let r = egui::CollapsingHeader::new(title)
+        .id_salt("murmel-chat-read")
+        .default_open(false)
+        .show(ui, |ui| {
+            if n == 0 {
+                ui.label(RichText::new(tr("chat-read-none")).weak());
+            }
+            for e in &conv.rules.read {
+                let path = e.path.display().to_string();
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(tr(if e.file {
+                            "chat-read-kind-file"
+                        } else {
+                            "chat-read-kind-folder"
+                        }))
+                        .weak(),
+                    );
+                    ui.label(RichText::new(&path).monospace());
+                    let b = ui
+                        .small_button(tr("chat-read-remove"))
+                        .on_hover_text(tr("chat-read-remove-tip"));
+                    b.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Button,
+                            true,
+                            format!("{} {path}", tr("chat-read-remove")),
+                        )
+                    });
+                    if b.clicked() {
+                        out.push(Action::RemoveRead(path.clone()));
+                    }
+                });
+            }
+            ui.horizontal(|ui| {
+                if ui
+                    .button(tr("chat-read-folder"))
+                    .on_hover_text(tr("chat-read-folder-tip"))
+                    .clicked()
+                {
+                    out.push(Action::AddRead { file: false });
+                }
+                if ui
+                    .button(tr("chat-read-file"))
+                    .on_hover_text(tr("chat-read-file-tip"))
+                    .clicked()
+                {
+                    out.push(Action::AddRead { file: true });
+                }
+            });
+        });
+    r.header_response.on_hover_text(tr("chat-read-tip"));
+}
 
 fn top_row(
     ui: &mut Ui,
