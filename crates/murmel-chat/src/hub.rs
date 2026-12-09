@@ -125,6 +125,35 @@ pub fn window_open() -> bool {
     }
 }
 
+/// The largest file KoflCraft's MCP server reads for the chat, in MiB
+/// (its own default is 8; the furnace study of its docs needed 16). The
+/// policy file lets the server read it; its builds still ask first.
+pub const KOFL_READ_MIB: u64 = 64;
+
+/// The text of the policy file of KoflCraft's server: its read limit,
+/// nothing else (the rules keep their defaults).
+pub fn kofl_policy_text(read_mib: u64) -> String {
+    format!(
+        "# KoflCraft's MCP server, as the chat starts it (see docs/chat.md).\n\
+         # Its largest file read, in bytes: {read_mib} MiB. Builds over the other\n\
+         # limits still ask first. Edit this file to change it; it is written only when missing.\n\
+         [limits]\n\
+         max_file_bytes = {}\n",
+        read_mib * 1024 * 1024
+    )
+}
+
+/// Write `kofl-mcp.toml` in `state` when it is missing; its path.
+pub fn write_kofl_policy(state: &Path) -> Result<PathBuf, String> {
+    let path = state.join("kofl-mcp.toml");
+    if !path.exists() {
+        std::fs::create_dir_all(state).map_err(|e| format!("{}: {e}", state.display()))?;
+        std::fs::write(&path, kofl_policy_text(KOFL_READ_MIB))
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(path)
+}
+
 /// The arguments of a program's MCP server for the project `home`:
 /// MurmelCraft reads and writes in the project (the chat asks before a
 /// write outside exports/, meshes/ and runs/) and drives the open window
@@ -149,6 +178,8 @@ pub fn server_args(prefix: &str, home: &Path, state: &Path, live: bool) -> Vec<S
             s(home),
             "--write-root".into(),
             s(&home.join("meshes")),
+            "--policy".into(),
+            s(&state.join("kofl-mcp.toml")),
         ],
         _ => vec![
             "mcp".into(),
@@ -624,6 +655,9 @@ impl Hub {
             .retain(|s| s.alive() && (s.prefix != "murmel" || s.live == live));
         self.problems.clear();
         let _ = std::fs::create_dir_all(state);
+        if let Err(e) = write_kofl_policy(state) {
+            self.problems.push(e);
+        }
         let found = programs(self.murmel);
         for p in &found {
             if self.servers.iter().any(|s| s.prefix == p.prefix) {
@@ -752,5 +786,12 @@ mod tests {
             server_args("kofl", Path::new("/p"), Path::new("/s"), false)[4],
             "/p/meshes"
         );
+        // KoflCraft reads the policy file, so its 8 MiB read limit can be
+        // raised (the STL of the chat's furnace case is 8.5 MB)
+        assert_eq!(
+            server_args("kofl", Path::new("/p"), Path::new("/s"), false)[5],
+            "--policy"
+        );
+        assert!(kofl_policy_text(KOFL_READ_MIB).contains("max_file_bytes = 67108864"));
     }
 }
