@@ -140,3 +140,36 @@ fn a_line_is_answered_and_kept() {
     let _ = std::fs::remove_dir_all(&config);
     let _ = std::fs::remove_dir_all(&project);
 }
+
+/// Invariant (the maintainer's Mac test, 2026-12-09): at any window size
+/// the message input lies wholly inside the window, below the chat, and
+/// shows at least four rows. Breaks if the panel goes back to guessing
+/// the input's height (it was cut off at the bottom once the window was
+/// resized) or the input shrinks to two rows again.
+#[test]
+fn the_input_stays_in_the_window_at_any_size() {
+    let config = tmp("config-size");
+    let project = tmp("project-size");
+    let mut h = harness(config.clone(), project.clone());
+    // Body text is 14 px (style.rs); four rows are at least 56 px
+    let row = 14.0;
+    for size in [
+        egui::vec2(420.0, 480.0),
+        egui::vec2(560.0, 760.0),
+        egui::vec2(1200.0, 900.0),
+        egui::vec2(700.0, 520.0),
+    ] {
+        h.set_size(size);
+        h.run_steps(3);
+        let r = h.get_by_label("Message").rect();
+        assert!(
+            r.bottom() <= size.y + 0.5 && r.top() >= 0.0,
+            "{size:?}: input at {r:?}"
+        );
+        assert!(r.height() >= 4.0 * row, "{size:?}: input {r:?} row {row}");
+        let send = h.get_by_label("Send").rect();
+        assert!(send.bottom() <= size.y + 0.5, "{size:?}: Send at {send:?}");
+    }
+    let _ = std::fs::remove_dir_all(&config);
+    let _ = std::fs::remove_dir_all(&project);
+}

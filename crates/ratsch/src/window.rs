@@ -432,50 +432,58 @@ impl RatschApp {
     }
 
     fn programs_row(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+        // a narrow window puts a program on the next line instead of
+        // squeezing its words
+        ui.horizontal_wrapped(|ui| {
             for (i, (_, name, _)) in crate::logos::PROGRAMS.iter().enumerate() {
-                if let Some(t) = self.logos.get(i) {
-                    ui.add(egui::Image::new(t).fit_to_exact_size(egui::vec2(36.0, 36.0)));
-                }
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.label(RichText::new(*name).strong());
-                    let found = self
-                        .status
-                        .get(i)
-                        .is_some_and(|s| s.found || s.tools.is_some());
-                    let text = RichText::new(self.status_text(i)).small();
-                    let text = if found {
-                        text.weak()
-                    } else {
-                        text.color(ui.visuals().warn_fg_color)
-                    };
-                    ui.label(text).on_hover_text(tr("ratsch-programs-tip"));
+                // a logo and its words stay together
+                ui.horizontal(|ui| {
+                    if let Some(t) = self.logos.get(i) {
+                        ui.add(egui::Image::new(t).fit_to_exact_size(egui::vec2(36.0, 36.0)));
+                    }
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                        ui.label(RichText::new(*name).strong());
+                        let found = self
+                            .status
+                            .get(i)
+                            .is_some_and(|s| s.found || s.tools.is_some());
+                        let text = RichText::new(self.status_text(i)).small();
+                        let text = if found {
+                            text.weak()
+                        } else {
+                            text.color(ui.visuals().warn_fg_color)
+                        };
+                        ui.label(text).on_hover_text(tr("ratsch-programs-tip"));
+                    });
                 });
                 ui.add_space(12.0);
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let dark = ui.visuals().dark_mode;
-                let glyph = if dark {
-                    style::icon::SUN
+        });
+    }
+
+    /// Light or dark, at the right end of the project row.
+    fn theme_button(&mut self, ui: &mut egui::Ui) {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let dark = ui.visuals().dark_mode;
+            let glyph = if dark {
+                style::icon::SUN
+            } else {
+                style::icon::MOON
+            };
+            let name = tr("ratsch-theme");
+            let r = ui.button(glyph).on_hover_text(name.clone());
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, &name));
+            if r.clicked() {
+                ui.ctx().set_theme(if dark {
+                    egui::Theme::Light
                 } else {
-                    style::icon::MOON
-                };
-                let name = tr("ratsch-theme");
-                let r = ui.button(glyph).on_hover_text(name.clone());
-                r.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, &name)
+                    egui::Theme::Dark
                 });
-                if r.clicked() {
-                    ui.ctx().set_theme(if dark {
-                        egui::Theme::Light
-                    } else {
-                        egui::Theme::Dark
-                    });
-                    self.settings.dark = !dark;
-                    self.save_settings();
-                }
-            });
+                self.settings.dark = !dark;
+                self.save_settings();
+            }
         });
     }
 
@@ -499,6 +507,7 @@ impl RatschApp {
                     self.set_project(p);
                 }
             }
+            self.theme_button(ui);
         });
         let problems = self
             .hub

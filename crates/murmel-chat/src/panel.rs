@@ -199,8 +199,12 @@ pub fn show(
             });
         }
     }
-    let bottom = 96.0;
-    let height = (ui.available_height() - bottom).max(60.0);
+    // the chat takes what the input left last frame: the input's height
+    // depends on its rows and the window's fonts, so it is measured, not
+    // guessed (a guess cut it off in the standalone window)
+    let id = ui.id().with("murmel-chat-input-height");
+    let input_h = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(140.0);
+    let height = (ui.available_height() - input_h).max(60.0);
     ScrollArea::vertical()
         .id_salt("murmel-chat-entries")
         .max_height(height)
@@ -209,10 +213,21 @@ pub fn show(
         .show(ui, |ui| {
             entries(ui, conv, state, tr, waiting.as_deref(), &mut out);
         });
+    let top = ui.cursor().top();
     ui.separator();
     input_row(ui, conv, state, tr, &mut out);
+    let used = (ui.cursor().top() - top).max(0.0);
+    if (used - input_h).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(id, used));
+        ui.ctx().request_repaint();
+    }
     out
 }
+
+/// The rows the input shows at least; a longer message grows it up to
+/// [`INPUT_MAX_ROWS`], then it scrolls.
+pub const INPUT_ROWS: usize = 4;
+pub const INPUT_MAX_ROWS: usize = 12;
 
 fn top_row(
     ui: &mut Ui,
@@ -701,15 +716,23 @@ fn input_row(
             });
         }
     });
-    ui.horizontal(|ui| {
+    ui.horizontal_top(|ui| {
         let w = ui.available_width() - 70.0;
         let edit = TextEdit::multiline(&mut state.input)
             .id(input_id())
             .hint_text(tr("chat-hint"))
-            .desired_rows(2)
+            .desired_rows(INPUT_ROWS)
             .desired_width(w.max(80.0))
             .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter));
-        let r = ui.add_enabled(!busy, edit);
+        let row = ui.text_style_height(&egui::TextStyle::Body);
+        let r = ScrollArea::vertical()
+            .id_salt("murmel-chat-input-scroll")
+            .max_height(row * INPUT_MAX_ROWS as f32 + 8.0)
+            .max_width(w.max(80.0) + 16.0)
+            .auto_shrink([true, true])
+            .stick_to_bottom(true)
+            .show(ui, |ui| ui.add_enabled(!busy, edit))
+            .inner;
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, !busy, tr("chat-input")));
         // the input is off while the assistant answers: the keyboard
         // goes back to it once it is on again
