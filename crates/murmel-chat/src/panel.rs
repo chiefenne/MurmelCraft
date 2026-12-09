@@ -228,6 +228,8 @@ pub fn show(
 /// [`INPUT_MAX_ROWS`], then it scrolls.
 pub const INPUT_ROWS: usize = 4;
 pub const INPUT_MAX_ROWS: usize = 12;
+/// The space the input's focus line keeps from the scroll area's edge.
+const INPUT_INSET: f32 = 4.0;
 
 fn top_row(
     ui: &mut Ui,
@@ -725,13 +727,20 @@ fn input_row(
             .desired_width(w.max(80.0))
             .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter));
         let row = ui.text_style_height(&egui::TextStyle::Body);
+        // the scroll area clips what it holds: the input's focus line sits
+        // inside a margin so it is never cut off, nor slides under the edge
         let r = ScrollArea::vertical()
             .id_salt("murmel-chat-input-scroll")
-            .max_height(row * INPUT_MAX_ROWS as f32 + 8.0)
-            .max_width(w.max(80.0) + 16.0)
+            .max_height(row * INPUT_MAX_ROWS as f32 + 2.0 * INPUT_INSET + 8.0)
+            .max_width(w.max(80.0) + 2.0 * INPUT_INSET + 8.0)
             .auto_shrink([true, true])
             .stick_to_bottom(true)
-            .show(ui, |ui| ui.add_enabled(!busy, edit))
+            .show(ui, |ui| {
+                egui::Frame::NONE
+                    .inner_margin(egui::Margin::same(INPUT_INSET as i8))
+                    .show(ui, |ui| ui.add_enabled(!busy, edit))
+                    .inner
+            })
             .inner;
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, !busy, tr("chat-input")));
         // the input is off while the assistant answers: the keyboard
