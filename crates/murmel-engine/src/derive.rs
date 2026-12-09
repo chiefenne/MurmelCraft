@@ -133,6 +133,9 @@ pub enum Quantity {
     SwirlingStrength,
     TurbulenceIntensity,
     LocalTurbulenceIntensity,
+    DensityGradient,
+    DensityGradientMagnitude,
+    DensityLaplacian,
 }
 
 /// The groups of the catalogue.
@@ -152,16 +155,20 @@ pub enum Group {
     /// The moments of a transient run's statistics (FoehnCraft's
     /// `statistics.vtkhdf`): resolved turbulence.
     Statistics,
+    /// The density's gradient and Laplacian: what schlieren and
+    /// shadowgraph images show ([`crate::schlieren`]).
+    Density,
 }
 
 impl Group {
-    pub const ALL: [Group; 6] = [
+    pub const ALL: [Group; 7] = [
         Group::Vortices,
         Group::Pressure,
         Group::Turbomachinery,
         Group::Turbulence,
         Group::Wall,
         Group::Statistics,
+        Group::Density,
     ];
 
     pub fn key(self) -> &'static str {
@@ -172,6 +179,7 @@ impl Group {
             Group::Turbulence => "turbulence",
             Group::Wall => "wall",
             Group::Statistics => "statistics",
+            Group::Density => "density",
         }
     }
 }
@@ -208,10 +216,12 @@ pub enum Input {
     HeatFluxY,
     /// ⟨w′T′⟩ (K m/s, `covariance_velocity_z_temperature`).
     HeatFluxZ,
+    /// The density (kg/m³).
+    Density,
 }
 
 impl Input {
-    pub const ALL: [Input; 13] = [
+    pub const ALL: [Input; 14] = [
         Input::Velocity,
         Input::Pressure,
         Input::K,
@@ -225,6 +235,7 @@ impl Input {
         Input::HeatFluxX,
         Input::HeatFluxY,
         Input::HeatFluxZ,
+        Input::Density,
     ];
 
     pub fn key(self) -> &'static str {
@@ -242,6 +253,7 @@ impl Input {
             Input::HeatFluxX => "heat_flux_x",
             Input::HeatFluxY => "heat_flux_y",
             Input::HeatFluxZ => "heat_flux_z",
+            Input::Density => "density",
         }
     }
 
@@ -274,6 +286,7 @@ impl Input {
             Input::HeatFluxX => &["covariance_velocity_x_temperature"],
             Input::HeatFluxY => &["covariance_velocity_y_temperature"],
             Input::HeatFluxZ => &["covariance_velocity_z_temperature"],
+            Input::Density => &["density", "rho", "Density", "Rho", "RHO"],
         }
     }
 
@@ -298,7 +311,7 @@ impl Input {
 }
 
 impl Quantity {
-    pub const ALL: [Quantity; 46] = [
+    pub const ALL: [Quantity; 49] = [
         Quantity::Vorticity,
         Quantity::QCriterion,
         Quantity::Lambda2,
@@ -345,6 +358,9 @@ impl Quantity {
         Quantity::AnisotropyEta,
         Quantity::AnisotropyXi,
         Quantity::TurbulentHeatFlux,
+        Quantity::DensityGradient,
+        Quantity::DensityGradientMagnitude,
+        Quantity::DensityLaplacian,
     ];
 
     /// The name in tools and session files: FoehnCraft's `[output]
@@ -398,6 +414,9 @@ impl Quantity {
             Quantity::SwirlingStrength => "swirling-strength",
             Quantity::TurbulenceIntensity => "turbulence-intensity",
             Quantity::LocalTurbulenceIntensity => "local-turbulence-intensity",
+            Quantity::DensityGradient => "density-gradient",
+            Quantity::DensityGradientMagnitude => "density-gradient-magnitude",
+            Quantity::DensityLaplacian => "density-laplacian",
         }
     }
 
@@ -455,6 +474,9 @@ impl Quantity {
             Quantity::SwirlingStrength => "swirling_strength",
             Quantity::TurbulenceIntensity => "turbulence_intensity",
             Quantity::LocalTurbulenceIntensity => "local_turbulence_intensity",
+            Quantity::DensityGradient => "density_gradient",
+            Quantity::DensityGradientMagnitude => "density_gradient_magnitude",
+            Quantity::DensityLaplacian => "density_laplacian",
         }
     }
 
@@ -494,6 +516,8 @@ impl Quantity {
             NormalizedHelicity => "-",
             SwirlingStrength => "1/s",
             TurbulenceIntensity | LocalTurbulenceIntensity => "-",
+            DensityGradient | DensityGradientMagnitude => "kg/m⁴",
+            DensityLaplacian => "kg/m⁵",
         }
     }
 
@@ -547,6 +571,9 @@ impl Quantity {
             SwirlingStrength => "λ_ci = imaginary part of the complex eigenvalues of ∇u",
             TurbulenceIntensity => "I = √(2k/3) / U_ref",
             LocalTurbulenceIntensity => "I = √(2k/3) / |u|",
+            DensityGradient => "∇ρ",
+            DensityGradientMagnitude => "|∇ρ|",
+            DensityLaplacian => "∇²ρ = ∇·∇ρ",
         }
     }
 
@@ -592,6 +619,7 @@ impl Quantity {
             | AnisotropyEta
             | AnisotropyXi
             | TurbulentHeatFlux => Group::Statistics,
+            DensityGradient | DensityGradientMagnitude | DensityLaplacian => Group::Density,
         }
     }
 
@@ -634,6 +662,7 @@ impl Quantity {
                 Input::CovarianceXz,
             ],
             TurbulentHeatFlux => &[Input::HeatFluxX, Input::HeatFluxY, Input::HeatFluxZ],
+            DensityGradient | DensityGradientMagnitude | DensityLaplacian => &[Input::Density],
         }
     }
 
@@ -1032,6 +1061,9 @@ pub struct Recipe {
     pub heat_flux_y: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heat_flux_z: Option<String>,
+    /// The density (since format 1.28); left out, found by its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub density: Option<String>,
     /// The reference values and constants (pressure and turbulence
     /// quantities).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1068,6 +1100,7 @@ impl Recipe {
             heat_flux_x: None,
             heat_flux_y: None,
             heat_flux_z: None,
+            density: None,
             reference: None,
             rotation: None,
             walls: None,
@@ -1095,6 +1128,7 @@ impl Recipe {
             Input::HeatFluxX => self.heat_flux_x.as_ref(),
             Input::HeatFluxY => self.heat_flux_y.as_ref(),
             Input::HeatFluxZ => self.heat_flux_z.as_ref(),
+            Input::Density => self.density.as_ref(),
         }
     }
 
@@ -1114,6 +1148,7 @@ impl Recipe {
             Input::HeatFluxX => &mut self.heat_flux_x,
             Input::HeatFluxY => &mut self.heat_flux_y,
             Input::HeatFluxZ => &mut self.heat_flux_z,
+            Input::Density => &mut self.density,
         };
         *slot = field;
     }
@@ -1158,6 +1193,8 @@ impl Recipe {
 pub enum Made {
     Quantity(Box<Recipe>),
     Formula(crate::calc::Formula),
+    /// The schlieren image (since format 1.28; [`crate::schlieren`]).
+    Schlieren(Box<crate::schlieren::Image>),
 }
 
 impl Made {
@@ -1166,6 +1203,7 @@ impl Made {
         match self {
             Made::Quantity(r) => r.field(),
             Made::Formula(f) => &f.name,
+            Made::Schlieren(_) => crate::schlieren::FIELD,
         }
     }
 
@@ -1174,6 +1212,13 @@ impl Made {
         match self {
             Made::Quantity(r) => r.reads(set),
             Made::Formula(f) => crate::calc::reads(&f.formula, set),
+            Made::Schlieren(image) => match crate::schlieren::source(set, image) {
+                Ok(crate::schlieren::Source::Density { field, species }) => {
+                    std::iter::once(field).chain(species).collect()
+                }
+                Ok(s) => vec![s.field().to_string()],
+                Err(_) => image.source.iter().cloned().collect(),
+            },
         }
     }
 
@@ -1182,6 +1227,7 @@ impl Made {
         match self {
             Made::Quantity(r) => compute(mesh, set, r),
             Made::Formula(f) => crate::calc::compute(mesh, set, f),
+            Made::Schlieren(image) => Ok(vec![crate::schlieren::make(mesh, set, image)?.0]),
         }
     }
 }
@@ -1273,6 +1319,9 @@ pub enum Refusal {
     Walls(String),
     /// A quantity that is not taken of the mean flow (FIELD021).
     NoMean(Quantity),
+    /// The schlieren image cannot be made from the result: why
+    /// (SCHL001).
+    Source(String),
 }
 
 impl Refusal {
@@ -1294,6 +1343,7 @@ impl Refusal {
             Refusal::Rotation(_) => "FIELD016",
             Refusal::Walls(_) => "FIELD017",
             Refusal::NoMean(_) => "FIELD021",
+            Refusal::Source(_) => "SCHL001",
         }
     }
 
@@ -1320,7 +1370,8 @@ impl Refusal {
             | Refusal::BadName(why)
             | Refusal::Cycle(why)
             | Refusal::Rotation(why)
-            | Refusal::Walls(why) => why.clone(),
+            | Refusal::Walls(why)
+            | Refusal::Source(why) => why.clone(),
             Refusal::NoMean(q) => format!(
                 "{} is not taken of the mean flow: it reads fields the statistics do not average",
                 q.key()
@@ -1669,6 +1720,43 @@ pub fn compute(mesh: &Mesh, set: &FieldSet, recipe: &Recipe) -> Result<Vec<Field
                 Refusal::Walls(format!("the patches {} have no face", walls.join(", ")))
             })?;
             Ok(vec![cell(1, d, None)])
+        }
+        DensityGradient | DensityGradientMagnitude | DensityLaplacian => {
+            let found = need(Input::Density)?;
+            let f = [Location::Cell, Location::Point]
+                .into_iter()
+                .find_map(|l| found.iter().find(|f| f.location == l))
+                .ok_or_else(|| {
+                    Refusal::Shape(
+                        Input::Density,
+                        "is only on the boundary faces; it is needed in the cells or at the nodes"
+                            .into(),
+                    )
+                })?;
+            // Its values on the boundary faces, when the file has them.
+            let twin = found
+                .iter()
+                .find(|b| b.location == Location::Boundary && f.location == Location::Cell)
+                .map(|b| b.values.as_slice());
+            let g = crate::schlieren::gradient(mesh, set, f.location, &f.values, twin);
+            Ok(vec![match q {
+                DensityGradient => cell(3, g.iter().flatten().copied().collect(), None),
+                DensityGradientMagnitude => cell(
+                    1,
+                    g.iter()
+                        .map(|x| (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]).sqrt())
+                        .collect(),
+                    None,
+                ),
+                _ => cell(
+                    1,
+                    crate::schlieren::hessian(mesh, set, &g)
+                        .iter()
+                        .map(|h| h[0][0] + h[1][1] + h[2][2])
+                        .collect(),
+                    None,
+                ),
+            }])
         }
         _ if q.group() == Group::Statistics => {
             let mut inputs = Vec::new();

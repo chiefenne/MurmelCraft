@@ -1310,3 +1310,112 @@ fn blocks_exploded_by_category() {
     s.fit();
     check_session("blocks-exploded", &s);
 }
+
+/// The analytic oblique shock of test-fixtures/vtkhdf/shock_fields.vtkhdf
+/// seen from above (its 2-D plane), shaded without edges, with the
+/// schlieren image `look` made across the plane.
+fn shock_session(look: murmel_engine::schlieren::Look) -> Session {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.config_dir = None;
+    s.viewport = [480.0, 320.0];
+    s.open(&root().join("test-fixtures/vtkhdf/shock_fields.vtkhdf"))
+        .unwrap();
+    s.camera.set_standard(StandardView::TOP);
+    s.fit();
+    s.display.render_mode = RenderMode::Shaded;
+    let mut image = s.start_schlieren();
+    image.look = look;
+    image.angle = 90.0;
+    s.set_schlieren(image, true).unwrap();
+    s
+}
+
+/// The schlieren image of the maintainer's cards of 2026-12-09, card 3:
+/// the exponential look (Quirk and Karni) draws the shock black on white
+/// and the hot bubble behind it in soft grey, the calm inflow white. A
+/// gradient taken along the light, a wrong scale or the grey map reversed
+/// moves pixels here.
+#[test]
+fn field_schlieren_exponential() {
+    use murmel_engine::schlieren::Look;
+    check_session(
+        "field-schlieren-exponential",
+        &shock_session(Look::Exponential),
+    );
+}
+
+/// Card 3, the knife edge at 90° (the gradient along the image's up): the
+/// shock, where the density falls upward, is dark on grey; the bubble is
+/// light below its centre and dark above. A knife edge on the wrong axis
+/// or with the wrong sign moves pixels here.
+#[test]
+fn field_schlieren_knife_edge() {
+    use murmel_engine::schlieren::Look;
+    check_session(
+        "field-schlieren-knife-edge",
+        &shock_session(Look::KnifeEdge),
+    );
+}
+
+/// Card 3, the shadowgraph: a dark line before the shock and a bright one
+/// behind it, a ring about the bubble. The Laplacian taken with the light's
+/// part, or its sign flipped, moves pixels here.
+#[test]
+fn field_schlieren_shadowgraph() {
+    use murmel_engine::schlieren::Look;
+    check_session(
+        "field-schlieren-shadowgraph",
+        &shock_session(Look::Shadowgraph),
+    );
+}
+
+/// Card 3, colour schlieren with its legend: the shock magenta (the
+/// gradient points down-right in the image), the bubble a ring of every
+/// hue, dark grey where the flow is even; the colour wheel in the corner.
+/// The per-vertex hues lost (the grey ramp instead), the wheel turned or
+/// the hue of a direction changed moves pixels here.
+#[test]
+fn field_schlieren_colour_with_wheel() {
+    use murmel_engine::schlieren::Look;
+    let s = shock_session(Look::Colour);
+    let mut shot = render_session_with(&s, &Shoot::new(480, 320)).unwrap();
+    let legend = murmel_engine::Legend::of(&s).unwrap();
+    let i18n = murmel_engine::i18n::I18n::english().unwrap();
+    overlay::draw(
+        &mut shot.rgba,
+        480,
+        320,
+        &Overlays {
+            legend: Some(&legend),
+            own_bars: &[],
+            triad: None,
+            caption: None,
+            i18n: &i18n,
+            tokens: &s.tokens,
+            dark: true,
+            scale: 1.0,
+        },
+    )
+    .unwrap();
+    check_shot("field-schlieren-colour", &shot);
+}
+
+/// Card 1, stage 1 on a 3-D result: colour schlieren of the channel's
+/// speed (a field named as the source) on a slice along the duct, the
+/// light along the view: the duct's profile turns the hue from the walls
+/// to the core. Slices that lose the image's hues, or take them from
+/// another field, move pixels here.
+#[test]
+fn field_schlieren_on_a_slice() {
+    use murmel_engine::schlieren::Look;
+    let mut s = field_session("pressure", murmel_mesh::Component::Magnitude);
+    let b = s.mesh.as_ref().unwrap().mesh.bounds();
+    let mut slice = murmel_engine::Slice::new(b.center(), [0.0, 0.0, 1.0]);
+    slice.enabled = true;
+    s.display.slices = vec![slice];
+    let mut image = s.start_schlieren();
+    image.look = Look::Colour;
+    image.source = Some("speed".into());
+    s.set_schlieren(image, true).unwrap();
+    check_session("field-schlieren-slice", &s);
+}

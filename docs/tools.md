@@ -92,6 +92,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `cutout.clear` | 1 | read | Remove a cutout (cutout: its number; left out, the one selected last, else added last) or all of them (all); the ones after it move up one. |
 | `datum.set` | 1 | read | Add or change a datum surface (datum: its number, datum:1 is the first; left out: the one selected last, else added last; new: add one, up to 8): the field shown drawn on a shape, the way a slice draws it on a plane, or on a geometry added beside the case. shape: sphere (a new one's default), box or cylinder, with centre, size (one number or three: a box's lengths across its axis and along it; a sphere's diameter; a cylinder's diameter and, third, its length), or radius and length, and axis (z unless given): cut through the cells' tetrahedra where the shape's signed distance is zero, by the marching tetrahedra slices use, so its values match theirs. geometry: an added geometry's id (geometry:<n>) to draw the field on its faces instead, each point with the field of the case's cell holding it (inverse distance weighted node values, as a probe reads them; points outside the case have none), or null for the shape again; giving a shape, centre or size goes back to the shape too. A new one is a sphere a quarter of the mesh's smallest side across, about its centre. Flat clip planes cut it as they cut slices; it is a result for the clip planes' and cutouts' targets. Coloured by the field shown on its colour bar, else in its own colour (display.set_color on datum:<n>, field colour datum); display.opacity sees through it. enabled: its eye. Not drawn on a mesh open as an overview yet. The result's datum lists it with its triangles. |
 | `datum.clear` | 1 | read | Remove a datum surface (datum: its number; left out, the one selected last, else added last) or all of them (all); the ones after it move up one. |
+| `schlieren.set` | 1 | read | Make or change the schlieren image of the result and show it on the slices, the walls and a 2-D result (the field schlieren, coloured grey from black 0 to white 1; the colour look colours by hue). look: exponential (exp(-k |g| / g_ref), Quirk and Karni 1996: every density gradient dark), knife_edge (1/2 + 1/2 tanh(k g.d / g_ref), the gradient's component along angle in the image), colour (hue the gradient's direction in the image, brightness 1 - exp(-k |g| / g_ref)) or shadowgraph (1/2 - 1/2 tanh(k lap / s_ref), the Laplacian across the light). g is the gradient of n - 1 across the light (its part along the light left out), g_ref and s_ref the 99th percentile over the cells (at least a thousandth of the largest). n - 1 is K rho by Gladstone-Dale (air's K, or the mixture's from the Y_ species), else from the temperature at 1 atm (rho = p0 / (R T)), else the field named in source as it is. sensitivity: k (0.001 to 1000, a new image's from your defaults, else 3). angle: the knife edge's angle (degrees; 0 the image's right, 90 its up). light: view (the view's direction now; on a 2-D mesh its thin axis from the side the view looks from), an axis (x, -y, +z) or a vector; up: the image's up. Fields left out keep the image's; a new one starts from your defaults and the view. enabled: its eye (colouring by it, or back to the colouring before); left out, a new one shows and a hidden one stays hidden. The field is made again at each step of a series and kept in session files. The result's schlieren lists it and what n was made from. |
+| `schlieren.clear` | 1 | read | Take the schlieren image away: the colouring goes back to what it was before, the field schlieren goes. Refused while an iso-surface, the arrows or a streamline set is made from it. |
 | `datum.list` | 1 | read | List the datum surfaces: id, shape, centre, size and axis (or the geometry it lies on), enabled, opacity and triangles drawn. |
 | `cutout.list` | 1 | read | List the cutouts: id, shape, centre, size, axis, invert, targets and enabled. |
 | `geometry.remove` | 1 | read | Remove an added geometry (geometry: geometry:<n>; left out, the one selected last, else the one added last), or all of them (all). The ones after it move up one, their ids with them. The case's geometry stays with its mesh (hide it with geometry.set). |
@@ -1073,6 +1075,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "<v'w'> (a scalar, covariance_velocity_yz); left out: found by its name",
       "type": "string"
     },
+    "density": {
+      "description": "the density field (a scalar; density gradient quantities); left out: found by its name",
+      "type": "string"
+    },
     "dissipation": {
       "description": "omega or epsilon (a scalar; epsilon by its name, else by the unit m2/s3); left out: found by its name",
       "type": "string"
@@ -1156,7 +1162,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "resolved-reynolds-stress-xz",
         "anisotropy-eta",
         "anisotropy-xi",
-        "turbulent-heat-flux"
+        "turbulent-heat-flux",
+        "density-gradient",
+        "density-gradient-magnitude",
+        "density-laplacian"
       ]
     },
     "reference": {
@@ -3424,6 +3433,82 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `schlieren.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "angle": {
+      "description": "the knife edge's angle in the image (degrees): 0 shows the gradient along the image's right, 90 along its up",
+      "maximum": 360,
+      "minimum": -360,
+      "type": "number"
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "light": {
+      "oneOf": [
+        {
+          "description": "view (the view's direction; a 2-D mesh's thin axis) or an axis: x, -y, +z",
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      ]
+    },
+    "look": {
+      "enum": [
+        "exponential",
+        "knife_edge",
+        "colour",
+        "shadowgraph"
+      ]
+    },
+    "sensitivity": {
+      "maximum": 1000.0,
+      "minimum": 0.001,
+      "type": "number"
+    },
+    "source": {
+      "description": "the field n is made from; null: the density, else the temperature",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "up": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `schlieren.clear`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
 ### `datum.list`
 
 ```json
@@ -4121,7 +4206,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "player",
         "derived",
         "patches",
-        "monitor"
+        "monitor",
+        "schlieren"
       ]
     },
     "values": {
@@ -4158,7 +4244,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "player",
         "derived",
         "patches",
-        "monitor"
+        "monitor",
+        "schlieren"
       ]
     }
   },
@@ -6133,6 +6220,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `DATUM002` | error | As many datum surfaces as allowed are set already (8). | Remove one with datum.clear first. |
 | `DATUM003` | error | The geometry named is not one added beside the case. | Name one geometry.list lists as geometry:<n>, or add one with geometry.add. |
 | `DATUM004` | error | The datum surface's size or axis makes no shape. | Give sizes above zero and an axis that is not zero. |
+| `SCHL001` | error | The schlieren image cannot be made: the result has no density or temperature field, the field named in source is not a scalar in the cells or at the nodes, or a value is out of range. | Name the field to make it from with source (field.list lists the fields), or open a result with a density. |
+| `SCHL002` | error | A setting of the schlieren image makes no sense: an unknown look, a sensitivity outside 0.001 to 1000, an angle outside -360 to 360, or a light without a direction. | Give a look exponential, knife_edge, colour or shadowgraph, and the values in range. |
+| `SCHL003` | error | There is no schlieren image to change or take away. | Make one with schlieren.set. |
 | `GEOM004` | error | The case's geometry cannot be removed: it is the open mesh. | Hide it with geometry.set shown false, or open another mesh. |
 | `ARROW001` | error | Arrows need a vector field (one with x, y and z components), and the field named or the open mesh has none. | Name a vector field (field.list shows each field's components), or open a result with velocity. |
 | `REGION001` | error | No region of interest has this number. | Regions count from 1 (region:1); region.list names them. |

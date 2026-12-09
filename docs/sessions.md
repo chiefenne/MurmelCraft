@@ -171,6 +171,13 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   (its shape then unused). One whose shape is unusable, or whose
   geometry is not there, is skipped as `datum:<n>`; their opacity is in
   `display.opacity` as `datum:1`.
+- **Schlieren image** (format 1.28) is `display.schlieren`:
+  `{"image": {"look": "exponential", "sensitivity": 3.0, "angle": 0.0,
+  "light": [0, 0, -1], "up": [0, 1, 0]}}`, with `source` written when a
+  field is named and `before` (the colouring to go back to) while it is
+  shown. Its field `schlieren` is in the list of made fields, so loading
+  makes it again; an image whose field cannot be made is skipped as
+  `schlieren`.
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the

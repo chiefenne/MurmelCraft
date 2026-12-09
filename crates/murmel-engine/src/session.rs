@@ -877,6 +877,7 @@ fn display_for_new_mesh(
     d.added.clear();
     d.cutouts.clear();
     d.datums.clear();
+    d.schlieren = None;
     d.parcels = None;
     d.parcel_data = None;
     d.devices = None;
@@ -2798,6 +2799,14 @@ impl Session {
     /// set or another made field is made from it (their ids and names
     /// are given); colouring by it moves on to the result's first field.
     pub fn underive(&mut self, name: &str) -> Result<(), crate::derive::Refusal> {
+        if name == crate::schlieren::FIELD && self.display.schlieren.is_some() {
+            return self.clear_schlieren();
+        }
+        self.unmake(name)
+    }
+
+    /// [`Session::underive`], the schlieren image's field too.
+    pub(crate) fn unmake(&mut self, name: &str) -> Result<(), crate::derive::Refusal> {
         use crate::derive::Refusal;
         let Some(m) = &self.mesh else {
             return Err(Refusal::NotDerived(name.into()));

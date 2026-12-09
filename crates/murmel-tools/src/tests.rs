@@ -6230,3 +6230,109 @@ fn run_monitor_tools() {
     let e = call("runs.open", json!({"path": runs.join("monitors")}), &mut s);
     assert_eq!(e.result["runs"]["spec"]["x"], "time");
 }
+
+/// Invariant (the maintainer's cards of 2026-12-09, stage 1):
+/// schlieren.set makes the image from the density, across the plane of a
+/// 2-D result, and shows it; it changes its look, light and source, hides
+/// it with `enabled` false (the colouring before comes back); bad input is
+/// SCHL001 (nothing to make it from) or SCHL002; schlieren.clear takes it
+/// away and is SCHL003 with none; the density quantities derive. Breaks if
+/// the tools stop reaching the engine's image or a refusal changes the
+/// display.
+#[test]
+fn schlieren_set_changes_hides_and_clears() {
+    let mut s = session();
+    let e = call("schlieren.set", json!({}), &mut s);
+    assert!(!e.ok(), "no mesh");
+    let path = root().join("test-fixtures/vtkhdf/shock_fields.vtkhdf");
+    assert!(call("mesh.open", json!({ "path": path }), &mut s).ok());
+    assert!(
+        call(
+            "display.color_by",
+            json!({"by": "field", "field": "pressure"}),
+            &mut s
+        )
+        .ok()
+    );
+    let e = call("schlieren.set", json!({}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let x = &e.result["schlieren"];
+    assert_eq!(x["look"], "exponential");
+    assert_eq!(x["sensitivity"], 3.0);
+    assert_eq!(x["made_from"]["kind"], "density");
+    assert_eq!(x["shown"], true);
+    assert_eq!(x["light"][2].as_f64().map(f64::abs), Some(1.0), "{x}");
+    assert_eq!(s.display.field.as_ref().unwrap().name, "schlieren");
+
+    let e = call(
+        "schlieren.set",
+        json!({"look": "knife_edge", "angle": 90, "light": "-z", "source": "temperature"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let x = &e.result["schlieren"];
+    assert_eq!(
+        (&x["look"], &x["angle"]),
+        (&json!("knife_edge"), &json!(90.0))
+    );
+    assert_eq!(x["light"], json!([0.0, 0.0, -1.0]));
+    assert_eq!(x["made_from"]["kind"], "temperature");
+    let e = call(
+        "schlieren.set",
+        json!({"source": null, "light": [0, 0, 2]}),
+        &mut s,
+    );
+    assert_eq!(e.result["schlieren"]["made_from"]["kind"], "density");
+
+    // Hidden: the pressure again; still there.
+    let e = call("schlieren.set", json!({"enabled": false}), &mut s);
+    assert_eq!(e.result["schlieren"]["shown"], false);
+    assert_eq!(s.display.field.as_ref().unwrap().name, "pressure");
+    let e = call("schlieren.set", json!({"look": "colour"}), &mut s);
+    assert_eq!(
+        e.result["schlieren"]["shown"], false,
+        "a change keeps it hidden"
+    );
+
+    let code = |e: &crate::Envelope| e.diagnostics[0].code;
+    let before = s.display.schlieren.clone();
+    for (input, want) in [
+        (json!({"source": "velocity"}), "SCHL001"),
+        (json!({"source": "nothing"}), "SCHL001"),
+        (json!({"look": "rainbow"}), "SCHL002"),
+        (json!({"sensitivity": 0.0}), "SCHL002"),
+        (json!({"light": "sideways"}), "SCHL002"),
+        (json!({"light": [0, 0, 0]}), "SCHL002"),
+    ] {
+        assert_eq!(
+            code(&call("schlieren.set", input.clone(), &mut s)),
+            want,
+            "{input}"
+        );
+        assert_eq!(s.display.schlieren, before, "{input} changed nothing");
+    }
+    assert_eq!(s.display.field.as_ref().unwrap().name, "pressure");
+
+    // The density quantities of the Derived fields window.
+    let e = call(
+        "field.derive",
+        json!({"quantity": "density-laplacian"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(s.fields().unwrap().get("density_laplacian").is_some());
+
+    assert!(call("schlieren.clear", json!({}), &mut s).ok());
+    assert!(s.display.schlieren.is_none());
+    assert!(s.fields().unwrap().get("schlieren").is_none());
+    assert_eq!(code(&call("schlieren.clear", json!({}), &mut s)), "SCHL003");
+    // Alt + K makes it again.
+    let k = crate::commands::commands()
+        .into_iter()
+        .find(|c| c.id == "schlieren.set:toggle")
+        .unwrap();
+    assert_eq!(k.keys, ["Alt+K"]);
+    let (tool, input) = k.input(&s).unwrap();
+    assert!(call(tool, input, &mut s).ok());
+    assert!(s.display.schlieren_shown());
+}

@@ -28,7 +28,8 @@
 //! the opacity of each result (since 1.23), the surface values (since
 //! 1.24), the geometries added beside the case's, their files read
 //! again on loading (since 1.25), what each clip plane cuts and the
-//! cutouts (since 1.26), the datum surfaces (since 1.27), the user's
+//! cutouts (since 1.26), the datum surfaces (since 1.27), the schlieren
+//! image and the density quantities of derived fields (since 1.28), the user's
 //! mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
@@ -62,7 +63,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.27";
+pub const SESSION_VERSION: &str = "1.28";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -191,6 +192,10 @@ pub struct DisplayState {
     /// The datum surfaces, in order (1.27).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub datums: Vec<crate::datum::Datum>,
+    /// The schlieren image and the colouring it took the place of
+    /// (1.28); its field is among the derived ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schlieren: Option<crate::schlieren::Schlieren>,
     /// The spray parcels shown (1.12): their path relative to the
     /// session file's folder (as the mesh's), the absolute one beside.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -460,6 +465,7 @@ impl SessionFile {
                 } else {
                     Vec::new()
                 },
+                schlieren: d.schlieren.clone().filter(|_| s.mesh.is_some()),
             },
             colors: s.colors.clone(),
             view_cube: s.view_cube.clone(),
@@ -509,6 +515,7 @@ impl SessionFile {
             let checked = match m {
                 Made::Quantity(r) => r.reference.as_ref().map_or(Ok(()), |rf| rf.check()),
                 Made::Formula(x) => crate::calc::check(x).map_err(|e| e.message()),
+                Made::Schlieren(image) => image.check(),
             };
             checked.map_err(|e| Refused(format!("derived field {}: {e}", m.field())))?;
         }
@@ -839,6 +846,7 @@ impl Session {
         d.added.clear();
         d.cutouts.clear();
         d.datums.clear();
+        d.schlieren = None;
         d.mesh_look = s.mesh_look;
         d.geometry = s.geometry.unwrap_or_default();
         d.show_blocks = s.show_blocks;
@@ -1111,6 +1119,30 @@ impl Session {
                 Item::Datum(k) => (k as usize) < nd,
                 _ => true,
             });
+            // The schlieren image, with the settings its field was made
+            // with; without its field it goes.
+            let made =
+                self.mesh
+                    .as_ref()
+                    .and_then(|m| match m.fields.maker(crate::schlieren::FIELD) {
+                        Some(Made::Schlieren(image)) => Some((**image).clone()),
+                        _ => None,
+                    });
+            d.schlieren = match (s.schlieren, made) {
+                (Some(x), Some(image)) => Some(crate::schlieren::Schlieren { image, ..x }),
+                (None, Some(image)) => Some(crate::schlieren::Schlieren {
+                    image,
+                    before: None,
+                }),
+                (Some(_), None) => {
+                    missing.push("schlieren".into());
+                    None
+                }
+                (None, None) => None,
+            };
+            if d.schlieren.is_none() {
+                d.selection.retain(|&i| i != Item::Schlieren);
+            }
             let (ns, ni) = (d.slices.len(), d.isos.len());
             d.selection.retain(|&i| match i {
                 Item::Slice(k) => (k as usize) < ns,

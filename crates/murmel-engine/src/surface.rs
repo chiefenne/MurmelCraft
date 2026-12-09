@@ -817,6 +817,9 @@ impl Surface {
             }
         }
         drop(phase);
+        let hue = display
+            .field_values()
+            .and_then(|_| crate::extract::schlieren_hue(mesh, fields, display));
         s.mesh_faces(
             mesh,
             tokens,
@@ -824,6 +827,7 @@ impl Surface {
             &polys,
             cutter.as_ref(),
             explosion.as_ref(),
+            hue.as_ref(),
         );
         let extras = all.extras_shown();
         let sel = tokens.mesh.selection;
@@ -1021,7 +1025,18 @@ impl Surface {
             sections(mesh, tokens, display, cutter, &sliced, &mut polys);
         }
         drop(_phase);
-        s.mesh_faces(mesh, tokens, display, &polys, cutter.as_ref(), None);
+        let hue = display
+            .field_values()
+            .and_then(|_| crate::extract::schlieren_hue(mesh, Some(fields), display));
+        s.mesh_faces(
+            mesh,
+            tokens,
+            display,
+            &polys,
+            cutter.as_ref(),
+            None,
+            hue.as_ref(),
+        );
         s
     }
 
@@ -1030,6 +1045,7 @@ impl Surface {
     /// selected first, then boundary faces in file order, then open
     /// faces), the bounds and field range they give, and a new
     /// [`BuildKey`]; the extras start after them.
+    #[allow(clippy::too_many_arguments)]
     fn mesh_faces(
         &mut self,
         mesh: &Mesh,
@@ -1038,6 +1054,7 @@ impl Surface {
         polys: &[Poly],
         cutter: Option<&Cutter<'_>>,
         explosion: Option<&Explosion>,
+        hue: Option<&Hue>,
     ) {
         let phase = murmel_mesh::profile::span("surface.points");
         let origin = self.origin;
@@ -1113,6 +1130,27 @@ impl Surface {
                             (V::Node(i), _) => f.node.get(i as usize).copied().unwrap_or(f64::NAN),
                             (_, Some(c)) => c.value(v, &f.node),
                             (V::Cut(_), None) => f64::NAN,
+                        })
+                        .collect()
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        // The colour schlieren's vector at each corner.
+        let corner_hues: Vec<Vec<[f64; 3]>> = match hue {
+            Some((_, h)) => polys
+                .iter()
+                .map(|p| {
+                    p.verts
+                        .iter()
+                        .map(|&v| {
+                            h.each_ref().map(|f| match (v, &cutter) {
+                                (V::Node(i), _) => {
+                                    f.node.get(i as usize).copied().unwrap_or(f64::NAN)
+                                }
+                                (_, Some(c)) => c.value(v, &f.node),
+                                (V::Cut(_), None) => f64::NAN,
+                            })
                         })
                         .collect()
                 })
@@ -1265,6 +1303,8 @@ impl Surface {
             pts: &pts,
             normals: &normals,
             corner_values: &corner_values,
+            corner_hues: &corner_hues,
+            hue: hue.map(|h| h.0),
             looks: &looks,
             vstart: &vstart,
             istart: &istart,
@@ -1795,6 +1835,12 @@ struct Look {
     flat: Option<f64>,
 }
 
+/// The colour schlieren's frame and its field's components.
+type Hue = (
+    crate::schlieren::Frame,
+    [std::sync::Arc<crate::field::FieldValues>; 3],
+);
+
 /// The part of the triangle buffers one run of polygons fills.
 struct Out<'a> {
     positions: &'a mut [[f32; 3]],
@@ -1815,6 +1861,9 @@ struct Fill<'a> {
     pts: &'a [Vec<[f64; 3]>],
     normals: &'a [[f32; 3]],
     corner_values: &'a [Vec<f64>],
+    /// The colour schlieren's vector at each corner, and its frame.
+    corner_hues: &'a [Vec<[f64; 3]>],
+    hue: Option<crate::schlieren::Frame>,
     looks: &'a [Look],
     vstart: &'a [usize],
     istart: &'a [usize],
@@ -1860,18 +1909,42 @@ impl Fill<'_> {
             };
             let corner =
                 |j: usize| -> f64 { corners.map_or(0.0, |c| c.get(j).copied().unwrap_or(0.0)) };
+            // The colour schlieren: each corner its own colour, no value.
+            let hues = self
+                .hue
+                .filter(|_| look.flat.is_some())
+                .zip(self.corner_hues.get(i))
+                .filter(|(_, h)| h.iter().all(|w| w.iter().all(|x| x.is_finite())));
+            let hue_at = |w: [f64; 3]| -> Option<([f32; 3], [f32; 4])> {
+                let (f, _) = hues?;
+                let c = crate::schlieren::colour(&f, w);
+                let m = look.sel_mix;
+                Some((
+                    std::array::from_fn(|k| c[k] * (1.0 - m) + look.color[k] * m),
+                    [0.0, 0.0, m, 0.0],
+                ))
+            };
+            let corner_hue = |j: usize| hues.and_then(|(_, h)| h.get(j).copied());
             let n = self.normals[i];
             let (lv, li) = (self.vstart[o] - v0, self.istart[o] - i0);
-            let mut put = |slot: usize, p: [f64; 3], v: [f32; 4]| {
+            let mut put = |slot: usize, p: [f64; 3], v: [f32; 4], w: Option<[f64; 3]>| {
                 out.positions[lv + slot] = p.map(|x| x as f32);
                 out.normals[lv + slot] = n;
-                out.colors[lv + slot] = look.color;
-                out.values[lv + slot] = v;
+                match w.and_then(hue_at) {
+                    Some((c, hv)) => {
+                        out.colors[lv + slot] = c;
+                        out.values[lv + slot] = hv;
+                    }
+                    None => {
+                        out.colors[lv + slot] = look.color;
+                        out.values[lv + slot] = v;
+                    }
+                }
             };
             let base = self.vstart[o] as u32;
             let tris = if pts.len() == 3 {
                 for (j, &p) in pts.iter().enumerate() {
-                    put(j, p, value(corner(j)));
+                    put(j, p, value(corner(j)), corner_hue(j));
                 }
                 out.indices[li..li + 3].copy_from_slice(&[base, base + 1, base + 2]);
                 1
@@ -1879,9 +1952,11 @@ impl Fill<'_> {
                 let k = pts.len() as f64;
                 let c = [0, 1, 2].map(|d| pts.iter().map(|p| p[d]).sum::<f64>() / k);
                 let mean = (0..pts.len()).map(corner).sum::<f64>() / k;
-                put(0, c, value(mean));
+                let mean_hue =
+                    hues.map(|(_, h)| [0, 1, 2].map(|d| h.iter().map(|w| w[d]).sum::<f64>() / k));
+                put(0, c, value(mean), mean_hue);
                 for (j, &p) in pts.iter().enumerate() {
-                    put(1 + j, p, value(corner(j)));
+                    put(1 + j, p, value(corner(j)), corner_hue(j));
                 }
                 let m = pts.len() as u32;
                 for t in 0..m {
@@ -2393,7 +2468,8 @@ fn selected(mesh: &Mesh, display: &Display, poly: &Poly) -> bool {
         | Item::Surface(_)
         | Item::Geometry(_)
         | Item::Cutout(_)
-        | Item::Datum(_) => false,
+        | Item::Datum(_)
+        | Item::Schlieren => false,
     })
 }
 

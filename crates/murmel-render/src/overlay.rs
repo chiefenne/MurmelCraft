@@ -98,6 +98,7 @@ pub fn draw(rgba: &mut [u8], width: u32, height: u32, o: &Overlays<'_>) -> Resul
         x += match &l.body {
             Body::Categories(e) => p.categories(&title, e, o, palette),
             Body::Ramp(r) => p.ramp(&title, r, palette, x),
+            Body::Hue => p.hue_wheel(&title, palette, x),
         } + LEGEND_GAP;
     }
     for l in o.own_bars {
@@ -530,6 +531,57 @@ pub fn prims_picture(
 }
 
 impl Painter<'_> {
+    /// The colour schlieren's wheel under `title`, from `x`: hue the
+    /// direction in the image (right at 0°, counter-clockwise), the
+    /// brightness the size; its width.
+    fn hue_wheel(&mut self, title: &str, palette: &murmel_engine::theme::Palette, x: f64) -> f64 {
+        let pad = 10.0;
+        let r = 0.5 * BAR * 0.6;
+        let width = (2.0 * r).max(self.text_width(title, TEXT)) + 2.0 * pad;
+        let y = LEGEND_AT.1;
+        let height = 22.0 + 2.0 * r + 2.0 * pad + 6.0;
+        self.rounded(
+            Rect::new(x, y, x + width, y + height),
+            6.0,
+            paint(palette.bg_panel, PANEL_ALPHA),
+        );
+        self.label(
+            title,
+            TEXT,
+            x + pad,
+            y + pad - 3.0,
+            paint(palette.text_secondary, 1.0),
+        );
+        let c = (x + 0.5 * width, y + pad + 22.0 + r);
+        let s = self.scale;
+        let (rings, sectors) = (12, 72);
+        for i in 0..rings {
+            let (r0, r1) = (
+                r * i as f64 / rings as f64,
+                r * (i + 1) as f64 / rings as f64,
+            );
+            for j in 0..sectors {
+                let (a0, a1) = (
+                    std::f64::consts::TAU * j as f64 / sectors as f64,
+                    std::f64::consts::TAU * (j + 1) as f64 / sectors as f64,
+                );
+                let (rm, am) = (0.5 * (r0 + r1) / r, 0.5 * (a0 + a1));
+                let rgb = murmel_engine::schlieren::hue_rgb(rm * am.cos(), rm * am.sin());
+                // Screen y grows downward: up in the image is -y.
+                let at = |rr: f64, a: f64| ((c.0 + rr * a.cos()) * s, (c.1 - rr * a.sin()) * s);
+                let mut path = BezPath::new();
+                path.move_to(at(r0, a0));
+                path.line_to(at(r1, a0));
+                path.line_to(at(r1, a1));
+                path.line_to(at(r0, a1));
+                path.close_path();
+                self.ctx.set_paint(paint(rgb, 1.0));
+                self.ctx.fill_path(&path);
+            }
+        }
+        width
+    }
+
     fn polyline(&mut self, points: &[[f64; 2]], width: f64, color: AlphaColor<Srgb>) {
         let s = self.scale;
         let mut path = BezPath::new();

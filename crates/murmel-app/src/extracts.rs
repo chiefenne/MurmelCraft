@@ -317,6 +317,174 @@ impl MurmelApp {
         action
     }
 
+    /// The label of the schlieren image: its look.
+    pub(crate) fn schlieren_label(&self) -> String {
+        let Some(x) = &self.session.display.schlieren else {
+            return String::new();
+        };
+        let look = self
+            .i18n
+            .tr(&format!("schlieren-look-{}", x.image.look.key()));
+        self.i18n
+            .tr_args("tree-schlieren-label", &[("look", look.into())])
+    }
+
+    /// The schlieren image's row: the eye (its colouring on or off), the
+    /// label (a click selects it), a context menu with its looks, the
+    /// light from the view, the field it is made from, saving defaults
+    /// and removing it; under it the sensitivity and, for the knife
+    /// edge, its angle.
+    fn schlieren_rows(
+        &self,
+        ui: &mut Ui,
+        look: &Look,
+        p: &murmel_engine::theme::Palette,
+    ) -> Option<(&'static str, Value)> {
+        use murmel_engine::schlieren::{Look as SLook, MAX_SENSITIVITY, MIN_SENSITIVITY};
+        let m = self.session.mesh.as_ref()?;
+        let d = &self.session.display;
+        let x = d.schlieren.as_ref()?;
+        let secondary = color(p.text_secondary);
+        let item = Item::Schlieren;
+        let id = item.id(&m.mesh);
+        let shown = d.schlieren_shown();
+        let label = self.schlieren_label();
+        let mut action = None;
+        tree_ui::row_with(ui, look, |ui, sel| {
+            if self.eye(ui, shown, &label, p).clicked() {
+                action = Some(("schlieren.set", json!({ "enabled": !shown })));
+            }
+            tree_ui::glyph(ui, look, Some(icon::SUN));
+            let selected = d.is_selected(item);
+            let text = if shown {
+                RichText::new(&label)
+            } else {
+                RichText::new(&label).color(secondary)
+            };
+            let r = {
+                *sel = selected;
+                tree_ui::name(ui, text)
+            };
+            r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label.clone()));
+            let r = r.on_hover_text(self.i18n.tr("tree-schlieren-tip"));
+            if r.clicked() {
+                action = Some(("select.item", json!({ "item": id })));
+            }
+            r.context_menu(|ui| {
+                for l in SLook::ALL {
+                    let text = self.i18n.tr(&format!("schlieren-look-{}", l.key()));
+                    if ui.radio(x.image.look == l, text).clicked() {
+                        action = Some(("schlieren.set", json!({ "look": l.key() })));
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                if ui
+                    .button(self.i18n.tr("cmd-schlieren-light-view"))
+                    .on_hover_text(self.i18n.tr("tree-schlieren-light-tip"))
+                    .clicked()
+                {
+                    action = Some(("schlieren.set", json!({ "light": "view" })));
+                    ui.close();
+                }
+                ui.menu_button(self.i18n.tr("tree-schlieren-source"), |ui| {
+                    let auto = x.image.source.is_none();
+                    if ui
+                        .radio(auto, self.i18n.tr("tree-schlieren-source-auto"))
+                        .clicked()
+                    {
+                        action = Some(("schlieren.set", json!({ "source": null })));
+                        ui.close();
+                    }
+                    for f in m.fields.fields() {
+                        if f.components != 1
+                            || f.location == murmel_mesh::Location::Boundary
+                            || f.name == murmel_engine::schlieren::FIELD
+                            || m.fields.maker(&f.name).is_some()
+                        {
+                            continue;
+                        }
+                        let on = x.image.source.as_deref() == Some(f.name.as_str());
+                        if ui.radio(on, &f.name).clicked() {
+                            action = Some(("schlieren.set", json!({ "source": f.name })));
+                            ui.close();
+                        }
+                    }
+                });
+                ui.separator();
+                if let Some(a) = self.default_entries(ui, item, &[]) {
+                    action = Some(a);
+                }
+                if ui.button(self.i18n.tr("tree-schlieren-remove")).clicked() {
+                    action = Some(("schlieren.clear", json!({})));
+                    ui.close();
+                }
+            });
+        });
+        // The sensitivity, and the knife edge's angle, under the row.
+        ui.horizontal(|ui| {
+            ui.add_space(24.0);
+            let name = self.i18n.tr("tree-schlieren-sensitivity");
+            ui.label(RichText::new(&name).small());
+            // A drag is held in the window's memory and the image made
+            // again once it ends, not at every step: a large mesh takes
+            // a while.
+            let held = egui::Id::unique("schlieren-sensitivity");
+            let mut k = ui
+                .data(|d| d.get_temp::<f64>(held))
+                .unwrap_or(x.image.sensitivity);
+            let speed = 0.02 * k.max(0.01);
+            let r = ui
+                .add(
+                    egui::DragValue::new(&mut k)
+                        .range(MIN_SENSITIVITY..=MAX_SENSITIVITY)
+                        .speed(speed)
+                        .max_decimals(3),
+                )
+                .on_hover_text(self.i18n.tr("tree-schlieren-sensitivity-tip"));
+            r.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, name.clone()));
+            r.context_menu(|ui| {
+                if let Some(a) = self.default_entries(ui, item, &["sensitivity"]) {
+                    action = Some(a);
+                }
+            });
+            if let Some(k) = held_done(ui, &r, held, k)
+                && k != x.image.sensitivity
+            {
+                action = Some(("schlieren.set", json!({ "sensitivity": k })));
+            }
+            if x.image.look == SLook::KnifeEdge {
+                let name = self.i18n.tr("tree-schlieren-angle");
+                ui.label(RichText::new(&name).small());
+                let held = egui::Id::unique("schlieren-angle");
+                let mut a = ui
+                    .data(|d| d.get_temp::<f64>(held))
+                    .unwrap_or(x.image.angle);
+                let r = ui
+                    .add(
+                        egui::DragValue::new(&mut a)
+                            .range(-360.0..=360.0)
+                            .speed(1.0)
+                            .suffix("°")
+                            .max_decimals(1),
+                    )
+                    .on_hover_text(self.i18n.tr("tree-schlieren-angle-tip"));
+                r.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, name.clone()));
+                r.context_menu(|ui| {
+                    if let Some(a) = self.default_entries(ui, item, &["angle"]) {
+                        action = Some(a);
+                    }
+                });
+                if let Some(a) = held_done(ui, &r, held, a)
+                    && a != x.image.angle
+                {
+                    action = Some(("schlieren.set", json!({ "angle": a })));
+                }
+            }
+        });
+        action
+    }
+
     /// The label of iso-surface `k`: its field and value.
     pub(crate) fn iso_label(&self, k: usize) -> String {
         let (Some(c), Some(m)) = (self.session.display.isos.get(k), &self.session.mesh) else {
@@ -410,7 +578,9 @@ impl MurmelApp {
             + usize::from(d.parcels.is_some())
             + usize::from(d.devices.is_some() && d.device_data.is_some())
             + d.surfaces.len()
-            + d.datums.len();
+            + d.datums.len()
+            + usize::from(d.schlieren.is_some());
+        let schlieren_new = murmel_tools::commands::schlieren_new(&self.session);
         // The +: every add, the streamline seeds, and the spray's files.
         let adds = [
             (
@@ -436,6 +606,12 @@ impl MurmelApp {
                 "tree-datum-new",
                 "cmd-datum-new",
                 ("datum.set", json!({"new": true})),
+            ),
+            (
+                d.schlieren.is_none() && schlieren_new.is_some(),
+                "tree-schlieren-new",
+                "tree-schlieren-new-tip",
+                ("schlieren.set", schlieren_new.unwrap_or_default()),
             ),
             (
                 has_vector && d.arrows.is_none(),
@@ -722,7 +898,7 @@ impl MurmelApp {
                             .find(|(o, _)| *o == Owner::Arrows)
                             .and_then(|(_, l)| match l.body {
                                 Body::Ramp(r) => Some((r.sample(0.15), r.sample(0.85))),
-                                Body::Categories(_) => None,
+                                Body::Categories(_) | Body::Hue => None,
                             });
                         let ramp = match a.color {
                             ArrowColor::Solid => None,
@@ -889,6 +1065,9 @@ impl MurmelApp {
                 if let Some(a) = self.datum_rows(ui, look, p) {
                     action = Some(a);
                 }
+                if let Some(a) = self.schlieren_rows(ui, look, p) {
+                    action = Some(a);
+                }
             },
         );
         if let Some(a) = added {
@@ -980,6 +1159,22 @@ pub(crate) fn bar_value(bar: Rect, ramp: &Ramp, y: f32) -> f64 {
         ((v / step).round() * step).clamp(ramp.lo, ramp.hi)
     } else {
         v
+    }
+}
+
+/// Hold `value` under `held` while its drag value changes, and give it
+/// back once the edit is done: the drag ended, the field lost focus, or
+/// a typed or arrow-key change landed.
+fn held_done(ui: &Ui, r: &egui::Response, held: egui::Id, value: f64) -> Option<f64> {
+    if r.changed() {
+        ui.data_mut(|d| d.insert_temp(held, value));
+    }
+    let done =
+        r.drag_stopped() || (r.changed() && !r.dragged() && !r.has_focus()) || r.lost_focus();
+    if done {
+        ui.data_mut(|d| d.remove_temp::<f64>(held))
+    } else {
+        None
     }
 }
 

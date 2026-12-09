@@ -301,6 +301,23 @@ pub fn menus() -> Vec<Menu> {
                     ],
                 ),
                 Sub(
+                    "menu-schlieren",
+                    vec![
+                        C("schlieren.set:toggle"),
+                        S,
+                        C("schlieren.set:exponential"),
+                        C("schlieren.set:knife_edge"),
+                        C("schlieren.set:colour"),
+                        C("schlieren.set:shadowgraph"),
+                        S,
+                        C("schlieren.set:light-view"),
+                        C("schlieren.set:more"),
+                        C("schlieren.set:less"),
+                        S,
+                        C("schlieren.clear"),
+                    ],
+                ),
+                Sub(
                     "menu-arrows",
                     vec![
                         C("arrows.set:toggle"),

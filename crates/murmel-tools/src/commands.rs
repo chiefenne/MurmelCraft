@@ -117,6 +117,54 @@ fn selected(s: &Session) -> Option<Vec<String>> {
     (!ids.is_empty()).then_some(ids)
 }
 
+/// The input of `schlieren.set` that makes a new schlieren image: from
+/// the density or the temperature, else from the scalar field shown;
+/// `None` when the result has none of them (the tree's add button and the
+/// commands use it).
+pub fn schlieren_new(s: &Session) -> Option<Value> {
+    use murmel_engine::schlieren;
+    let m = s.mesh.as_ref()?;
+    if m.fields.is_empty() {
+        return None;
+    }
+    if schlieren::source(&m.fields, &schlieren::Image::default()).is_ok() {
+        return Some(json!({}));
+    }
+    let shown = s
+        .display
+        .field
+        .as_ref()
+        .filter(|_| s.display.color_by == ColorBy::Field)?;
+    let f = m.fields.fields().iter().find(|f| {
+        f.name == shown.name
+            && f.components == 1
+            && f.location != murmel_mesh::Location::Boundary
+            && f.name != schlieren::FIELD
+    })?;
+    Some(json!({"source": f.name}))
+}
+
+/// The command that gives the schlieren image look `l` (made if there is
+/// none yet); a plain function per look, as [`Run::Dynamic`] holds no
+/// captured state.
+fn schlieren_look(l: murmel_engine::schlieren::Look) -> fn(&Session) -> Option<Value> {
+    use murmel_engine::schlieren::Look;
+    fn with(s: &Session, l: Look) -> Option<Value> {
+        let mut input = match &s.display.schlieren {
+            Some(_) => json!({"enabled": true}),
+            None => schlieren_new(s)?,
+        };
+        input["look"] = json!(l.key());
+        Some(input)
+    }
+    match l {
+        Look::Exponential => |s| with(s, Look::Exponential),
+        Look::KnifeEdge => |s| with(s, Look::KnifeEdge),
+        Look::Colour => |s| with(s, Look::Colour),
+        Look::Shadowgraph => |s| with(s, Look::Shadowgraph),
+    }
+}
+
 /// Whether the open mesh is a surface model the patch tools edit.
 fn surface_open(s: &Session) -> bool {
     s.mesh
@@ -1401,6 +1449,72 @@ pub fn commands() -> Vec<Command> {
         &[],
         Dynamic("arrows.clear", |s| {
             s.display.arrows.as_ref().map(|_| json!({}))
+        }),
+    ));
+    // The schlieren image (the maintainer's cards of 2026-12-09): Alt + K
+    // (the knife edge) makes it, from the view's direction, or shows and
+    // hides it; the palette switches its look, takes the light from the
+    // view again, makes it more or less sensitive, or removes it.
+    v.push(cmd(
+        "schlieren.set:toggle",
+        "cmd-schlieren-toggle",
+        "slice",
+        &["Alt+K"],
+        Dynamic("schlieren.set", |s| match &s.display.schlieren {
+            Some(_) => Some(json!({"enabled": !s.display.schlieren_shown()})),
+            None => schlieren_new(s),
+        }),
+    ));
+    for l in murmel_engine::schlieren::Look::ALL {
+        v.push(cmd(
+            format!("schlieren.set:{}", l.key()),
+            format!("cmd-schlieren-{}", l.key()),
+            "slice",
+            &[],
+            Dynamic("schlieren.set", schlieren_look(l)),
+        ));
+    }
+    v.push(cmd(
+        "schlieren.set:light-view",
+        "cmd-schlieren-light-view",
+        "slice",
+        &[],
+        Dynamic("schlieren.set", |s| {
+            s.display
+                .schlieren
+                .as_ref()
+                .map(|_| json!({"light": "view"}))
+        }),
+    ));
+    v.push(cmd(
+        "schlieren.set:more",
+        "cmd-schlieren-more",
+        "slice",
+        &[],
+        Dynamic("schlieren.set", |s| {
+            let k = s.display.schlieren.as_ref()?.image.sensitivity;
+            let x = (k * 1.5).min(murmel_engine::schlieren::MAX_SENSITIVITY);
+            (x != k).then(|| json!({"sensitivity": x}))
+        }),
+    ));
+    v.push(cmd(
+        "schlieren.set:less",
+        "cmd-schlieren-less",
+        "slice",
+        &[],
+        Dynamic("schlieren.set", |s| {
+            let k = s.display.schlieren.as_ref()?.image.sensitivity;
+            let x = (k / 1.5).max(murmel_engine::schlieren::MIN_SENSITIVITY);
+            (x != k).then(|| json!({"sensitivity": x}))
+        }),
+    ));
+    v.push(cmd(
+        "schlieren.clear",
+        "cmd-schlieren-clear",
+        "slice",
+        &[],
+        Dynamic("schlieren.clear", |s| {
+            s.display.schlieren.as_ref().map(|_| json!({}))
         }),
     ));
     // Spray parcels (D268): open a parcel file, show or hide them, size
@@ -2939,6 +3053,14 @@ mod tests {
             // A run in the Run monitor, for its commands.
             let run = root().join("test-fixtures/runs/cavity-transient");
             assert!(crate::call("runs.open", json!({"path": run}), s).ok());
+            // A schlieren image of the pressure (the channel has no
+            // density), hidden, for the schlieren commands.
+            let e = crate::call(
+                "schlieren.set",
+                json!({"source": "pressure", "enabled": false}),
+                s,
+            );
+            assert!(e.ok(), "{:?}", e.diagnostics);
             // A slice selected, so its settings can become the defaults.
             assert!(crate::call("select.item", json!({"item": "slice:1", "add": true}), s).ok());
             assert!(crate::call("select.item", json!({"item": "measure:1", "add": true}), s).ok());
@@ -2950,13 +3072,17 @@ mod tests {
             }
             match c.input(&s) {
                 Some((tool, input)) => {
-                    // The channel has no statistics (statistics.vtkhdf):
-                    // those quantities say which input they need; the
-                    // test statistics_quantities_from_a_file runs them.
+                    // The channel has no statistics (statistics.vtkhdf)
+                    // and no density: those quantities say which input
+                    // they need; the tests statistics_quantities_from_a_file
+                    // and schlieren_set_changes_hides_and_clears run them.
                     let statistics = input["quantity"]
                         .as_str()
                         .and_then(murmel_engine::derive::Quantity::parse)
-                        .is_some_and(|q| q.group() == murmel_engine::derive::Group::Statistics);
+                        .is_some_and(|q| {
+                            use murmel_engine::derive::Group;
+                            matches!(q.group(), Group::Statistics | Group::Density)
+                        });
                     let e = crate::call(tool, input, &mut s);
                     if statistics && tool == "field.derive" {
                         assert_eq!(e.diagnostics[0].code, "FIELD005", "{}", c.id);
