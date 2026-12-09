@@ -270,7 +270,8 @@ window, `murmel` and the MCP server.
   project's `exports/`, `meshes/` or `runs/` run; overwriting, closing,
   settings and long jobs ask on a card; outside the project is refused
   (`murmel-agents.toml`). Assistants: the offline *Typed commands*
-  (the search's short commands), Claude Code on this computer, local
+  (the search's short commands), Claude Code and OpenAI Codex on this
+  computer with your own sign-in, local
   models (Ollama, LM Studio, any compatible server), and the Claude API
   or the OpenAI API with your key in the system's keychain, with tokens,
   cost and an optional cost cap. Chats are kept in the session.

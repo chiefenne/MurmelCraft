@@ -10,6 +10,7 @@
 pub mod anthropic;
 pub mod brain;
 pub mod claude_code;
+pub mod codex;
 pub mod conversation;
 pub mod keys;
 pub mod model;

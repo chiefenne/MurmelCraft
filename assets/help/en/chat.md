@@ -17,6 +17,8 @@ Choose the assistant at the top of the panel. *Typed commands* works offline and
 
 *Claude Code* understands sentences. It runs on your computer with your own Claude sign-in: install it, run `claude` once in a terminal to sign in, then choose it here. It can use only MurmelCraft's tools, and each of its calls goes through the same rules.
 
+*OpenAI Codex* works the same way with your ChatGPT sign-in: install Codex, run `codex` once in a terminal to sign in, then choose it here. Its own shell and tools are off; it uses only MurmelCraft's tools.
+
 *Local model* talks to Ollama, LM Studio or another compatible server on your computer; nothing leaves it.
 
 *Claude API* and *OpenAI API* need your own API key: choose one, paste the key into the *API key* field and press *Keep in keychain*. The key goes into the system's keychain (or set `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, which wins) and is shown only by its last four characters. Below the chat you see the tokens and what they cost; `cost_cap_usd` in the settings stops a chat that costs more. [The user guide](https://github.com/chiefenne/MurmelCraft/blob/main/docs/chat.md) has the details, and the assistants that follow.

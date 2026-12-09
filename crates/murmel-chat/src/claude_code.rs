@@ -34,28 +34,11 @@ pub const SERVER: &str = "murmel";
 /// installers put it (a window started from the Dock or Finder has a
 /// short PATH).
 pub fn find() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("MURMEL_CLAUDE") {
-        let p = PathBuf::from(p);
-        return p.is_file().then_some(p);
-    }
-    let exe = if cfg!(windows) {
-        "claude.exe"
-    } else {
-        "claude"
-    };
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).collect())
-        .unwrap_or_default();
-    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        let home = PathBuf::from(home);
-        for d in [".local/bin", ".claude/local", ".npm-global/bin", "bin"] {
-            dirs.push(home.join(d));
-        }
-    }
-    for d in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
-        dirs.push(PathBuf::from(d));
-    }
-    dirs.into_iter().map(|d| d.join(exe)).find(|p| p.is_file())
+    find_program(
+        "MURMEL_CLAUDE",
+        "claude",
+        &[".local/bin", ".claude/local", ".npm-global/bin", "bin"],
+    )
 }
 
 /// Why Claude Code cannot be used here, if so.
@@ -68,8 +51,8 @@ pub fn problem() -> Option<String> {
     })
 }
 
-/// What the brain waits for.
-enum In {
+/// What an agent app's brain waits for.
+pub(crate) enum In {
     /// A line Claude Code wrote.
     Line(String),
     /// Claude Code closed its output (it ended).
@@ -78,12 +61,133 @@ enum In {
     Relay(Request),
 }
 
-/// A running `claude -p`.
-struct Proc {
+/// A running agent app (`claude -p`, `codex app-server`).
+pub(crate) struct Proc {
     child: Child,
-    stdin: ChildStdin,
+    pub(crate) stdin: ChildStdin,
     /// What it wrote to stderr, for the note when it ends.
     stderr: std::sync::Arc<std::sync::Mutex<String>>,
+}
+
+impl Proc {
+    /// The end of what it wrote to stderr.
+    pub(crate) fn stderr_tail(&self) -> String {
+        self.stderr
+            .lock()
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    }
+}
+
+/// Start an agent app `exe` in `cwd` with the chat's relay: `args` gets
+/// the relay's port and token. Its output lines, its end and the relay's
+/// requests arrive in one inbox.
+pub(crate) fn launch(
+    exe: &std::path::Path,
+    cwd: &std::path::Path,
+    name: &str,
+    args: impl FnOnce(u16, &str) -> Vec<String>,
+) -> Result<(Proc, Receiver<In>), String> {
+    let (tx, rx) = mpsc::channel::<In>();
+    let (rtx, rrx) = mpsc::channel::<Request>();
+    let token = token();
+    let listener = relay::Listener::start(token.clone(), rtx)
+        .map_err(|e| format!("cannot open the chat's relay: {e}"))?;
+    // relay requests join the brain's one inbox
+    let fwd = tx.clone();
+    std::thread::Builder::new()
+        .name("murmel-chat-relay-in".into())
+        .spawn(move || {
+            for r in rrx {
+                if fwd.send(In::Relay(r)).is_err() {
+                    return;
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    let _ = std::fs::create_dir_all(cwd);
+    let mut child = Command::new(exe)
+        .args(args(listener.port, &token))
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot start {name} ({}): {e}", exe.display()))?;
+    let stdin = child.stdin.take().ok_or(format!("{name} has no input"))?;
+    let stdout = child.stdout.take().ok_or(format!("{name} has no output"))?;
+    let mut err = child
+        .stderr
+        .take()
+        .ok_or(format!("{name} has no error output"))?;
+    let stderr = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let keep = stderr.clone();
+    std::thread::Builder::new()
+        .name("murmel-chat-agent-err".into())
+        .spawn(move || {
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = err.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                if let Ok(mut s) = keep.lock() {
+                    s.push_str(&String::from_utf8_lossy(&buf[..n]));
+                    let len = s.len();
+                    if len > 8000 {
+                        s.drain(..len - 8000);
+                    }
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    std::thread::Builder::new()
+        .name("murmel-chat-agent-out".into())
+        .spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if tx.send(In::Line(line)).is_err() {
+                    return;
+                }
+            }
+            let _ = tx.send(In::Ended);
+        })
+        .map_err(|e| e.to_string())?;
+    Ok((
+        Proc {
+            child,
+            stdin,
+            stderr,
+        },
+        rx,
+    ))
+}
+
+/// Where a program is: the environment variable `var`, the PATH, then
+/// where installers put programs (a window started from the Dock or
+/// Finder has a short PATH).
+pub(crate) fn find_program(var: &str, name: &str, home_dirs: &[&str]) -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os(var) {
+        let p = PathBuf::from(p);
+        return p.is_file().then_some(p);
+    }
+    let exe = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    };
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let home = PathBuf::from(home);
+        for d in home_dirs {
+            dirs.push(home.join(d));
+        }
+    }
+    for d in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
+        dirs.push(PathBuf::from(d));
+    }
+    dirs.into_iter().map(|d| d.join(&exe)).find(|p| p.is_file())
 }
 
 impl Drop for Proc {
@@ -181,75 +285,12 @@ impl ClaudeCode {
     }
 
     fn start(&mut self, system: &str) -> Result<(), String> {
-        let (tx, rx) = mpsc::channel::<In>();
-        let (rtx, rrx) = mpsc::channel::<Request>();
-        let token = token();
-        let listener = relay::Listener::start(token.clone(), rtx)
-            .map_err(|e| format!("cannot open the chat's relay: {e}"))?;
-        // relay requests join the brain's one inbox
-        let fwd = tx.clone();
-        std::thread::Builder::new()
-            .name("murmel-chat-relay-in".into())
-            .spawn(move || {
-                for r in rrx {
-                    if fwd.send(In::Relay(r)).is_err() {
-                        return;
-                    }
-                }
-            })
-            .map_err(|e| e.to_string())?;
-        let _ = std::fs::create_dir_all(&self.cwd);
-        let mut child = Command::new(&self.exe)
-            .args(self.args(listener.port, &token, system))
-            .current_dir(&self.cwd)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("cannot start Claude Code ({}): {e}", self.exe.display()))?;
-        let stdin = child.stdin.take().ok_or("Claude Code has no input")?;
-        let stdout = child.stdout.take().ok_or("Claude Code has no output")?;
-        let mut err = child
-            .stderr
-            .take()
-            .ok_or("Claude Code has no error output")?;
-        let stderr = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-        let keep = stderr.clone();
-        std::thread::Builder::new()
-            .name("murmel-chat-claude-err".into())
-            .spawn(move || {
-                let mut buf = [0u8; 4096];
-                while let Ok(n) = err.read(&mut buf) {
-                    if n == 0 {
-                        break;
-                    }
-                    if let Ok(mut s) = keep.lock() {
-                        s.push_str(&String::from_utf8_lossy(&buf[..n]));
-                        let len = s.len();
-                        if len > 8000 {
-                            s.drain(..len - 8000);
-                        }
-                    }
-                }
-            })
-            .map_err(|e| e.to_string())?;
-        std::thread::Builder::new()
-            .name("murmel-chat-claude-out".into())
-            .spawn(move || {
-                for line in BufReader::new(stdout).lines() {
-                    let Ok(line) = line else { break };
-                    if tx.send(In::Line(line)).is_err() {
-                        return;
-                    }
-                }
-                let _ = tx.send(In::Ended);
-            })
-            .map_err(|e| e.to_string())?;
-        self.proc = Some(Proc {
-            child,
-            stdin,
-            stderr,
-        });
+        let exe = self.exe.clone();
+        let cwd = self.cwd.clone();
+        let (proc, rx) = launch(&exe, &cwd, "Claude Code", |port, token| {
+            self.args(port, token, system)
+        })?;
+        self.proc = Some(proc);
         self.inbox = Some(std::sync::Mutex::new(rx));
         Ok(())
     }
@@ -257,7 +298,7 @@ impl ClaudeCode {
     fn stderr_tail(&self) -> String {
         self.proc
             .as_ref()
-            .and_then(|p| p.stderr.lock().ok().map(|s| s.trim().to_string()))
+            .map(Proc::stderr_tail)
             .unwrap_or_default()
     }
 
@@ -270,7 +311,7 @@ impl ClaudeCode {
 }
 
 /// A token nobody can guess from outside this process.
-fn token() -> String {
+pub(crate) fn token() -> String {
     use std::collections::hash_map::RandomState;
     use std::hash::{BuildHasher, Hasher};
     let mut out = String::new();
@@ -288,7 +329,7 @@ fn token() -> String {
 }
 
 /// The text of what you wrote last.
-fn last_user(history: &[Message]) -> Option<&str> {
+pub(crate) fn last_user(history: &[Message]) -> Option<&str> {
     history.iter().rev().find_map(|m| match m {
         Message::User(t) => Some(t.as_str()),
         _ => None,

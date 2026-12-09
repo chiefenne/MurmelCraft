@@ -9,9 +9,9 @@ take back asks you first.
 > (or on the branch under test): the chat panel, the offline *Typed
 > commands* assistant, Claude Code on this computer, local models
 > (Ollama, LM Studio and other OpenAI-compatible servers), the Claude
-> API and the OpenAI API with your own key, the approval rules and the
-> chats kept in the session. Coming next, in this order (the
-> maintainer's choice of 2026-12-09): OpenAI Codex, then KoflCraft and
+> API and the OpenAI API with your own key, OpenAI Codex with your
+> ChatGPT sign-in, the approval rules and the chats kept in the session.
+> Coming next (the maintainer's choice of 2026-12-09): KoflCraft and
 > FoehnCraft driven from the same chat, and a small standalone chat
 > window beside Kraxn.
 
@@ -21,6 +21,7 @@ take back asks you first.
 - [Claude Code](#claude-code)
 - [Local models](#local-models)
 - [The Claude API and the OpenAI API, with your key](#the-claude-api-and-the-openai-api-with-your-key)
+- [OpenAI Codex](#openai-codex)
 - [What runs and what asks](#what-runs-and-what-asks)
 - [The project folder](#the-project-folder)
 - [Reading a chat](#reading-a-chat)
@@ -55,7 +56,7 @@ choice is kept in `settings.toml` and used for the next line.
 | Local model | Ollama, LM Studio or another compatible server | sentences | ready |
 | Claude API (your key) | an Anthropic API key, kept in the system's keychain | sentences, pictures | ready |
 | OpenAI API (your key) | an OpenAI API key, kept in the system's keychain | sentences, pictures | ready |
-| OpenAI Codex | Codex installed and signed in | sentences | later stage |
+| OpenAI Codex | Codex installed and signed in with ChatGPT | sentences, pictures | ready |
 
 ## Typed commands, offline
 
@@ -216,6 +217,50 @@ cap*), and the chat takes no more lines; *New chat* starts again from
 zero. `0` means no cap, the default. The panel shows the cap beside the
 cost (*$0.84 / $2.00*).
 
+## OpenAI Codex
+
+Codex runs on your computer with your own ChatGPT sign-in (Plus, Pro,
+Business, Edu or Enterprise), so MurmelCraft stores no key; what you do
+counts against your ChatGPT plan's Codex limits. Set it up once:
+
+1. Install it: `npm install -g @openai/codex`, or `brew install codex`
+   on macOS (see [developers.openai.com/codex](https://developers.openai.com/codex)).
+2. Start `codex` once in a terminal and choose *Sign in with ChatGPT*.
+   Then quit it.
+3. In the chat panel choose *OpenAI Codex* as the assistant.
+
+If the list shows Codex greyed out, MurmelCraft did not find the
+program. It looks in the `PATH`, `~/.local/bin`, `~/.npm-global/bin`,
+`/opt/homebrew/bin` and `/usr/local/bin`. Set `MURMEL_CODEX` to the full
+path of `codex` if it is elsewhere.
+
+**How it runs.** Each chat starts one `codex app-server` in the
+background and talks to it the way Codex's own IDE extension does. It
+starts with only MurmelCraft's tools:
+
+- Codex's shell, image viewer, apps and web search are switched off;
+- its only MCP server is MurmelCraft's chat relay, which hands every call
+  back to the chat, so every call is judged by the rules below, shows as
+  a row and is an undo step;
+- the MCP servers of your own `~/.codex/config.toml` (for example the
+  `murmelcraft` server from the README) are switched off for this run
+  only; your file is not changed;
+- its own sandbox is read-only, and if Codex still asks to run a command
+  or change a file, MurmelCraft says no.
+
+Codex starts in a folder of its own (in the system's temporary folder).
+The chat keeps Codex's thread id: after *Stop*, or when you load the
+session again later, the next line goes on with the same thread.
+
+**Model.** Codex uses the model of your Codex configuration (`model` in
+`~/.codex/config.toml`). To choose another for the chat only, name it:
+`murmel call settings.set_chat --input '{"provider": "codex", "model": "gpt-6.2-sol"}'`.
+Tokens show below the chat; there is no cost, as the ChatGPT plan pays.
+
+What goes to OpenAI: your lines, the descriptions of MurmelCraft's
+tools, each call's result and, with *Pictures* on, the pictures the
+tools make.
+
 ## What runs and what asks
 
 Every call is judged before it runs (the maintainer's choice of
@@ -281,8 +326,8 @@ call with its input and result. Pictures and keys are never written
 there. Loading the session brings the chats back.
 
 The offline assistant sends nothing anywhere, and a local model sends
-nothing off your computer. Claude Code, the Claude API and the OpenAI
-API send your lines, the tools' descriptions and results, and (with
+nothing off your computer. Claude Code, Codex, the Claude API and the
+OpenAI API send your lines, the tools' descriptions and results, and (with
 *Pictures* on) pictures of the view to their provider. API keys stay in
 the system's keychain (see above).
 
@@ -308,7 +353,7 @@ is refused with a note that names the kind to allow in
 
 ```toml
 [chat]
-provider = "commands"   # commands, claude-code, local, anthropic, openai
+provider = "commands"   # commands, claude-code, local, anthropic, openai, codex
 pictures = true         # send pictures of the view to the assistant
 models = { claude-code = "sonnet", local = "qwen3", anthropic = "claude-opus-5-5" }
 local_url = ""          # your own local server, up to /v1
@@ -332,6 +377,8 @@ do the panel's *Assistant* and *Model* lists and *Pictures* switch;
 | `CHAT001` | that assistant is not known or not available | choose another in the panel; for Claude Code see [Claude Code](#claude-code) |
 | *Claude Code ended without an answer; is it signed in?* | Claude Code is not signed in, or could not reach Anthropic | run `claude` once in a terminal and sign in |
 | *Claude Code ended: …* | Claude Code stopped with that message | the message says why; `claude --version` should work in a terminal |
+| *Codex ended without an answer; is it signed in?* | Codex is not signed in, or could not reach OpenAI | run `codex` once in a terminal and sign in with ChatGPT |
+| *Codex: …* | Codex reported that problem (a limit of your plan, a model it does not know) | the message says why; `codex --version` should work in a terminal |
 | `CHAT002` | the assistant is still answering | wait or press Stop |
 | `CHAT005` | `murmel-agents.toml` cannot be read | fix the file or delete it |
 | `CHAT006` | no local model server answers, or it has no model | start Ollama or LM Studio's server, download a model, or set `local_url` |

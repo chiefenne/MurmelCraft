@@ -4844,7 +4844,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-settings-set-chat",
-        summary: "Choose the chat's assistant (provider: commands, claude-code, local, anthropic, openai), the model of that assistant (model; empty for its default; chat.models lists them), a local server of your own (local_url, its base URL up to /v1; empty: Ollama or LM Studio, found by themselves), whether pictures of the view go to it (pictures, on by default) and the most one chat may cost with an API key (cost_cap_usd, US dollars at list prices; 0: no cap). Applied live; writes settings.toml in the config folder.",
+        summary: "Choose the chat's assistant (provider: commands, claude-code, local, anthropic, openai, codex), the model of that assistant (model; empty for its default; chat.models lists them), a local server of your own (local_url, its base URL up to /v1; empty: Ollama or LM Studio, found by themselves), whether pictures of the view go to it (pictures, on by default) and the most one chat may cost with an API key (cost_cap_usd, US dollars at list prices; 0: no cap). Applied live; writes settings.toml in the config folder.",
         outputs: &[],
         reads: &[],
         input_schema: || {

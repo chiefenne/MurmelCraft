@@ -27,6 +27,7 @@ pub const PROVIDERS: &[(&str, &str)] = &[
     ("local", "Local model (Ollama, LM Studio, …)"),
     ("anthropic", "Claude API (your key)"),
     ("openai", "OpenAI API (your key)"),
+    ("codex", "OpenAI Codex"),
 ];
 
 /// The providers that take an API key.
@@ -93,6 +94,8 @@ pub fn key_shown(id: &str) -> Option<(String, String)> {
 pub fn provider_problem(id: &str) -> Option<String> {
     if id == "claude-code" {
         murmel_chat::claude_code::problem()
+    } else if id == "codex" {
+        murmel_chat::codex::problem()
     } else if KEYED.contains(&id) {
         match murmel_chat::keys::source(id) {
             murmel_chat::keys::Source::None => Some(format!(
@@ -452,6 +455,15 @@ pub fn brain_for(
                 key: None,
                 pictures: s.chat.pictures,
             }))
+        }
+        "codex" => {
+            let exe = murmel_chat::codex::find()
+                .ok_or_else(|| Diagnostic::new("CHAT001", "Codex is not installed"))?;
+            // the chat's own Codex thread goes on
+            let session = s.chat.chat().map(|c| c.session.clone()).unwrap_or_default();
+            let mut b = murmel_chat::codex::Codex::new(exe, session);
+            b.model = s.chat.models.get(provider).cloned();
+            Ok(Box::new(b))
         }
         "anthropic" | "openai" => {
             let (key, _) = murmel_chat::keys::get(provider)
