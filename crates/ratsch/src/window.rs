@@ -302,8 +302,11 @@ impl RatschApp {
         let mut conv = std::mem::take(&mut self.conv);
         let r = conv.send(text, &provider, brain, &mut self.host());
         self.conv = conv;
-        if let Err(e) = r {
-            self.problem = Some(e);
+        match r {
+            // the chats are kept when this answer ends, even when it
+            // ends before the next frame looks
+            Ok(()) => self.was_busy = true,
+            Err(e) => self.problem = Some(e),
         }
     }
 
@@ -320,6 +323,7 @@ impl RatschApp {
                 let mut conv = std::mem::take(&mut self.conv);
                 let r = conv.answer(&id, answer, &mut self.host());
                 self.conv = conv;
+                self.was_busy = true;
                 if let Err(e) = r {
                     self.problem = Some(e);
                 }
