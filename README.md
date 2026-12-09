@@ -127,7 +127,7 @@ own assistant: [below](#connect-an-ai-assistant-claude-chatgpt-others).</sub>
 ### Quick install with Kraxn
 
 > **Download Kraxn, latest release:** [macOS](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-macos-universal.dmg) · [Windows](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-windows-x86_64.exe) · [Linux x86-64](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-linux-x86_64.tar.gz) · [Linux ARM](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-linux-aarch64.tar.gz)  
-> macOS 11 or newer (Apple silicon and Intel), Windows 10 or 11, Linux with glibc 2.28 or newer. All files and checksums: [releases](https://github.com/chiefenne/MurmelCraft/releases/latest).
+> macOS 11 or newer (ARM and x86-64), Windows 10 or 11, Linux with glibc 2.28 or newer. All files and checksums: [releases](https://github.com/chiefenne/MurmelCraft/releases/latest).
 
 **Kraxn** is the installer of MurmelCraft, KoflCraft and FoehnCraft: one
 file for your system that needs nothing else on the computer (no Rust, no
@@ -136,7 +136,7 @@ checks them against `SHA256SUMS.txt` and installs them for you or for
 every user, with versions side by side and the PATH set. If you want, it
 also sets up FoehnCraft's Python with Gmsh, ffmpeg for MP4 movies, the
 examples, the MCP servers of your AI assistants, and the build environment
-for building from source (Rust, a C compiler, CMake, on the Mac Apple's
+for building from source (Rust, a C compiler, CMake, on the Mac the
 Command Line Tools).
 
 1. Download Kraxn with the links above, or from the
@@ -168,7 +168,7 @@ with `SHA256SUMS.txt` to check them:
 
 | System | File | Then |
 |---|---|---|
-| macOS 11 or newer, Apple silicon and Intel | `murmelcraft-<version>-macos-universal.dmg` | drag MurmelCraft into Applications |
+| macOS 11 or newer, ARM and x86-64 | `murmelcraft-<version>-macos-universal.dmg` | drag MurmelCraft into Applications |
 | Linux x86-64 (glibc 2.28 or newer: RHEL/Rocky/Alma 8 and 9, Debian 11-13, Ubuntu 20.04 and newer) | `murmelcraft-<version>-linux-x86_64.tar.gz` | unpack, run `./murmelcraft` |
 | Linux aarch64, 64-bit ARM (glibc 2.28 or newer) | `murmelcraft-<version>-linux-aarch64.tar.gz` | unpack, run `./murmelcraft` |
 | Windows 10 or 11, x86-64 | `murmelcraft-<version>-windows-x86_64.zip` | unpack, run `murmelcraft.exe` |
