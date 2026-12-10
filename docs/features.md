@@ -3,7 +3,9 @@
 The full list of what MurmelCraft does on `main` now. The
 [README](../README.md#what-works-today) has the short version; the
 [gallery](gallery.md) shows the window with pictures, and the
-[example chats](chats.md) show an AI assistant using the same tools.
+[example chats](chats.md) show an AI assistant using the same tools. The
+[guide](guide.md) says which tool fits which job and which features work
+together (combination matrices, workflows, a command card).
 
 Everything below is in release 0.10.1 (tag `v0.10.1`) or on `main` since
 then: the V0.1 to V0.6 milestones of the UI spec are done and V1.0 is in

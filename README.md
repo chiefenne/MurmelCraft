@@ -83,6 +83,12 @@ own assistant: [below](#connect-an-ai-assistant-claude-chatgpt-others).</sub>
 
 ## What works today
 
+Every action is one tool, the same in the window, the `murmel` command and
+the MCP server. Which tool fits which job, how to call it, and what works
+with what (with combination matrices and a command card) is in the
+**[MurmelCraft guide](docs/guide.md)**; short scripts are in the
+[recipes](docs/recipes.md).
+
 - **Meshes.** KoflCraft's `foehncraft.vtu` and `foehncraft.vtkhdf` with
   their evidence, by File ▸ Open; OpenFOAM, Fluent `.msh`, VTK and STL
   files by File ▸ Import. Colour by patch, patch role, cell type, cell
@@ -264,6 +270,7 @@ release paths and what to do when it does not connect:
 | Kind | Where |
 |---|---|
 | Install and update on macOS, Linux and Windows; the Kraxn installer | [docs/install.md](docs/install.md), [docs/kraxn.md](docs/kraxn.md) |
+| Which tool for what, how to call it, what works with what | [docs/guide.md](docs/guide.md), [docs/recipes.md](docs/recipes.md) |
 | Everything on `main` now, and the pictures of the window | [docs/features.md](docs/features.md), [docs/gallery.md](docs/gallery.md) |
 | Post-processing step by step (fields, slices, iso-surfaces, arrows, streamlines) | [docs/post-processing.md](docs/post-processing.md) |
 | Boundary patches of an STL; the surface file | [docs/patches.md](docs/patches.md), [docs/surface-file.md](docs/surface-file.md) |
