@@ -229,6 +229,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Schlieren image: knife edge → `schlieren.set`
   - Schlieren image: colour → `schlieren.set`
   - Schlieren image: shadowgraph → `schlieren.set`
+  - Schlieren image: along the line of sight or on the planes `Alt + Shift + K` → `schlieren.set`
   - Light along the view → `schlieren.set`
   - Schlieren image: more sensitive → `schlieren.set`
   - Schlieren image: less sensitive → `schlieren.set`

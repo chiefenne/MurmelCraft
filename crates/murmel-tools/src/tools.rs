@@ -263,6 +263,14 @@ pub(crate) fn finite(v: f64, name: &str) -> Result<f64, Diagnostic> {
 
 fn view_set(input: Value, s: &mut Session) -> Run {
     let i: SetCamera = parse(input)?;
+    // The schlieren image along the line of sight is made with parallel
+    // light (the maintainer's card 7 of 2026-12-09).
+    if i.projection.is_some_and(|p| p != Projection::Orthographic) && s.sight_shown() {
+        return Err(Diagnostic::new(
+            "SCHL004",
+            "the schlieren image along the line of sight needs the orthographic view; turn its line of sight off (schlieren.set line_of_sight false) for a perspective view",
+        ));
+    }
     let c = &mut s.camera;
     if let Some(t) = i.target {
         for v in t {

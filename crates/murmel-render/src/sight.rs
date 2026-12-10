@@ -297,7 +297,11 @@ impl SightGpu {
                 &self.grids,
             );
         }
-        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&self.uniform_of(d, size)));
+        queue.write_buffer(
+            &self.uniform,
+            0,
+            bytemuck::bytes_of(&self.uniform_of(d, size)),
+        );
     }
 
     /// The uniform of `d` on a target of `size` pixels: mode 0 (nothing)

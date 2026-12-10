@@ -13,16 +13,20 @@
 //! constructed from computed flowfields", AIAA J. 31, 1993). The looks
 //! of [`crate::schlieren`] then show ε as they show ∇⊥n on a plane.
 //!
-//! **The exact image.** In each cell c the gradient g_c and the Hessian
-//! H_c of n − 1 are constant (the least-squares fits the planes use), so
-//! along a ray the integral is Σ_c w_c ℓ_c, with
-//! w_c = (g_c·u, g_c·v, tr H_c − Lᵀ H_c L) and ℓ_c the ray's chord in
-//! cell c. With t the depth along the ray, a closed cell's chord is
-//! Σ_f σ_f t_f over its faces, σ = +1 where the ray leaves it and −1
-//! where it enters (the divergence theorem); summed over the cells, each
-//! face takes the difference of its two cells:
+//! **The exact image.** In each cell c the image takes
+//! w = (∇n·u, ∇n·v, ∇⊥²n) as linear: w_c at the centroid x_c (n's
+//! least-squares gradient g_c and Hessian H_c, as the planes use, and
+//! ∇⊥²n = tr H_c − Lᵀ H_c L) and its gradient there (H_c u, H_c v and
+//! the least-squares gradient of ∇⊥²n). Along a ray x(t) = o + t L its
+//! antiderivative in cell c is
 //!
-//!   Σ_c w_c ℓ_c = Σ_f sign(n_f·L) t_f (w_owner − w_neighbour),
+//!   F_c(t) = ∫_{t_c}^{t} w_c(x(s)) ds,
+//!
+//! and the cell adds F_c(exit) − F_c(entry). Summed over the cells, each
+//! face the ray crosses takes the difference of its two cells at its own
+//! depth t_f, where the ray leaves the one and enters the other:
+//!
+//!   Σ_c ∫ w_c dl = Σ_f sign(n_f·L) (F_owner(t_f) − F_neighbour(t_f)),
 //!
 //! over the faces the ray crosses, with w = 0 outside the mesh. This is
 //! the sum a walk of each ray from cell to cell through their faces
@@ -238,7 +242,15 @@ impl Fnv {
 pub fn prepare(mesh: &Mesh, set: &FieldSet, image: &Image) -> Result<Prepared, Refusal> {
     volume(mesh)?;
     let (source, location, n, boundary, key) = values(mesh, set, image)?;
-    Ok(prepared_of(mesh, set, source, location, &n, boundary.as_deref(), key))
+    Ok(prepared_of(
+        mesh,
+        set,
+        source,
+        location,
+        &n,
+        boundary.as_deref(),
+        key,
+    ))
 }
 
 fn prepared_of(
@@ -268,7 +280,10 @@ fn prepared_of(
             if ok(&s) { s } else { [0.0; 6] }
         })
         .collect();
-    let g = g.into_iter().map(|x| if ok(&x) { x } else { [0.0; 3] }).collect();
+    let g = g
+        .into_iter()
+        .map(|x| if ok(&x) { x } else { [0.0; 3] })
+        .collect();
     Prepared {
         id: next_id(),
         source,
@@ -409,8 +424,8 @@ impl Band<'_> {
     /// face adds.
     #[inline]
     fn triangle(&mut self, id: [u64; 3], p: [[f64; 3]; 3], adds: &Adds) {
-        let area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1])
-            - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
+        let area =
+            (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
         if !(area.is_finite() && area != 0.0) {
             return;
         }
@@ -573,7 +588,10 @@ pub fn raw(
         };
         let zero = [0.0; 3];
         let grads = [hx(u), hx(v), lap_g.get(c).copied().unwrap_or(zero)];
-        let at = centres.get(c).copied().filter(|x| x.iter().all(|v| v.is_finite()));
+        let at = centres
+            .get(c)
+            .copied()
+            .filter(|x| x.iter().all(|v| v.is_finite()));
         let (Some(x), true) = (at, grads.iter().flatten().all(|v| v.is_finite())) else {
             return Side {
                 at: centres.get(c).map_or(zero, |&x| to_image(x)),
@@ -878,7 +896,9 @@ impl std::fmt::Debug for SightGrid {
 pub(crate) fn grid(voxels: &Voxels, p: &Prepared, mesh: &Mesh, origin: [f64; 3]) -> SightGrid {
     let _phase = murmel_mesh::profile::span("sight.grid");
     let big = |xs: &mut dyn Iterator<Item = f64>| {
-        let m = xs.filter(|x| x.is_finite()).fold(0.0_f64, |a, b| a.max(b.abs()));
+        let m = xs
+            .filter(|x| x.is_finite())
+            .fold(0.0_f64, |a, b| a.max(b.abs()));
         if m > 0.0 { m } else { 1.0 }
     };
     let gs = big(&mut p.g.iter().flat_map(|x| x.iter().copied()));
@@ -948,8 +968,7 @@ pub(crate) fn grid(voxels: &Voxels, p: &Prepared, mesh: &Mesh, origin: [f64; 3])
             [half(m[4], hs), half(m[5], hs), w, 0],
         ]
     };
-    let all: Vec<[[u16; 4]; 3]> =
-        murmel_mesh::par::collect(n, 1 << 14, |r| r.map(texel).collect());
+    let all: Vec<[[u16; 4]; 3]> = murmel_mesh::par::collect(n, 1 << 14, |r| r.map(texel).collect());
     let texels = [0, 1, 2].map(|k| all.iter().map(|t| t[k]).collect());
     SightGrid {
         id: next_id(),
@@ -1057,7 +1076,8 @@ impl Slot {
     }
 
     fn keep_refs(&mut self, prepared: u64, light: [f64; 3], r: Refs) {
-        self.refs.retain(|(p, l, _)| !(*p == prepared && *l == light));
+        self.refs
+            .retain(|(p, l, _)| !(*p == prepared && *l == light));
         self.refs.push((prepared, light, r));
         if self.refs.len() > 64 {
             self.refs.remove(0);
@@ -1111,22 +1131,9 @@ fn prepare_into(slot: &SightSlot, mesh: &Arc<Mesh>, fields: &Arc<FieldSet>, imag
             return;
         }
     };
-    let same = slot
-        .lock()
-        .prepared
-        .as_ref()
-        .is_some_and(|p| p.key == key);
-    let made = (!same).then(|| {
-        prepared_of(
-            mesh,
-            fields,
-            source,
-            location,
-            &n,
-            boundary.as_deref(),
-            key,
-        )
-    });
+    let same = slot.lock().prepared.as_ref().is_some_and(|p| p.key == key);
+    let made =
+        (!same).then(|| prepared_of(mesh, fields, source, location, &n, boundary.as_deref(), key));
     let mut s = slot.lock();
     if let Some(p) = made {
         s.prepared = Some(Arc::new(p));
@@ -1225,7 +1232,8 @@ impl Session {
         let grid = s.grid.clone().filter(|g| g.prepared == p.id);
         if grid.is_none() && !s.gridding {
             s.gridding = true;
-            let (slot, mesh, fields, p) = (slot.clone(), m.mesh.clone(), m.fields.clone(), p.clone());
+            let (slot, mesh, fields, p) =
+                (slot.clone(), m.mesh.clone(), m.fields.clone(), p.clone());
             let origin = m.surface.origin;
             std::thread::spawn(move || {
                 let g = crate::sight::grid(fields.voxels(&mesh), &p, &mesh, origin);
@@ -1241,7 +1249,8 @@ impl Session {
         // exact image.
         if s.refs_now(p.id, ortho.light).is_none() && !s.reffing {
             s.reffing = true;
-            let (slot, mesh, fields, p) = (slot.clone(), m.mesh.clone(), m.fields.clone(), p.clone());
+            let (slot, mesh, fields, p) =
+                (slot.clone(), m.mesh.clone(), m.fields.clone(), p.clone());
             let (light, up) = (ortho.light, ortho.up);
             std::thread::spawn(move || {
                 let r = refs(&mesh, &fields, &p, light, up);
@@ -1291,7 +1300,10 @@ impl Session {
                         }
                         let image = raw(&mesh, &fields, &p, &ortho, &cancel);
                         let mut s = slot.lock();
-                        if s.job.as_ref().is_some_and(|j| Arc::ptr_eq(&j.cancel, &cancel)) {
+                        if s.job
+                            .as_ref()
+                            .is_some_and(|j| Arc::ptr_eq(&j.cancel, &cancel))
+                        {
                             s.job = None;
                         }
                         if let Some(r) = image
@@ -1325,9 +1337,10 @@ impl Session {
         let (Some(m), Some(x)) = (&self.mesh, &self.display.schlieren) else {
             return Err(Refusal::NotDerived(schlieren::FIELD.into()));
         };
-        if let Some(e) = self.sight_problem().filter(|_| {
-            m.overview.is_some() || volume(&m.mesh).is_err()
-        }) {
+        if let Some(e) = self
+            .sight_problem()
+            .filter(|_| m.overview.is_some() || volume(&m.mesh).is_err())
+        {
             return Err(e);
         }
         let slot = &self.sight;
@@ -1347,7 +1360,9 @@ impl Session {
             s.prepared.clone()
         };
         let Some(p) = p else {
-            return Err(Refusal::Sight("the line-of-sight image could not be made".into()));
+            return Err(Refusal::Sight(
+                "the line-of-sight image could not be made".into(),
+            ));
         };
         let ortho = Ortho::of_camera(&self.camera, size);
         let known = slot.lock().refs_for(p.id, ortho.light);
@@ -1403,7 +1418,12 @@ impl Session {
             .prepared
             .clone()
             .ok_or(Refusal::NoFields)?;
-        let g = Arc::new(grid(m.fields.voxels(&m.mesh), &p, &m.mesh, m.surface.origin));
+        let g = Arc::new(grid(
+            m.fields.voxels(&m.mesh),
+            &p,
+            &m.mesh,
+            m.surface.origin,
+        ));
         let mut s = self.sight.lock();
         s.grid = Some(g.clone());
         Ok(g)
@@ -1525,7 +1545,9 @@ mod tests {
     #[test]
     fn the_face_sum_is_the_sum_of_chords() {
         let (mesh, set) = honeycomb(4, |x| {
-            1.0 + 0.3 * x[0] - 0.2 * x[1] * x[1] + 0.5 * x[2] * x[0] + 0.4 * (3.0 * x[1]).sin() * x[2]
+            1.0 + 0.3 * x[0] - 0.2 * x[1] * x[1]
+                + 0.5 * x[2] * x[0]
+                + 0.4 * (3.0 * x[1]).sin() * x[2]
         });
         let light = [0.31, -0.42, -0.85];
         let p = prepare(&mesh, &set, &along(light, [0.0, 0.0, 1.0])).unwrap();
@@ -1541,11 +1563,10 @@ mod tests {
                 m[4] * a[0] + m[5] * a[1] + m[2] * a[2],
             ]
         };
-        let lap: Vec<f64> = p
-            .h
-            .iter()
-            .map(|&m| m[0] + m[1] + m[2] - dot(l, hx(m, l)))
-            .collect();
+        let lap: Vec<f64> =
+            p.h.iter()
+                .map(|&m| m[0] + m[1] + m[2] - dot(l, hx(m, l)))
+                .collect();
         let lap_g = set.cell_gradients_many(&mesh, &[&lap]).pop().unwrap();
         let [w, h] = o.size.map(|x| x as usize);
         let mut wants = Vec::with_capacity(w * h);
@@ -1633,8 +1654,14 @@ mod tests {
                 }
                 inside += 1;
                 let tol = 1e-4 * k * len;
-                assert!((f64::from(t[0]) - grad[0] * k * len).abs() < tol, "{t:?} {len}");
-                assert!((f64::from(t[1]) - grad[1] * k * len).abs() < tol, "{t:?} {len}");
+                assert!(
+                    (f64::from(t[0]) - grad[0] * k * len).abs() < tol,
+                    "{t:?} {len}"
+                );
+                assert!(
+                    (f64::from(t[1]) - grad[1] * k * len).abs() < tol,
+                    "{t:?} {len}"
+                );
                 assert!(f64::from(t[2]).abs() < 1e-6, "{t:?}");
             }
         }
@@ -1676,7 +1703,9 @@ mod tests {
                 if dx.abs() > 0.4 || dy.abs() > 0.4 {
                     continue;
                 }
-                let e = -2.0 * a * k / (s * s) * std::f64::consts::PI.sqrt() * s
+                let e = -2.0 * a * k / (s * s)
+                    * std::f64::consts::PI.sqrt()
+                    * s
                     * (-(dx * dx + dy * dy) / (s * s)).exp();
                 worst = worst
                     .max((f64::from(t[0]) - e * dx).abs())
@@ -1702,7 +1731,10 @@ mod tests {
         let o = Ortho::fit(&mesh.bounds(), light, up, 32);
         let r = raw(&mesh, &set, &p, &o, &AtomicBool::new(false)).unwrap();
         assert!(r.texels.iter().any(|t| t[3] > 0.5));
-        assert!(r.texels.iter().all(|t| t[3] > -0.5), "a window was taken for a body");
+        assert!(
+            r.texels.iter().all(|t| t[3] > -0.5),
+            "a window was taken for a body"
+        );
         // A box of two cubes in a row with a hole between them that is
         // walled: the ray through both crosses walls inside.
         let mesh = two_cubes_with_a_gap();
@@ -1719,11 +1751,17 @@ mod tests {
         let p = prepare(&mesh, &set, &along([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])).unwrap();
         let o = Ortho::fit(&mesh.bounds(), [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], 8);
         let r = raw(&mesh, &set, &p, &o, &AtomicBool::new(false)).unwrap();
-        assert!(r.texels.iter().any(|t| t[3] < -0.5), "the body let light through");
+        assert!(
+            r.texels.iter().any(|t| t[3] < -0.5),
+            "the body let light through"
+        );
         let p = prepare(&mesh, &set, &along([0.0, 0.0, -1.0], [0.0, 1.0, 0.0])).unwrap();
         let o = Ortho::fit(&mesh.bounds(), [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], 8);
         let r = raw(&mesh, &set, &p, &o, &AtomicBool::new(false)).unwrap();
-        assert!(r.texels.iter().all(|t| t[3] > -0.5), "side by side, nothing blocks");
+        assert!(
+            r.texels.iter().all(|t| t[3] > -0.5),
+            "side by side, nothing blocks"
+        );
     }
 
     /// Two unit cubes along x, at 0..1 and 2..3: hexahedra whose faces
@@ -1822,15 +1860,27 @@ mod tests {
             refs: fixed,
         };
         let calm = [0.0, 0.0, 0.0, 1.0];
-        assert_eq!(shade(Look::Exponential).pixel(calm), Pixel::Colour([1.0; 3]));
+        assert_eq!(
+            shade(Look::Exponential).pixel(calm),
+            Pixel::Colour([1.0; 3])
+        );
         assert_eq!(shade(Look::KnifeEdge).pixel(calm), Pixel::Colour([0.5; 3]));
-        assert_eq!(shade(Look::Shadowgraph).pixel(calm), Pixel::Colour([0.5; 3]));
+        assert_eq!(
+            shade(Look::Shadowgraph).pixel(calm),
+            Pixel::Colour([0.5; 3])
+        );
         assert_eq!(
             shade(Look::Colour).pixel(calm),
             Pixel::Colour(schlieren::hue_srgb(0.0, 0.0))
         );
-        assert_eq!(shade(Look::Exponential).pixel([1.0, 0.0, 0.0, -1.0]), Pixel::Body);
-        assert_eq!(shade(Look::Exponential).pixel([1.0, 0.0, 0.0, 0.0]), Pixel::Outside);
+        assert_eq!(
+            shade(Look::Exponential).pixel([1.0, 0.0, 0.0, -1.0]),
+            Pixel::Body
+        );
+        assert_eq!(
+            shade(Look::Exponential).pixel([1.0, 0.0, 0.0, 0.0]),
+            Pixel::Outside
+        );
         // A bend to the right is bright across a vertical knife edge.
         let Pixel::Colour(c) = shade(Look::KnifeEdge).pixel([2.0, 0.0, 0.0, 1.0]) else {
             panic!()

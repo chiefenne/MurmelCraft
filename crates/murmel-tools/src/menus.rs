@@ -310,6 +310,7 @@ pub fn menus() -> Vec<Menu> {
                         C("schlieren.set:colour"),
                         C("schlieren.set:shadowgraph"),
                         S,
+                        C("schlieren.set:line-of-sight"),
                         C("schlieren.set:light-view"),
                         C("schlieren.set:more"),
                         C("schlieren.set:less"),

@@ -1,5 +1,6 @@
 //! The tools of the schlieren image ([`murmel_engine::schlieren`], the
-//! maintainer's cards of 2026-12-09, stage 1): `schlieren.set` makes or
+//! maintainer's cards of 2026-12-09; stage 1 on planes, stage 2 along the
+//! line of sight, [`murmel_engine::sight`]): `schlieren.set` makes or
 //! changes it, `schlieren.clear` takes it away. Its eye is the item
 //! `schlieren` of `display.visibility`.
 
@@ -31,8 +32,14 @@ pub(crate) fn schlieren_json(s: &Session) -> Value {
         "light": i.light,
         "up": i.up,
         "source": i.source,
+        "line_of_sight": i.line_of_sight,
         "shown": s.display.schlieren_shown(),
     });
+    if i.line_of_sight
+        && let Some(e) = s.sight_problem()
+    {
+        v["line_of_sight_problem"] = json!(e.message());
+    }
     if let Some(set) = s.fields() {
         match schlieren::source(set, i) {
             Ok(src) => v["made_from"] = json!(src),
@@ -70,6 +77,8 @@ struct SchlierenSet {
     up: Option<[f64; 3]>,
     #[serde(default, deserialize_with = "some")]
     source: Option<Option<String>>,
+    #[serde(default)]
+    line_of_sight: Option<bool>,
     #[serde(default)]
     enabled: Option<bool>,
 }
@@ -130,6 +139,16 @@ pub(crate) fn schlieren_set(input: Value, s: &mut Session) -> Run {
     if let Some(src) = i.source {
         image.source = src;
     }
+    if let Some(los) = i.line_of_sight {
+        if los
+            && let Some(m) = &s.mesh
+            && (m.overview.is_some() || m.mesh.cell_count() == 0)
+            && let Some(e) = s.sight_problem()
+        {
+            return Err(refused(e));
+        }
+        image.line_of_sight = los;
+    }
     image
         .check()
         .map_err(|e| Diagnostic::new("SCHL002", format!("the schlieren image: {e}")))?;
@@ -168,6 +187,7 @@ pub(crate) fn schlieren_set_schema() -> Value {
             ]},
             "up": v3,
             "source": {"type": ["string", "null"], "description": "the field n is made from; null: the density, else the temperature"},
+            "line_of_sight": {"type": "boolean", "description": "true: the image along the line of sight through the whole volume, as an optical schlieren system sees it (parallel light along the view, which turns orthographic); false: on the planes shown (slices, walls, a 2-D mesh)"},
             "enabled": {"type": "boolean"},
         }),
         &[],

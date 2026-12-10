@@ -71,8 +71,9 @@ pub enum Kind {
     /// What the Run monitor shows for a first run: its plots, x axis and
     /// whether it follows the files.
     Monitor,
-    /// How a new schlieren image looks: its look, sensitivity and knife
-    /// edge angle (the maintainer's card of 2026-12-09).
+    /// How a new schlieren image looks: its look, sensitivity, knife
+    /// edge angle and whether it is made along the line of sight (the
+    /// maintainer's cards of 2026-12-09).
     Schlieren,
 }
 

@@ -80,6 +80,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Alt + D` | Add a datum surface | `datum.set` (input from the session) |
 | `Alt + V` | Vector arrows: show or hide | `arrows.set` (input from the session) |
 | `Alt + K` | Schlieren image: show or hide | `schlieren.set` (input from the session) |
+| `Alt + Shift + K` | Schlieren image: along the line of sight or on the planes | `schlieren.set` (input from the session) |
 | `Space` | Play or pause the time series | `series.play` (input from the session) |
 | `Period` | Next time step | `series.go` (input from the session) |
 | `Comma` | Previous time step | `series.go` (input from the session) |

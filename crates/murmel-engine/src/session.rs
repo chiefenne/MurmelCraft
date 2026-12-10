@@ -1798,6 +1798,16 @@ impl Session {
             Some(p) if p.base == base && p.tokens == self.tokens => (p.display, p.surface),
             _ => prepare(base, &l.mesh, &l.fields, l.overview.as_ref(), &self.tokens),
         };
+        // The projection the image along the line of sight kept
+        // orthographic comes back with the new mesh.
+        if let Some(p) = self
+            .display
+            .schlieren
+            .as_ref()
+            .and_then(|x| x.projection_before)
+        {
+            self.camera.projection = p;
+        }
         self.display = display;
         if let Some(b) = &surface.bounds {
             self.camera.fit(b, self.aspect());

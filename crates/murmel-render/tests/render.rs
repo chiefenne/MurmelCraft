@@ -1434,7 +1434,10 @@ fn blast_session(look: murmel_engine::schlieren::Look) -> Session {
     s.camera.set_standard(StandardView::TOP);
     s.fit();
     let mut image = s.start_schlieren();
-    assert!(image.line_of_sight, "a 3-D result starts along the line of sight");
+    assert!(
+        image.line_of_sight,
+        "a 3-D result starts along the line of sight"
+    );
     image.look = look;
     s.set_schlieren(image, true).unwrap();
     s

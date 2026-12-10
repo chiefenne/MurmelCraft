@@ -942,9 +942,18 @@ impl MurmelApp {
         };
         let short = self.i18n.tr(&format!("projection-short-{}", proj.key()));
         let long = self.i18n.tr(&format!("projection-{}", proj.key()));
-        let b = ui.add(egui::Button::new(RichText::new(format!(
-            "{glyph}  {short}"
-        ))));
+        // The schlieren image along the line of sight keeps the view
+        // orthographic (parallel light) while it shows.
+        let sight = self.session.sight_shown();
+        let b = ui.add_enabled(
+            !sight,
+            egui::Button::new(RichText::new(format!("{glyph}  {short}"))),
+        );
+        let b = if sight {
+            b.on_disabled_hover_text(self.i18n.tr("toolbar-projection-sight"))
+        } else {
+            b
+        };
         let line = self.i18n.tr("toolbar-projection-tip");
         let b = self.tip_as(b, "view.projection:next", Some(long.clone()), Some(line));
         let name = self

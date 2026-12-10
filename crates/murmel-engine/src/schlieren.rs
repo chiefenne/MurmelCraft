@@ -841,10 +841,13 @@ impl Session {
             let (l, u) = start_light(&m.mesh, forward.into(), up.into());
             image.light = l;
             image.up = u;
-            if self.defaults.get(Kind::Schlieren, "line_of_sight").is_none() {
-                image.line_of_sight = m.overview.is_none()
-                    && m.mesh.cell_count() > 0
-                    && !is_thin(&m.mesh);
+            if self
+                .defaults
+                .get(Kind::Schlieren, "line_of_sight")
+                .is_none()
+            {
+                image.line_of_sight =
+                    m.overview.is_none() && m.mesh.cell_count() > 0 && !is_thin(&m.mesh);
             }
         }
         image

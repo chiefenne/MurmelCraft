@@ -331,9 +331,10 @@ impl MurmelApp {
 
     /// The schlieren image's row: the eye (its colouring on or off), the
     /// label (a click selects it), a context menu with its looks, the
-    /// light from the view, the field it is made from, saving defaults
-    /// and removing it; under it the sensitivity and, for the knife
-    /// edge, its angle.
+    /// line of sight, the light from the view, the field it is made
+    /// from, saving defaults and removing it; under it the line of sight,
+    /// the sensitivity and, for the knife edge, its angle, and why the
+    /// image along the line of sight cannot be made, if it cannot.
     fn schlieren_rows(
         &self,
         ui: &mut Ui,
@@ -379,6 +380,15 @@ impl MurmelApp {
                     }
                 }
                 ui.separator();
+                let mut los = x.image.line_of_sight;
+                if ui
+                    .checkbox(&mut los, self.i18n.tr("tree-schlieren-sight"))
+                    .on_hover_text(self.i18n.tr("tree-schlieren-sight-tip"))
+                    .clicked()
+                {
+                    action = Some(("schlieren.set", json!({ "line_of_sight": los })));
+                    ui.close();
+                }
                 if ui
                     .button(self.i18n.tr("cmd-schlieren-light-view"))
                     .on_hover_text(self.i18n.tr("tree-schlieren-light-tip"))
@@ -421,7 +431,38 @@ impl MurmelApp {
                 }
             });
         });
-        // The sensitivity, and the knife edge's angle, under the row.
+        // The line of sight, the sensitivity, and the knife edge's angle,
+        // under the row.
+        ui.horizontal(|ui| {
+            ui.add_space(24.0);
+            let name = self.i18n.tr("tree-schlieren-sight");
+            let mut los = x.image.line_of_sight;
+            let r = ui
+                .checkbox(&mut los, RichText::new(&name).small())
+                .on_hover_text(self.i18n.tr("tree-schlieren-sight-tip"));
+            r.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, los, name.clone()));
+            r.context_menu(|ui| {
+                if let Some(a) = self.default_entries(ui, item, &["line_of_sight"]) {
+                    action = Some(a);
+                }
+            });
+            if r.clicked() {
+                action = Some(("schlieren.set", json!({ "line_of_sight": los })));
+            }
+        });
+        if x.image.line_of_sight
+            && shown
+            && let Some(e) = self.session.sight_problem()
+        {
+            ui.horizontal(|ui| {
+                ui.add_space(24.0);
+                ui.label(
+                    RichText::new(e.message())
+                        .small()
+                        .color(color(p.status_warn)),
+                );
+            });
+        }
         ui.horizontal(|ui| {
             ui.add_space(24.0);
             let name = self.i18n.tr("tree-schlieren-sensitivity");

@@ -1452,9 +1452,11 @@ pub fn commands() -> Vec<Command> {
         }),
     ));
     // The schlieren image (the maintainer's cards of 2026-12-09): Alt + K
-    // (the knife edge) makes it, from the view's direction, or shows and
-    // hides it; the palette switches its look, takes the light from the
-    // view again, makes it more or less sensitive, or removes it.
+    // (the knife edge) makes it, from the view's direction (along the
+    // line of sight on a 3-D result, on the planes of a 2-D one), or
+    // shows and hides it; the palette switches its look, takes the light
+    // from the view again, makes it more or less sensitive, or removes
+    // it.
     v.push(cmd(
         "schlieren.set:toggle",
         "cmd-schlieren-toggle",
@@ -1474,6 +1476,22 @@ pub fn commands() -> Vec<Command> {
             Dynamic("schlieren.set", schlieren_look(l)),
         ));
     }
+    // Stage 2: along the line of sight through the volume, or on the
+    // planes (Alt + Shift + K switches; made along it if there is none).
+    v.push(cmd(
+        "schlieren.set:line-of-sight",
+        "cmd-schlieren-line-of-sight",
+        "slice",
+        &["Alt+Shift+K"],
+        Dynamic("schlieren.set", |s| match &s.display.schlieren {
+            Some(x) => Some(json!({"line_of_sight": !x.image.line_of_sight, "enabled": true})),
+            None => {
+                let mut input = schlieren_new(s)?;
+                input["line_of_sight"] = json!(true);
+                Some(input)
+            }
+        }),
+    ));
     v.push(cmd(
         "schlieren.set:light-view",
         "cmd-schlieren-light-view",

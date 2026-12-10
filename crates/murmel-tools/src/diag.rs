@@ -219,6 +219,14 @@ const OWN: &[Code] = &[
         fix: Some("Make one with schlieren.set."),
     },
     Code {
+        code: "SCHL004",
+        severity: Severity::Error,
+        meaning: "The schlieren image along the line of sight cannot be made here: the mesh is a surface without cells, it is open as an overview of a larger mesh, or a perspective view was asked for while the image shows (it is made with parallel light).",
+        fix: Some(
+            "Open the volume mesh (or a region of an overview), or show the image on planes with schlieren.set line_of_sight false.",
+        ),
+    },
+    Code {
         code: "GEOM004",
         severity: Severity::Error,
         meaning: "The case's geometry cannot be removed: it is the open mesh.",
