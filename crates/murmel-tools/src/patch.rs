@@ -984,10 +984,13 @@ pub(crate) fn patch_save(input: Value, s: &mut Session) -> Run {
     let colors = murmel_engine::patch_colors::metadata_value(&colors);
     murmel_mesh::surface_file::write_with_colors(&i.path, &m.mesh, None, Some(&colors))
         .map_err(diag)?;
+    let (facets, count) = (m.mesh.boundary.len(), m.mesh.patches.len());
+    // The panel's Save and its unsaved-changes dot follow the file.
+    s.patch_editor().map_err(diag)?.mark_saved(&i.path);
     Ok(json!({
         "files": [i.path],
-        "facets": m.mesh.boundary.len(),
-        "patches": m.mesh.patches.len(),
+        "facets": facets,
+        "patches": count,
     }))
 }
 

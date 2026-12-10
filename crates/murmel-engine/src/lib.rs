@@ -45,6 +45,7 @@ pub mod parcel;
 pub mod patch_colors;
 pub mod patches;
 pub mod pick;
+pub mod prepare;
 pub mod preview;
 pub mod preview_cache;
 pub mod probe_blocks;

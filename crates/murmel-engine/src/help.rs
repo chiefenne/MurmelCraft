@@ -94,6 +94,7 @@ pages!(
     "schlieren",
     "measure",
     "probes",
+    "prepare",
     "patches",
     "undo",
     "help",

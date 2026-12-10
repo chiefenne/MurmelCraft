@@ -226,15 +226,15 @@ window, `murmel` and the MCP server.
   MurmelCraft's surface file of a surface and its patches (`.vtkhdf`,
   [surface-file.md](surface-file.md)) opens with Open.
 - Naming the boundary patches of an STL before KoflCraft meshes it
-  (Boundaries ▸ Define patches, Shift + B): the face under the pointer
+  (the Patches step of Prepare for meshing, Shift + B): the face under the pointer
   is outlined with its patch, a click shows what it takes and opens a
   name popup (a name such as `inlet` or `wall_2` sets the role). Five
   pick tools: Flat takes the flat face around the click, Smooth grows
   across every edge flatter than an edge angle (30° by default), so one
   click takes a whole pipe wall and stops at its rims, Normal takes the
   connected faces facing the same way, Box the faces in a dragged
-  rectangle and Brush the faces along a stroke. The patch panel renames,
-  sets roles, merges, clears, undoes, makes all the rest walls, and saves
+  rectangle and Brush the faces along a stroke. The Patches step renames,
+  sets roles, merges, clears, undoes and redoes, makes all the rest walls (Auto), and saves
   the surface file or an STL with one named solid per patch and the
   KoflCraft patch map; every step is a `patch.*` tool
   ([patches.md](patches.md)).

@@ -157,6 +157,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `patch.load` | 1 | read | Read the patches of the open surface model from path: a KoflCraft patch map (koflcraft.patch-map 1.0, .json) whose source_sha256 is the model's STL and whose facet_count is its facets, or a MurmelCraft surface file (.vtkhdf) of the same STL; every facet one patch, names FoehnCraft boundary names (PATCH001 otherwise, and nothing changes). An undo step of patch.undo. |
 | `patch.save` | 1 | write-files | Write the open surface model with its patches to path as a MurmelCraft surface file (VTKHDF PolyData, .vtkhdf, docs/surface-file.md): points, triangles, a patch per facet, the patch names and roles and the source STL's SHA-256; mesh.open reads it back as it was. |
 | `patch.export_stl` | 1 | write-files | Write the open surface model to path as an ASCII STL with one named solid per patch (its facets grouped by patch), and beside it (map_path, default <name>.patches.json) the KoflCraft patch map 1.0 of that STL: its SHA-256, the facet count, the patches with their roles and the patch of each facet; what kofl generate-stl --patches and generate-duct read. |
+| `prepare.status` | 1 | read | The state of Prepare for meshing on the open surface model (docs/prepare-for-meshing.md): each step (patches, edges, small_features, check) done, look, stop, waits (for the feature-edge crate shared with KoflCraft) or none; the patches (count, facets, facets without a role); the surface file (path, format, unsaved changes); the undo and redo steps left. |
+| `prepare.auto` | 1 | read | The Auto button of a Prepare for meshing step: patches puts every facet without a role into the patch walls (patch.rest; nothing to do when every facet has a role); check and all run Auto of every step not done, in order. Edges and small_features arrive with the feature-edge crate shared with KoflCraft and are refused until then (PREP001). An undo step of prepare.undo. |
+| `prepare.undo` | 1 | read | Step back the last edit of Prepare for meshing, whatever step made it: one history for the whole panel (today the patch edits, as patch.undo). Gives the edit undone, its step and the status. |
+| `prepare.redo` | 1 | read | Take the last undone edit of Prepare for meshing again (PATCH009 when there is none; a new edit drops the undone ones). Gives the edit redone, its step and the status. |
+| `prepare.save` | 1 | write-files | Write the work of Prepare for meshing to the surface file (VTKHDF PolyData, docs/surface-file.md): path, else the file written last or opened (PREP002 when there is none). Format 1.0 (the patches, as patch.save) until the feature-edge crate shared with KoflCraft writes 1.1 with the feature lines. Clears the unsaved-changes mark. |
 | `view.move6` | 1 | read | One step of a SpaceMouse (the window calls it each frame the cap is moved): axes [tx, ty, tz, rx, ry, rz] from -1 to 1 in the puck frame (x right, y up, z towards you; turns by the right-hand rule about them), held for dt_s seconds (default 1/60, at most 0.1). With the SpaceMouse settings (settings.set_spacemouse): in object mode the model follows the cap (slide, pull closer, twist and tilt about pivot, default the target; a pull or push zooms towards cursor_ndc, -1..1 y up, when given), in camera mode the eye does. The window passes the point of the model under the cursor as the gesture starts (pivot cursor, the default) or the centre of the shown faces, and the cursor while Zoom to cursor is on. Speeds are per second, so the frame rate does not matter. Gives the camera and whether it moved. |
 | `spacemouse.status` | 1 | read | The SpaceMouse: the device the window reads now (source driver or hid, and its name; null in the CLI or with none), its settings, the buttons bound to commands (button n is the key SpaceMouse<n> of the command table, set with settings.set_keys), and link: how the window's connection went (attempts, source, heard: whether the device answered since the last one, problem). Changes nothing. |
 | `spacemouse.reconnect` | 1 | read | Connect to the SpaceMouse again, as switching it off and on in its settings does: the window unregisters from the 3Dconnexion driver and registers anew (or restarts the direct read) on its next frame. For a puck that does not answer, for example after another program took the driver. Gives requested (false, with the reason, while the SpaceMouse is off). The window also retries by itself when the driver names no device after a connection; spacemouse.status shows how the link went. |
@@ -5959,6 +5964,80 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `prepare.status`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `prepare.auto`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "step": {
+      "description": "the step whose Auto runs; check and all run every step that is not done, in order",
+      "enum": [
+        "patches",
+        "edges",
+        "small_features",
+        "check",
+        "all"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "step"
+  ],
+  "type": "object"
+}
+```
+
+### `prepare.undo`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `prepare.redo`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `prepare.save`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "description": "the surface file written (.vtkhdf); default the one written last or opened",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
 ### `view.move6`
 
 ```json
@@ -6310,6 +6389,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `PATCH006` | error | There is no patch edit to undo. | patch.list gives the undo steps left. |
 | `PATCH007` | error | The selection's input is out of range: a facet past the last, a point or plane that is not finite, a zero normal, an angle outside 0 to 30 degrees, a negative tolerance, a screen point over no facet, or both or neither of seed and plane. | Give a seed (facet, point or ndc) or a plane (point and normal), with angle_deg 0 to 30 and a tolerance of 0 or more. |
 | `PATCH008` | error | The patch file cannot be written or read (missing folder, no room, read-only), or the STL and its map were given the same path. | Write to another path; the patch map needs its own file beside the STL. |
+| `PATCH009` | error | There is no undone patch edit to redo: nothing was undone, or an edit since then dropped the undone steps. | prepare.status gives the redo steps left. |
+| `PREP001` | error | The Edges and Small features steps of Prepare for meshing arrive with the feature-edge crate shared with KoflCraft (requirement PM-07); they are not built yet. | Name the patches (prepare.auto with step patches, or the patch.* tools) and save the surface file; KoflCraft detects feature lines itself for now. |
+| `PREP002` | error | The surface model has no surface file yet, so prepare.save needs a path. | Give path, a .vtkhdf file; later saves go to it. |
 | `MESH001` | error | The mesh file cannot be read (missing, unreadable or not a file). | Check the path and the file permissions. |
 | `MESH002` | error | The file is not a VTK XML UnstructuredGrid. | Open a KoflCraft mesh or a FoehnCraft result (.vtu, .vtkhdf); other tools' meshes come in through File, Import (OpenFOAM polyMesh, VTK file). |
 | `MESH003` | error | The XML of the file is malformed or an expected element is missing. | Write the file again; it may be truncated. |

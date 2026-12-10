@@ -1,7 +1,14 @@
 # Prepare for meshing: the panel
 
-**Status: proposed on 2026-12-10, choices on the maintainer's decision
-cards.** The requirements are PM-01 to PM-13 in
+**Status: decided on 2026-12-10.** The maintainer chose option A on all
+twelve decision cards: the right panel with a step bar, free steps,
+colour and line style, select then Keep/Relax/Automatic, one live
+slider, one list with blockers first, one undo history, a Save button
+(Ctrl + S while open), the ids `edge.*`, `small_feature.*` and
+`prepare.*`, the Prepare menu with the panel opening on an STL, Auto in
+Patches as the rest becomes walls, and `dev-integration` as the
+integration branch. **Built so far:** the panel shell (section 11).
+The pictures are mock-ups. The requirements are PM-01 to PM-13 in
 [requirements.md](requirements.md). This page is the design of the one
 guided panel that takes an STL to a surface KoflCraft can mesh: the
 layout, the four steps, how feature lines are drawn and picked, the
@@ -205,3 +212,26 @@ For the KoflCraft project, to shape the crate's API.
     (`mesh-features-v0.x.y`), MIT, no `unsafe`, no GPU, no C library,
     Rust 1.98 or older, serde for the JSON settings, and made-up test
     shapes only (PM-13).
+
+## 11. The shell (built before the crate)
+
+What works now, without the crate (PM-12):
+
+- The panel, its step bar, Next, and the foot row; the Prepare menu
+  (Prepare for meshing, the four steps, Define patches, Pick tool, Auto,
+  Clear all, Undo, Redo, Save surface file, Save surface file as…, Load
+  patches…, Export STL…).
+- The panel opens at Patches when an STL or a surface file opens, and
+  closes when a volume mesh opens.
+- The Patches step is the patch editor of [patches.md](patches.md); its
+  Auto is `patch.rest` into `walls`.
+- `prepare.status`, `prepare.auto` (patches, check, all; edges and
+  small_features refused with PREP001), `prepare.undo`, `prepare.redo`
+  (the patch editor gained a redo), `prepare.save` (format 1.0).
+- Ctrl + Z, Ctrl + Shift + Z and Ctrl + S go to the panel while it is
+  open on a surface model.
+- Edges and Small features show a note and a greyed Auto; Check lists
+  the patches, the two waiting steps and the surface file.
+
+Not yet: the line tokens of section 3 (they come with the lines), the
+`edge.*` and `small_feature.*` tools, the slider and the list.

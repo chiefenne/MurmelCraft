@@ -1,0 +1,457 @@
+//! The Prepare for meshing panel (the maintainer's cards of 2026-12-10,
+//! `docs/prepare-for-meshing.md`): right of the viewport, a step bar
+//! (Patches, Edges, Small features, Check; any step opens with a click,
+//! Next goes on), the step's own controls with its Auto, and a foot row
+//! with Undo, Redo, Save and Next. The Patches step is the patch editor
+//! (`crate::patching`); Edges and Small features show what they will do
+//! and wait for the feature-edge crate shared with KoflCraft. Every
+//! button calls a `prepare.*` or `patch.*` tool.
+
+use egui::{Align2, Color32, FontId, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo, vec2};
+use murmel_engine::prepare::{self, State, Status, Step};
+use serde_json::json;
+
+use crate::app::MurmelApp;
+use crate::style::color;
+
+/// The status as the panel read it, and for which model state.
+pub type StatusCache = ((u64, u64, bool, Option<std::path::PathBuf>), Status);
+
+/// The height of the foot row.
+const FOOT: f32 = 40.0;
+
+impl MurmelApp {
+    /// Shift + B: open the panel, or close it. On the Patches step it
+    /// starts the pick mode first (as Shift + B did before the panel had
+    /// steps, and the panel opens by itself on an STL), so a second press
+    /// closes the panel. On a volume mesh it says why nothing opens.
+    pub(crate) fn toggle_prepare(&mut self) {
+        if !self.patch_surface() {
+            self.notice = Some(self.i18n.tr("menu-needs-surface"));
+            self.notice_since = None;
+            return;
+        }
+        let picking = self.patching.is_some();
+        if self.show_prepare && (self.prepare_step != Step::Patches || picking) {
+            self.show_prepare = false;
+            self.patching = None;
+            return;
+        }
+        self.open_prepare(self.prepare_step);
+        if self.prepare_step == Step::Patches && !picking {
+            self.toggle_patching();
+        }
+    }
+
+    /// Open the panel at `step`. The pick mode belongs to the Patches
+    /// step, so another step stops it.
+    pub(crate) fn open_prepare(&mut self, step: Step) {
+        self.show_prepare = true;
+        self.prepare_step = step;
+        if step != Step::Patches {
+            self.patching = None;
+            self.patch_drag = None;
+        }
+    }
+
+    /// Save (the foot row, Ctrl + S while the panel is open): the surface
+    /// file written last or opened, else a file dialog.
+    pub(crate) fn prepare_save(&mut self) {
+        if !self.patch_surface() {
+            return;
+        }
+        if self.prepare_status().file.path.is_none() {
+            self.patch_save_dialog();
+            return;
+        }
+        if let Some(r) = self.call("prepare.save", json!({})) {
+            let name = r["files"][0]
+                .as_str()
+                .and_then(|p| std::path::Path::new(p).file_name())
+                .map(|f| f.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            self.notice = Some(self.i18n.tr_args("prepare-saved", &[("name", name.into())]));
+            self.notice_since = None;
+        }
+    }
+
+    /// The panel's status, read again when the model or its patches
+    /// changed (building it without an editor finds every facet's
+    /// geometry, too much for each frame).
+    pub(crate) fn prepare_status(&mut self) -> Status {
+        let e = self.session.patches.as_ref();
+        let key = (
+            self.session.surface_revision,
+            e.map_or(0, |e| e.state()),
+            e.is_some_and(|e| e.unsaved()),
+            e.and_then(|e| e.saved_to.clone())
+                .or_else(|| self.session.mesh.as_ref().map(|m| m.path.clone())),
+        );
+        if let Some((k, st)) = &self.prepare_cache
+            && *k == key
+        {
+            return st.clone();
+        }
+        let st = prepare::status(&self.session);
+        self.prepare_cache = Some((key, st.clone()));
+        st
+    }
+
+    /// The panel: title, step bar, the step, the foot row.
+    pub(crate) fn prepare_panel(&mut self, ui: &mut Ui) {
+        let p = self.palette(ui.ctx()).clone();
+        let secondary = color(p.text_secondary);
+        let st = self.prepare_status();
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(self.i18n.tr("prepare-title").to_uppercase())
+                    .small()
+                    .color(secondary),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let b = ui.small_button(self.i18n.tr("patch-panel-close"));
+                if self.tip(b, "window.prepare").clicked() {
+                    self.show_prepare = false;
+                    self.patching = None;
+                }
+            });
+        });
+        self.step_bar(ui, &st);
+        ui.separator();
+        if !st.surface {
+            ui.label(
+                RichText::new(self.i18n.tr("prepare-no-surface"))
+                    .small()
+                    .color(secondary),
+            );
+            return;
+        }
+        let body = (ui.available_height() - FOOT).max(120.0);
+        let width = ui.available_width();
+        ui.allocate_ui(vec2(width, body), |ui| {
+            ui.set_min_height(body);
+            self.step_head(ui, &st);
+            match self.prepare_step {
+                Step::Patches => {
+                    ui.label(
+                        RichText::new(self.i18n.tr("prepare-patches-lead"))
+                            .small()
+                            .color(secondary),
+                    );
+                    self.patch_panel(ui);
+                }
+                Step::Edges => self.waiting_note(ui, "prepare-edges-waits", &p),
+                Step::SmallFeatures => self.waiting_note(ui, "prepare-small-waits", &p),
+                Step::Check => self.check_step(ui, &st),
+            }
+        });
+        ui.separator();
+        self.prepare_foot(ui, &st);
+    }
+
+    /// The four steps side by side, each with its state: a number (not
+    /// done), a tick (done), ! (needs a look), ✕ (stops the mesh); a
+    /// step that waits for the shared crate is dimmed.
+    fn step_bar(&mut self, ui: &mut Ui, st: &Status) {
+        let p = self.palette(ui.ctx()).clone();
+        let gap = 2.0;
+        let w = ((ui.available_width() - 3.0 * gap) / 4.0).max(40.0);
+        let mut chosen = None;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (i, step) in Step::ALL.into_iter().enumerate() {
+                let state = st.state(step);
+                let on = self.prepare_step == step;
+                let (rect, resp) = ui.allocate_exact_size(vec2(w, 46.0), Sense::click());
+                let label = self.i18n.tr(&format!("prepare-step-{}", step.key()));
+                let said = self.i18n.tr(&format!("prepare-state-{}", state_key(state)));
+                let name = self.i18n.tr_args(
+                    "prepare-step-name",
+                    &[
+                        ("n", (i + 1).to_string().into()),
+                        ("step", label.clone().into()),
+                        ("state", said.into()),
+                    ],
+                );
+                resp.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, name.clone()));
+                let resp = self.tip_as(resp, "window.prepare", Some(label.clone()), None);
+                if resp.clicked() {
+                    chosen = Some(step);
+                }
+                let painter = ui.painter_at(rect);
+                if on || resp.hovered() {
+                    painter.rect_filled(rect, 6.0, color(p.bg_raised));
+                }
+                if on {
+                    painter.line_segment(
+                        [
+                            rect.left_bottom() + vec2(4.0, -1.0),
+                            rect.right_bottom() + vec2(-4.0, -1.0),
+                        ],
+                        Stroke::new(2.0, color(p.accent)),
+                    );
+                }
+                let dim = state == State::Waits || state == State::None;
+                let text = if dim {
+                    color(p.text_secondary).gamma_multiply(0.7)
+                } else if on {
+                    color(p.text_primary)
+                } else {
+                    color(p.text_secondary)
+                };
+                let c = rect.center_top() + vec2(0.0, 12.0);
+                mark(&painter, c, i + 1, state, &p, text);
+                let galley = painter.layout(label, FontId::proportional(11.5), text, w - 4.0);
+                let at = egui::pos2(rect.center().x - galley.size().x / 2.0, rect.top() + 24.0);
+                painter.galley(at, galley, text);
+            }
+        });
+        if let Some(s) = chosen {
+            self.open_prepare(s);
+        }
+    }
+
+    /// The step's title and its Auto (greyed while the step waits for
+    /// the shared crate).
+    fn step_head(&mut self, ui: &mut Ui, st: &Status) {
+        let p = self.palette(ui.ctx()).clone();
+        let step = self.prepare_step;
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(self.i18n.tr(&format!("prepare-step-{}", step.key())))
+                    .size(14.0)
+                    .color(color(p.text_primary)),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let label = self.i18n.tr("prepare-auto");
+                let ready = step.ready() && st.surface;
+                let b = ui.add_enabled(
+                    ready,
+                    egui::Button::new(RichText::new(&label).color(color(p.bg_app)))
+                        .fill(color(p.accent)),
+                );
+                let line = (!step.ready()).then(|| self.i18n.tr("prepare-auto-waits"));
+                let b = self.tip_as(b, "prepare.auto", Some(label), line);
+                if b.clicked() {
+                    let key = match step {
+                        Step::Check => "all",
+                        s => s.key(),
+                    };
+                    self.call("prepare.auto", json!({ "step": key }));
+                }
+            });
+        });
+        ui.add_space(4.0);
+    }
+
+    /// What a step that waits for the shared crate will do, in a framed
+    /// note.
+    fn waiting_note(&self, ui: &mut Ui, key: &str, p: &murmel_engine::theme::Palette) {
+        egui::Frame::NONE
+            .stroke(Stroke::new(1.0, color(p.line)))
+            .corner_radius(8.0)
+            .inner_margin(egui::Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(self.i18n.tr(key)).color(color(p.text_secondary)));
+            });
+    }
+
+    /// The Check step: one row per step and one for the file.
+    fn check_step(&mut self, ui: &mut Ui, st: &Status) {
+        let p = self.palette(ui.ctx()).clone();
+        ui.label(
+            RichText::new(self.i18n.tr("prepare-check-lead"))
+                .small()
+                .color(color(p.text_secondary)),
+        );
+        ui.add_space(4.0);
+        let patches = st.patches.as_ref();
+        let patch_line = match patches {
+            Some(x) if x.without_role > 0 => self.i18n.tr_args(
+                "prepare-check-patches-look",
+                &[("without", crate::i18n::count(x.without_role).into())],
+            ),
+            Some(x) => self.i18n.tr_args(
+                "prepare-check-patches-done",
+                &[("patches", crate::i18n::count(x.patches).into())],
+            ),
+            None => String::new(),
+        };
+        let waits = self.i18n.tr("prepare-check-waits");
+        let file_name = st
+            .file
+            .path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|f| f.to_string_lossy().into_owned());
+        let (file_state, file_line) = match (&file_name, st.file.unsaved_changes) {
+            (_, true) => (State::Look, self.i18n.tr("prepare-check-file-unsaved")),
+            (Some(n), false) => (
+                State::Done,
+                self.i18n
+                    .tr_args("prepare-check-file-saved", &[("name", n.clone().into())]),
+            ),
+            (None, false) => (State::Look, self.i18n.tr("prepare-check-file-none")),
+        };
+        let rows = [
+            (
+                st.state(Step::Patches),
+                self.i18n.tr("prepare-step-patches"),
+                patch_line,
+            ),
+            (
+                State::Waits,
+                self.i18n.tr("prepare-step-edges"),
+                waits.clone(),
+            ),
+            (
+                State::Waits,
+                self.i18n.tr("prepare-step-small_features"),
+                waits,
+            ),
+            (file_state, self.i18n.tr("prepare-check-file"), file_line),
+        ];
+        for (state, head, line) in rows {
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                ui.painter()
+                    .circle_filled(r.center(), 5.5, state_color(state, &p));
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(&head).color(color(p.text_primary)));
+                    ui.label(RichText::new(&line).small().color(color(p.text_secondary)));
+                });
+            });
+            ui.add_space(2.0);
+        }
+        ui.add_space(6.0);
+        let label = self.i18n.tr("cmd-prepare-save");
+        let b = ui.button(&label);
+        if self.tip(b, "window.prepare_save").clicked() {
+            self.prepare_save();
+        }
+    }
+
+    /// Undo, Redo, Save (with a dot for unsaved changes) and Next.
+    fn prepare_foot(&mut self, ui: &mut Ui, st: &Status) {
+        let p = self.palette(ui.ctx()).clone();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for (id, label, enabled) in [
+                ("prepare.undo", "prepare-undo", st.undo > 0),
+                ("prepare.redo", "prepare-redo", st.redo > 0),
+            ] {
+                let text = self.i18n.tr(label);
+                let b = ui.add_enabled(enabled, egui::Button::new(&text));
+                if self.tip(b, id).clicked()
+                    && let Some(c) = self.commands.iter().find(|c| c.id == id).cloned()
+                {
+                    let ctx = ui.ctx().clone();
+                    self.run_command(&ctx, &c);
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let next = self.prepare_step.next();
+                let text = self.i18n.tr("prepare-next");
+                let b = ui.add_enabled(self.prepare_step != Step::Check, egui::Button::new(&text));
+                if self.tip(b, "window.prepare").clicked() {
+                    self.open_prepare(next);
+                }
+                let unsaved = st.file.unsaved_changes;
+                let text = self.i18n.tr("prepare-save");
+                let name = if unsaved {
+                    self.i18n.tr("prepare-save-unsaved")
+                } else {
+                    text.clone()
+                };
+                let pad = if unsaved { "   " } else { "" };
+                let b = ui.add_enabled(st.surface, egui::Button::new(format!("{pad}{text}")));
+                b.widget_info(|| WidgetInfo::labeled(Role::Button, st.surface, name.clone()));
+                if unsaved {
+                    let r: Rect = b.rect;
+                    ui.painter().circle_filled(
+                        egui::pos2(r.left() + 10.0, r.center().y),
+                        3.5,
+                        color(p.status_warn),
+                    );
+                }
+                if self.tip(b, "window.prepare_save").clicked() {
+                    self.prepare_save();
+                }
+            });
+        });
+    }
+}
+
+fn state_key(s: State) -> &'static str {
+    match s {
+        State::Done => "done",
+        State::Look => "look",
+        State::Stop => "stop",
+        State::Waits => "waits",
+        State::None => "none",
+    }
+}
+
+fn state_color(s: State, p: &murmel_engine::theme::Palette) -> Color32 {
+    match s {
+        State::Done => color(p.status_ok),
+        State::Look => color(p.status_warn),
+        State::Stop => color(p.status_error),
+        State::Waits | State::None => color(p.line),
+    }
+}
+
+/// The mark of a step in the bar: a filled circle with a tick, ! or ✕
+/// drawn as lines (no icon glyph in a name), or a ring with the step's
+/// number.
+fn mark(
+    painter: &egui::Painter,
+    c: egui::Pos2,
+    n: usize,
+    state: State,
+    p: &murmel_engine::theme::Palette,
+    text: Color32,
+) {
+    let r = 8.0;
+    let ink = color(p.bg_app);
+    match state {
+        State::Done => {
+            painter.circle_filled(c, r, color(p.status_ok));
+            painter.line(
+                vec![
+                    c + vec2(-3.5, 0.0),
+                    c + vec2(-1.0, 2.5),
+                    c + vec2(3.5, -2.5),
+                ],
+                Stroke::new(1.6, ink),
+            );
+        }
+        State::Look => {
+            painter.circle_filled(c, r, color(p.status_warn));
+            painter.line_segment(
+                [c + vec2(0.0, -4.0), c + vec2(0.0, 1.0)],
+                Stroke::new(1.8, ink),
+            );
+            painter.circle_filled(c + vec2(0.0, 3.6), 1.1, ink);
+        }
+        State::Stop => {
+            painter.circle_filled(c, r, color(p.status_error));
+            let s = Stroke::new(1.6, ink);
+            painter.line_segment([c + vec2(-3.0, -3.0), c + vec2(3.0, 3.0)], s);
+            painter.line_segment([c + vec2(-3.0, 3.0), c + vec2(3.0, -3.0)], s);
+        }
+        State::Waits | State::None => {
+            painter.circle_stroke(c, r, Stroke::new(1.0, text));
+            painter.text(
+                c,
+                Align2::CENTER_CENTER,
+                n.to_string(),
+                FontId::proportional(10.5),
+                text,
+            );
+        }
+    }
+}

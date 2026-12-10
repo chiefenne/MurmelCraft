@@ -2,14 +2,18 @@
 
 MurmelCraft names the boundary patches of an STL before KoflCraft meshes
 it: the inlets, outlets, symmetry planes and walls. This page covers the
-engine (`murmel_engine::patches`), the `patch.*` tools and the window's
-Boundaries menu; every action in the window calls one of these tools.
+engine (`murmel_engine::patches`), the `patch.*` tools and the Patches
+step of the window's Prepare for meshing panel
+([prepare-for-meshing.md](prepare-for-meshing.md)); every action in the
+window calls one of these tools.
 
 ## The window
 
-**Boundaries ▸ Define patches** (Shift + B; B cycles the field colouring)
-starts the pick mode on a surface model. It opens the patch panel right of
-the viewport and colours the model by patch.
+The Prepare for meshing panel opens by itself, at its Patches step, when
+an STL or a surface file opens. **Define patches** in the step (also
+**Prepare ▸ Define patches**, or Shift + B, which opens the panel and
+starts picking; B cycles the field colouring) starts the pick mode on a
+surface model and colours the model by patch.
 
 | Step | What the window does | Tool |
 |---|---|---|
@@ -19,10 +23,10 @@ the viewport and colours the model by patch.
 | Typing a name | A name holding inlet, outlet, wall, symmetry or interface sets that role, until a role is chosen from the list | |
 | Enter or OK | Makes the patch | `patch.select_plane` |
 | Esc or Cancel | Drops the pick; Esc again stops the mode | |
-| Ctrl + Z (pick mode or panel open) | Steps back the last patch edit | `patch.undo` |
+| Ctrl + Z, Ctrl + Shift + Z (pick mode or panel open) | Steps back or forward through the panel's edits | `prepare.undo`, `prepare.redo` |
 
 The tool buttons at the top of the panel (Flat, Smooth, Normal, Box,
-Brush; also **Boundaries ▸ Pick tool**, `window.patch_tool:<key>` in
+Brush; also **Prepare ▸ Pick tool**, `window.patch_tool:<key>` in
 the palette, and the viewport's right-click menu while picking, which
 also has Stop picking) set what the pointer does. Flat, Smooth and Normal pick on
 a click, Box and Brush on a plain drag (it picks instead of navigating;
@@ -37,18 +41,20 @@ Each ends in the same name popup.
 | Box | Drag a rectangle | | `patch.select_box` (`from_ndc`, `to_ndc`) |
 | Brush | Drag a stroke | Radius, 2 to 100 px, default 12 (`brush_px`) | `patch.brush` |
 
-The patch panel (its own F6 region) lists every patch with its colour
+The Patches step (the panel is its own F6 region) lists every patch with its colour
 (a click opens the colour window), name, role and facet count; the tip
 gives its area and whether it is flat. A click selects a patch (Shift
 adds), a double-click renames it (`patch.rename`), the role list sets its
 role (`patch.set_role`), and its context menu merges the selected patches
-into it (`patch.merge`) or clears it (`patch.clear`). Below are All the
-rest becomes walls (`patch.rest`), Undo the last patch edit, Clear all
-patches, and the files: Load patches… (`patch.load`), Save surface with
-patches… (`patch.save`), Export STL with named solids… (`patch.export_stl`).
+into it (`patch.merge`) or clears it (`patch.clear`). Below are Clear all
+patches and the files: Load patches… (`patch.load`) and Export STL with
+named solids… (`patch.export_stl`). The step's **Auto** puts all the rest
+into walls (`prepare.auto` with step patches, which runs `patch.rest`);
+the panel's foot row has Undo, Redo and Save (`prepare.save`, the surface
+file; **Prepare ▸ Save surface file as…** is `patch.save` to a new path).
 
 In the model tree a patch's context menu has **Clear**, and the PATCHES
-heading's has **Clear all patches**. The Boundaries menu holds the same
+heading's has **Clear all patches**. The Prepare menu holds the same
 commands as the panel; all of them are in the command palette.
 
 ## The model
