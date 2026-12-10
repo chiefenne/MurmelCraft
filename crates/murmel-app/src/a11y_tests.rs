@@ -3601,15 +3601,57 @@ fn prepare_panel_walks_its_steps() {
     assert!(shows(&h, "PREPARE FOR MESHING"));
     assert!(named(&h, "Step 1 of 4: Patches, needs a look"));
     assert_eq!(problems(&h), Vec::<String>::new(), "Patches step");
-    let edges = "Step 2 of 4: Edges, arrives with the shared crate";
+    let edges = "Step 2 of 4: Edges, not run yet";
     h.get_by_label(edges).click();
     h.run_steps(2);
     assert_eq!(h.state().prepare_step, Step::Edges);
     assert!(shows(
         &h,
-        "Feature lines arrive with the feature-edge crate shared with KoflCraft. Then this step finds the lines, proposes which the mesh keeps, and lets you change each one."
+        "Type the cell size the mesh will have: the proposal depends on it."
     ));
-    assert_eq!(problems(&h), Vec::<String>::new(), "Edges step");
+    assert_eq!(problems(&h), Vec::<String>::new(), "Edges step, no lines");
+    // Find the lines: the box's twelve edges.
+    h.get_by_role_and_label(Role::Button, "Find lines only")
+        .click();
+    h.run_steps(3);
+    let lines = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .display
+            .edge_lines
+            .lines
+            .as_ref()
+            .map_or(0, |f| f.lines.len())
+    };
+    assert!(lines(&h) > 0, "Find lines only");
+    // Propose for a cell size typed in the step.
+    h.state_mut().lines.cell = "0.1".into();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Propose for this cell size")
+        .click();
+    h.run_steps(3);
+    let st = murmel_engine::prepare::status(&h.state().session);
+    let e = st.edges.clone().expect("lines after the proposal");
+    assert_eq!(e.cell_size, Some(0.1));
+    assert_eq!(e.unmarked, 0, "every line keep or relax");
+    // A line selected, then R relaxes it by hand.
+    h.state_mut()
+        .call("edge.select", serde_json::json!({"lines": [0]}));
+    h.run_steps(2);
+    assert_eq!(
+        problems(&h),
+        Vec::<String>::new(),
+        "Edges step, a line selected"
+    );
+    h.key_press(egui::Key::R);
+    h.run_steps(3);
+    let st = murmel_engine::prepare::status(&h.state().session);
+    assert_eq!(st.edges.map(|e| e.by_hand), Some(1), "R marks by hand");
+    // Undo goes back over the mark.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(3);
+    let st = murmel_engine::prepare::status(&h.state().session);
+    assert_eq!(st.edges.map(|e| e.by_hand), Some(0), "Ctrl + Z");
     h.get_by_role_and_label(Role::Button, "Next").click();
     h.run_steps(2);
     assert_eq!(h.state().prepare_step, Step::SmallFeatures);

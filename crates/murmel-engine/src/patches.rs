@@ -650,11 +650,18 @@ pub struct Table {
     pub ids: Vec<u64>,
     /// The index into `patches` of each facet, in the file's order.
     pub facet_patch: Arc<Vec<u32>>,
+    /// The feature lines with their marks, the settings and the small
+    /// features (surface file 1.1, [`crate::features`]); `None` until
+    /// lines are found or a file with them is opened. They go with the
+    /// patches so the panel has one undo history (card 7, 2026-12-10).
+    pub features: Option<Arc<murmel_mesh::surface_file::FeatureLines>>,
 }
 
 impl Table {
     fn bytes(&self) -> usize {
-        4 * self.facet_patch.len() + 80 * self.patches.len()
+        4 * self.facet_patch.len()
+            + 80 * self.patches.len()
+            + self.features.as_ref().map_or(0, |f| f.bytes())
     }
 
     /// The index of the patch called `name` (PATCH002 when none is).
@@ -776,6 +783,10 @@ pub struct Editor {
     /// The surface file the patches were last written to, or the one
     /// the model was opened from.
     pub saved_to: Option<std::path::PathBuf>,
+    /// The surface as the shared feature-line crate holds it (edges with
+    /// their turn), made the first time lines are worked on
+    /// ([`crate::features`]).
+    pub(crate) lines_surface: Option<Arc<mesh_features::Surface>>,
 }
 
 /// An undo step: the tool, the table before it, and the looks on the
@@ -810,6 +821,7 @@ impl Editor {
             patches: mesh.patches.clone(),
             ids: (0..n as u64).collect(),
             facet_patch: Arc::new(facet_patch),
+            features: mesh.features.clone().map(Arc::new),
         };
         // A file may give a facet no patch of its own (an index past the
         // table) or name patches no facet has: every facet gets one.
@@ -838,6 +850,7 @@ impl Editor {
             next_state: 0,
             saved_state: 0,
             saved_to: None,
+            lines_surface: None,
         }
     }
 
@@ -881,7 +894,17 @@ impl Editor {
     }
 
     /// Make `new` the table, remembering the one before as an undo step.
-    fn commit(&mut self, tool: &str, new: Table) {
+    /// A patch edit on a surface with feature lines finds them again
+    /// (and proposes again when a proposal ran), as KoflCraft does when
+    /// it runs `edge.propose` on the new patches: borders between patches
+    /// are lines.
+    pub(crate) fn commit(&mut self, tool: &str, mut new: Table) {
+        if !Arc::ptr_eq(&new.facet_patch, &self.table.facet_patch)
+            && let (Some(f), Some(surface)) = (&new.features, &self.lines_surface)
+            && let Ok(again) = crate::features::again(surface, &new.facet_patch, f)
+        {
+            new.features = Some(Arc::new(again));
+        }
         let old = std::mem::replace(&mut self.table, new);
         self.undo.push(Step {
             tool: tool.to_string(),
@@ -1202,6 +1225,7 @@ impl Editor {
             patches,
             ids,
             facet_patch: Arc::new(facet_patch),
+            features: self.table.features.clone(),
         };
         t.drop_empty();
         self.commit("patch.load", t);

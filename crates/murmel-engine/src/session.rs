@@ -2045,6 +2045,11 @@ impl Session {
             return;
         };
         crate::block_boxes::ensure(&mut self.display, m.overview.as_deref());
+        crate::features::ensure(
+            &mut self.display,
+            self.patches.as_ref(),
+            crate::patches::editable(m),
+        );
         find_regions(&mut self.display, m);
         ensure_quality(&mut self.display, &m.mesh);
         crate::field::ensure_field(&mut self.display, &m.mesh, &m.fields);

@@ -134,6 +134,12 @@ pub struct FieldTokens {
     pub datum: Rgb,
     /// A body's shadow in the line-of-sight schlieren image.
     pub schlieren_body: Rgb,
+    /// Feature lines of a surface prepared for meshing: kept, relaxed,
+    /// unmarked, and the ring at a loose end.
+    pub edge_keep: Rgb,
+    pub edge_relax: Rgb,
+    pub edge_unmarked: Rgb,
+    pub edge_loose: Rgb,
 }
 
 /// Colours of the patch roles.
@@ -348,7 +354,8 @@ pub struct MeshColors {
     pub measure: UserGizmo,
     /// Field colouring and the colours of what draws inside the mesh
     /// (`none`, `edge`, `line`, `outline`, `arrow`, `stream`, `parcel`,
-    /// `device`, `device_line`, `block`, `block_read`, `geometry`, `datum`) to a
+    /// `device`, `device_line`, `block`, `block_read`, `geometry`, `datum`,
+    /// `edge_keep`, `edge_relax`, `edge_unmarked`, `edge_loose`) to a
     /// colour.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub field: BTreeMap<String, Rgb>,
@@ -485,6 +492,10 @@ impl Tokens {
                 "block_read" => &mut f.block_read,
                 "geometry" => &mut f.geometry,
                 "datum" => &mut f.datum,
+                "edge_keep" => &mut f.edge_keep,
+                "edge_relax" => &mut f.edge_relax,
+                "edge_unmarked" => &mut f.edge_unmarked,
+                "edge_loose" => &mut f.edge_loose,
                 _ => return Err(format!("unknown field colour {name}")),
             } = rgb;
         }

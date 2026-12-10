@@ -68,6 +68,8 @@ pub enum Kind {
     /// The settings of the patch pick tools: the smooth grow's feature
     /// angle, the angle of a pick by normal, the brush radius.
     Patches,
+    /// The angle the Edges step of Prepare for meshing finds lines from.
+    Prepare,
     /// What the Run monitor shows for a first run: its plots, x axis and
     /// whether it follows the files.
     Monitor,
@@ -78,7 +80,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 16] = [
+    pub const ALL: [Kind; 17] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -93,6 +95,7 @@ impl Kind {
         Kind::Player,
         Kind::Derived,
         Kind::Patches,
+        Kind::Prepare,
         Kind::Monitor,
         Kind::Schlieren,
     ];
@@ -113,6 +116,7 @@ impl Kind {
             Kind::Player => "player",
             Kind::Derived => "derived",
             Kind::Patches => "patches",
+            Kind::Prepare => "prepare",
             Kind::Monitor => "monitor",
             Kind::Schlieren => "schlieren",
         }
@@ -155,6 +159,7 @@ impl Kind {
             Kind::Player => &["rate", "loop"],
             Kind::Derived => &["mean"],
             Kind::Patches => &["feature_angle_deg", "normal_angle_deg", "brush_px"],
+            Kind::Prepare => &["detect_angle_deg"],
             Kind::Monitor => &["plots", "x", "x_log", "follow"],
             Kind::Schlieren => &["look", "sensitivity", "angle", "line_of_sight"],
         }
@@ -212,6 +217,7 @@ impl Kind {
             Kind::Player => serde_json::to_value(Playback::default()),
             Kind::Derived => serde_json::to_value(crate::derive::DerivedChoice::default()),
             Kind::Patches => serde_json::to_value(crate::patches::PickSettings::default()),
+            Kind::Prepare => serde_json::to_value(crate::features::PrepareSettings::default()),
             Kind::Monitor => serde_json::to_value(crate::monitor::MonitorSpec::default()),
             Kind::Schlieren => serde_json::to_value(crate::schlieren::Image::default()),
         };
@@ -265,6 +271,9 @@ impl Kind {
             Kind::Patches => {
                 serde_json::from_value::<crate::patches::PickSettings>(item).map(|_| ())
             }
+            Kind::Prepare => {
+                serde_json::from_value::<crate::features::PrepareSettings>(item).map(|_| ())
+            }
             Kind::Monitor => {
                 serde_json::from_value::<crate::monitor::MonitorSpec>(item).map(|_| ())
             }
@@ -301,6 +310,10 @@ impl Kind {
             (Kind::Patches, "feature_angle_deg" | "normal_angle_deg") => {
                 within(0.0, crate::patches::MAX_GROW_ANGLE_DEG)
             }
+            (Kind::Prepare, "detect_angle_deg") => within(
+                crate::features::MIN_DETECT_DEG,
+                crate::features::MAX_DETECT_DEG,
+            ),
             (Kind::Patches, "brush_px") => {
                 within(crate::patches::MIN_BRUSH_PX, crate::patches::MAX_BRUSH_PX)
             }

@@ -835,6 +835,7 @@ impl Surface {
         if extras {
             s.append_extras(mesh, fields, tokens, all, &shown);
         }
+        crate::features::append(&mut s, mesh, tokens, all);
         s.outline_color = sel.linear();
         for (a, b) in outline(mesh, display) {
             for i in [a, b] {
@@ -1574,6 +1575,7 @@ impl Surface {
             };
             header.append_extras(mesh, fields, tokens, display, &shown);
         }
+        crate::features::append(&mut header, mesh, tokens, display);
         header
     }
 
@@ -1755,6 +1757,7 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
         show_blocks: new.show_blocks,
         block_boxes: new.block_boxes.clone(),
         block_cuts: new.block_cuts.clone(),
+        edge_lines: new.edge_lines.clone(),
         selection: new.selection.clone(),
         opacity: new.opacity.clone(),
         ..old.clone()

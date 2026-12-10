@@ -285,6 +285,13 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Auto: the rest becomes walls → `prepare.auto`
 - Auto: every step → `prepare.auto`
 - Clear all patches → `patch.clear`
+- Find feature lines → `edge.detect`
+- Propose keep or relax for the cell size → `edge.propose`
+- Keep the selected lines `K` → `edge.set`
+- Relax the selected lines `R` → `edge.set`
+- Selected lines back to automatic `U` → `edge.set`
+- Prepare: Small features → `feature.small`
+- Go to the next small feature `J` → `feature.go`
 - Undo the last preparing edit → `prepare.undo`
 - Redo the last preparing edit → `prepare.redo`
 - Save surface file → `prepare.save`

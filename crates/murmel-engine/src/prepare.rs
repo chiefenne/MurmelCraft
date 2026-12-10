@@ -1,22 +1,15 @@
 //! Prepare for meshing: the four steps that take an STL to a surface
 //! KoflCraft can mesh (requirements PM-01 to PM-13,
 //! `docs/prepare-for-meshing.md`). The Patches step is the patch editor
-//! ([`crate::patches`]); Edges and Small features arrive with the
-//! feature-edge crate shared with KoflCraft (PM-07), so until then their
-//! state is [`State::Waits`]. MurmelCraft does no feature-line detection
-//! of its own.
+//! ([`crate::patches`]); Edges and Small features are the feature lines
+//! of [`crate::features`], computed by the feature-edge crate shared with
+//! KoflCraft (PM-07). MurmelCraft does no feature-line detection of its
+//! own.
 
 use murmel_mesh::PatchRole;
 use serde::Serialize;
 
 use crate::Session;
-
-/// What a step's state says until the shared crate is there.
-pub const WAITS: &str = "arrives with the feature-edge crate shared with KoflCraft";
-
-/// The format of the surface file written today (1.1 comes with the
-/// shared crate, PM-04).
-pub const FORMAT: &str = murmel_mesh::surface_file::VERSION;
 
 /// One step of the panel, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -45,9 +38,16 @@ impl Step {
         Step::ALL.into_iter().find(|s| s.key() == k)
     }
 
-    /// Whether the step works before the shared crate.
-    pub fn ready(self) -> bool {
-        matches!(self, Step::Patches | Step::Check)
+    /// The step a tool's undo step belongs to (the step bar jumps there
+    /// on an undo or a redo).
+    pub fn of_tool(tool: &str) -> Step {
+        if tool.starts_with("edge.") {
+            Step::Edges
+        } else if tool.starts_with("feature.") {
+            Step::SmallFeatures
+        } else {
+            Step::Patches
+        }
     }
 
     /// The step after this one; Check is the last.
@@ -70,8 +70,8 @@ pub enum State {
     Look,
     /// Stops the mesh (a red ✕).
     Stop,
-    /// Not there yet: waits for the shared crate.
-    Waits,
+    /// Not run yet (the step's number).
+    Open,
     /// No surface model is open.
     None,
 }
@@ -89,6 +89,31 @@ pub struct PatchesStatus {
     pub facets: usize,
     /// Facets in a patch whose role is unspecified.
     pub without_role: usize,
+}
+
+/// The feature lines, for the Edges step.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct EdgesStatus {
+    pub lines: usize,
+    pub keep: usize,
+    pub relax: usize,
+    pub unmarked: usize,
+    pub by_hand: usize,
+    pub loose_ends: usize,
+    /// The cell size of the proposal; `None` while only detected.
+    pub cell_size: Option<f64>,
+    pub min_size: Option<f64>,
+    /// The angle the lines were found with.
+    pub strong_deg: f64,
+}
+
+/// The small features, for the Small features step.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SmallStatus {
+    pub features: usize,
+    /// Features whose action is stop: the mesh stops there.
+    pub stops: usize,
+    pub by_hand: usize,
 }
 
 /// The surface file the work is saved in.
@@ -109,11 +134,14 @@ pub struct Status {
     pub surface: bool,
     pub steps: Vec<StepStatus>,
     pub patches: Option<PatchesStatus>,
+    pub edges: Option<EdgesStatus>,
+    pub small: Option<SmallStatus>,
     pub file: FileStatus,
     pub undo: usize,
     pub redo: usize,
-    /// What the waiting steps wait for.
-    pub waits_for: &'static str,
+    /// The tool the next undo takes back, and the step it belongs to.
+    pub undo_step: Option<Step>,
+    pub redo_step: Option<Step>,
 }
 
 impl Status {
@@ -149,9 +177,23 @@ pub fn status(s: &Session) -> Status {
         .as_ref()
         .filter(|m| surface && m.mesh.metadata.contains_key("murmelcraft_surface"))
         .map(|m| m.path.clone());
+    let features = editor.and_then(|e| e.features()).or_else(|| {
+        s.mesh
+            .as_ref()
+            .filter(|_| surface && editor.is_none())
+            .and_then(|m| m.mesh.features.as_ref())
+    });
+    let (edges, small) = match features {
+        None => (None, None),
+        Some(f) => feature_status(f),
+    };
     let file = FileStatus {
         path: editor.and_then(|e| e.saved_to.clone()).or(opened_from),
-        format: FORMAT,
+        format: if features.is_some() {
+            murmel_mesh::surface_file::VERSION_LINES
+        } else {
+            murmel_mesh::surface_file::VERSION
+        },
         unsaved_changes: editor.is_some_and(|e| e.unsaved()),
     };
     let patch_state = match &patches {
@@ -159,14 +201,32 @@ pub fn status(s: &Session) -> Status {
         Some(p) if p.without_role > 0 => State::Look,
         Some(_) => State::Done,
     };
+    let edge_state = match (&edges, surface) {
+        (_, false) => State::None,
+        (None, true) => State::Open,
+        (Some(e), true) if e.cell_size.is_none() || e.unmarked > 0 => State::Look,
+        (Some(_), true) => State::Done,
+    };
+    let small_state = match (&small, surface) {
+        (_, false) => State::None,
+        (None, true) => State::Open,
+        (Some(x), true) if x.stops > 0 => State::Stop,
+        (Some(_), true) => State::Done,
+    };
     let check = if !surface {
         State::None
-    } else if patch_state == State::Done && file.path.is_some() && !file.unsaved_changes {
+    } else if small_state == State::Stop {
+        State::Stop
+    } else if patch_state == State::Done
+        && edge_state == State::Done
+        && small_state == State::Done
+        && file.path.is_some()
+        && !file.unsaved_changes
+    {
         State::Done
     } else {
         State::Look
     };
-    let waits = if surface { State::Waits } else { State::None };
     Status {
         surface,
         steps: vec![
@@ -176,11 +236,11 @@ pub fn status(s: &Session) -> Status {
             },
             StepStatus {
                 step: Step::Edges,
-                state: waits,
+                state: edge_state,
             },
             StepStatus {
                 step: Step::SmallFeatures,
-                state: waits,
+                state: small_state,
             },
             StepStatus {
                 step: Step::Check,
@@ -188,11 +248,50 @@ pub fn status(s: &Session) -> Status {
             },
         ],
         patches,
+        edges,
+        small,
         file,
         undo: editor.map_or(0, |e| e.undo_steps().len()),
         redo: editor.map_or(0, |e| e.redo_steps().len()),
-        waits_for: WAITS,
+        undo_step: editor.and_then(|e| e.undo_steps().last().map(|t| Step::of_tool(t))),
+        redo_step: editor.and_then(|e| e.redo_steps().last().map(|t| Step::of_tool(t))),
     }
+}
+
+/// The counts of the Edges and Small features steps of stored lines.
+fn feature_status(
+    f: &murmel_mesh::surface_file::FeatureLines,
+) -> (Option<EdgesStatus>, Option<SmallStatus>) {
+    let settings = crate::features::settings_of(Some(f)).unwrap_or_default();
+    let count = |c: i8| f.class.iter().filter(|&&k| k == c).count();
+    let loose = crate::features::loose_ends(f)
+        .iter()
+        .flatten()
+        .filter(|&&l| l)
+        .count();
+    let edges = EdgesStatus {
+        lines: f.lines.len(),
+        keep: count(1),
+        relax: count(2),
+        unmarked: count(0),
+        by_hand: f.origin.iter().filter(|&&o| o == 1).count(),
+        loose_ends: loose,
+        cell_size: settings.cell_size,
+        min_size: settings.min_size,
+        strong_deg: settings.detect.strong_deg,
+    };
+    let small = settings.cell_size.map(|_| {
+        let list = crate::features::small_of(Some(f)).unwrap_or_default();
+        SmallStatus {
+            features: list.len(),
+            stops: list
+                .iter()
+                .filter(|x| x.feature.action == mesh_features::Action::Stop)
+                .count(),
+            by_hand: list.iter().filter(|x| x.by_hand).count(),
+        }
+    });
+    (Some(edges), small)
 }
 
 #[cfg(test)]
@@ -211,8 +310,9 @@ mod tests {
         assert_eq!(Step::Patches.next(), Step::Edges);
         assert_eq!(Step::SmallFeatures.next(), Step::Check);
         assert_eq!(Step::Check.next(), Step::Check);
-        assert!(Step::Patches.ready() && Step::Check.ready());
-        assert!(!Step::Edges.ready() && !Step::SmallFeatures.ready());
+        assert_eq!(Step::of_tool("edge.set"), Step::Edges);
+        assert_eq!(Step::of_tool("feature.small"), Step::SmallFeatures);
+        assert_eq!(Step::of_tool("patch.rest"), Step::Patches);
     }
 
     /// Invariant: with no surface model every step says None and the

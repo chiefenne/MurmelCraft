@@ -3,9 +3,9 @@
 //! (Patches, Edges, Small features, Check; any step opens with a click,
 //! Next goes on), the step's own controls with its Auto, and a foot row
 //! with Undo, Redo, Save and Next. The Patches step is the patch editor
-//! (`crate::patching`); Edges and Small features show what they will do
-//! and wait for the feature-edge crate shared with KoflCraft. Every
-//! button calls a `prepare.*` or `patch.*` tool.
+//! (`crate::patching`); Edges and Small features are the feature lines
+//! of the crate shared with KoflCraft (`crate::lines_step`). Every
+//! button calls a `prepare.*`, `patch.*`, `edge.*` or `feature.*` tool.
 
 use egui::{Align2, Color32, FontId, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo, vec2};
 use murmel_engine::prepare::{self, State, Status, Step};
@@ -141,8 +141,8 @@ impl MurmelApp {
                     );
                     self.patch_panel(ui);
                 }
-                Step::Edges => self.waiting_note(ui, "prepare-edges-waits", &p),
-                Step::SmallFeatures => self.waiting_note(ui, "prepare-small-waits", &p),
+                Step::Edges => self.edges_step(ui, &st),
+                Step::SmallFeatures => self.small_step(ui, &st),
                 Step::Check => self.check_step(ui, &st),
             }
         });
@@ -151,8 +151,8 @@ impl MurmelApp {
     }
 
     /// The four steps side by side, each with its state: a number (not
-    /// done), a tick (done), ! (needs a look), ✕ (stops the mesh); a
-    /// step that waits for the shared crate is dimmed.
+    /// done), a tick (done), ! (needs a look), ✕ (stops the mesh); with
+    /// no surface model every step is dimmed.
     fn step_bar(&mut self, ui: &mut Ui, st: &Status) {
         let p = self.palette(ui.ctx()).clone();
         let gap = 2.0;
@@ -192,7 +192,7 @@ impl MurmelApp {
                         Stroke::new(2.0, color(p.accent)),
                     );
                 }
-                let dim = state == State::Waits || state == State::None;
+                let dim = state == State::None;
                 let text = if dim {
                     color(p.text_secondary).gamma_multiply(0.7)
                 } else if on {
@@ -212,8 +212,9 @@ impl MurmelApp {
         }
     }
 
-    /// The step's title and its Auto (greyed while the step waits for
-    /// the shared crate).
+    /// The step's title and its Auto. Auto of Edges and Small features
+    /// proposes for the cell size typed in the Edges step (or the one
+    /// stored); without one it says so.
     fn step_head(&mut self, ui: &mut Ui, st: &Status) {
         let p = self.palette(ui.ctx()).clone();
         let step = self.prepare_step;
@@ -226,37 +227,45 @@ impl MurmelApp {
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let label = self.i18n.tr("prepare-auto");
-                let ready = step.ready() && st.surface;
+                let typed = self
+                    .lines
+                    .cell
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|c| *c > 0.0);
+                let stored = st.edges.as_ref().and_then(|e| e.cell_size);
+                let lines_step = matches!(step, Step::Edges | Step::SmallFeatures);
+                let ready = st.surface && (!lines_step || typed.or(stored).is_some());
                 let b = ui.add_enabled(
                     ready,
                     egui::Button::new(RichText::new(&label).color(color(p.bg_app)))
                         .fill(color(p.accent)),
                 );
-                let line = (!step.ready()).then(|| self.i18n.tr("prepare-auto-waits"));
+                let line = (lines_step && !ready && st.surface)
+                    .then(|| self.i18n.tr("prepare-edges-cell-needed"));
                 let b = self.tip_as(b, "prepare.auto", Some(label), line);
                 if b.clicked() {
-                    let key = match step {
-                        Step::Check => "all",
-                        s => s.key(),
-                    };
-                    self.call("prepare.auto", json!({ "step": key }));
+                    if lines_step && typed.is_some() {
+                        let min = self
+                            .lines
+                            .min
+                            .trim()
+                            .parse::<f64>()
+                            .ok()
+                            .filter(|c| *c > 0.0);
+                        self.edges_auto(typed, min);
+                    } else {
+                        let key = match step {
+                            Step::Check => "all",
+                            s => s.key(),
+                        };
+                        self.call("prepare.auto", json!({ "step": key }));
+                    }
                 }
             });
         });
         ui.add_space(4.0);
-    }
-
-    /// What a step that waits for the shared crate will do, in a framed
-    /// note.
-    fn waiting_note(&self, ui: &mut Ui, key: &str, p: &murmel_engine::theme::Palette) {
-        egui::Frame::NONE
-            .stroke(Stroke::new(1.0, color(p.line)))
-            .corner_radius(8.0)
-            .inner_margin(egui::Margin::same(12))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(RichText::new(self.i18n.tr(key)).color(color(p.text_secondary)));
-            });
     }
 
     /// The Check step: one row per step and one for the file.
@@ -280,7 +289,6 @@ impl MurmelApp {
             ),
             None => String::new(),
         };
-        let waits = self.i18n.tr("prepare-check-waits");
         let file_name = st
             .file
             .path
@@ -296,22 +304,15 @@ impl MurmelApp {
             ),
             (None, false) => (State::Look, self.i18n.tr("prepare-check-file-none")),
         };
+        let [edges, small] = self.check_rows(st);
         let rows = [
             (
                 st.state(Step::Patches),
                 self.i18n.tr("prepare-step-patches"),
                 patch_line,
             ),
-            (
-                State::Waits,
-                self.i18n.tr("prepare-step-edges"),
-                waits.clone(),
-            ),
-            (
-                State::Waits,
-                self.i18n.tr("prepare-step-small_features"),
-                waits,
-            ),
+            edges,
+            small,
             (file_state, self.i18n.tr("prepare-check-file"), file_line),
         ];
         for (state, head, line) in rows {
@@ -390,7 +391,7 @@ fn state_key(s: State) -> &'static str {
         State::Done => "done",
         State::Look => "look",
         State::Stop => "stop",
-        State::Waits => "waits",
+        State::Open => "open",
         State::None => "none",
     }
 }
@@ -400,7 +401,7 @@ fn state_color(s: State, p: &murmel_engine::theme::Palette) -> Color32 {
         State::Done => color(p.status_ok),
         State::Look => color(p.status_warn),
         State::Stop => color(p.status_error),
-        State::Waits | State::None => color(p.line),
+        State::Open | State::None => color(p.line),
     }
 }
 
@@ -443,7 +444,7 @@ fn mark(
             painter.line_segment([c + vec2(-3.0, -3.0), c + vec2(3.0, 3.0)], s);
             painter.line_segment([c + vec2(-3.0, 3.0), c + vec2(3.0, -3.0)], s);
         }
-        State::Waits | State::None => {
+        State::Open | State::None => {
             painter.circle_stroke(c, r, Stroke::new(1.0, text));
             painter.text(
                 c,

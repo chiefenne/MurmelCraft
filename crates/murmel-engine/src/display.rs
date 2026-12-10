@@ -485,6 +485,10 @@ pub struct Display {
     /// regions read ([`crate::block_boxes`], `Session::redraw`); `None`
     /// unless the open mesh is an overview.
     pub block_boxes: Option<Arc<crate::block_boxes::BlockBoxes>>,
+    /// The feature lines of a surface prepared for meshing as the view
+    /// draws them ([`crate::features::EdgeDraw`], synced from the patch
+    /// editor by `Session::redraw`); not part of a journal step.
+    pub edge_lines: crate::features::EdgeDraw,
     /// Where the probes the cells shown do not hold were found in the
     /// blocks of the open overview's file ([`crate::probe_blocks`],
     /// `Session::sync_probes`); `None` unless the open mesh is an

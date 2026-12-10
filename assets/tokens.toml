@@ -131,6 +131,15 @@ datum = "#C9AE7E"
 # A solid body in the line-of-sight schlieren image: its shadow, as a
 # model is black in a schlieren photograph, on both viewports.
 schlieren_body = "#050607"
+# Feature lines of a surface prepared for meshing (Prepare for meshing,
+# Edges step; docs/prepare-for-meshing.md section 3): kept lines a warm
+# amber the mesh follows, relaxed lines a quiet grey (drawn dashed),
+# unmarked lines a clear blue, loose ends a red ring. Colour and dashes
+# both carry the class, so the classes stay apart in grey-scale prints.
+edge_keep = "#F5B53D"
+edge_relax = "#8A9099"
+edge_unmarked = "#4A9BEA"
+edge_loose = "#E5484D"
 
 # Patch roles (UI spec, Colour by): wall grey, inlet blue, outlet orange,
 # symmetry green, interface violet, unspecified sand. Searched in OKLCH

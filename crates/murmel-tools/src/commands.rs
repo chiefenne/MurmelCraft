@@ -2355,6 +2355,82 @@ pub fn commands() -> Vec<Command> {
         &[],
         Window(Some("prepare.save")),
     ));
+    // The Edges and Small features steps (the feature lines, on the
+    // crate shared with KoflCraft): find the lines, propose for the cell
+    // size given once, mark the lines selected (K, R, U while lines are
+    // selected; the maintainer's card 4 of 2026-12-10), and step through
+    // the small features (J, Shift + J).
+    v.push(cmd(
+        "edge.detect",
+        "cmd-edge-detect",
+        "patch",
+        &[],
+        Dynamic("edge.detect", |s| surface_open(s).then(|| json!({}))),
+    ));
+    v.push(cmd(
+        "edge.propose",
+        "cmd-edge-propose",
+        "patch",
+        &[],
+        Dynamic("edge.propose", |s| {
+            (surface_open(s)
+                && murmel_engine::prepare::status(s)
+                    .edges
+                    .is_some_and(|e| e.cell_size.is_some()))
+            .then(|| json!({}))
+        }),
+    ));
+    fn lines_selected(s: &Session) -> bool {
+        surface_open(s) && !s.display.edge_lines.selected.is_empty()
+    }
+    v.push(cmd(
+        "edge.set:keep",
+        "cmd-edge-set-keep",
+        "patch",
+        &["K"],
+        Dynamic("edge.set", |s| {
+            lines_selected(s).then(|| json!({"class": "keep", "selected": true}))
+        }),
+    ));
+    v.push(cmd(
+        "edge.set:relax",
+        "cmd-edge-set-relax",
+        "patch",
+        &["R"],
+        Dynamic("edge.set", |s| {
+            lines_selected(s).then(|| json!({"class": "relax", "selected": true}))
+        }),
+    ));
+    v.push(cmd(
+        "edge.set:auto",
+        "cmd-edge-set-auto",
+        "patch",
+        &["U"],
+        Dynamic("edge.set", |s| {
+            lines_selected(s).then(|| json!({"class": "auto", "selected": true}))
+        }),
+    ));
+    v.push(cmd(
+        "feature.small",
+        "cmd-feature-small",
+        "patch",
+        &[],
+        Window(Some("feature.small")),
+    ));
+    v.push(cmd(
+        "window.feature_next",
+        "cmd-feature-next",
+        "patch",
+        &["J"],
+        Window(Some("feature.go")),
+    ));
+    v.push(cmd(
+        "window.feature_previous",
+        "cmd-feature-previous",
+        "patch",
+        &["Shift+J"],
+        Window(Some("feature.go")),
+    ));
     // The patch editor of a surface model (the Patches step): the pick
     // mode, whose click ends in the name popup and patch.select_plane;
     // its own undo, the rest of the facets to walls, every patch
@@ -2617,6 +2693,23 @@ fn cutout_targets(s: &Session, t: &str) -> Option<Value> {
 }
 
 pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
+    (
+        "edge.list",
+        "the Edges step lists the lines; agents read them with this tool",
+    ),
+    (
+        "edge.preview",
+        "the Edges step's angle slider draws its lines while it moves",
+    ),
+    (
+        "edge.hover",
+        "the pointer over a line in the Edges step outlines it",
+    ),
+    (
+        "edge.select",
+        "a click or a drag in the Edges step selects lines",
+    ),
+    ("edge.show", "the eyes of the Edges step's line classes"),
     (
         "cutout.list",
         "the model tree's Geometry group shows the cutouts",
@@ -3174,13 +3267,15 @@ mod tests {
                     assert!(e.ok(), "{}: {:?}", c.id, e.diagnostics);
                 }
                 // Undo and redo apply only with a step to walk; the
-                // journal tests run them. The patch and prepare commands
-                // need a surface model; their tools' tests run them.
+                // journal tests run them. The patch, line and prepare
+                // commands need a surface model; their tools' tests run
+                // them.
                 None => assert!(
                     matches!(c.run, Run::Window(_))
                         || c.id == "select.clear"
                         || c.id.starts_with("journal.")
                         || c.id.starts_with("patch.")
+                        || c.id.starts_with("edge.")
                         || c.id.starts_with("prepare."),
                     "{} has no input with a selection",
                     c.id

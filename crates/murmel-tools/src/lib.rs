@@ -23,6 +23,7 @@ mod defaults;
 mod derive;
 mod device;
 mod diag;
+mod edge;
 pub mod export;
 mod extract;
 pub mod foehn;

@@ -1223,8 +1223,11 @@ fn reads_only_tools_change_nothing() {
         let no_series = t.id == "series.range"
             && s.series.is_none()
             && e.diagnostics.first().is_some_and(|d| d.code == "SERIES002");
+        // The channel is a volume mesh: it has no feature lines.
+        let no_surface =
+            t.id == "edge.list" && e.diagnostics.first().is_some_and(|d| d.code == "PATCH005");
         assert!(
-            e.ok() || no_results || no_series,
+            e.ok() || no_results || no_series || no_surface,
             "{}: {:?}",
             t.id,
             e.diagnostics
@@ -6402,12 +6405,13 @@ fn schlieren_line_of_sight_keeps_the_view_orthographic() {
 /// Invariant: Prepare for meshing walks its steps on a surface model:
 /// the Patches step needs a look until every facet has a role, its Auto
 /// puts the rest into walls, one history undoes and redoes that, Edges
-/// and Small features wait for the shared crate (PREP001), Save needs a
-/// path the first time (PREP002) and then writes the same file again,
-/// and the status follows the unsaved changes. Breaks if a step gets
-/// built in MurmelCraft before the shared crate (PM-07), if redo stops
-/// bringing an undone edit back, or if the status misses an edit after
-/// a save. The patch tool test covers the picks; this covers the panel.
+/// and Small features are open and their Auto needs a cell size first
+/// (PREP001), Save needs a path the first time (PREP002) and then writes
+/// the same file again, and the status follows the unsaved changes.
+/// Breaks if Auto proposes without the engineer's cell size, if redo
+/// stops bringing an undone edit back, or if the status misses an edit
+/// after a save. The patch tool test covers the picks, the edge tool
+/// test the lines; this covers the panel.
 #[test]
 fn prepare_steps_on_a_surface() {
     let dir = scratch("prepare-steps");
@@ -6428,8 +6432,8 @@ fn prepare_steps_on_a_surface() {
     let st = run(&mut s, "prepare.status", json!({}));
     assert_eq!(st["surface"], true);
     assert_eq!(state(&st, 0), "look", "one patch without a role");
-    assert_eq!(state(&st, 1), "waits");
-    assert_eq!(state(&st, 2), "waits");
+    assert_eq!(state(&st, 1), "open");
+    assert_eq!(state(&st, 2), "open");
     assert_eq!(st["file"]["path"], serde_json::Value::Null);
     assert_eq!(
         code(&mut s, "prepare.auto", json!({"step": "edges"})),
@@ -6451,7 +6455,10 @@ fn prepare_steps_on_a_surface() {
     // Nothing left: Auto again changes nothing and is no error.
     let r = run(&mut s, "prepare.auto", json!({"step": "all"}));
     assert_eq!(r["auto"]["ran"][0]["changed"], false);
-    assert_eq!(r["auto"]["waiting"], json!(["edges", "small_features"]));
+    assert_eq!(
+        r["auto"]["waiting"],
+        json!([{"step": "edges", "needs": "cell_size"}])
+    );
     // One history: undo, then redo brings the walls back.
     let r = run(&mut s, "prepare.undo", json!({}));
     assert_eq!(r["undone"], "patch.rest");
@@ -6467,7 +6474,8 @@ fn prepare_steps_on_a_surface() {
     let r = run(&mut s, "prepare.save", json!({"path": file}));
     assert_eq!(r["format"], "1.0");
     assert_eq!(r["status"]["file"]["unsaved_changes"], false);
-    assert_eq!(state(&r["status"], 3), "done");
+    // Check still needs a look: no feature lines yet
+    assert_eq!(state(&r["status"], 3), "look");
     assert!(file.is_file());
     run(&mut s, "prepare.undo", json!({}));
     let st = run(&mut s, "prepare.status", json!({}));
@@ -6481,4 +6489,198 @@ fn prepare_steps_on_a_surface() {
     let st = run(&mut t, "prepare.status", json!({}));
     assert_eq!(st["file"]["path"], json!(file));
     assert_eq!(st["file"]["unsaved_changes"], false);
+}
+
+/// The T-junction surface fixtures: MurmelCraft's file of the public
+/// T-junction, and KoflCraft's proposal and hand-marked file of it.
+fn tjunction(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/surface")
+        .join(name)
+}
+
+/// The feature lines a surface file holds, read as MurmelCraft reads it.
+fn stored_lines(path: &Path) -> murmel_mesh::surface_file::FeatureLines {
+    let (m, _) = murmel_mesh::read_results(path).unwrap();
+    m.features.expect("feature lines")
+}
+
+/// Invariant (the contract with KoflCraft, its docs/feature-lines.md):
+/// MurmelCraft opens the surface files 1.1 KoflCraft wrote
+/// (`edge.propose` with cell size 0.12, then `edge.set` relaxing line 1
+/// by hand, KoflCraft commit c5fd430), and the same steps in MurmelCraft
+/// give exactly the same arrays: lines, classes, origins, reasons, the
+/// settings JSON and the small features JSON, also after prepare.save
+/// writes and reads them back. Breaks if MurmelCraft's file layer or its
+/// steps around the shared crate drift from KoflCraft's (patch ids not
+/// passed to the detection, another default min size, the proposal not
+/// run again after a mark, hand actions lost, a line array or string
+/// written differently). The round-trip test in murmel-mesh checks the
+/// layout alone; only this test compares with KoflCraft's own output.
+#[test]
+fn koflcraft_contract_on_the_tjunction() {
+    let dir = scratch("kc-contract");
+    let proposed = stored_lines(&tjunction("tjunction-proposed.vtkhdf"));
+    let prepared = stored_lines(&tjunction("tjunction-prepared.vtkhdf"));
+    // what KoflCraft wrote, as MurmelCraft reads it
+    assert_eq!(proposed.lines.len(), 12);
+    assert_eq!(prepared.class.iter().filter(|&&c| c == 2).count(), 1);
+    assert_eq!(prepared.origin[1], 1);
+    assert_eq!(prepared.reason[1], 20);
+    assert!(prepared.settings.contains("\"cell_size\":0.12"));
+    // the same steps here
+    let mut s = session();
+    let src = tjunction("tjunction.vtkhdf");
+    assert!(call("mesh.open", json!({"path": src}), &mut s).ok());
+    let e = call("edge.propose", json!({"cell_size": 0.12}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let ours = s.patches.as_ref().unwrap().features().unwrap().clone();
+    assert_eq!(ours, proposed, "edge.propose differs from KoflCraft's");
+    let e = call("edge.set", json!({"class": "relax", "lines": [1]}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let ours = s.patches.as_ref().unwrap().features().unwrap().clone();
+    assert_eq!(ours, prepared, "edge.set differs from KoflCraft's");
+    // written and read back: the same arrays
+    let file = dir.join("tjunction-mc.vtkhdf");
+    let e = call("prepare.save", json!({"path": file}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["format"], "1.1");
+    assert_eq!(stored_lines(&file), prepared);
+}
+
+/// Invariant: the edge tools walk the Edges and Small features steps on
+/// a surface: edge.detect stores unmarked lines (Edges needs a look),
+/// edge.propose with a cell size proposes (Edges done, Small features
+/// done or stop), a border cannot be relaxed (PREP006), edge.set by the
+/// selection marks by hand and prepare.undo takes it back as an Edges
+/// step, feature.small lets the mesh go over a feature and auto hands it
+/// back, edge.preview, edge.show, edge.hover and feature.go work, and
+/// the file saved is 1.1 and opens with its lines. Breaks if an edit of
+/// the lines leaves the panel's one history, or the status misses the
+/// lines. The contract test checks the arrays against KoflCraft's.
+#[test]
+fn edge_tools_prepare_the_tjunction() {
+    let dir = scratch("edge-tools");
+    let mut s = session();
+    assert!(
+        call(
+            "mesh.open",
+            json!({"path": tjunction("tjunction.vtkhdf")}),
+            &mut s
+        )
+        .ok()
+    );
+    let run = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(e.ok(), "{id}: {:?}", e.diagnostics);
+        e.result
+    };
+    let code = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(!e.ok(), "{id} should fail");
+        e.diagnostics[0].code
+    };
+    let state = |st: &serde_json::Value, i: usize| st["steps"][i]["state"].clone();
+    assert_eq!(
+        code(&mut s, "edge.set", json!({"class": "keep", "lines": [0]})),
+        "PREP003"
+    );
+    assert_eq!(
+        code(&mut s, "feature.small", json!({"relax": [0]})),
+        "PREP007"
+    );
+    let r = run(&mut s, "edge.detect", json!({}));
+    assert_eq!(r["summary"]["lines"], 12);
+    assert_eq!(r["summary"]["unmarked"]["lines"], 12);
+    assert_eq!(state(&r["status"], 1), "look");
+    assert_eq!(r["status"]["file"]["format"], "1.1");
+    // the slider's preview draws without storing
+    let r = run(&mut s, "edge.preview", json!({"strong_deg": 80}));
+    assert!(r["preview_lines"].as_u64().unwrap() > 0);
+    assert!(s.display.edge_lines.preview.is_some());
+    run(&mut s, "edge.preview", json!({"clear": true}));
+    assert!(s.display.edge_lines.preview.is_none());
+    assert_eq!(code(&mut s, "edge.propose", json!({})), "PREP005");
+    let r = run(&mut s, "edge.propose", json!({"cell_size": 0.12}));
+    assert_eq!(r["summary"]["keep"]["lines"], 12);
+    assert_eq!(state(&r["status"], 1), "done");
+    assert_eq!(state(&r["status"], 2), "done");
+    assert_eq!(r["status"]["small"]["features"], 1);
+    let list = run(&mut s, "edge.list", json!({}));
+    let lines = list["lines"].as_array().unwrap();
+    let border = lines.iter().find(|l| l["reason_code"] == 2).unwrap()["line"].clone();
+    let sharp = lines.iter().find(|l| l["reason_code"] == 3).unwrap()["line"].clone();
+    assert_eq!(
+        code(
+            &mut s,
+            "edge.set",
+            json!({"class": "relax", "lines": [border]})
+        ),
+        "PREP006"
+    );
+    // select, then relax the selection (the window's R)
+    let r = run(&mut s, "edge.select", json!({"lines": [sharp]}));
+    assert_eq!(r["selected"], json!([sharp]));
+    assert!(r["length"].as_f64().unwrap() > 0.0);
+    let r = run(
+        &mut s,
+        "edge.set",
+        json!({"class": "relax", "selected": true}),
+    );
+    assert_eq!(r["summary"]["relax"]["lines"], 1);
+    assert_eq!(r["summary"]["set_by_hand"], 1);
+    assert!(s.display.edge_lines.selected.is_empty());
+    let r = run(&mut s, "edge.list", json!({"class": "relax"}));
+    assert_eq!(r["lines"][0]["set"], "by hand");
+    assert_eq!(r["lines"][0]["reason"], "relaxed by hand");
+    // one history: undo takes the mark back as an Edges step
+    let r = run(&mut s, "prepare.undo", json!({}));
+    assert_eq!(r["undone"], "edge.set");
+    assert_eq!(r["step"], "edges");
+    assert_eq!(r["status"]["edges"]["relax"], 0);
+    let r = run(&mut s, "prepare.redo", json!({}));
+    assert_eq!(r["status"]["edges"]["relax"], 1);
+    // small features: let the mesh go over, then back to automatic
+    let r = run(&mut s, "feature.small", json!({}));
+    assert_eq!(r["small_features"][0]["kind"], "thin gap");
+    let r = run(&mut s, "feature.small", json!({"relax": [0]}));
+    assert_eq!(r["small_features"][0]["action"], "relax");
+    assert_eq!(r["small_features"][0]["set"], "by hand");
+    let r = run(&mut s, "feature.small", json!({"auto": [0]}));
+    assert_eq!(r["small_features"][0]["set"], "automatic");
+    assert!(r["small_features"][0]["action"]["resolve"].is_number());
+    // a stop names the cell size that would resolve it
+    let r = run(&mut s, "edge.propose", json!({"min_size": 0.1}));
+    assert_eq!(r["summary"]["stop_the_mesh"], 1);
+    assert_eq!(state(&r["status"], 2), "stop");
+    assert_eq!(state(&r["status"], 3), "stop");
+    let small = run(&mut s, "feature.small", json!({}));
+    let f = &small["small_features"][0];
+    let want = f["size"].as_f64().unwrap() / 3.0;
+    assert!((f["resolve_cell_size"].as_f64().unwrap() - want).abs() < 1e-12);
+    let r = run(&mut s, "feature.go", json!({"number": 0}));
+    assert_eq!(r["feature"]["number"], 0);
+    // the eyes
+    let r = run(&mut s, "edge.show", json!({"class": "keep", "on": false}));
+    assert_eq!(r["shown"]["keep"], false);
+    run(&mut s, "edge.show", json!({"class": "keep", "on": true}));
+    // hover over empty space outlines nothing
+    let r = run(
+        &mut s,
+        "edge.hover",
+        json!({"ndc": [0.99, 0.99], "tolerance": 0.0}),
+    );
+    assert_eq!(r["line"], serde_json::Value::Null);
+    // saved as 1.1 and opened again with its lines
+    let file = dir.join("tjunction-prepared.vtkhdf");
+    let r = run(&mut s, "prepare.save", json!({"path": file}));
+    assert_eq!(r["format"], "1.1");
+    let mut t = session();
+    assert!(call("mesh.open", json!({"path": file}), &mut t).ok());
+    let st = run(&mut t, "prepare.status", json!({}));
+    assert_eq!(st["edges"]["lines"], 12);
+    assert_eq!(st["edges"]["by_hand"], 1);
+    assert_eq!(st["file"]["unsaved_changes"], false);
+    let r = run(&mut t, "edge.list", json!({}));
+    assert_eq!(r["summary"]["stop_the_mesh"], 1);
 }

@@ -95,6 +95,7 @@ pages!(
     "measure",
     "probes",
     "prepare",
+    "feature-lines",
     "patches",
     "undo",
     "help",

@@ -150,6 +150,9 @@ impl MurmelApp {
                     }
                 }
                 "window.prepare_save" => self.prepare_save(),
+                "feature.small" => self.open_prepare(murmel_engine::prepare::Step::SmallFeatures),
+                "window.feature_next" => self.feature_step(true),
+                "window.feature_previous" => self.feature_step(false),
                 id if id.starts_with("window.patch_tool:") => {
                     if let Some(t) = id
                         .strip_prefix("window.patch_tool:")

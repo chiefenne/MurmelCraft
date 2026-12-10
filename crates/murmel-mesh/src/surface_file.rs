@@ -21,6 +21,26 @@
 //!                            MurmelCraft 0.8; files without it open too)
 //! ```
 //!
+//! Format 1.1 (the contract with KoflCraft, its `docs/feature-lines.md`)
+//! adds the feature lines ([`FeatureLines`]); a model without them is
+//! still written as 1.0, and a 1.0 file still opens:
+//!
+//! ```text
+//! /VTKHDF                    murmelcraft_surface = "1.1"
+//!   Lines                    NumberOfCells [1], NumberOfConnectivityIds [1],
+//!                            Offsets [l + 1], Connectivity (i64): one
+//!                            polyline per feature line through the point
+//!                            numbers; a closed line repeats its first point
+//!   CellData                 l + m entries each: the l lines first, then the
+//!                            m facets (VTK's cell order of a PolyData)
+//!     patch        i32       -1 on a line
+//!     edge_class   i8        0 unmarked, 1 keep, 2 relax; -1 on a facet
+//!     edge_origin  i8        0 automatic, 1 by hand; -1 on a facet
+//!     edge_reason  i16       the reason code; -1 on a facet
+//!   FieldData/feature_settings [1], small_features [1]
+//!                            one JSON string each (variable-length)
+//! ```
+//!
 //! Reading it back ([`crate::read`], `mesh.open`) gives the model
 //! [`crate::stl`] reads: the same points, the facets in the same order,
 //! the same patches, roles and source names, and `stl_sha256` in the
@@ -33,8 +53,77 @@ use std::path::Path;
 use crate::h5write::{AttrValue, H5Writer, Link};
 use crate::{Mesh, MeshError, PatchRole};
 
-/// The format version this module writes (attribute `murmelcraft_surface`).
+/// The format version this module writes for a surface without feature
+/// lines (attribute `murmelcraft_surface`).
 pub const VERSION: &str = "1.0";
+
+/// The format version of a surface with feature lines.
+pub const VERSION_LINES: &str = "1.1";
+
+/// The feature lines of a surface file 1.1, as stored: what KoflCraft's
+/// `mesh_io::surface_file::FeatureLines` holds, field for field, so both
+/// programs read and write the same arrays.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FeatureLines {
+    /// The points along each line; a closed line repeats its first.
+    pub lines: Vec<Vec<u32>>,
+    /// 0 unmarked, 1 keep, 2 relax.
+    pub class: Vec<i8>,
+    /// 0 automatic, 1 by hand.
+    pub origin: Vec<i8>,
+    /// The reason code of the class.
+    pub reason: Vec<i16>,
+    /// The settings of detection and proposal (JSON), `""` for none.
+    pub settings: String,
+    /// The small features with their actions (JSON), `""` for none.
+    pub small_features: String,
+}
+
+impl FeatureLines {
+    /// Whether the per-line arrays agree and every point is below `points`.
+    pub fn check(&self, points: usize) -> Result<(), String> {
+        let l = self.lines.len();
+        if self.class.len() != l || self.origin.len() != l || self.reason.len() != l {
+            return Err(format!(
+                "{l} feature lines, but {} classes, {} origins and {} reasons",
+                self.class.len(),
+                self.origin.len(),
+                self.reason.len()
+            ));
+        }
+        for (k, line) in self.lines.iter().enumerate() {
+            if line.len() < 2 {
+                return Err(format!("feature line {k} has fewer than two points"));
+            }
+            if let Some(p) = line.iter().find(|&&p| p as usize >= points) {
+                return Err(format!(
+                    "feature line {k} names point {p}; the surface has {points}"
+                ));
+            }
+        }
+        if let Some(k) = self.class.iter().position(|c| !(0..=2).contains(c)) {
+            return Err(format!(
+                "feature line {k} has the class {}; known are 0 (unmarked), 1 (keep) and 2 (relax)",
+                self.class[k]
+            ));
+        }
+        if let Some(k) = self.origin.iter().position(|c| !(0..=1).contains(c)) {
+            return Err(format!(
+                "feature line {k} has the origin {}; known are 0 (automatic) and 1 (by hand)",
+                self.origin[k]
+            ));
+        }
+        Ok(())
+    }
+
+    /// Bytes held (for undo budgets).
+    pub fn bytes(&self) -> usize {
+        self.lines.iter().map(|l| 4 * l.len() + 24).sum::<usize>()
+            + 4 * self.lines.len()
+            + self.settings.len()
+            + self.small_features.len()
+    }
+}
 
 /// The metadata key that holds the patches' colours of a mesh read from
 /// a surface file, and that [`write`] takes them from: `#RRGGBB` per
@@ -71,6 +160,18 @@ pub fn write_with_colors(
     source_sha256: Option<&str>,
     colors: Option<&str>,
 ) -> Result<(), MeshError> {
+    write_full(path, mesh, source_sha256, colors, mesh.features.as_ref())
+}
+
+/// [`write_with_colors`] with the feature lines `features` in place of
+/// `mesh.features`: format 1.1 with them, 1.0 without.
+pub fn write_full(
+    path: &Path,
+    mesh: &Mesh,
+    source_sha256: Option<&str>,
+    colors: Option<&str>,
+    features: Option<&FeatureLines>,
+) -> Result<(), MeshError> {
     if mesh.cell_count() > 0 {
         return Err(failed(
             path,
@@ -93,11 +194,14 @@ pub fn write_with_colors(
             ),
         ));
     }
+    if let Some(f) = features {
+        f.check(mesh.points.len()).map_err(|e| failed(path, e))?;
+    }
     let mut part = path.as_os_str().to_owned();
     part.push(".part");
     let part = std::path::PathBuf::from(part);
     let colors = colors.or_else(|| mesh.metadata.get(COLORS_KEY).map(String::as_str));
-    let wrote = write_to(&part, mesh, source_sha256, colors);
+    let wrote = write_to(&part, mesh, source_sha256, colors, features);
     if let Err(e) = wrote.and_then(|_| std::fs::rename(&part, path)) {
         let _ = std::fs::remove_file(&part);
         return Err(failed(path, e));
@@ -110,9 +214,11 @@ fn write_to(
     mesh: &Mesh,
     source_sha256: Option<&str>,
     colors: Option<&str>,
+    features: Option<&FeatureLines>,
 ) -> std::io::Result<()> {
     let mut w = H5Writer::create(path)?;
     let (n, m) = (mesh.points.len(), mesh.boundary.len());
+    let l = features.map_or(0, |f| f.lines.len());
     let np = w.dataset(&[1], &[n as i64])?;
     let xyz: Vec<f64> = mesh.points.iter().flatten().copied().collect();
     let points = w.dataset(&[n as u64, 3], &xyz)?;
@@ -122,6 +228,34 @@ fn write_to(
         Link::Hard("Points".into(), points),
     ];
     for sub in ["Vertices", "Lines", "Strips"] {
+        if sub == "Lines"
+            && let Some(f) = features
+        {
+            let mut offsets: Vec<i64> = Vec::with_capacity(l + 1);
+            offsets.push(0);
+            let mut conn: Vec<i64> = Vec::new();
+            for line in &f.lines {
+                conn.extend(line.iter().map(|&p| i64::from(p)));
+                offsets.push(conn.len() as i64);
+            }
+            let g = [
+                Link::Hard("NumberOfCells".into(), w.dataset(&[1], &[l as i64])?),
+                Link::Hard(
+                    "NumberOfConnectivityIds".into(),
+                    w.dataset(&[1], &[conn.len() as i64])?,
+                ),
+                Link::Hard(
+                    "Offsets".into(),
+                    w.dataset(&[offsets.len() as u64], &offsets)?,
+                ),
+                Link::Hard(
+                    "Connectivity".into(),
+                    w.dataset(&[conn.len() as u64], &conn)?,
+                ),
+            ];
+            top.push(Link::Hard(sub.into(), w.group(&g, &[])?));
+            continue;
+        }
         let g = [
             Link::Hard("NumberOfCells".into(), w.dataset(&[1], &[0i64])?),
             Link::Hard("NumberOfConnectivityIds".into(), w.dataset(&[1], &[0i64])?),
@@ -148,8 +282,33 @@ fn write_to(
         ),
     ];
     top.push(Link::Hard("Polygons".into(), w.group(&g, &[])?));
-    let patch: Vec<i32> = mesh.boundary_patch.iter().map(|&p| p as i32).collect();
-    let cd = [Link::Hard("patch".into(), w.dataset(&[m as u64], &patch)?)];
+    // the cells of the lines come first (VTK's order of a PolyData)
+    let cells = (l + m) as u64;
+    let mut patch: Vec<i32> = vec![-1; l];
+    patch.extend(mesh.boundary_patch.iter().map(|&p| p as i32));
+    let mut cd = vec![Link::Hard("patch".into(), w.dataset(&[cells], &patch)?)];
+    drop(patch);
+    if let Some(f) = features {
+        let pad = |v: &[i8]| -> Vec<i8> {
+            let mut out = v.to_vec();
+            out.resize(l + m, -1);
+            out
+        };
+        let mut reason = f.reason.clone();
+        reason.resize(l + m, -1);
+        cd.push(Link::Hard(
+            "edge_class".into(),
+            w.dataset(&[cells], &pad(&f.class))?,
+        ));
+        cd.push(Link::Hard(
+            "edge_origin".into(),
+            w.dataset(&[cells], &pad(&f.origin))?,
+        ));
+        cd.push(Link::Hard(
+            "edge_reason".into(),
+            w.dataset(&[cells], &reason)?,
+        ));
+    }
     top.push(Link::Hard("CellData".into(), w.group(&cd, &[])?));
     top.push(Link::Hard("PointData".into(), w.group(&[], &[])?));
     let names: Vec<String> = mesh.patches.iter().map(|p| p.name.clone()).collect();
@@ -176,11 +335,32 @@ fn write_to(
         colors.resize(mesh.patches.len(), String::new());
         fd.push(Link::Hard("patch_colors".into(), w.var_strings(&colors)?));
     }
+    if let Some(f) = features {
+        for (name, text) in [
+            ("feature_settings", &f.settings),
+            ("small_features", &f.small_features),
+        ] {
+            fd.push(Link::Hard(
+                name.into(),
+                w.var_strings(std::slice::from_ref(text))?,
+            ));
+        }
+    }
     top.push(Link::Hard("FieldData".into(), w.group(&fd, &[])?));
     let mut attrs: Vec<(&str, AttrValue)> = vec![
         ("Type", AttrValue::Text("PolyData".into())),
         ("Version", AttrValue::Ints(vec![2, 4])),
-        ("murmelcraft_surface", AttrValue::Text(VERSION.into())),
+        (
+            "murmelcraft_surface",
+            AttrValue::Text(
+                if features.is_some() {
+                    VERSION_LINES
+                } else {
+                    VERSION
+                }
+                .into(),
+            ),
+        ),
         (
             "murmelcraft_version",
             AttrValue::Text(env!("CARGO_PKG_VERSION").into()),
@@ -246,6 +426,64 @@ mod tests {
         assert!(r.warnings.is_empty());
         assert_eq!(r.files, [path]);
         assert_eq!(r.file_blake3.len(), 1);
+    }
+
+    /// Invariant: a surface with feature lines is written as format 1.1
+    /// and reads back with the same lines, classes, origins, reasons,
+    /// settings and small features, the same facets and patches, and
+    /// `patch` -1 on the lines (the cell order lines first, then facets,
+    /// as KoflCraft writes it); one without lines is still 1.0. Breaks if
+    /// the writer puts the facets before the lines, drops a line array
+    /// or a field-data string, or the reader takes a line row for a
+    /// facet's patch. Only this test round-trips the lines; the contract
+    /// test in murmel-engine checks the same arrays against KoflCraft.
+    #[test]
+    fn round_trip_keeps_feature_lines() {
+        let names = ["walls", "walls", "in", "out", "walls", "walls"];
+        let mut m = read_stl_bytes(box_ascii(names).as_bytes()).unwrap();
+        let f = FeatureLines {
+            lines: vec![vec![0, 1, 3, 2, 0], vec![4, 5], vec![5, 7, 6]],
+            class: vec![1, 2, 0],
+            origin: vec![0, 1, 0],
+            reason: vec![2, 20, 0],
+            settings: r#"{"detect":{"strong_deg":40.0}}"#.into(),
+            small_features: r#"[{"number":0,"kind":"thin_gap","action":"stop"}]"#.into(),
+        };
+        m.features = Some(f.clone());
+        let path = scratch("lines");
+        write(&path, &m, None).unwrap();
+        let (r, _) = crate::read_results(&path).unwrap();
+        assert_eq!(r.metadata["murmelcraft_surface"], VERSION_LINES);
+        assert_eq!(r.features.as_ref(), Some(&f));
+        assert_eq!(r.boundary, m.boundary);
+        assert_eq!(r.boundary_patch, m.boundary_patch);
+        assert_eq!(r.patches, m.patches);
+        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+        // the raw arrays: lines first
+        let h = crate::hdf5::H5::open(&path).unwrap();
+        let patch = h
+            .read_i64(
+                &h.dataset(&h.path("/VTKHDF/CellData/patch").unwrap())
+                    .unwrap(),
+            )
+            .unwrap();
+        assert_eq!(patch.len(), 3 + m.boundary.len());
+        assert_eq!(&patch[..3], &[-1, -1, -1]);
+        let class = h
+            .read_i64(
+                &h.dataset(&h.path("/VTKHDF/CellData/edge_class").unwrap())
+                    .unwrap(),
+            )
+            .unwrap();
+        assert_eq!(&class[..4], &[1, 2, 0, -1]);
+        drop(h);
+        // without lines: 1.0, no line arrays
+        m.features = None;
+        write(&path, &m, None).unwrap();
+        let (r, _) = crate::read_results(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+        assert_eq!(r.metadata["murmelcraft_surface"], VERSION);
+        assert!(r.features.is_none());
     }
 
     /// Invariant: a PolyData written by VTK's own writer (variable-length

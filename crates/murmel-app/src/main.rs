@@ -33,6 +33,7 @@ mod focus;
 mod foehn_rows;
 mod help_panel;
 mod i18n;
+mod lines_step;
 mod measure;
 mod menus;
 mod movie_dialog;

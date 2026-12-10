@@ -1,10 +1,8 @@
 //! The `prepare.*` tools: the Prepare for meshing panel
 //! (`docs/prepare-for-meshing.md`, requirements PM-01 to PM-13). Its
 //! Patches step is the patch editor (`patch.*`); Edges and Small
-//! features arrive with the feature-edge crate shared with KoflCraft, so
-//! their Auto is refused (PREP001) until then. The edge and
-//! small-feature tools (`edge.*`, `small_feature.*`) are not registered
-//! before the crate is there.
+//! features are the feature-line tools (`edge.*`, `feature.small`,
+//! [`crate::edge`]) on the crate shared with KoflCraft.
 
 use std::path::PathBuf;
 
@@ -36,16 +34,21 @@ fn surface(s: &Session) -> Result<(), Diagnostic> {
     }
 }
 
-/// The refusal of a step that waits for the shared crate.
-fn waits(step: Step) -> Diagnostic {
-    Diagnostic::new(
-        "PREP001",
-        format!(
-            "the {} step {}; it is not built yet",
-            step.key(),
-            prepare::WAITS
-        ),
-    )
+/// Auto of the Edges step (Small features is the same proposal): the
+/// proposal again with the stored cell size and angles, keeping every
+/// mark set by hand (PREP001 before a cell size was given).
+fn auto_edges(s: &mut Session, step: Step) -> Result<Value, Diagnostic> {
+    let has_cell = prepare::status(s)
+        .edges
+        .is_some_and(|e| e.cell_size.is_some());
+    if !has_cell {
+        return Err(Diagnostic::new(
+            "PREP001",
+            "Auto needs the cell size the mesh will have: give it once with edge.propose (cell_size)",
+        ));
+    }
+    crate::edge::edge_propose(json!({}), s)?;
+    Ok(json!({"step": step.key(), "changed": true}))
 }
 
 // ---- prepare.status ----------------------------------------------------------
@@ -91,12 +94,27 @@ pub(crate) fn prepare_auto(input: Value, s: &mut Session) -> Run {
     surface(s)?;
     let done = match i.step.as_str() {
         "check" | "all" => {
-            let p = auto_patches(s)?;
-            json!({"ran": [p], "waiting": [Step::Edges.key(), Step::SmallFeatures.key()]})
+            let mut ran = vec![auto_patches(s)?];
+            let mut waiting = Vec::new();
+            let st = prepare::status(s);
+            let has_cell = st.edges.as_ref().is_some_and(|e| e.cell_size.is_some());
+            if has_cell {
+                if st.state(Step::Edges) != prepare::State::Done
+                    || st.state(Step::SmallFeatures) == prepare::State::Open
+                {
+                    ran.push(auto_edges(s, Step::Edges)?);
+                }
+            } else {
+                waiting.push(json!({"step": Step::Edges.key(), "needs": "cell_size"}));
+            }
+            json!({"ran": ran, "waiting": waiting})
         }
         k => match Step::from_key(k) {
             Some(Step::Patches) => json!({"ran": [auto_patches(s)?], "waiting": []}),
-            Some(step) => return Err(waits(step)),
+            Some(step @ (Step::Edges | Step::SmallFeatures)) => {
+                json!({"ran": [auto_edges(s, step)?], "waiting": []})
+            }
+            Some(Step::Check) => unreachable_step()?,
             None => {
                 return Err(Diagnostic::new(
                     "TOOL002",
@@ -111,16 +129,26 @@ pub(crate) fn prepare_auto(input: Value, s: &mut Session) -> Run {
 // ---- prepare.undo, prepare.redo --------------------------------------------------
 
 /// Undo or redo one edit of the panel: one history for all its steps
-/// (the maintainer's card 7 of 2026-12-10). Before the shared crate the
-/// panel's edits are the patch edits.
+/// (the maintainer's card 7 of 2026-12-10): patch edits, line marks,
+/// detections, proposals and small-feature actions. Gives the step the
+/// edit belongs to (the step bar goes there).
 fn step_history(s: &mut Session, back: bool) -> Run {
     surface(s)?;
     let e = s.patch_editor().map_err(diag)?;
     let before = e.table.clone();
     let tool = if back { e.undo() } else { e.redo() }.map_err(diag)?;
+    s.display.edge_lines.selected.clear();
     s.show_patches(&before);
     let key = if back { "undone" } else { "redone" };
-    Ok(json!({key: tool, "step": Step::Patches.key(), "status": status_json(s)}))
+    Ok(json!({key: tool, "step": Step::of_tool(&tool).key(), "status": status_json(s)}))
+}
+
+/// Check is no step of its own for Auto: `check` runs every step.
+fn unreachable_step() -> Result<Value, Diagnostic> {
+    Err(Diagnostic::new(
+        "TOOL002",
+        "step check runs Auto of every step: give step all",
+    ))
 }
 
 pub(crate) fn prepare_undo(_: Value, s: &mut Session) -> Run {
@@ -149,8 +177,8 @@ pub(crate) fn save_schema() -> Value {
     )
 }
 
-/// Write the surface file: the work of every step (PM-04). Format 1.0
-/// (the patches) until the shared crate writes 1.1.
+/// Write the surface file: the work of every step (PM-04). Format 1.1
+/// with the feature lines, 1.0 without (`patch.save` writes both).
 pub(crate) fn prepare_save(input: Value, s: &mut Session) -> Run {
     let i: SaveIn = parse(input)?;
     surface(s)?;
@@ -166,7 +194,7 @@ pub(crate) fn prepare_save(input: Value, s: &mut Session) -> Run {
     let r = crate::patch::patch_save(json!({"path": path}), s)?;
     Ok(json!({
         "files": r["files"],
-        "format": prepare::FORMAT,
+        "format": r["format"],
         "status": status_json(s),
     }))
 }

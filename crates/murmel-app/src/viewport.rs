@@ -103,6 +103,14 @@ impl MurmelApp {
             self.patch_hover(ui.ctx(), rect, pointer.map(|(p, _)| p));
             self.patch_overlay(ui, rect, &cam, dark, pointer.map(|(p, _)| p));
         }
+        if self.edges_active() {
+            self.edge_hover_at(rect, pointer.map(|(p, _)| p));
+        } else if self.lines.tip.is_some() || self.session.display.edge_lines.hover.is_some() {
+            self.edge_hover_at(rect, None);
+        }
+        if self.session.display.edge_lines.lines.is_some() || self.lines.band.is_some() {
+            self.lines_overlay(ui, rect, &cam, dark);
+        }
         let free = match self.session.display.color_by {
             murmel_engine::ColorBy::Quality => {
                 self.quality_legend(ui, rect, dark);
@@ -229,8 +237,45 @@ impl MurmelApp {
             {
                 self.patch_drag_start(at);
             }
+            // In the Edges step a primary drag draws a box of lines:
+            // plain sets the selection, Shift adds and Ctrl (Cmd) takes
+            // away, unless that drag is bound to the view.
+            if button == Some(Button::Primary)
+                && self.edges_active()
+                && !self.zoom_armed
+                && let Some(at) = start
+            {
+                let mode = if m == Mods::NONE {
+                    Some("set")
+                } else if m
+                    == (Mods {
+                        shift: true,
+                        ..Mods::NONE
+                    })
+                {
+                    Some("add")
+                } else if m
+                    == (Mods {
+                        ctrl: true,
+                        ..Mods::NONE
+                    })
+                    || m == (Mods {
+                        cmd: true,
+                        ..Mods::NONE
+                    })
+                {
+                    Some("remove")
+                } else {
+                    None
+                };
+                if let Some(mode) = mode
+                    && (m == Mods::NONE || nav.drag(Button::Primary, m).is_none())
+                {
+                    self.lines.band = Some((at, at, mode));
+                }
+            }
             self.drag = match button {
-                _ if self.patch_drag.is_some() => None,
+                _ if self.patch_drag.is_some() || self.lines.band.is_some() => None,
                 Some(Button::Primary) if self.zoom_armed => Some(Action::ZoomBox),
                 Some(b) => nav.drag(b, m),
                 None => None,
@@ -254,6 +299,11 @@ impl MurmelApp {
             && let Some(p) = resp.interact_pointer_pos()
         {
             self.patch_drag_to(p, rect);
+        }
+        if resp.dragged()
+            && let (Some((a, _, mode)), Some(p)) = (self.lines.band, resp.interact_pointer_pos())
+        {
+            self.lines.band = Some((a, rect.clamp(p), mode));
         }
         if resp.dragged() {
             let d = resp.drag_delta();
@@ -292,6 +342,9 @@ impl MurmelApp {
             if self.patch_drag.is_some() {
                 self.patch_drag_end(rect, nav.click_slop_px);
             }
+            if self.lines.band.is_some() {
+                self.edge_band_end(rect, nav.click_slop_px);
+            }
             if self.drag == Some(Action::ZoomBox) {
                 self.finish_band(rect, nav.click_slop_px);
             }
@@ -312,6 +365,8 @@ impl MurmelApp {
                 self.measure_click(p, rect, m.alt);
             } else if self.patching.is_some() {
                 self.patch_click(p, rect);
+            } else if self.edges_active() {
+                self.edge_click(p, rect, m.shift, m.ctrl || m.cmd);
             } else if let Some(item) = self.measure_label_at(p) {
                 let id = self.session.mesh.as_ref().map(|o| item.id(&o.mesh));
                 self.call("select.item", json!({"item": id, "add": m.shift}));

@@ -563,6 +563,10 @@ pub struct Mesh {
     /// not manifold, wound both ways, of no positive volume, in several
     /// pieces or with degenerate facets.
     pub warnings: Vec<MeshError>,
+    /// The feature lines of a surface file 1.1 ([`surface_file`]): the
+    /// lines with their marks, the settings they were found with and the
+    /// small features; `None` for every other file.
+    pub features: Option<surface_file::FeatureLines>,
     /// The counts [`Mesh::summary`] returns, taken the first time they
     /// are asked for: the model tree and the legend ask on every frame,
     /// and counting millions of cells each time held frames back. A mesh

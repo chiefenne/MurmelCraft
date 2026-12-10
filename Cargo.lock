@@ -2085,6 +2085,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mesh-features"
+version = "0.6.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=c5fd43094448477153b6e985c5212b3287990a6f#c5fd43094448477153b6e985c5212b3287990a6f"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2150,6 +2158,7 @@ version = "0.10.1"
 dependencies = [
  "fluent-bundle",
  "glam",
+ "mesh-features",
  "murmel-mesh",
  "serde",
  "serde_json",
