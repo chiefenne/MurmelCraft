@@ -146,8 +146,9 @@ for building from source (Rust, a C compiler, CMake, on the Mac the
 Command Line Tools).
 
 1. Download Kraxn with the links above, or from the
-   [latest release](https://github.com/chiefenne/MurmelCraft/releases/latest),
-   where the files carry the version (`kraxn-<v>-…`).
+   [latest release](https://github.com/chiefenne/MurmelCraft/releases/latest)
+   (`kraxn-macos-universal.dmg`, `kraxn-windows-x86_64.exe`,
+   `kraxn-linux-x86_64.tar.gz`, `kraxn-linux-aarch64.tar.gz`).
 2. Start it:
    - **macOS:** open the `.dmg`, drag Kraxn into Applications and open it.
      From v0.9.2 on it is signed and notarized by Apple; older Kraxn asks
