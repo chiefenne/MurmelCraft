@@ -527,6 +527,17 @@ struct WideIn {
 
 @vertex
 fn vs_wide(v: WideIn, @builtin(vertex_index) i: u32) -> LineOut {
+    return widened(v, i, g.params.y);
+}
+
+// The thick lines (kept feature lines): `g.field_mode.w` pixels wide,
+// whatever the width of the other lines.
+@vertex
+fn vs_thick(v: WideIn, @builtin(vertex_index) i: u32) -> LineOut {
+    return widened(v, i, g.field_mode.w);
+}
+
+fn widened(v: WideIn, i: u32, width: f32) -> LineOut {
     var ends = array<f32, 6>(0.0, 1.0, 1.0, 0.0, 1.0, 0.0);
     var sides = array<f32, 6>(-1.0, -1.0, 1.0, -1.0, 1.0, 1.0);
     var a = g.view_proj * vec4<f32>(v.p0, 1.0);
@@ -557,7 +568,7 @@ fn vs_wide(v: WideIn, @builtin(vertex_index) i: u32) -> LineOut {
         d = d0 / len;
     }
     let n = vec2<f32>(-d.y, d.x);
-    let half_width = 0.5 * g.params.y;
+    let half_width = 0.5 * width;
     let end = ends[i];
     var c = a;
     if (end > 0.5) {

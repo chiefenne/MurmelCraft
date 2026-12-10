@@ -140,6 +140,10 @@ pub struct Surface {
     /// streamlines, then the boxes of an overview's blocks.
     pub stream_positions: Vec<[f32; 3]>,
     pub stream_colors: Vec<[f32; 3]>,
+    /// Lines drawn thick (the kept feature lines), as the streamlines
+    /// are otherwise: line pairs relative to `origin`, linear colours.
+    pub thick_positions: Vec<[f32; 3]>,
+    pub thick_colors: Vec<[f32; 3]>,
     /// The boxes of an overview's blocks drawn ([`crate::block_boxes`]).
     pub block_boxes: usize,
     /// Spray parcels drawn, and whether more passed the filters than
@@ -1605,6 +1609,8 @@ impl Surface {
         self.edge_colors.extend(part.edge_colors);
         self.stream_positions = part.stream_positions;
         self.stream_colors = part.stream_colors;
+        self.thick_positions = part.thick_positions;
+        self.thick_colors = part.thick_colors;
         self.visible_bounds = part.visible_bounds;
         self.field_range = part.field_range;
         self.arrows = part.arrows;

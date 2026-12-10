@@ -1104,18 +1104,35 @@ impl EdgeDraw {
     }
 }
 
-/// Take the lines of the patch editor into the display (none without a
-/// surface model).
-pub(crate) fn ensure(d: &mut crate::Display, editor: Option<&Editor>, surface_model: bool) {
-    let want = editor
-        .filter(|_| surface_model)
-        .and_then(|e| e.table.features.clone());
-    let same = match (&d.edge_lines.lines, &want) {
-        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-        (None, None) => true,
-        _ => false,
+/// Take the lines of the patch editor into the display, or before any
+/// edit the lines the surface file brought (none without a surface
+/// model).
+pub(crate) fn ensure(
+    d: &mut crate::Display,
+    editor: Option<&Editor>,
+    opened: Option<&FeatureLines>,
+    surface_model: bool,
+) {
+    let edited = editor.filter(|_| surface_model);
+    let same = match (edited, &d.edge_lines.lines) {
+        (Some(e), shown) => match (shown, &e.table.features) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        },
+        (None, shown) => match (shown, opened.filter(|_| surface_model)) {
+            (Some(a), Some(b)) => **a == *b,
+            (None, None) => true,
+            _ => false,
+        },
     };
     if !same {
+        let want = match edited {
+            Some(e) => e.table.features.clone(),
+            None => opened
+                .filter(|_| surface_model)
+                .map(|f| Arc::new(f.clone())),
+        };
         d.edge_lines.lines = want;
         let n = d.edge_lines.lines.as_ref().map_or(0, |f| f.lines.len());
         d.edge_lines.selected.retain(|&k| k < n);
@@ -1230,10 +1247,17 @@ pub(crate) fn append(
                 run += len;
             }
         } else {
+            // kept lines thick (card 3 of 2026-12-10), unmarked thin
+            let thick = class == 1;
             for w in line.windows(2) {
                 if let (Some(a), Some(b)) = (at(w[0]), at(w[1])) {
-                    s.stream_positions.extend([a, b]);
-                    s.stream_colors.extend([c, c]);
+                    if thick {
+                        s.thick_positions.extend([a, b]);
+                        s.thick_colors.extend([c, c]);
+                    } else {
+                        s.stream_positions.extend([a, b]);
+                        s.stream_colors.extend([c, c]);
+                    }
                 }
             }
         }

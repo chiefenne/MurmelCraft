@@ -251,9 +251,10 @@ What the shell built (PM-12), before the crate:
   detect plus propose when let go: one undo step.
 - Line colours are tokens `edge_keep`, `edge_relax`, `edge_unmarked`,
   `edge_loose` in `[mesh.field]` of `assets/tokens.toml` (configurable as
-  every colour), not a new `[prepare]` table. Keep lines are drawn in
-  the line width of the renderer (no thicker line yet); relax lines are
-  dashed.
+  every colour), not a new `[prepare]` table. Keep lines are drawn
+  3 px wide by a thick-line pass of the renderer (scaled with the line
+  width in exports, hidden behind faces); relax lines are dashed and
+  unmarked lines thin. A surface file's lines show as soon as it opens.
 - Not built: a double-click selecting a chain; filter chips by kind (a
   switch shows only the features that stop the mesh); a drop-down to
   resolve a feature by hand (the user's ask was relax or automatic).

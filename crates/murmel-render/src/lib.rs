@@ -232,6 +232,10 @@ pub const MAX_PREVIEW_PLANES: usize = 8;
 /// Width of the contour lines in pixels.
 const LINE_PX: f32 = 1.5;
 
+/// The width of thick lines (kept feature lines) at a line width of one
+/// pixel; they scale with [`View::line_width`] in exports.
+const THICK_PX: f32 = 3.0;
+
 /// What to draw in one frame.
 pub struct View<'a> {
     /// Width of edge and outline lines in pixels: 1 in the window, the
@@ -356,6 +360,9 @@ struct Geometry {
     /// Streamlines drawn as lines: in every render mode, behind faces.
     streams: Vec<LinePiece>,
     stream_count: u32,
+    /// The thick lines (kept feature lines), drawn as the streams are.
+    thick: Vec<LinePiece>,
+    thick_count: u32,
     /// Whether any of its faces is see-through (a result's opacity).
     see_through: bool,
 }
@@ -402,6 +409,8 @@ pub struct MeshRenderer {
     /// triangles, widened on screen ([`View::line_width`]).
     wide_pipeline: wgpu::RenderPipeline,
     wide_outline_pipeline: wgpu::RenderPipeline,
+    /// Thick lines (kept feature lines), [`THICK_PX`] wide.
+    thick_pipeline: wgpu::RenderPipeline,
     bg_pipeline: wgpu::RenderPipeline,
     /// The planes of slices being dragged, coloured from the field's grid.
     slice_pipeline: wgpu::RenderPipeline,
@@ -499,6 +508,18 @@ fn geometry(device: &wgpu::Device, s: &Surface, part: Part, piece: u64) -> Optio
         &edge_result,
         piece,
     );
+    let thick = match part {
+        Part::Mesh => Vec::new(),
+        Part::Extras => line_pieces(
+            device,
+            "murmel-thick-lines",
+            &s.thick_positions,
+            &s.thick_colors,
+            None,
+            &|_| true,
+            piece,
+        ),
+    };
     let (outline, streams) = match part {
         Part::Mesh => (
             line_pieces(
@@ -534,12 +555,18 @@ fn geometry(device: &wgpu::Device, s: &Surface, part: Part, piece: u64) -> Optio
         edge_count: count(edges.last().map(|p| &p.at)),
         outline_count: count(outline.last().map(|p| &p.at)),
         stream_count: count(streams.last().map(|p| &p.at)),
+        thick_count: count(thick.last().map(|p| &p.at)),
         faces,
         edges,
         outline,
         streams,
+        thick,
     };
-    (g.index_count > 0 || g.edge_count > 0 || g.outline_count > 0 || g.stream_count > 0)
+    (g.index_count > 0
+        || g.edge_count > 0
+        || g.outline_count > 0
+        || g.stream_count > 0
+        || g.thick_count > 0)
         .then_some(g)
 }
 
@@ -1271,6 +1298,20 @@ impl MeshRenderer {
                 bias: Default::default(),
             },
         );
+        let thick_pipeline = pipeline(
+            "murmel-thick-lines",
+            "vs_thick",
+            "fs_line",
+            &[Some(wide_layout.clone())],
+            wgpu::PrimitiveTopology::TriangleList,
+            wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            },
+        );
         let wide_outline_pipeline = pipeline(
             "murmel-wide-outline",
             "vs_wide",
@@ -1527,6 +1568,7 @@ impl MeshRenderer {
             outline_pipeline,
             wide_pipeline,
             wide_outline_pipeline,
+            thick_pipeline,
             bg_pipeline,
             geometry: [None, None],
             mesh_key: None,
@@ -1729,15 +1771,18 @@ impl MeshRenderer {
             field: f.map_or([0.0, 1.0, 1.0, 0.0], |p| {
                 [p.lo, p.hi, p.bands as f32, p.lines as f32]
             }),
-            field_mode: f.map_or([0.0; 4], |p| {
-                let mode = match p.mode {
-                    murmel_engine::FieldMode::Flat => 1.0,
-                    murmel_engine::FieldMode::Smooth => 2.0,
-                    murmel_engine::FieldMode::Banded => 3.0,
-                };
-                // Lines keep their width in pixels on a HiDPI target.
-                [mode, p.line_mix, LINE_PX * view.scale.max(1.0), 0.0]
-            }),
+            field_mode: {
+                let thick = THICK_PX * view.line_width.max(1.0);
+                f.map_or([0.0, 0.0, 0.0, thick], |p| {
+                    let mode = match p.mode {
+                        murmel_engine::FieldMode::Flat => 1.0,
+                        murmel_engine::FieldMode::Smooth => 2.0,
+                        murmel_engine::FieldMode::Banded => 3.0,
+                    };
+                    // Lines keep their width in pixels on a HiDPI target.
+                    [mode, p.line_mix, LINE_PX * view.scale.max(1.0), thick]
+                })
+            },
             contour: f.map_or([0.0; 4], |p| f32x3(p.line_color)),
             selection: f.map_or([0.0; 4], |p| f32x3(p.selection)),
             clip_planes: std::array::from_fn(|i| {
@@ -1908,6 +1953,12 @@ impl MeshRenderer {
             for geo in parts().filter(|_| sight.is_none()) {
                 let (n, w) = (&self.line_pipeline, &self.wide_pipeline);
                 lines(&mut pass, &geo.streams, 0..geo.stream_count, n, w);
+                // Thick lines always widened, whatever the line width.
+                pass.set_pipeline(&self.thick_pipeline);
+                for (p, count) in within(&geo.thick, |p| p.at.clone(), 0..geo.thick_count) {
+                    pass.set_vertex_buffer(0, p.vertices.slice(..));
+                    pass.draw(0..6, count.start / 2..count.end / 2);
+                }
             }
             for geo in parts().filter(|_| sight.is_none()) {
                 let (n, w) = (&self.outline_pipeline, &self.wide_outline_pipeline);

@@ -861,6 +861,15 @@ fn display_for_new_mesh(
     d.isolated.clear();
     d.colors.clear();
     d.patch_colors = crate::patch_colors::assign(mesh, tokens, memory);
+    // The feature lines a surface file brought; the eyes stay as set.
+    d.edge_lines.lines = mesh
+        .features
+        .as_ref()
+        .filter(|_| mesh.cell_count() == 0 && !mesh.boundary.is_empty())
+        .map(|f| std::sync::Arc::new(f.clone()));
+    d.edge_lines.preview = None;
+    d.edge_lines.selected.clear();
+    d.edge_lines.hover = None;
     d.color_off.clear();
     d.clips.clear();
     d.threshold = None;
@@ -2048,6 +2057,7 @@ impl Session {
         crate::features::ensure(
             &mut self.display,
             self.patches.as_ref(),
+            m.mesh.features.as_ref(),
             crate::patches::editable(m),
         );
         find_regions(&mut self.display, m);
