@@ -7,6 +7,7 @@
 //! (legend and axis triad), drawn on the CPU.
 
 pub mod overlay;
+mod sight;
 
 use std::fmt;
 use std::path::Path;
@@ -283,6 +284,10 @@ pub struct View<'a> {
     /// blended, with the see-through results, by weighted blended
     /// order-independent transparency.
     pub geometry_alpha: f32,
+    /// The schlieren image along the line of sight
+    /// ([`murmel_engine::Session::sight_drawn`]): drawn over the
+    /// background in place of the faces, edges and lines.
+    pub sight: Option<&'a murmel_engine::sight::SightDraw>,
 }
 
 /// The iso preview's uniform (`IsoGrid` in the shader).
@@ -435,6 +440,8 @@ pub struct MeshRenderer {
     /// The most bytes one buffer of the surface takes: [`PIECE_BYTES`],
     /// or less where the device allows less.
     piece: u64,
+    /// The schlieren image along the line of sight ([`View::sight`]).
+    sight: sight::SightGpu,
 }
 
 /// Which part of a surface a [`Geometry`] holds.
@@ -1528,6 +1535,7 @@ impl MeshRenderer {
             revision: None,
             targets: None,
             piece: PIECE_BYTES.min(device.limits().max_buffer_size),
+            sight: sight::SightGpu::new(device),
         }
     }
 
@@ -1686,7 +1694,11 @@ impl MeshRenderer {
         };
         let mesh_see_through = geometry_alpha < 1.0;
         let extras_see_through = self.geometry[1].as_ref().is_some_and(|g| g.see_through);
-        let oit = view.faces && (mesh_see_through || extras_see_through);
+        // The line-of-sight image stands in for the faces, edges and lines.
+        let sight = view.sight;
+        let faces = view.faces && sight.is_none();
+        let edges = view.edges && sight.is_none();
+        let oit = faces && (mesh_see_through || extras_see_through);
         if oit {
             self.ensure_oit(device);
         }
@@ -1756,6 +1768,9 @@ impl MeshRenderer {
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
         let [planes, iso_box] = self.prepare_previews(device, queue, view, frame.to_eye);
+        if let Some(d) = sight {
+            self.sight.prepare(device, queue, d, size);
+        }
         // What the slice preview leaves out of the extras, as ranges of
         // their own buffers: the moving slices where they were built.
         let at = view.surface.map(|s| s.extras_at);
@@ -1817,6 +1832,10 @@ impl MeshRenderer {
                 pass.set_pipeline(&self.bg_pipeline);
                 pass.draw(0..3, 0..1);
             }
+            if sight.is_some() {
+                self.sight.draw(&mut pass);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+            }
             // One-pixel lines keep the line list, so the window and the
             // render tests draw exactly as before.
             let wide = view.line_width > 1.0;
@@ -1831,7 +1850,7 @@ impl MeshRenderer {
                 (1, Some(d), Some(at)) => shown(&d.hide_edges, at.edges, len),
                 _ => std::iter::once(0..len).collect(),
             };
-            if view.faces {
+            if faces {
                 // The opaque faces: the mesh's unless see-through, the
                 // extras' (as instance 2) whose results are opaque.
                 self.draw_faces(
@@ -1867,7 +1886,7 @@ impl MeshRenderer {
                     }
                 }
             };
-            if view.edges {
+            if edges {
                 for (k, geo) in self.geometry.iter().enumerate() {
                     let Some(geo) = geo else { continue };
                     for r in ranges(k, geo.edge_count, false) {
@@ -1886,11 +1905,11 @@ impl MeshRenderer {
                     }
                 }
             }
-            for geo in parts() {
+            for geo in parts().filter(|_| sight.is_none()) {
                 let (n, w) = (&self.line_pipeline, &self.wide_pipeline);
                 lines(&mut pass, &geo.streams, 0..geo.stream_count, n, w);
             }
-            for geo in parts() {
+            for geo in parts().filter(|_| sight.is_none()) {
                 let (n, w) = (&self.outline_pipeline, &self.wide_outline_pipeline);
                 lines(&mut pass, &geo.outline, 0..geo.outline_count, n, w);
             }
@@ -2172,6 +2191,33 @@ impl Offscreen<'_> {
                 format!("{width} x {height} is outside 1..{MAX_SIDE}"),
             ));
         }
+        // Pictures show the exact line-of-sight image, made here.
+        let sight = if session.sight_shown() {
+            let d = session
+                .sight_exact([width, height])
+                .map_err(|e| RenderError::new(e.code(), e.message()))?;
+            Some(d)
+        } else {
+            None
+        };
+        self.shoot_sight(session, shoot, sight.as_ref())
+    }
+
+    /// Render `session` as `shoot` says with `sight` as its line-of-sight
+    /// image (none: the faces and lines), and read the picture back.
+    pub fn shoot_sight(
+        &mut self,
+        session: &murmel_engine::Session,
+        shoot: &Shoot,
+        sight: Option<&murmel_engine::sight::SightDraw>,
+    ) -> Result<Shot, RenderError> {
+        let (width, height) = (shoot.width, shoot.height);
+        if !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) {
+            return Err(RenderError::new(
+                "RENDER003",
+                format!("{width} x {height} is outside 1..{MAX_SIDE}"),
+            ));
+        }
         let dark = session.theme.is_dark(None);
         let p = session.tokens.palette(dark);
         let field = session.field_paint();
@@ -2215,6 +2261,7 @@ impl Offscreen<'_> {
                 slice: slice.as_ref(),
                 iso: iso.as_ref(),
                 geometry_alpha: session.display.geometry_alpha(),
+                sight,
             },
         );
         let mut rgba = self.renderer.read_rgba(&self.gpu.device, &self.gpu.queue)?;
@@ -2251,6 +2298,17 @@ pub fn render_session(
     height: u32,
 ) -> Result<Shot, RenderError> {
     render_session_with(session, &Shoot::new(width, height))
+}
+
+/// Render `session` at `width` × `height` on a headless GPU with `sight`
+/// as its line-of-sight image (the GPU preview of a grid, say).
+pub fn render_sight(
+    session: &murmel_engine::Session,
+    sight: &murmel_engine::sight::SightDraw,
+    width: u32,
+    height: u32,
+) -> Result<Shot, RenderError> {
+    with_offscreen(|o| o.shoot_sight(session, &Shoot::new(width, height), Some(sight)))?
 }
 
 /// Render `session` as `shoot` says on a headless GPU.

@@ -1416,6 +1416,80 @@ fn field_schlieren_on_a_slice() {
     let mut image = s.start_schlieren();
     image.look = Look::Colour;
     image.source = Some("speed".into());
+    image.line_of_sight = false;
     s.set_schlieren(image, true).unwrap();
     check_session("field-schlieren-slice", &s);
+}
+
+/// The blast wave about a cube of test-fixtures/vtkhdf/blast_fields.vtkhdf
+/// seen along -z through its windows, with the schlieren image `look`
+/// along the line of sight (stage 2, cards 6 and 7): the exact image,
+/// summed cell by cell.
+fn blast_session(look: murmel_engine::schlieren::Look) -> Session {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.config_dir = None;
+    s.viewport = [480.0, 320.0];
+    s.open(&root().join("test-fixtures/vtkhdf/blast_fields.vtkhdf"))
+        .unwrap();
+    s.camera.set_standard(StandardView::TOP);
+    s.fit();
+    let mut image = s.start_schlieren();
+    assert!(image.line_of_sight, "a 3-D result starts along the line of sight");
+    image.look = look;
+    s.set_schlieren(image, true).unwrap();
+    s
+}
+
+/// Stage 2, the exponential look along the line of sight: the shell of
+/// the blast wave a dark ring, darkest at its rim where the light grazes
+/// it longest; the cube a black square in its middle; the light wake a
+/// grey band to the right; the windows (walls the light passes) do not
+/// block it, and the view turned orthographic. A face's sign or depth
+/// wrong, the windows taken for bodies, or the body lost moves pixels
+/// here; no other picture integrates through a volume.
+#[test]
+fn field_schlieren_line_of_sight() {
+    use murmel_engine::schlieren::Look;
+    let s = blast_session(Look::Exponential);
+    assert_eq!(
+        s.camera.projection,
+        murmel_engine::camera::Projection::Orthographic
+    );
+    check_session("field-schlieren-sight", &s);
+}
+
+/// Stage 2, the shadowgraph along the line of sight: the shell's rim a
+/// bright ring with a dark one inside it, the wake's edges two lines.
+/// The Laplacian across the light taken with the light's own part, or its
+/// sign flipped, moves pixels here.
+#[test]
+fn field_schlieren_line_of_sight_shadowgraph() {
+    use murmel_engine::schlieren::Look;
+    check_session(
+        "field-schlieren-sight-shadowgraph",
+        &blast_session(Look::Shadowgraph),
+    );
+}
+
+/// Card 6: the GPU preview through the grid agrees with the exact image
+/// it stands in for: the two pictures of the blast wave seen from the
+/// iso view, drawn by the same renderer, differ in under 3 % of the
+/// pixels (0.4 % when made; the preview's cells are constant, the exact
+/// image's linear). A preview marched with the image's up turned
+/// differs in 30 %, one drawn to three times the scale in 12 %.
+#[test]
+fn line_of_sight_preview_matches_the_exact_image() {
+    use murmel_engine::schlieren::Look;
+    let mut s = blast_session(Look::Exponential);
+    s.camera.set_standard(StandardView::ISO);
+    s.fit();
+    s.redraw();
+    let exact = render_session(&s, 240, 160).unwrap();
+    let grid = s.sight_grid_now().unwrap();
+    let mut d = s.sight_exact([240, 160]).unwrap();
+    d.image = None;
+    d.grid = Some(grid);
+    let preview = murmel_render::render_sight(&s, &d, 240, 160).unwrap();
+    let share = diff_share(&exact.rgba, &preview.rgba, 24);
+    assert!(share < 0.03, "{share} of the pixels differ");
 }

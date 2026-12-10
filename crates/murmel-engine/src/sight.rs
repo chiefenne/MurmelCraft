@@ -362,11 +362,37 @@ impl Edge {
     }
 }
 
-/// What a face adds: the difference of its cells' w, and on the
-/// boundary whether it is a wall.
+/// One cell of a face, as a ray through the face sees it: the cell's
+/// centroid in the image (pixel x and y, depth), w there, and w's
+/// change per pixel right, per pixel down and per unit of depth (its
+/// linear reconstruction, from the cell's gradient).
+#[derive(Clone, Copy)]
+struct Side {
+    at: [f64; 3],
+    w: [f64; 3],
+    dx: [f64; 3],
+    dy: [f64; 3],
+    dt: [f64; 3],
+}
+
+impl Side {
+    /// ∫ w along the ray through pixel (x, y), from the centroid's depth
+    /// to depth `t`.
+    #[inline]
+    fn integral(&self, x: f64, y: f64, t: f64) -> [f64; 3] {
+        let (a, b, s) = (x - self.at[0], y - self.at[1], t - self.at[2]);
+        std::array::from_fn(|k| {
+            (self.w[k] + a * self.dx[k] + b * self.dy[k] + 0.5 * s * self.dt[k]) * s
+        })
+    }
+}
+
+/// What a face adds: its owner's integral less its neighbour's, and on
+/// the boundary whether it is a wall.
 #[derive(Clone, Copy)]
 struct Adds {
-    dw: [f64; 3],
+    owner: Side,
+    neighbour: Option<Side>,
     boundary: Option<bool>,
 }
 
@@ -437,13 +463,17 @@ impl Band<'_> {
                 };
                 // Edge k is across from node k + 2.
                 let depth = e1 * t[0] + e2 * t[1] + e0 * t[2];
-                let st = sign * depth;
+                let mut f = adds.owner.integral(x, y, depth);
+                if let Some(n) = &adds.neighbour {
+                    let g = n.integral(x, y, depth);
+                    f = [f[0] - g[0], f[1] - g[1], f[2] - g[2]];
+                }
                 let a = &mut self.acc[row + i];
-                a.e[0] += st * adds.dw[0];
-                a.e[1] += st * adds.dw[1];
-                a.e[2] += st * adds.dw[2];
+                a.e[0] += sign * f[0];
+                a.e[1] += sign * f[1];
+                a.e[2] += sign * f[2];
                 if let Some(wall) = adds.boundary {
-                    a.len += st;
+                    a.len += sign * depth;
                     if depth < a.first {
                         a.first = depth;
                         a.first_wall = wall;
@@ -469,9 +499,24 @@ fn is_wall(mesh: &Mesh, f: usize) -> bool {
         .is_some_and(|p| p.role == PatchRole::Wall)
 }
 
-/// The exact line-of-sight image of `p` on `mesh` in view `o`; `None`
-/// when `cancel` is set before it is done.
-pub fn raw(mesh: &Mesh, p: &Prepared, o: &Ortho, cancel: &AtomicBool) -> Option<Raw> {
+/// The exact line-of-sight image of `p` on `mesh` (with the cells of
+/// `set`) in view `o`; `None` when `cancel` is set before it is done.
+///
+/// Each cell's w = (g·u, g·v, ∇⊥²n) is taken as linear in the cell
+/// (its value at the centroid and its gradient: H u, H v and the
+/// least-squares gradient of ∇⊥²n), so the image is smooth across the
+/// cells as the planes' images are; a ray adds the integral of that
+/// over its chord in each cell, found from the faces alone: with F_c(t)
+/// = ∫ w_c along the ray to depth t, a cell adds F_c(exit) − F_c(entry),
+/// and each face, where the ray leaves one cell for the next, adds
+/// F_owner(t) − F_neighbour(t) with the sign of its facing.
+pub fn raw(
+    mesh: &Mesh,
+    set: &FieldSet,
+    p: &Prepared,
+    o: &Ortho,
+    cancel: &AtomicBool,
+) -> Option<Raw> {
     let _phase = murmel_mesh::profile::span("sight.image");
     let (w, h) = (o.size[0].max(1) as usize, o.size[1].max(1) as usize);
     let f = o.frame();
@@ -494,22 +539,73 @@ pub fn raw(mesh: &Mesh, p: &Prepared, o: &Ortho, cancel: &AtomicBool) -> Option<
         })
         .collect()
     });
-    let calm = CALM
-        * cw.iter()
-            .flat_map(|x| x.iter())
-            .fold(0.0_f64, |a, b| a.max(b.abs()));
+    // The gradient of ∇⊥²n, which depends on the light, fitted as the
+    // engine fits every cell gradient.
+    let lap: Vec<f64> = cw.iter().map(|x| x[2]).collect();
+    let lap_g = set
+        .cell_gradients_many(mesh, &[&lap])
+        .pop()
+        .unwrap_or_default();
+    drop(lap);
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
+    let centres = set.centroids(mesh);
     // Each node in the image: pixel x and y (down), and depth.
     let (sx, sy) = (w as f64 / (2.0 * o.half[0]), h as f64 / (2.0 * o.half[1]));
-    let px: Vec<[f64; 3]> = murmel_mesh::par::collect(mesh.points.len(), 1 << 15, |r| {
-        r.map(|i| {
-            let d = sub(mesh.points[i], o.centre);
+    let to_image = |q: [f64; 3]| {
+        let d = sub(q, o.centre);
+        [
+            (dot(d, u) + o.half[0]) * sx,
+            (o.half[1] - dot(d, v)) * sy,
+            dot(d, l),
+        ]
+    };
+    // Cell c as its faces' rays see it.
+    let side = |c: usize| -> Side {
+        let m = p.h[c];
+        let hx = |a: [f64; 3]| {
             [
-                (dot(d, u) + o.half[0]) * sx,
-                (o.half[1] - dot(d, v)) * sy,
-                dot(d, l),
+                m[0] * a[0] + m[3] * a[1] + m[4] * a[2],
+                m[3] * a[0] + m[1] * a[1] + m[5] * a[2],
+                m[4] * a[0] + m[5] * a[1] + m[2] * a[2],
             ]
-        })
-        .collect()
+        };
+        let zero = [0.0; 3];
+        let grads = [hx(u), hx(v), lap_g.get(c).copied().unwrap_or(zero)];
+        let at = centres.get(c).copied().filter(|x| x.iter().all(|v| v.is_finite()));
+        let (Some(x), true) = (at, grads.iter().flatten().all(|v| v.is_finite())) else {
+            return Side {
+                at: centres.get(c).map_or(zero, |&x| to_image(x)),
+                w: cw[c],
+                dx: zero,
+                dy: zero,
+                dt: zero,
+            };
+        };
+        Side {
+            at: to_image(x),
+            w: cw[c],
+            dx: grads.map(|g| dot(g, u) / sx),
+            dy: grads.map(|g| -dot(g, v) / sy),
+            dt: grads.map(|g| dot(g, l)),
+        }
+    };
+    // A cell with no w and no gradient adds nothing to any ray.
+    let biggest = cw
+        .iter()
+        .flat_map(|x| x.iter())
+        .chain(lap_g.iter().flatten())
+        .fold(0.0_f64, |a, b| a.max(b.abs()));
+    let calm_of = |c: usize| {
+        let t = CALM * biggest;
+        let m = p.h[c];
+        cw[c].iter().all(|x| x.abs() <= t)
+            && m.iter().all(|x| x.abs() <= t)
+            && lap_g.get(c).is_none_or(|g| g.iter().all(|x| x.abs() <= t))
+    };
+    let px: Vec<[f64; 3]> = murmel_mesh::par::collect(mesh.points.len(), 1 << 15, |r| {
+        r.map(|i| to_image(mesh.points[i])).collect()
     });
     // The faces that add something, and the bands of rows they reach.
     let faces = mesh.distinct.len().min(mesh.face_owner.len());
@@ -522,11 +618,8 @@ pub fn raw(mesh: &Mesh, p: &Prepared, o: &Ortho, cancel: &AtomicBool) -> Option<
                 return SKIP;
             }
             let nb = mesh.face_neighbour.get(fc).copied().unwrap_or(NO_CELL);
-            if nb != NO_CELL && (nb as usize) < cells {
-                let (a, b) = (cw[owner], cw[nb as usize]);
-                if (0..3).all(|k| (a[k] - b[k]).abs() <= calm) {
-                    return SKIP;
-                }
+            if nb != NO_CELL && (nb as usize) < cells && calm_of(owner) && calm_of(nb as usize) {
+                return SKIP;
             }
             let ns = mesh.distinct.get(fc);
             if ns.len() < 3 {
@@ -601,18 +694,10 @@ pub fn raw(mesh: &Mesh, p: &Prepared, o: &Ortho, cancel: &AtomicBool) -> Option<
                 let owner = mesh.face_owner[fc] as usize;
                 let nb = mesh.face_neighbour.get(fc).copied().unwrap_or(NO_CELL);
                 let inner = nb != NO_CELL && (nb as usize) < cells;
-                let a = cw[owner];
-                let adds = if inner {
-                    let b = cw[nb as usize];
-                    Adds {
-                        dw: [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
-                        boundary: None,
-                    }
-                } else {
-                    Adds {
-                        dw: a,
-                        boundary: Some(is_wall(mesh, fc)),
-                    }
+                let adds = Adds {
+                    owner: side(owner),
+                    neighbour: inner.then(|| side(nb as usize)),
+                    boundary: (!inner).then(|| is_wall(mesh, fc)),
                 };
                 let ns = mesh.distinct.get(fc);
                 if ns.len() == 3 {
@@ -692,9 +777,9 @@ pub fn refs_of(r: &Raw) -> Refs {
 }
 
 /// The scales of the image of the whole flow seen along `light`.
-pub fn refs(mesh: &Mesh, p: &Prepared, light: [f64; 3], up: [f64; 3]) -> Refs {
+pub fn refs(mesh: &Mesh, set: &FieldSet, p: &Prepared, light: [f64; 3], up: [f64; 3]) -> Refs {
     let o = Ortho::fit(&mesh.bounds(), light, up, FIT_PIXELS);
-    match raw(mesh, p, &o, &AtomicBool::new(false)) {
+    match raw(mesh, set, p, &o, &AtomicBool::new(false)) {
         Some(r) => refs_of(&r),
         None => Refs {
             deflection: 1.0,
@@ -1156,10 +1241,10 @@ impl Session {
         // exact image.
         if s.refs_now(p.id, ortho.light).is_none() && !s.reffing {
             s.reffing = true;
-            let (slot, mesh, p) = (slot.clone(), m.mesh.clone(), p.clone());
+            let (slot, mesh, fields, p) = (slot.clone(), m.mesh.clone(), m.fields.clone(), p.clone());
             let (light, up) = (ortho.light, ortho.up);
             std::thread::spawn(move || {
-                let r = refs(&mesh, &p, light, up);
+                let r = refs(&mesh, &fields, &p, light, up);
                 let mut s = slot.lock();
                 s.keep_refs(p.id, light, r);
                 s.reffing = false;
@@ -1196,14 +1281,15 @@ impl Session {
                         ortho,
                         cancel: cancel.clone(),
                     });
-                    let (slot, mesh, p) = (slot.clone(), m.mesh.clone(), p.clone());
+                    let (slot, mesh, fields, p) =
+                        (slot.clone(), m.mesh.clone(), m.fields.clone(), p.clone());
                     std::thread::spawn(move || {
                         let known = slot.lock().refs_for(p.id, ortho.light);
                         if known.is_none() {
-                            let r = refs(&mesh, &p, ortho.light, ortho.up);
+                            let r = refs(&mesh, &fields, &p, ortho.light, ortho.up);
                             slot.lock().keep_refs(p.id, ortho.light, r);
                         }
-                        let image = raw(&mesh, &p, &ortho, &cancel);
+                        let image = raw(&mesh, &fields, &p, &ortho, &cancel);
                         let mut s = slot.lock();
                         if s.job.as_ref().is_some_and(|j| Arc::ptr_eq(&j.cancel, &cancel)) {
                             s.job = None;
@@ -1268,7 +1354,7 @@ impl Session {
         let r = match known {
             Some(r) => r,
             None => {
-                let r = refs(&m.mesh, &p, ortho.light, ortho.up);
+                let r = refs(&m.mesh, &m.fields, &p, ortho.light, ortho.up);
                 slot.lock().keep_refs(p.id, ortho.light, r);
                 r
             }
@@ -1283,7 +1369,7 @@ impl Session {
             Some(i) => i,
             None => {
                 let i = Arc::new(
-                    raw(&m.mesh, &p, &ortho, &AtomicBool::new(false))
+                    raw(&m.mesh, &m.fields, &p, &ortho, &AtomicBool::new(false))
                         .ok_or_else(|| Refusal::Sight("stopped".into()))?,
                 );
                 slot.lock().image = Some((p.id, ortho, i.clone()));
@@ -1371,10 +1457,17 @@ mod tests {
         }
     }
 
-    /// The chord of the line x(t) = o + t L in convex cell `c`: its
-    /// faces' planes clipped one by one (the plain way the face sum
-    /// stands in for).
+    /// The length of the chord of the line x(t) = o + t L in convex
+    /// cell `c`.
     fn chord(mesh: &Mesh, c: usize, o: [f64; 3], l: [f64; 3]) -> f64 {
+        let (t0, t1) = span(mesh, c, o, l);
+        (t1 - t0).max(0.0)
+    }
+
+    /// Where the line x(t) = o + t L enters and leaves convex cell `c`:
+    /// its faces' planes clipped one by one (the plain way the face sum
+    /// stands in for); t1 ≤ t0 when it misses the cell.
+    fn span(mesh: &Mesh, c: usize, o: [f64; 3], l: [f64; 3]) -> (f64, f64) {
         let centre = {
             let mut x = [0.0; 3];
             let mut k = 0.0;
@@ -1405,7 +1498,7 @@ mod tests {
             let (num, den) = (dot(nrm, sub(p0, o)), dot(nrm, l));
             if den.abs() < 1e-15 {
                 if num < 0.0 {
-                    return 0.0;
+                    return (0.0, 0.0);
                 }
                 continue;
             }
@@ -1416,26 +1509,46 @@ mod tests {
                 t0 = t0.max(t);
             }
         }
-        (t1 - t0).max(0.0)
+        (t0, t1)
     }
 
-    /// Invariant: each pixel of the exact image is Σ_c w_c ℓ_c over the
-    /// cells its ray crosses, ℓ_c the chord found by clipping the ray
-    /// with each cell's face planes, for a tilted light through a
-    /// polyhedral mesh; the rays that miss the mesh are 0 and those that
-    /// cross it 1. Breaks when a face's sign or depth is wrong, a pixel
-    /// on a shared edge counts twice or not at all, or a fan triangle is
-    /// left out; no other test sums chords cell by cell.
+    /// Invariant: each pixel of the exact image is Σ_c ∫ w_c over the
+    /// chord of each cell its ray crosses, w_c linear in the cell (its
+    /// centroid's value and gradient: H u, H v and the fitted gradient of
+    /// ∇⊥²n), the chord found by clipping the ray with each cell's face
+    /// planes, for a tilted light through a polyhedral mesh; the rays
+    /// that miss the mesh are 0 and those that cross it 1. Breaks when a
+    /// face's sign or depth is wrong, a pixel on a shared edge counts
+    /// twice or not at all, a fan triangle is left out, or a cell's
+    /// gradient is taken about another point than its centroid; no other
+    /// test integrates cell by cell.
     #[test]
     fn the_face_sum_is_the_sum_of_chords() {
-        let (mesh, set) = honeycomb(4, |x| 1.0 + 0.3 * x[0] - 0.2 * x[1] * x[1] + 0.5 * x[2] * x[0]);
+        let (mesh, set) = honeycomb(4, |x| {
+            1.0 + 0.3 * x[0] - 0.2 * x[1] * x[1] + 0.5 * x[2] * x[0] + 0.4 * (3.0 * x[1]).sin() * x[2]
+        });
         let light = [0.31, -0.42, -0.85];
         let p = prepare(&mesh, &set, &along(light, [0.0, 0.0, 1.0])).unwrap();
         let o = Ortho::fit(&mesh.bounds(), light, [0.0, 0.0, 1.0], 48);
-        let r = raw(&mesh, &p, &o, &AtomicBool::new(false)).unwrap();
+        let r = raw(&mesh, &set, &p, &o, &AtomicBool::new(false)).unwrap();
         let f = o.frame();
+        let l = f.light;
+        // Each cell's w and its gradient, as the image takes them.
+        let hx = |m: [f64; 6], a: [f64; 3]| {
+            [
+                m[0] * a[0] + m[3] * a[1] + m[4] * a[2],
+                m[3] * a[0] + m[1] * a[1] + m[5] * a[2],
+                m[4] * a[0] + m[5] * a[1] + m[2] * a[2],
+            ]
+        };
+        let lap: Vec<f64> = p
+            .h
+            .iter()
+            .map(|&m| m[0] + m[1] + m[2] - dot(l, hx(m, l)))
+            .collect();
+        let lap_g = set.cell_gradients_many(&mesh, &[&lap]).pop().unwrap();
         let [w, h] = o.size.map(|x| x as usize);
-        let mut crossed = 0;
+        let mut wants = Vec::with_capacity(w * h);
         for j in 0..h {
             for i in 0..w {
                 let a = (i as f64 + 0.5) / w as f64 * 2.0 * o.half[0] - o.half[0];
@@ -1444,24 +1557,40 @@ mod tests {
                 let mut want = [0.0; 3];
                 let mut len = 0.0;
                 for c in 0..mesh.cell_count() {
-                    let l = chord(&mesh, c, start, f.light);
-                    if l > 0.0 {
-                        let g = p.g[c];
-                        want[0] += dot(g, f.u) * l;
-                        want[1] += dot(g, f.v) * l;
-                        len += l;
+                    let (t0, t1) = span(&mesh, c, start, l);
+                    if t1 <= t0 {
+                        continue;
                     }
+                    let mid = [0, 1, 2].map(|k| start[k] + 0.5 * (t0 + t1) * l[k]);
+                    let d = sub(mid, set.centroid(&mesh, c));
+                    let (g, m) = (p.g[c], p.h[c]);
+                    let at = [
+                        dot(g, f.u) + dot(hx(m, f.u), d),
+                        dot(g, f.v) + dot(hx(m, f.v), d),
+                        lap[c] + dot(lap_g[c], d),
+                    ];
+                    for k in 0..3 {
+                        want[k] += at[k] * (t1 - t0);
+                    }
+                    len += t1 - t0;
                 }
-                let t = r.texels[j * w + i];
-                let scale = 1e-6 * (1.0 + want[0].abs() + want[1].abs());
-                assert!(
-                    (f64::from(t[0]) - want[0]).abs() < scale
-                        && (f64::from(t[1]) - want[1]).abs() < scale,
-                    "pixel {i},{j}: {t:?} != {want:?}"
-                );
-                assert_eq!(t[3], if len > 1e-9 { 1.0 } else { 0.0 }, "pixel {i},{j}");
-                crossed += usize::from(len > 1e-9);
+                wants.push((want, len));
             }
+        }
+        let peak = |k: usize| wants.iter().fold(0.0_f64, |m, (x, _)| m.max(x[k].abs()));
+        let tol = [peak(0), peak(1), peak(2)].map(|p| 1e-5 * p);
+        assert!(tol.iter().all(|&t| t > 0.0));
+        let mut crossed = 0;
+        for (n, (want, len)) in wants.iter().enumerate() {
+            let t = r.texels[n];
+            for k in 0..3 {
+                assert!(
+                    (f64::from(t[k]) - want[k]).abs() < tol[k],
+                    "pixel {n}, {k}: {t:?} != {want:?}"
+                );
+            }
+            assert_eq!(t[3], if *len > 1e-9 { 1.0 } else { 0.0 }, "pixel {n}");
+            crossed += usize::from(*len > 1e-9);
         }
         assert!(crossed > w * h / 3, "{crossed} of {}", w * h);
     }
@@ -1483,7 +1612,7 @@ mod tests {
         let up = [0.0, 1.0, 0.0];
         let p = prepare(&mesh, &set, &along(light, up)).unwrap();
         let o = Ortho::fit(&mesh.bounds(), light, up, 40);
-        let r = raw(&mesh, &p, &o, &AtomicBool::new(false)).unwrap();
+        let r = raw(&mesh, &set, &p, &o, &AtomicBool::new(false)).unwrap();
         let f = o.frame();
         assert!(f.u[0] > 0.99 && f.v[1] > 0.99, "right +x, up +y");
         let k = schlieren::K_AIR;
@@ -1530,7 +1659,7 @@ mod tests {
         let up = [0.0, 1.0, 0.0];
         let p = prepare(&mesh, &set, &along(light, up)).unwrap();
         let o = Ortho::fit(&mesh.bounds(), light, up, 64);
-        let r = raw(&mesh, &p, &o, &AtomicBool::new(false)).unwrap();
+        let r = raw(&mesh, &set, &p, &o, &AtomicBool::new(false)).unwrap();
         let k = schlieren::K_AIR;
         let peak = 2.0 * a * k / s * std::f64::consts::PI.sqrt() * (-0.5_f64).exp() / 2f64.sqrt();
         let [w, h] = o.size.map(|x| x as usize);
@@ -1571,7 +1700,7 @@ mod tests {
         let up = [0.0, 1.0, 0.0];
         let p = prepare(&mesh, &set, &along(light, up)).unwrap();
         let o = Ortho::fit(&mesh.bounds(), light, up, 32);
-        let r = raw(&mesh, &p, &o, &AtomicBool::new(false)).unwrap();
+        let r = raw(&mesh, &set, &p, &o, &AtomicBool::new(false)).unwrap();
         assert!(r.texels.iter().any(|t| t[3] > 0.5));
         assert!(r.texels.iter().all(|t| t[3] > -0.5), "a window was taken for a body");
         // A box of two cubes in a row with a hole between them that is
@@ -1589,11 +1718,11 @@ mod tests {
         });
         let p = prepare(&mesh, &set, &along([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])).unwrap();
         let o = Ortho::fit(&mesh.bounds(), [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], 8);
-        let r = raw(&mesh, &p, &o, &AtomicBool::new(false)).unwrap();
+        let r = raw(&mesh, &set, &p, &o, &AtomicBool::new(false)).unwrap();
         assert!(r.texels.iter().any(|t| t[3] < -0.5), "the body let light through");
         let p = prepare(&mesh, &set, &along([0.0, 0.0, -1.0], [0.0, 1.0, 0.0])).unwrap();
         let o = Ortho::fit(&mesh.bounds(), [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], 8);
-        let r = raw(&mesh, &p, &o, &AtomicBool::new(false)).unwrap();
+        let r = raw(&mesh, &set, &p, &o, &AtomicBool::new(false)).unwrap();
         assert!(r.texels.iter().all(|t| t[3] > -0.5), "side by side, nothing blocks");
     }
 
@@ -1712,8 +1841,8 @@ mod tests {
         let light = [0.0, -1.0, 0.0];
         let up = [0.0, 0.0, 1.0];
         let p = prepare(&mesh, &set, &along(light, up)).unwrap();
-        let whole = refs(&mesh, &p, light, up);
+        let whole = refs(&mesh, &set, &p, light, up);
         assert!(whole.deflection > 0.0 && whole.laplacian > 0.0);
-        assert!(refs(&mesh, &p, light, [1.0, 0.0, 0.0]).deflection > 0.0);
+        assert!(refs(&mesh, &set, &p, light, [1.0, 0.0, 0.0]).deflection > 0.0);
     }
 }
