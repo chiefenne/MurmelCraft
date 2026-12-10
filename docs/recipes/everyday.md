@@ -1,0 +1,122 @@
+# Everyday work
+
+Part of the [Recipes](../recipes.md). Each recipe is a script: save it as
+a `.json` file and run
+
+```sh
+murmel run --script recipe.json
+```
+
+The calls run in one headless session, in order, and stop at the first
+failure; each prints its result. The same list works from an assistant
+over MCP, one call at a time ([mcp.md](../mcp.md)). Change the paths to
+your files. Each script was run on the test fixtures of this repository
+when it was written.
+
+| Recipe |
+|---|
+| [A picture of a result, the same every run](#result-picture) |
+| [Name the patches of an STL for KoflCraft](#name-stl-patches) |
+| [Look into a large result through a region](#large-result) |
+| [Compare two solver runs and keep the numbers](#compare-runs) |
+
+---
+
+<a id="result-picture"></a>
+## A picture of a result, the same every run
+
+Speed on a mid slice with in-plane arrows, and the vortex cores as a Q
+iso-surface, written as a PNG at twice the viewport size.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "run/fields.vtkhdf"}},
+  {"tool": "field.derive", "input": {"quantity": "q-criterion"}},
+  {"tool": "display.color_by", "input": {"by": "field", "field": "speed"}},
+  {"tool": "iso.set", "input": {"field": "q_criterion", "value": 0.0}},
+  {"tool": "slice.set", "input": {"axis": "z"}},
+  {"tool": "arrows.set", "input": {"in_plane": true}},
+  {"tool": "view.standard", "input": {"view": "iso"}},
+  {"tool": "export.image", "input": {"path": "speed-and-vortices.png", "scale": 2}}
+]
+```
+
+`export.image` needs a GPU, or Mesa lavapipe on a Linux server
+(`mesa-vulkan-drivers`). Use a positive Q value to show only the stronger
+vortices; `field.style` sets the colour map and range. Add
+`{"tool": "export.movie", "input": {"motion": "orbit", "path": "turn.mp4"}}`
+for a turning movie (MP4 needs `ffmpeg`, a `.gif` does not).
+
+<a id="name-stl-patches"></a>
+## Name the patches of an STL for KoflCraft
+
+An STL of a pipe: the two caps become inlet and outlet, the rest the wall.
+The result is the surface file and an STL with one named solid per patch
+plus KoflCraft's patch map beside it.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "pipe.stl"}},
+  {"tool": "patch.clear", "input": {"all": true}},
+  {"tool": "patch.select_plane", "input": {"seed": {"point": [0, 0, 0]}, "name": "inlet", "role": "inlet"}},
+  {"tool": "patch.select_plane", "input": {"seed": {"point": [2, 0, 0]}, "name": "outlet", "role": "outlet"}},
+  {"tool": "patch.rest", "input": {"name": "wall", "role": "wall"}},
+  {"tool": "patch.list", "input": {}},
+  {"tool": "patch.save", "input": {"path": "pipe.vtkhdf"}},
+  {"tool": "patch.export_stl", "input": {"path": "pipe_named.stl"}}
+]
+```
+
+A seed point is any point on or near the face you mean (the nearest facet
+counts). `patch.clear` starts from nothing; leave it out to keep the named
+solids of the STL. For a curved wall in one go use `patch.grow` (the
+window's Smooth tool) with a seed on the wall. Then mesh it:
+`kofl mesh pipe_named.stl out --patches pipe_named.patches.json`. In the
+window the same is Boundaries ▸ Define patches (Shift + B)
+([patches.md](../patches.md)).
+
+<a id="large-result"></a>
+## Look into a large result through a region
+
+Convert once to a blocked file, open it as an overview, slice the whole
+domain, then read only the cells of a box and work there.
+
+```json
+[
+  {"tool": "blocks.make", "input": {"mesh": "big/fields.vtkhdf", "out": "big/fields.blocked.vtkhdf"}},
+  {"tool": "mesh.open", "input": {"path": "big/fields.blocked.vtkhdf", "mode": "overview"}},
+  {"tool": "display.color_by", "input": {"by": "field", "field": "pressure"}},
+  {"tool": "slice.set", "input": {"axis": "z"}},
+  {"tool": "region.set", "input": {"new": true, "shape": "box", "center": [1.0, 1.0, 0.5], "size": [1.0, 1.0, 1.0]}},
+  {"tool": "field.derive", "input": {"quantity": "q-criterion"}},
+  {"tool": "probe.add", "input": {"at": {"point": [1.0, 1.0, 0.5]}}},
+  {"tool": "session.save", "input": {"path": "big/look.murmel"}}
+]
+```
+
+Skip `blocks.make` for KoflCraft and FoehnCraft files, which are blocked
+already. `mode: overview` asks for the overview whatever the memory;
+leave it out to let the memory budget decide. On the overview, derived
+fields are refused until the region has read its cells (see the
+[guide's matrix B](../guide.md#b-large-meshes-whole-overview-overview-with-a-region)).
+The session file opens the same view in the window.
+
+<a id="compare-runs"></a>
+## Compare two solver runs and keep the numbers
+
+Two FoehnCraft runs of the same case on different meshes, their residuals
+in one plot, written as CSV for a spreadsheet and as SVG for a report.
+
+```json
+[
+  {"tool": "runs.open", "input": {"path": "cavity-32"}},
+  {"tool": "runs.open", "input": {"path": "cavity-48"}},
+  {"tool": "runs.export", "input": {"path": "residuals.csv"}},
+  {"tool": "runs.export", "input": {"path": "residuals.svg"}}
+]
+```
+
+A run is an output folder, one of its CSV tables or its `flow.log`; no
+mesh is needed. `runs.plot` chooses the columns, axes and log scales;
+`runs.open`'s result lists every table and column. In the window: File ▸
+Open run… and Shift + L.
