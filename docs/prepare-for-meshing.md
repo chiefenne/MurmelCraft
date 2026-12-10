@@ -1,0 +1,237 @@
+# Prepare for meshing: the panel
+
+**Status: decided on 2026-12-10.** The maintainer chose option A on all
+twelve decision cards: the right panel with a step bar, free steps,
+colour and line style, select then Keep/Relax/Automatic, one live
+slider, one list with blockers first, one undo history, a Save button
+(Ctrl + S while open), the ids `edge.*`, `small_feature.*` and
+`prepare.*`, the Prepare menu with the panel opening on an STL, Auto in
+Patches as the rest becomes walls, and `dev-integration` as the
+integration branch. **Built so far:** the panel shell (section 11).
+The pictures are mock-ups. The requirements are PM-01 to PM-13 in
+[requirements.md](requirements.md). This page is the design of the one
+guided panel that takes an STL to a surface KoflCraft can mesh: the
+layout, the four steps, how feature lines are drawn and picked, the
+angle slider, the small-features list, undo, saving, and the tool ids
+agents use. Section 10 lists what MurmelCraft needs from the shared
+crate. Pictures use a made-up flanged pipe (PM-13).
+
+## 1. Layout
+
+One panel, **Prepare for meshing**, on the right of the viewport, where
+the patch panel is today (it replaces it). From top to bottom:
+
+1. The title row: the panel's name, its key (Shift + B) and close.
+2. The step bar: **1 Patches · 2 Edges · 3 Small features · 4 Check**.
+   Each step shows its state: a number (not run), a green tick (done), a
+   yellow ! (needs a look) or a red ✕ (stops the mesh). A click on a step
+   opens it; Next goes on.
+3. The step's own controls, and only those (section 2). Each step has
+   an **Auto** button at the top right.
+4. The foot row: Undo, Redo, Save (a dot when there are unsaved
+   changes), Next.
+
+The model tree keeps its Patches heading and gains a **Feature lines**
+heading (Keep, Relax, Loose ends, each with its count and eye) once the
+crate is there.
+
+![The window at the Edges step](images/prepare-for-meshing/1-window-edges.jpg)
+
+## 2. The four steps
+
+![The four steps](images/prepare-for-meshing/2-four-steps.jpg)
+
+| Step | Shows | Auto does | Arrives |
+|---|---|---|---|
+| **Patches** | Today's patch editor: the pick tools Flat, Smooth, Normal, Box and Brush; the patch list (colour, name, role, facets); Rest → walls, Clear all; Load patches, Export STL with named solids | names every facet left without a role a wall (`patch.rest`), until KoflCraft's patch proposal is in the crate | with the shell (PM-12) |
+| **Edges** | The detection angle slider; the four line classes with counts and eyes (Keep, Relax, Unmarked, Loose ends); the selection box: count, length, the rule's reason, Keep (K), Relax (R), Automatic (U) | detects at the slider's angle, then proposes keep or relax by the rule of PM-08; lines a person marked stay as they are (PM-06) | with the crate |
+| **Small features** | Filter chips by kind (and *Stops the mesh*); one list of the features, each with its number, kind, size, the local cell size and its action (Relax or Resolve); a click flies to it | finds them and sets each action by the rule of PM-09 | with the crate |
+| **Check** | One row per step and one for the file: green, yellow or red with a short line each; Go to (the first red item); Save surface file | runs Auto of every step in order that is not done yet, then checks | with the shell (patches and file rows); the rest with the crate |
+
+Before the crate is tagged, Edges and Small features are visible but
+inactive: their Auto is greyed and a dashed box says the step arrives
+with KoflCraft's shared feature-edge crate.
+
+![Edges, Small features and Check before the crate](images/prepare-for-meshing/3-shell-before-crate.jpg)
+
+## 3. How lines are drawn
+
+| Class | Look | Why |
+|---|---|---|
+| Keep | thick (3 px) solid, amber | what the mesh follows; reads on the grey-blue surface and away from the green mesh, the magenta accent and the patch colours |
+| Relax | thin (1.4 px) dashed, grey | still there, clearly not followed |
+| Unmarked | thin (1.6 px) solid, blue | no decision yet |
+| Loose end | a red ring at the end of a line | an open line that stops on a smooth surface |
+| Corner | a small light square | where kept lines meet |
+| Selected | the selection colour over the line's own style | as every other selection |
+
+Colour and line style both carry the class, so the classes stay apart in
+grey-scale prints and for colour-blind eyes. All colours are tokens
+(`[prepare]` in `assets/tokens.toml`), configurable as every colour is.
+Each class has an eye in the step and in the tree.
+
+![Line looks A, B and C](images/prepare-for-meshing/4-line-looks.jpg)
+
+## 4. Picking lines
+
+| Action | Picks |
+|---|---|
+| Click on a line | the line (a polyline from corner to corner or end to end) |
+| Double-click | its chain: the lines it joins through corners, as the crate links them |
+| Drag a box | every line with a point inside |
+| Shift + any of these | adds to the selection; Ctrl (Cmd) + takes away |
+| Hover | outlines the line under the pointer, its tip names class, length and reason |
+
+Then **Keep** (K), **Relax** (R) or **Automatic** (U: the mark goes
+back to the rule, origin automatic). A person's mark sets origin 1. The
+keys act only while the Edges step is open and lines are selected; like
+every key they are set in the Shortcuts window and in `settings.toml`
+`[keys]`, with the clash warning.
+
+A drag with a modifier key or another mouse button still navigates, as
+in the patch editor's Box and Brush.
+
+## 5. The detection angle slider
+
+One slider: **Find lines turning more than [30°]**, 10 to 90°, with a
+number box. While it is dragged the lines follow live (section 10 asks
+the crate for the speed); on release the new angle is one undo step and
+the proposal runs again, keeping every line a person marked. The keep
+rule's own numbers (40°, 2 local cells) are in Settings, not in the
+step. The slider's start value is savable as the default (right-click,
+`[defaults.prepare] detect_angle_deg`).
+
+## 6. The small-features list
+
+One list, sorted by what matters most: features that stop the mesh
+first, then by size against the local cell size. Each row: a kind icon,
+the number (#3), kind and size (“Thin gap 0.12 mm”), one line of why
+(“thinner than the min size 0.20 mm: stops the mesh”), and the action
+(Relax or Resolve) in a drop-down. A click on a row flies the camera
+to the feature and outlines it; J and Shift + J go to the next and the
+previous. Filter chips by kind (All, Stops the mesh, Gaps, Short
+lines, Narrow faces, Thin walls, Holes) show counts. A changed action
+sets origin 1 for that feature, as a person's line mark does.
+
+## 7. Undo and redo
+
+One history for the whole panel: patch edits, line marks, angle changes
+and small-feature actions. Ctrl + Z and Ctrl + Shift + Z step back and
+forward through it while the panel is open, whatever step is showing,
+and the step bar jumps to the step the undone edit belongs to. The
+existing `patch.undo` becomes the Patches part of `prepare.undo`, and
+`patch.undo` stays as a name for scripts. The camera and display keep
+their own journal (`journal.undo`) as today.
+
+## 8. Saving
+
+Everything is saved into the surface file (PM-04), never in the session
+file. **Save** in the foot row (and Ctrl + S while the panel is open)
+writes the surface file; the first save asks for the path, beside the
+STL. A dot marks unsaved changes, closing the panel or the model with
+unsaved changes asks. Until the crate is tagged, Save writes format 1.0
+(patches only) through today's `patch.save`; with the crate it writes
+1.1 through the crate.
+
+## 9. Tools for agents
+
+Every control calls one of these tools, so `murmel call`, `murmel run`
+and the MCP server do what the panel does (PM-11). Ids proposed so that
+KoflCraft's registry can use the same ones.
+
+| Tool | Does | Arrives |
+|---|---|---|
+| `window.prepare` (`:patches`, `:edges`, `:small`, `:check`) | opens the panel at a step (Shift + B) | shell |
+| `prepare.status` | each step's state and counts, the file's state (read-only; the Check step) | shell |
+| `prepare.auto` `{step}` | Auto of one step or `all` | shell (patches), crate (rest) |
+| `prepare.undo`, `prepare.redo` | the panel's history | shell |
+| `prepare.save` `{path}` | writes the surface file (1.0 now, 1.1 with the crate) | shell |
+| `patch.*` | the patch editor as today | exists |
+| `edge.detect` `{angle_deg}` | finds the feature lines | crate |
+| `edge.propose` | keep or relax by the rule, person's marks untouched | crate |
+| `edge.list` `{class?}` | lines with class, origin, reason, length, ends | crate |
+| `edge.at` `{ndc}` | the line under a screen point (hover; read-only) | crate |
+| `edge.select` `{lines \| chain \| box}` | the selection | crate |
+| `edge.mark` `{lines, class: keep \| relax \| auto}` | marks lines (origin 1, or back to the rule) | crate |
+| `edge.show` `{class, on}` | a class's eye | crate |
+| `small_feature.find` | finds them | crate |
+| `small_feature.list` `{kind?}` | the list with sizes and actions | crate |
+| `small_feature.set` `{id, action: relax \| resolve}` | one feature's action | crate |
+| `small_feature.go` `{id}` | flies the camera to it | crate |
+
+New diagnostic codes go in a `PREP` family. The tools that wait for the
+crate are not registered until it is there, so `diag.codes` and
+`tools.md` never list a tool that cannot run.
+
+## 10. What MurmelCraft needs from the shared crate
+
+For the KoflCraft project, to shape the crate's API.
+
+1. **Borrowed input.** Work on the surface as MurmelCraft holds it:
+   points `&[[f64; 3]]`, triangles `&[[u32; 3]]`, facet patch `&[i32]`,
+   without copying; patch borders come from the facet patch.
+2. **Prepare once, re-detect fast.** A `Prepared` value built once per
+   surface (edge adjacency, dihedral angles sorted) so that a new angle
+   costs only the edges above it.
+3. **Lines as data.** `detect(&Prepared, &Settings) -> Lines`: each line
+   a polyline of point ids, closed or open, both end kinds (corner, loose
+   end, patch border, another line), length, its largest and mean turn,
+   and its chain id; corners as point ids.
+4. **Stable line keys.** A key per line that survives a re-detection
+   at another angle, and `carry_marks(old, new)` that moves person-set
+   marks over and reports the marks that no longer fit any line.
+5. **Proposal.** `propose(&Lines, &Sizing, &Marks, &Settings) -> Marks`
+   with class, origin and reason code per line, never changing origin 1.
+6. **Reasons in words.** A reason code table with a short English text
+   per code (“turns 33°, under 40°”) and the numbers that fill it, so
+   MurmelCraft can show and translate it.
+7. **Local cell size.** The same sizing KoflCraft meshes with:
+   `local_size(point)` and the min size, so the panel's “local cell” is
+   KoflCraft's.
+8. **Small features.** `find_small(...) -> Vec<SmallFeature>` with a
+   stable id, kind, size, local size, where it is (a point, a box, its
+   facets or lines), the default action, whether it stops the mesh and
+   why; `set_action(id, action)` with origin, as for lines.
+9. **The 1.1 file.** `read(path) -> SurfaceFile` that also takes 1.0,
+   and `write(path, &SurfaceFile)` that writes `<path>.part` and moves
+   it into place; it keeps the attributes and field data it does not own
+   (`patch_colors`, `stl_sha256`, `murmelcraft_version`, …); strings
+   variable-length (VTK crashes on fixed ones); VTK 9.4 or newer opens it.
+10. **Speed on 1 M triangles** (about 1.5 M edges) on one core of the
+    iMac: prepare under 1 s; re-detect plus carry marks under 50 ms
+    (a live slider at 20 frames a second); propose under 100 ms; find
+    small features under 2 s, and again under 200 ms after one mark;
+    read or write 1.1 under 1 s. About 300 bytes a triangle at most.
+11. **Threads and cancel.** `Send + Sync`, no global state, a cancel
+    flag and a progress callback for the long calls, so MurmelCraft runs
+    them on a worker thread with its progress bar and Cancel.
+12. **Same answer everywhere.** Deterministic: the same input and
+    settings give the same lines in the same order on every platform,
+    with a test both tools run.
+13. **Dependency hygiene.** A tag per version
+    (`mesh-features-v0.x.y`), MIT, no `unsafe`, no GPU, no C library,
+    Rust 1.98 or older, serde for the JSON settings, and made-up test
+    shapes only (PM-13).
+
+## 11. The shell (built before the crate)
+
+What works now, without the crate (PM-12):
+
+- The panel, its step bar, Next, and the foot row; the Prepare menu
+  (Prepare for meshing, the four steps, Define patches, Pick tool, Auto,
+  Clear all, Undo, Redo, Save surface file, Save surface file as…, Load
+  patches…, Export STL…).
+- The panel opens at Patches when an STL or a surface file opens, and
+  closes when a volume mesh opens.
+- The Patches step is the patch editor of [patches.md](patches.md); its
+  Auto is `patch.rest` into `walls`.
+- `prepare.status`, `prepare.auto` (patches, check, all; edges and
+  small_features refused with PREP001), `prepare.undo`, `prepare.redo`
+  (the patch editor gained a redo), `prepare.save` (format 1.0).
+- Ctrl + Z, Ctrl + Shift + Z and Ctrl + S go to the panel while it is
+  open on a surface model.
+- Edges and Small features show a note and a greyed Auto; Check lists
+  the patches, the two waiting steps and the surface file.
+
+Not yet: the line tokens of section 3 (they come with the lines), the
+`edge.*` and `small_feature.*` tools, the slider and the list.

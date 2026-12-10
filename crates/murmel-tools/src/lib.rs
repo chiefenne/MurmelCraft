@@ -35,6 +35,7 @@ mod parcel;
 mod patch;
 pub mod pdf;
 pub mod phrase;
+mod prepare;
 pub mod probe;
 mod region;
 pub mod runs;

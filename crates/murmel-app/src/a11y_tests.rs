@@ -3508,12 +3508,12 @@ fn patch_pick_mode_names_a_face() {
         h.state().patching.is_some(),
         "Shift + B starts the pick mode"
     );
-    assert!(h.state().show_patches, "and opens the patch panel");
+    assert!(h.state().show_prepare, "and the Prepare for meshing panel");
     assert_eq!(
         h.state().session.display.color_by,
         murmel_engine::ColorBy::Patch
     );
-    assert!(shows(&h, "PATCHES"), "the patch panel");
+    assert!(shows(&h, "PREPARE FOR MESHING"), "the panel");
     assert_eq!(problems(&h), Vec::<String>::new(), "patch panel");
 
     // A click on the box: the popup, its plane is one side (2 facets).
@@ -3580,6 +3580,69 @@ fn patch_pick_mode_names_a_face() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(h.state().patching.is_none(), "Esc stops the pick mode");
+}
+
+/// Invariant (Prepare for meshing, the maintainer's cards of
+/// 2026-12-10): the panel opens by itself at Patches when an STL opens;
+/// its step bar names each step with its state; Edges and Small
+/// features open and say they wait for the shared crate; Next walks on;
+/// Auto in Patches puts the rest into walls; Ctrl + Z and Ctrl + Shift +
+/// Z walk the panel's history; Check lists the surface file. Every
+/// control has a name. Breaks if the panel does not open on an STL, a
+/// step cannot be reached, Auto runs another tool, or Redo goes to the
+/// journal instead of the panel.
+#[test]
+fn prepare_panel_walks_its_steps() {
+    use murmel_engine::prepare::Step;
+    let mut h = stl_harness();
+    assert!(h.state().show_prepare, "an STL opens the panel");
+    assert_eq!(h.state().prepare_step, Step::Patches);
+    assert!(h.state().patching.is_none(), "but does not start picking");
+    assert!(shows(&h, "PREPARE FOR MESHING"));
+    assert!(named(&h, "Step 1 of 4: Patches, needs a look"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "Patches step");
+    let edges = "Step 2 of 4: Edges, arrives with the shared crate";
+    h.get_by_label(edges).click();
+    h.run_steps(2);
+    assert_eq!(h.state().prepare_step, Step::Edges);
+    assert!(shows(
+        &h,
+        "Feature lines arrive with the feature-edge crate shared with KoflCraft. Then this step finds the lines, proposes which the mesh keeps, and lets you change each one."
+    ));
+    assert_eq!(problems(&h), Vec::<String>::new(), "Edges step");
+    h.get_by_role_and_label(Role::Button, "Next").click();
+    h.run_steps(2);
+    assert_eq!(h.state().prepare_step, Step::SmallFeatures);
+    assert_eq!(problems(&h), Vec::<String>::new(), "Small features step");
+    h.get_by_label("Step 1 of 4: Patches, needs a look").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Auto").click();
+    h.run_steps(3);
+    let roles = |h: &Harness<'_, MurmelApp>| -> Vec<String> {
+        let m = h.state().session.mesh.as_ref().unwrap();
+        m.mesh.patches.iter().map(|p| p.name.clone()).collect()
+    };
+    assert_eq!(
+        roles(&h),
+        vec!["walls".to_string()],
+        "Auto: the rest is walls"
+    );
+    assert!(named(&h, "Step 1 of 4: Patches, done"));
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(3);
+    assert_eq!(roles(&h), vec!["surface".to_string()], "Ctrl + Z");
+    h.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::Z,
+    );
+    h.run_steps(3);
+    assert_eq!(roles(&h), vec!["walls".to_string()], "Ctrl + Shift + Z");
+    assert!(named(&h, "Save, unsaved changes"));
+    h.get_by_label("Step 4 of 4: Check, needs a look").click();
+    h.run_steps(2);
+    assert!(shows(&h, "Surface file"));
+    assert!(shows(&h, "not saved yet") || shows(&h, "changes not saved"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "Check step");
 }
 
 /// Invariant: the pick mode only starts on a surface model; on a volume

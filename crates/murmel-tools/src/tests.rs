@@ -6398,3 +6398,87 @@ fn schlieren_line_of_sight_keeps_the_view_orthographic() {
     assert_eq!(e.result["schlieren"]["line_of_sight"], false);
     assert_eq!(s.camera.projection, Projection::Perspective);
 }
+
+/// Invariant: Prepare for meshing walks its steps on a surface model:
+/// the Patches step needs a look until every facet has a role, its Auto
+/// puts the rest into walls, one history undoes and redoes that, Edges
+/// and Small features wait for the shared crate (PREP001), Save needs a
+/// path the first time (PREP002) and then writes the same file again,
+/// and the status follows the unsaved changes. Breaks if a step gets
+/// built in MurmelCraft before the shared crate (PM-07), if redo stops
+/// bringing an undone edit back, or if the status misses an edit after
+/// a save. The patch tool test covers the picks; this covers the panel.
+#[test]
+fn prepare_steps_on_a_surface() {
+    let dir = scratch("prepare-steps");
+    let mut s = session();
+    let path = duct_surface(&dir, 2);
+    assert!(call("mesh.open", json!({"path": path}), &mut s).ok());
+    let run = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(e.ok(), "{id}: {:?}", e.diagnostics);
+        e.result
+    };
+    let code = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(!e.ok(), "{id} should fail");
+        e.diagnostics[0].code
+    };
+    let state = |st: &serde_json::Value, i: usize| st["steps"][i]["state"].clone();
+    let st = run(&mut s, "prepare.status", json!({}));
+    assert_eq!(st["surface"], true);
+    assert_eq!(state(&st, 0), "look", "one patch without a role");
+    assert_eq!(state(&st, 1), "waits");
+    assert_eq!(state(&st, 2), "waits");
+    assert_eq!(st["file"]["path"], serde_json::Value::Null);
+    assert_eq!(
+        code(&mut s, "prepare.auto", json!({"step": "edges"})),
+        "PREP001"
+    );
+    assert_eq!(
+        code(&mut s, "prepare.auto", json!({"step": "small_features"})),
+        "PREP001"
+    );
+    assert_eq!(code(&mut s, "prepare.redo", json!({})), "PATCH009");
+    let r = run(&mut s, "prepare.auto", json!({"step": "patches"}));
+    assert_eq!(r["auto"]["ran"][0]["changed"], true);
+    assert_eq!(state(&r["status"], 0), "done");
+    assert_eq!(r["status"]["file"]["unsaved_changes"], true);
+    assert_eq!(
+        run(&mut s, "patch.list", json!({}))["patches"][0]["name"],
+        "walls"
+    );
+    // Nothing left: Auto again changes nothing and is no error.
+    let r = run(&mut s, "prepare.auto", json!({"step": "all"}));
+    assert_eq!(r["auto"]["ran"][0]["changed"], false);
+    assert_eq!(r["auto"]["waiting"], json!(["edges", "small_features"]));
+    // One history: undo, then redo brings the walls back.
+    let r = run(&mut s, "prepare.undo", json!({}));
+    assert_eq!(r["undone"], "patch.rest");
+    assert_eq!(state(&r["status"], 0), "look");
+    assert_eq!(r["status"]["redo"], 1);
+    let r = run(&mut s, "prepare.redo", json!({}));
+    assert_eq!(r["redone"], "patch.rest");
+    assert_eq!(state(&r["status"], 0), "done");
+    assert_eq!(r["status"]["redo"], 0);
+    // Save: a path the first time, then the same file.
+    assert_eq!(code(&mut s, "prepare.save", json!({})), "PREP002");
+    let file = dir.join("duct-prepared.vtkhdf");
+    let r = run(&mut s, "prepare.save", json!({"path": file}));
+    assert_eq!(r["format"], "1.0");
+    assert_eq!(r["status"]["file"]["unsaved_changes"], false);
+    assert_eq!(state(&r["status"], 3), "done");
+    assert!(file.is_file());
+    run(&mut s, "prepare.undo", json!({}));
+    let st = run(&mut s, "prepare.status", json!({}));
+    assert_eq!(st["file"]["unsaved_changes"], true);
+    assert_eq!(state(&st, 3), "look");
+    let r = run(&mut s, "prepare.save", json!({}));
+    assert_eq!(r["files"][0], json!(file));
+    // The surface file opens with its file known and nothing unsaved.
+    let mut t = session();
+    assert!(call("mesh.open", json!({"path": file}), &mut t).ok());
+    let st = run(&mut t, "prepare.status", json!({}));
+    assert_eq!(st["file"]["path"], json!(file));
+    assert_eq!(st["file"]["unsaved_changes"], false);
+}

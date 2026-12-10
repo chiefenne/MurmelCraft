@@ -2291,16 +2291,79 @@ pub fn commands() -> Vec<Command> {
             (!s.journal.redo.is_empty()).then(|| json!({}))
         }),
     ));
-    // The patch editor of a surface model (the Boundaries menu): the
-    // pick mode, whose click ends in the name popup and patch.select_plane;
-    // the patch panel; its own undo, the rest of the facets to walls,
-    // every patch cleared, and the files. B is the field colouring, so
-    // the pick mode takes Shift + B.
+    // Prepare for meshing (the Prepare menu, the maintainer's cards of
+    // 2026-12-10): the panel and its four steps, its Auto, its one
+    // history and its save. B is the field colouring, so the panel takes
+    // Shift + B, which started the pick mode before the panel had steps.
+    v.push(cmd(
+        "window.prepare",
+        "cmd-prepare",
+        "patch",
+        &["Shift+B"],
+        Window(Some("prepare.status")),
+    ));
+    for step in murmel_engine::prepare::Step::ALL {
+        let key = step.key();
+        v.push(cmd(
+            format!("window.prepare_step:{key}"),
+            format!("cmd-prepare-step-{key}"),
+            "patch",
+            &[],
+            Window(Some("prepare.status")),
+        ));
+    }
+    v.push(cmd(
+        "prepare.auto:patches",
+        "cmd-prepare-auto-patches",
+        "patch",
+        &[],
+        Dynamic("prepare.auto", |s| {
+            surface_open(s).then(|| json!({"step": "patches"}))
+        }),
+    ));
+    v.push(cmd(
+        "prepare.auto:all",
+        "cmd-prepare-auto-all",
+        "patch",
+        &[],
+        Dynamic("prepare.auto", |s| {
+            surface_open(s).then(|| json!({"step": "all"}))
+        }),
+    ));
+    v.push(cmd(
+        "prepare.undo",
+        "cmd-prepare-undo",
+        "patch",
+        &[],
+        Dynamic("prepare.undo", |s| {
+            (surface_open(s) && murmel_engine::prepare::status(s).undo > 0).then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "prepare.redo",
+        "cmd-prepare-redo",
+        "patch",
+        &[],
+        Dynamic("prepare.redo", |s| {
+            (surface_open(s) && murmel_engine::prepare::status(s).redo > 0).then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "window.prepare_save",
+        "cmd-prepare-save",
+        "patch",
+        &[],
+        Window(Some("prepare.save")),
+    ));
+    // The patch editor of a surface model (the Patches step): the pick
+    // mode, whose click ends in the name popup and patch.select_plane;
+    // its own undo, the rest of the facets to walls, every patch
+    // cleared, and the files.
     v.push(cmd(
         "window.define_patches",
         "cmd-define-patches",
         "patch",
-        &["Shift+B"],
+        &[],
         Window(Some("patch.select_plane")),
     ));
     // What a click (or a drag) in the pick mode does; the patch panel's
@@ -2321,13 +2384,6 @@ pub fn commands() -> Vec<Command> {
             Window(Some(tool)),
         ));
     }
-    v.push(cmd(
-        "window.patch_panel",
-        "cmd-patch-panel",
-        "patch",
-        &[],
-        Window(Some("patch.list")),
-    ));
     v.push(cmd(
         "window.patch_load",
         "cmd-patch-load",
@@ -2590,6 +2646,10 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
         "the SpaceMouse page of Settings shows it",
     ),
     ("patch.preview", "the pick mode's hover draws it"),
+    (
+        "patch.list",
+        "the Patches step of Prepare for meshing shows it (window.prepare)",
+    ),
     ("patch.rename", "needs a name: the patch panel's rename"),
     (
         "patch.set_role",
@@ -2725,7 +2785,12 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
 /// are reported by [`key_problems`]).
 /// Commands renamed since an earlier version: (old id, new id). Keys
 /// set for the old id in `[keys]` still reach the command.
-pub const RENAMED: &[(&str, &str)] = &[("window.open_folder", "window.import_openfoam")];
+pub const RENAMED: &[(&str, &str)] = &[
+    ("window.open_folder", "window.import_openfoam"),
+    // The patch panel became the Patches step of Prepare for meshing
+    // (2026-12-10); a key set for it opens the panel.
+    ("window.patch_panel", "window.prepare"),
+];
 
 pub fn with_keys(map: &KeyMap) -> Vec<Command> {
     let mut all = commands();
@@ -3109,13 +3174,14 @@ mod tests {
                     assert!(e.ok(), "{}: {:?}", c.id, e.diagnostics);
                 }
                 // Undo and redo apply only with a step to walk; the
-                // journal tests run them. The patch commands need a
-                // surface model; the patch tools' tests run them.
+                // journal tests run them. The patch and prepare commands
+                // need a surface model; their tools' tests run them.
                 None => assert!(
                     matches!(c.run, Run::Window(_))
                         || c.id == "select.clear"
                         || c.id.starts_with("journal.")
-                        || c.id.starts_with("patch."),
+                        || c.id.starts_with("patch.")
+                        || c.id.starts_with("prepare."),
                     "{} has no input with a selection",
                     c.id
                 ),

@@ -43,6 +43,7 @@ mod panels;
 mod parcels;
 mod patching;
 mod player;
+mod prepare;
 mod print;
 mod probe_history;
 mod probe_window;

@@ -190,8 +190,12 @@ pub struct MurmelApp {
     pub(crate) measure_edit: Option<(String, String)>,
     /// The patch pick mode ("Define patches") while it is on.
     pub(crate) patching: Option<crate::patching::Patching>,
-    /// The patch panel shows (right of the viewport).
-    pub(crate) show_patches: bool,
+    /// The Prepare for meshing panel shows (right of the viewport).
+    pub(crate) show_prepare: bool,
+    /// The step of the panel that shows.
+    pub(crate) prepare_step: murmel_engine::prepare::Step,
+    /// The panel's status as last read, and for what.
+    pub(crate) prepare_cache: Option<crate::prepare::StatusCache>,
     /// The role named last in the name popup; the next popup suggests
     /// the next free name of it.
     pub(crate) last_patch_role: murmel_mesh::PatchRole,
@@ -362,7 +366,9 @@ impl MurmelApp {
             measure_labels: Vec::new(),
             measure_edit: None,
             patching: None,
-            show_patches: false,
+            show_prepare: false,
+            prepare_step: murmel_engine::prepare::Step::Patches,
+            prepare_cache: None,
             last_patch_role: murmel_mesh::PatchRole::Inlet,
             patch_list: None,
             patch_rename: None,
@@ -434,6 +440,13 @@ impl MurmelApp {
                 self.measure_edit = None;
                 self.patching = None;
                 self.patch_rename = None;
+            }
+            // Prepare for meshing opens by itself on an STL or a surface
+            // file (the maintainer's card 10 of 2026-12-10), at Patches,
+            // and closes on a volume mesh.
+            if matches!(id, "mesh.open" | "mesh.close" | "session.load") {
+                self.show_prepare = id != "mesh.close" && self.patch_surface();
+                self.prepare_step = murmel_engine::prepare::Step::Patches;
             }
             if id == "session.load" || id == "mesh.open" {
                 // The first warning (a changed mesh, skipped items; what
@@ -1854,8 +1867,8 @@ impl eframe::App for MurmelApp {
                     self.help_panel(ui)
                 });
         }
-        if self.show_patches {
-            egui::Panel::right("patches")
+        if self.show_prepare {
+            egui::Panel::right("prepare")
                 .default_size(300.0)
                 .size_range(240.0..=520.0)
                 .resizable(true)
@@ -1867,7 +1880,7 @@ impl eframe::App for MurmelApp {
                 )
                 .show(ui, |ui| {
                     self.region(ui, Region::Patches);
-                    self.patch_panel(ui)
+                    self.prepare_panel(ui)
                 });
         }
         if self.show_props {

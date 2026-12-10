@@ -62,7 +62,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | show spray droplets and injectors | File ▸ Open spray parcels… / injector devices… | `parcels.open`, `devices.open` |
 | chart a spray run | File ▸ Open the charts of a run… | `charts.open`, `charts.show`, `stats.at` |
 | follow and compare solver runs | File ▸ Open run…; Shift + L | `runs.open`, `runs.plot`, `runs.export` |
-| name the patches of an STL for KoflCraft | Boundaries ▸ Define patches (Shift + B) | `patch.*` |
+| name the patches of an STL for KoflCraft | Prepare for meshing panel, Patches step (Shift + B) | `patch.*`, `prepare.*` |
 | make a large mesh fast to open | the window offers it; or the command | `blocks.make`, `murmel blocks make` |
 | save a picture | Ctrl + Shift + E | `export.image` (`view.screenshot` for a quick one) |
 | save a movie | Ctrl + Shift + M | `export.movie` |
@@ -179,14 +179,20 @@ plus its gradient times the offset, as a finite-volume solver does.
 
 1. File ▸ Import ▸ STL surface… (`mesh.open`); holes, winding and volume
    are reported as warnings.
-2. Boundaries ▸ Define patches (Shift + B). Pick tools: **Flat** (one flat
+2. The Prepare for meshing panel opens at its Patches step
+   ([prepare-for-meshing.md](prepare-for-meshing.md)); Define patches (or
+   Shift + B) starts picking. Pick tools: **Flat** (one flat
    face), **Smooth** (grows over edges flatter than 30°: a whole pipe wall
    in one click), **Normal**, **Box**, **Brush**. A name like `inlet`,
    `outlet_2`, `wall_x`, `symmetry` sets the role.
-3. All the rest becomes walls (`patch.rest`).
-4. Save surface with patches… (`patch.save`, the surface file `.vtkhdf`) and
-   Export STL with named solids… (`patch.export_stl`, also writes
-   KoflCraft's patch map `<name>.patches.json`).
+3. Auto in the Patches step: all the rest becomes walls (`prepare.auto`
+   with step patches, which runs `patch.rest`). Undo and Redo in the foot
+   row walk the panel's edits (`prepare.undo`, `prepare.redo`).
+4. Save in the foot row, or Ctrl + S while the panel is open
+   (`prepare.save`, the surface file `.vtkhdf`), and Export STL with named
+   solids… (`patch.export_stl`, also writes KoflCraft's patch map
+   `<name>.patches.json`). The Check step shows what is left; Edges and
+   Small features arrive with the feature-edge crate shared with KoflCraft.
 
 Tools: `patch.select_plane`, `patch.grow`, `patch.select_normal`,
 `patch.select_box`, `patch.brush`, `patch.rename`, `patch.set_role`,
@@ -396,7 +402,7 @@ settings (SET001). `--live` has no bridge on Windows yet (LIVE001).
 | compressible flow | `mesh.open` → `schlieren.set` look knife_edge → (3-D) `line_of_sight` → `export.image` |
 | spray run | `series.open` folder → `parcels.set` colour by diameter → `charts.show` → `export.movie` series |
 | solver convergence | `runs.open` (two runs) → `runs.plot` → `runs.export` csv |
-| STL to KoflCraft | `mesh.open part.stl` → `patch.select_plane` / `patch.grow` per opening → `patch.rest` → `patch.save` + `patch.export_stl` → `kofl mesh` |
+| STL to KoflCraft | `mesh.open part.stl` → `patch.select_plane` / `patch.grow` per opening → `prepare.auto` `{"step": "patches"}` → `prepare.save` `{"path": …}` + `patch.export_stl` → `kofl mesh` |
 | a 50 M cell result | `blocks.make` (if not blocked) → `mesh.open` (overview) → `slice.set` → `region.set` box → `field.derive` → `probe.add` |
 | the same picture every run | a `murmel run --script` file of the calls above, run after each FoehnCraft run |
 
@@ -411,7 +417,8 @@ settings (SET001). `--live` has no bridge on Windows yet (LIVE001).
 | datum surfaces on an overview | accepted, not drawn | a region, or a slice |
 | zone, patch or picked-cell regions on an overview | refused (REGION004) | a box, sphere or slab around them |
 | patch edits on a volume mesh | refused (PATCH005) | name the patches on the STL before meshing |
-| STL patch names in a session file | not kept | save the surface file (`patch.save`) and open that |
+| STL patch names in a session file | not kept | save the surface file (`prepare.save`) and open that |
+| feature lines and small features (Prepare for meshing, Edges and Small features steps) | not built (PREP001): wait for the feature-edge crate shared with KoflCraft | KoflCraft detects feature lines itself when it meshes |
 | `--live` on Windows | not built (LIVE001) | `murmel mcp` headless |
 | several windows for one `--live` agent | not built (LIVE003) | one window listens |
 | a derived quantity of a calculated field found by name | not found (FIELD005) | name it: `field.derive` `{"velocity": "U2"}` |
@@ -424,6 +431,13 @@ Not on `main` yet, so not in the matrices: a chat panel in the window
 (talk to Claude Code, Codex or a local model that drives MurmelCraft,
 KoflCraft and FoehnCraft through the same tools) is being built on a
 branch. This page will list it when it is merged.
+
+**Feature lines and small features** in Prepare for meshing (decided
+2026-12-10, [requirements](requirements.md) PM-01 to PM-13, design in
+[prepare-for-meshing.md](prepare-for-meshing.md)): the Edges and Small
+features steps are in the panel but inactive. They come from a crate
+shared with KoflCraft that is not tagged yet, so both tools find the same
+lines.
 
 ## Command card
 
@@ -461,7 +475,7 @@ murmel info                               # version and platform
 | Alt + I | iso-surface | Alt + R | region |
 | Alt + V | arrows | Alt + O | cutout |
 | Alt + L | streamlines | Alt + T, G | see-through, hide geometry |
-| Alt + U | surface values | Shift + B | name STL patches |
+| Alt + U | surface values | Shift + B | Prepare for meshing (STL patches) |
 | Alt + K | schlieren | Shift + L | run monitor |
 | B, L | field colouring, contour lines | Space | play the series |
 | Ctrl + Shift + E | export image | Ctrl + Shift + M | export movie |

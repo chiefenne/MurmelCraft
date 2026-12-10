@@ -796,6 +796,26 @@ const OWN: &[Code] = &[
         meaning: "The patch file cannot be written or read (missing folder, no room, read-only), or the STL and its map were given the same path.",
         fix: Some("Write to another path; the patch map needs its own file beside the STL."),
     },
+    Code {
+        code: "PATCH009",
+        severity: Severity::Error,
+        meaning: "There is no undone patch edit to redo: nothing was undone, or an edit since then dropped the undone steps.",
+        fix: Some("prepare.status gives the redo steps left."),
+    },
+    Code {
+        code: "PREP001",
+        severity: Severity::Error,
+        meaning: "The Edges and Small features steps of Prepare for meshing arrive with the feature-edge crate shared with KoflCraft (requirement PM-07); they are not built yet.",
+        fix: Some(
+            "Name the patches (prepare.auto with step patches, or the patch.* tools) and save the surface file; KoflCraft detects feature lines itself for now.",
+        ),
+    },
+    Code {
+        code: "PREP002",
+        severity: Severity::Error,
+        meaning: "The surface model has no surface file yet, so prepare.save needs a path.",
+        fix: Some("Give path, a .vtkhdf file; later saves go to it."),
+    },
 ];
 
 /// Every code: the tools' own, then the mesh and render codes.

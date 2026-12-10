@@ -99,7 +99,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Escape` | Clear the selection | `select.clear` (input from the session) |
 | `Ctrl + Z` | Undo (camera and display) | `journal.undo` (input from the session) |
 | `Ctrl + Shift + Z` | Redo | `journal.redo` (input from the session) |
-| `Shift + B` | Define patches | window, then `patch.select_plane` |
+| `Shift + B` | Prepare for meshing | window, then `prepare.status` |
 | `Ctrl + Shift + C` | Copy the view as an image | window |
 | `Ctrl + P` | Print… | window |
 | `F1` | Manual | window |
@@ -362,14 +362,23 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Fit the selection | `view.fit` (input from the session) |
 | palette | Click picks cells | `select.filter` `{"target":"cell"}` |
 | palette | Click picks faces | `select.filter` `{"target":"face"}` |
+| palette | Prepare: Patches | window, then `prepare.status` |
+| palette | Prepare: Edges | window, then `prepare.status` |
+| palette | Prepare: Small features | window, then `prepare.status` |
+| palette | Prepare: Check | window, then `prepare.status` |
+| palette | Auto: the rest becomes walls | `prepare.auto` (input from the session) |
+| palette | Auto: every step | `prepare.auto` (input from the session) |
+| palette | Undo the last preparing edit | `prepare.undo` (input from the session) |
+| palette | Redo the last preparing edit | `prepare.redo` (input from the session) |
+| palette | Save surface file | window, then `prepare.save` |
+| palette | Define patches | window, then `patch.select_plane` |
 | palette | Pick a flat face | window, then `patch.select_plane` |
 | palette | Pick a smooth surface | window, then `patch.grow` |
 | palette | Pick by facing direction | window, then `patch.select_normal` |
 | palette | Pick in a box | window, then `patch.select_box` |
 | palette | Paint facets | window, then `patch.brush` |
-| palette | Patch panel | window, then `patch.list` |
 | palette | Load patches… | window, then `patch.load` |
-| palette | Save surface with patches… | window, then `patch.save` |
+| palette | Save surface file as… | window, then `patch.save` |
 | palette | Export STL with named solids… | window, then `patch.export_stl` |
 | palette | Undo the last patch edit | `patch.undo` (input from the session) |
 | palette | All the rest becomes walls | `patch.rest` (input from the session) |

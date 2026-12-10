@@ -268,21 +268,28 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Last time step → `series.go`
   - Show or hide the charts → `charts.show`
 
-## Boundaries
+## Prepare
 
-- Define patches `Shift + B` → `patch.select_plane`
+- Prepare for meshing `Shift + B` → `prepare.status`
+- Prepare: Patches → `prepare.status`
+- Prepare: Edges → `prepare.status`
+- Prepare: Small features → `prepare.status`
+- Prepare: Check → `prepare.status`
+- Define patches → `patch.select_plane`
 - **Pick tool** ▸
   - Pick a flat face → `patch.select_plane`
   - Pick a smooth surface → `patch.grow`
   - Pick by facing direction → `patch.select_normal`
   - Pick in a box → `patch.select_box`
   - Paint facets → `patch.brush`
-- Patch panel → `patch.list`
-- All the rest becomes walls → `patch.rest`
-- Undo the last patch edit → `patch.undo`
+- Auto: the rest becomes walls → `prepare.auto`
+- Auto: every step → `prepare.auto`
 - Clear all patches → `patch.clear`
+- Undo the last preparing edit → `prepare.undo`
+- Redo the last preparing edit → `prepare.redo`
+- Save surface file → `prepare.save`
+- Save surface file as… → `patch.save`
 - Load patches… → `patch.load`
-- Save surface with patches… → `patch.save`
 - Export STL with named solids… → `patch.export_stl`
 
 ## Tools

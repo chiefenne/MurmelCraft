@@ -90,6 +90,14 @@ fn widget_key(s: &KeyboardShortcut) -> bool {
 impl MurmelApp {
     /// Run a command: call its tool, or do its window action.
     pub(crate) fn run_command(&mut self, ctx: &egui::Context, c: &Command) {
+        // While Prepare for meshing is open on a surface model, Save
+        // writes its surface file (the maintainer's card 8 of
+        // 2026-12-10), not the session.
+        if c.id == "window.session_save" && self.show_prepare && self.patch_surface() {
+            self.prepare_save();
+            ctx.request_repaint();
+            return;
+        }
         if let Run::Window(_) = c.run {
             match c.id.as_str() {
                 "window.open" => self.open_dialog(),
@@ -132,12 +140,16 @@ impl MurmelApp {
                 "window.measure_angle" => self.toggle_measuring(crate::measure::Mode::Angle),
                 "window.probe" => self.toggle_measuring(crate::measure::Mode::Probe),
                 "window.define_patches" => self.toggle_patching(),
-                "window.patch_panel" => {
-                    self.show_patches = !self.show_patches;
-                    if !self.show_patches {
-                        self.patching = None;
+                "window.prepare" => self.toggle_prepare(),
+                id if id.starts_with("window.prepare_step:") => {
+                    if let Some(step) = id
+                        .strip_prefix("window.prepare_step:")
+                        .and_then(murmel_engine::prepare::Step::from_key)
+                    {
+                        self.open_prepare(step);
                     }
                 }
+                "window.prepare_save" => self.prepare_save(),
                 id if id.starts_with("window.patch_tool:") => {
                     if let Some(t) = id
                         .strip_prefix("window.patch_tool:")
@@ -191,10 +203,18 @@ impl MurmelApp {
             ctx.request_repaint();
             return;
         }
-        // While the patch editor is open, Undo steps back the last patch
-        // edit: the journal never undoes the model.
-        if c.id == "journal.undo" && self.patch_editing() {
-            if let Some(u) = self.commands.iter().find(|c| c.id == "patch.undo").cloned()
+        // While the patch editor or Prepare for meshing is open, Undo and
+        // Redo walk the panel's own history: the journal never undoes
+        // the model.
+        let routed = match c.id.as_str() {
+            "journal.undo" => Some("prepare.undo"),
+            "journal.redo" => Some("prepare.redo"),
+            _ => None,
+        };
+        if let Some(id) = routed
+            && self.patch_editing()
+        {
+            if let Some(u) = self.commands.iter().find(|c| c.id == id).cloned()
                 && let Some((tool, input)) = u.input(&self.session)
             {
                 self.call(tool, input);
