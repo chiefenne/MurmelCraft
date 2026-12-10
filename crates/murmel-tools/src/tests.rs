@@ -6684,3 +6684,48 @@ fn edge_tools_prepare_the_tjunction() {
     let r = run(&mut t, "edge.list", json!({}));
     assert_eq!(r["summary"]["stop_the_mesh"], 1);
 }
+
+/// Invariant: kept feature lines are drawn thick and every other line
+/// thin (card 3 of 2026-12-10): after a proposal on the box every line
+/// is a kept line in the keep colour among the thick lines; relaxed by
+/// hand, line 0 leaves them for the thin (dashed) lines. Breaks if the
+/// keep lines lose their own width or relaxed lines are drawn thick.
+#[test]
+fn kept_lines_draw_thick() {
+    let mut s = session();
+    let stl = root().join("test-fixtures/stl/box-binary.stl");
+    assert!(call("mesh.open", json!({"path": stl}), &mut s).ok());
+    let e = call("edge.propose", json!({"cell_size": 0.1}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let keep = s.tokens.mesh.field.edge_keep.linear();
+    let sf = &s.mesh.as_ref().unwrap().surface;
+    let thick = sf.thick_positions.len();
+    assert!(thick > 0, "kept lines draw thick");
+    assert_eq!(thick, sf.thick_colors.len());
+    assert!(sf.thick_colors.iter().all(|&c| c == keep));
+    let thin = sf.stream_positions.len();
+    let e = call("edge.set", json!({"class": "relax", "lines": [0]}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let sf = &s.mesh.as_ref().unwrap().surface;
+    assert!(
+        sf.thick_positions.len() < thick,
+        "a relaxed line is not thick"
+    );
+    assert!(sf.stream_positions.len() > thin, "it draws thin, dashed");
+}
+
+/// Invariant: a surface file with feature lines shows them as it opens,
+/// before any edit: kept lines thick, the relaxed one thin. Breaks if
+/// the lines only appear once the patch editor starts.
+#[test]
+fn opened_lines_draw_at_once() {
+    let mut s = session();
+    let f = root().join("test-fixtures/surface/tjunction-prepared.vtkhdf");
+    assert!(call("mesh.open", json!({"path": f}), &mut s).ok());
+    assert!(s.patches.is_none(), "no edit yet");
+    let n = s.display.edge_lines.lines.as_ref().map(|f| f.lines.len());
+    assert_eq!(n, Some(12));
+    let sf = &s.mesh.as_ref().unwrap().surface;
+    assert!(!sf.thick_positions.is_empty(), "the kept lines");
+    assert!(!sf.stream_positions.is_empty(), "the relaxed line");
+}
