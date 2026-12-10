@@ -4082,9 +4082,9 @@ fn chat_panel_keeps_an_api_key() {
     );
     assert!(h.state().chat_state.key_input.is_empty());
     assert!(!named(&h, "Keep in keychain"));
-    // the docked panel is narrow: its side panel opens over the chat
-    h.get_by_label("Show chats, folders and programs").click();
-    h.run_steps(2);
+    // the docked chat opens wide enough for its side panel (the
+    // maintainer's Mac test of 2026-12-10): no button to show it first
+    assert!(!named(&h, "Show chats, folders and programs"));
     h.get_by_label("Chat settings").click();
     h.run_steps(2);
     assert!(named(&h, "Forget"));

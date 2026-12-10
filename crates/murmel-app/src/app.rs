@@ -1896,9 +1896,11 @@ impl eframe::App for MurmelApp {
             self.chat_window(&ctx);
         } else if self.show_chat {
             // no margin: the chat paints its own grounds to the edges;
-            // from 640 points on its side panel shows beside the chat
+            // from 640 points on its side panel shows beside the chat, so
+            // it opens that wide and the side panel shows at once (the
+            // maintainer's Mac test of 2026-12-10)
             let r = egui::Panel::right("chat")
-                .default_size(420.0)
+                .default_size(murmel_chat::panel::WIDE_FROM + 40.0)
                 .size_range(320.0..=1100.0)
                 .resizable(true)
                 .frame(

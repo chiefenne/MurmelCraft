@@ -71,8 +71,8 @@ the *Text size* (Small, Normal or Large, for the conversation and the
 message box), the API key of the assistant chosen and, in Ratsch, the
 theme.
 
-When the chat is narrower than 640 points (as the panel docked in
-MurmelCraft's window is at first), the side panel folds away. The button
+The chat opens wide enough to show the side panel. When you make it
+narrower than 640 points, the side panel folds away. The button
 at the left of the chat's title, *Show chats, folders and programs*,
 brings it up in place of the conversation; choosing a chat, or *Hide the
 side panel* in its head, goes back. Make the chat wider and the side
