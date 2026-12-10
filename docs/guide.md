@@ -425,6 +425,14 @@ Not on `main` yet, so not in the matrices: a chat panel in the window
 KoflCraft and FoehnCraft through the same tools) is being built on a
 branch. This page will list it when it is merged.
 
+**Prepare for meshing** (decided 2026-12-10, [requirements](requirements.md)
+PM-01 to PM-13, design in [prepare-for-meshing.md](prepare-for-meshing.md)):
+one guided panel with the steps Patches, Edges, Small features and Check,
+which takes an STL to a surface KoflCraft can mesh. Its feature lines and
+small features come from a crate shared with KoflCraft that is not tagged
+yet; until then the patch editor ([patches.md](patches.md)) is the
+Patches step.
+
 ## Command card
 
 ```sh
