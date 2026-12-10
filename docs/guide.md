@@ -63,6 +63,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | chart a spray run | File ▸ Open the charts of a run… | `charts.open`, `charts.show`, `stats.at` |
 | follow and compare solver runs | File ▸ Open run…; Shift + L | `runs.open`, `runs.plot`, `runs.export` |
 | name the patches of an STL for KoflCraft | Prepare for meshing panel, Patches step (Shift + B) | `patch.*`, `prepare.*` |
+| decide which feature lines the mesh keeps, and the small features | Prepare for meshing panel, Edges and Small features steps | `edge.*`, `feature.small` |
 | make a large mesh fast to open | the window offers it; or the command | `blocks.make`, `murmel blocks make` |
 | save a picture | Ctrl + Shift + E | `export.image` (`view.screenshot` for a quick one) |
 | save a movie | Ctrl + Shift + M | `export.movie` |
@@ -191,8 +192,20 @@ plus its gradient times the offset, as a finite-volume solver does.
 4. Save in the foot row, or Ctrl + S while the panel is open
    (`prepare.save`, the surface file `.vtkhdf`), and Export STL with named
    solids… (`patch.export_stl`, also writes KoflCraft's patch map
-   `<name>.patches.json`). The Check step shows what is left; Edges and
-   Small features arrive with the feature-edge crate shared with KoflCraft.
+   `<name>.patches.json`). The Check step shows what is left.
+5. Edges ([feature lines](../assets/help/en/feature-lines.md)): type the
+   cell size the mesh will have and press Propose (or Auto): every line
+   turning more than the slider's angle (40° unless saved otherwise) is
+   kept (thick amber) or relaxed (dashed grey) with a reason. Click a
+   line or drag a box, then K, R or U (back to automatic). Patch borders
+   are always kept. Same in KoflCraft: the crate `mesh-features` is shared.
+6. Small features: the list shows those that stop the mesh first, with
+   the cell size that would resolve them; Go to (J), Let the mesh go over
+   it, Back to automatic. Save writes surface file 1.1 with the lines.
+
+Line tools: `edge.detect`, `edge.propose` (`cell_size`), `edge.set`
+(`lines`, `class` keep / relax / auto), `edge.list`, `feature.small`
+(`relax`, `auto`).
 
 Tools: `patch.select_plane`, `patch.grow`, `patch.select_normal`,
 `patch.select_box`, `patch.brush`, `patch.rename`, `patch.set_role`,
@@ -304,6 +317,7 @@ Overview: a blocked VTKHDF file beyond the memory budget, no region read.
 | probes | yes | yes | yes | yes | yes | yes | no | yes | STL: no cells (MEAS002); overview: reads the block |
 | regions of interest | yes | yes | yes | yes | yes | yes | – | limited | overview: box, sphere, slab only (REGION004) |
 | patch naming (`patch.*` edits) | no | no | no | no | no | no | yes | no | surface models only (PATCH005); `patch.list` reads every mesh |
+| feature lines, small features (`edge.*`, `feature.small`) | no | no | no | no | no | no | limited | no | surface models only (PATCH005); triangles only and manifold (PREP004) |
 | convert to blocked (`blocks.make`) | yes | yes | yes | yes | limited | yes | no | no | Fluent: open it first, then convert the open mesh; STL: no volume cells (BLOCK003) |
 | sessions | yes | yes | yes | yes | yes | yes | limited | yes | STL: patch edits are not in the session; save the surface file |
 | pictures, movies | yes | yes | yes | yes | yes | yes | yes | yes | needs a GPU (or lavapipe) |
@@ -402,7 +416,7 @@ settings (SET001). `--live` has no bridge on Windows yet (LIVE001).
 | compressible flow | `mesh.open` → `schlieren.set` look knife_edge → (3-D) `line_of_sight` → `export.image` |
 | spray run | `series.open` folder → `parcels.set` colour by diameter → `charts.show` → `export.movie` series |
 | solver convergence | `runs.open` (two runs) → `runs.plot` → `runs.export` csv |
-| STL to KoflCraft | `mesh.open part.stl` → `patch.select_plane` / `patch.grow` per opening → `prepare.auto` `{"step": "patches"}` → `prepare.save` `{"path": …}` + `patch.export_stl` → `kofl mesh` |
+| STL to KoflCraft | `mesh.open part.stl` → `patch.select_plane` / `patch.grow` per opening → `prepare.auto` `{"step": "patches"}` → `edge.propose` `{"cell_size": …}` → `edge.set` / `feature.small` where needed → `prepare.save` `{"path": …}` + `patch.export_stl` → `kofl mesh` |
 | a 50 M cell result | `blocks.make` (if not blocked) → `mesh.open` (overview) → `slice.set` → `region.set` box → `field.derive` → `probe.add` |
 | the same picture every run | a `murmel run --script` file of the calls above, run after each FoehnCraft run |
 
@@ -418,7 +432,8 @@ settings (SET001). `--live` has no bridge on Windows yet (LIVE001).
 | zone, patch or picked-cell regions on an overview | refused (REGION004) | a box, sphere or slab around them |
 | patch edits on a volume mesh | refused (PATCH005) | name the patches on the STL before meshing |
 | STL patch names in a session file | not kept | save the surface file (`prepare.save`) and open that |
-| feature lines and small features (Prepare for meshing, Edges and Small features steps) | not built (PREP001): wait for the feature-edge crate shared with KoflCraft | KoflCraft detects feature lines itself when it meshes |
+| feature lines on a surface with a non-manifold edge or a facet that is not a triangle | refused (PREP004) | repair the STL first; KoflCraft refuses such a surface too |
+| a double-click selecting a chain of lines; filter chips by kind in Small features | not built | select with Shift + click or a box; the "only those that stop the mesh" switch |
 | `--live` on Windows | not built (LIVE001) | `murmel mcp` headless |
 | several windows for one `--live` agent | not built (LIVE003) | one window listens |
 | a derived quantity of a calculated field found by name | not found (FIELD005) | name it: `field.derive` `{"velocity": "U2"}` |
@@ -432,12 +447,10 @@ Not on `main` yet, so not in the matrices: a chat panel in the window
 KoflCraft and FoehnCraft through the same tools) is being built on a
 branch. This page will list it when it is merged.
 
-**Feature lines and small features** in Prepare for meshing (decided
-2026-12-10, [requirements](requirements.md) PM-01 to PM-13, design in
-[prepare-for-meshing.md](prepare-for-meshing.md)): the Edges and Small
-features steps are in the panel but inactive. They come from a crate
-shared with KoflCraft that is not tagged yet, so both tools find the same
-lines.
+**Feature lines and small features** in Prepare for meshing are on the
+integration branch `dev-integration`, not on `main` yet
+([requirements](requirements.md) PM-01 to PM-13, design in
+[prepare-for-meshing.md](prepare-for-meshing.md)).
 
 ## Command card
 

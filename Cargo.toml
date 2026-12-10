@@ -14,6 +14,11 @@ murmel-render = { path = "crates/murmel-render" }
 murmel-tools = { path = "crates/murmel-tools" }
 murmel-mcp = { path = "crates/murmel-mcp" }
 murmel-input = { path = "crates/murmel-input" }
+# The feature-line crate shared with KoflCraft (requirements PM-07):
+# detection, the keep or relax proposal and the small-feature finder.
+# Pinned to KoflCraft's `integration` commit c5fd430 until KoflCraft tags
+# a release; MIT, no unsafe, depends only on serde.
+mesh-features = { git = "https://github.com/chiefenne/KoflCraft", rev = "c5fd43094448477153b6e985c5212b3287990a6f" }
 bytemuck = { version = "1.25", features = ["derive"] }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "links", "wgpu", "wayland", "x11", "persistence"] }
 egui = "0.37"

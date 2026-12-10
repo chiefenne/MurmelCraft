@@ -162,6 +162,16 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `prepare.undo` | 1 | read | Step back the last edit of Prepare for meshing, whatever step made it: one history for the whole panel (today the patch edits, as patch.undo). Gives the edit undone, its step and the status. |
 | `prepare.redo` | 1 | read | Take the last undone edit of Prepare for meshing again (PATCH009 when there is none; a new edit drops the undone ones). Gives the edit redone, its step and the status. |
 | `prepare.save` | 1 | write-files | Write the work of Prepare for meshing to the surface file (VTKHDF PolyData, docs/surface-file.md): path, else the file written last or opened (PREP002 when there is none). Format 1.0 (the patches, as patch.save) until the feature-edge crate shared with KoflCraft writes 1.1 with the feature lines. Clears the unsaved-changes mark. |
+| `edge.detect` | 1 | read | Prepare for meshing, Edges step 1 (KoflCraft's tool of the same name, on the open surface model): find the feature lines, chains of sharp edges open or closed, with the crate shared with KoflCraft, and keep them unmarked; borders between patches are lines. strong_deg (default 40) and weak_deg (default 20, or half a strong angle given alone) replace the stored angles. Marks set by hand stay; an earlier proposal is dropped (run edge.propose). An undo step of prepare.undo; prepare.save writes the surface file 1.1. |
+| `edge.propose` | 1 | read | Prepare for meshing, Edges step 2 (KoflCraft's tool): propose keep or relax for every feature line for the cell size of the mesh (kept: sharp, long and connected; borders always) and find the small features, as KoflCraft does; detects first with strong_deg and weak_deg when given (the slider), else with the stored angles. cell_size is stored; min_size defaults to a sixth of it. Marks and small-feature actions set by hand stay. An undo step of prepare.undo. |
+| `edge.set` | 1 | read | Mark feature lines by hand (KoflCraft's tool): class keep, relax or auto (back to the proposal), for lines (numbers from edge.list), every line inside a box, every line with a reason code, or the lines selected (selected true; the window's K, R, U). Borders are always kept (PREP006). A mark by hand is never changed by the proposal; the lines that depend on it are proposed again, so line numbers can change. An undo step of prepare.undo. |
+| `edge.list` | 1 | read | List the feature lines of the open surface model (KoflCraft's tool and fields): class (keep, relax, unmarked), set automatically or by hand, the reason in words and its code, length, mean turn, closed, middle point and loose ends; a summary, the settings used and the small features. |
+| `feature.small` | 1 | read | The small features of the open surface model (KoflCraft's tool): short lines, sharp lines with a loose end, narrow faces, thin gaps and thin walls, each with size, local cell, place and what the mesh does (relax, resolve with a cell size, or stop: the mesh stops there; resolve_cell_size, a third of its size, would resolve it). relax lets the mesh go over features (by number), so a thin gap no longer stops it; auto hands them back to the rule. An undo step of prepare.undo. |
+| `edge.preview` | 1 | read | Draw the lines a detection at strong_deg finds (weak angle half of it), unmarked, in place of the stored ones: the Edges step's slider while it moves (detection only, fast). clear true draws the stored lines again. Stores nothing. |
+| `edge.hover` | 1 | read | Outline the feature line under a screen point (ndc, -1..1, y up; the line seen nearest within tolerance) and give it with class, who set it, reason, length and mean turn, as the window's tip shows it; without ndc no line is outlined. |
+| `edge.select` | 1 | read | Select feature lines: by number, the line under a screen point (ndc, a click) or every line with a point seen inside a screen box (box, a drag); mode set (default), add (Shift) or remove (Ctrl, Cmd). Gives the selection, its length and its reason codes; edge.set with selected true marks it. |
+| `edge.show` | 1 | read | Show or hide the feature lines of a class (keep, relax, unmarked) or the rings at loose ends: the eyes of the Edges step. |
+| `feature.go` | 1 | read | Frame a small feature (by number, feature.small): the view centres on it and shows a box of six times its size or cell around it. A camera step of journal.undo. |
 | `view.move6` | 1 | read | One step of a SpaceMouse (the window calls it each frame the cap is moved): axes [tx, ty, tz, rx, ry, rz] from -1 to 1 in the puck frame (x right, y up, z towards you; turns by the right-hand rule about them), held for dt_s seconds (default 1/60, at most 0.1). With the SpaceMouse settings (settings.set_spacemouse): in object mode the model follows the cap (slide, pull closer, twist and tilt about pivot, default the target; a pull or push zooms towards cursor_ndc, -1..1 y up, when given), in camera mode the eye does. The window passes the point of the model under the cursor as the gesture starts (pivot cursor, the default) or the centre of the shown faces, and the cursor while Zoom to cursor is on. Speeds are per second, so the frame rate does not matter. Gives the camera and whether it moved. |
 | `spacemouse.status` | 1 | read | The SpaceMouse: the device the window reads now (source driver or hid, and its name; null in the CLI or with none), its settings, the buttons bound to commands (button n is the key SpaceMouse<n> of the command table, set with settings.set_keys), and link: how the window's connection went (attempts, source, heard: whether the device answered since the last one, problem). Changes nothing. |
 | `spacemouse.reconnect` | 1 | read | Connect to the SpaceMouse again, as switching it off and on in its settings does: the window unregisters from the 3Dconnexion driver and registers anew (or restarts the direct read) on its next frame. For a puck that does not answer, for example after another program took the driver. Gives requested (false, with the reason, while the SpaceMouse is off). The window also retries by itself when the driver names no device after a connection; spacemouse.status shows how the link went. |
@@ -4215,6 +4225,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "player",
         "derived",
         "patches",
+        "prepare",
         "monitor",
         "schlieren"
       ]
@@ -4253,6 +4264,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "player",
         "derived",
         "patches",
+        "prepare",
         "monitor",
         "schlieren"
       ]
@@ -6038,6 +6050,314 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `edge.detect`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "strong_deg": {
+      "description": "an edge the surface turns this much across is a feature on its own (default 40, or the angle stored)",
+      "exclusiveMaximum": 180,
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "weak_deg": {
+      "description": "an edge from this angle may continue a strong line (default 20, or half of strong_deg given alone)",
+      "exclusiveMaximum": 180,
+      "exclusiveMinimum": 0,
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `edge.propose`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cell_size": {
+      "description": "the cell size the mesh will have (stored; default the one stored)",
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "min_size": {
+      "description": "the smallest cell allowed in thin gaps (default the one stored, else a sixth of cell_size)",
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "strong_deg": {
+      "description": "detect the lines with this strong angle first (the slider; default the stored detection)",
+      "exclusiveMaximum": 180,
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "weak_deg": {
+      "description": "and with this weak angle",
+      "exclusiveMaximum": 180,
+      "exclusiveMinimum": 0,
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `edge.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "class": {
+      "description": "keep or relax by hand, or auto: back to the proposal",
+      "enum": [
+        "keep",
+        "relax",
+        "auto"
+      ]
+    },
+    "inside": {
+      "description": "every line wholly inside this box (min, max)",
+      "items": {
+        "items": {
+          "type": "number"
+        },
+        "maxItems": 3,
+        "minItems": 3,
+        "type": "array"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "lines": {
+      "description": "line numbers from edge.list",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "reason": {
+      "description": "every line with this reason code",
+      "type": "integer"
+    },
+    "selected": {
+      "description": "the lines selected (edge.select; the window's K, R and U)",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "class"
+  ],
+  "type": "object"
+}
+```
+
+### `edge.list`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "class": {
+      "description": "only the lines of this class",
+      "enum": [
+        "keep",
+        "relax",
+        "unmarked"
+      ]
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `feature.small`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "auto": {
+      "description": "hand these back to the rule",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "relax": {
+      "description": "let the mesh go over these small features (by number); a thin gap then no longer stops the mesh",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `edge.preview`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "clear": {
+      "description": "draw the stored lines again",
+      "type": "boolean"
+    },
+    "strong_deg": {
+      "description": "draw the lines a detection at this angle finds (the weak angle half of it), unmarked, in place of the stored ones",
+      "exclusiveMaximum": 180,
+      "exclusiveMinimum": 0,
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `edge.hover`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "ndc": {
+      "description": "the screen point (-1..1, y up); without it no line is outlined",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "tolerance": {
+      "description": "how near a line must be, in units of the screen's height (-1..1 spans 2; default 0.02)",
+      "minimum": 0,
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `edge.select`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "box": {
+      "description": "every line with a point seen inside this screen box (two corners, -1..1, y up)",
+      "items": {
+        "items": {
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "lines": {
+      "description": "line numbers from edge.list",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "mode": {
+      "description": "the picked lines become the selection (default), join it (Shift) or leave it (Ctrl, Cmd)",
+      "enum": [
+        "set",
+        "add",
+        "remove"
+      ]
+    },
+    "ndc": {
+      "description": "the line under this screen point (-1..1, y up), as a click picks it",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "tolerance": {
+      "description": "for ndc: in units of the screen's height (default 0.02)",
+      "minimum": 0,
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `edge.show`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "class": {
+      "description": "the lines of a class, or the rings at loose ends",
+      "enum": [
+        "keep",
+        "relax",
+        "unmarked",
+        "loose_ends"
+      ]
+    },
+    "on": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "class",
+    "on"
+  ],
+  "type": "object"
+}
+```
+
+### `feature.go`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "number": {
+      "description": "the small feature's number (feature.small)",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "number"
+  ],
+  "type": "object"
+}
+```
+
 ### `view.move6`
 
 ```json
@@ -6390,8 +6710,14 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `PATCH007` | error | The selection's input is out of range: a facet past the last, a point or plane that is not finite, a zero normal, an angle outside 0 to 30 degrees, a negative tolerance, a screen point over no facet, or both or neither of seed and plane. | Give a seed (facet, point or ndc) or a plane (point and normal), with angle_deg 0 to 30 and a tolerance of 0 or more. |
 | `PATCH008` | error | The patch file cannot be written or read (missing folder, no room, read-only), or the STL and its map were given the same path. | Write to another path; the patch map needs its own file beside the STL. |
 | `PATCH009` | error | There is no undone patch edit to redo: nothing was undone, or an edit since then dropped the undone steps. | prepare.status gives the redo steps left. |
-| `PREP001` | error | The Edges and Small features steps of Prepare for meshing arrive with the feature-edge crate shared with KoflCraft (requirement PM-07); they are not built yet. | Name the patches (prepare.auto with step patches, or the patch.* tools) and save the surface file; KoflCraft detects feature lines itself for now. |
+| `PREP001` | error | Auto of the Edges or Small features step needs the cell size the mesh will have, and none is stored yet. | Give it once: edge.propose with cell_size (the Edges step's Cell size box); later Autos use the stored one. |
 | `PREP002` | error | The surface model has no surface file yet, so prepare.save needs a path. | Give path, a .vtkhdf file; later saves go to it. |
+| `PREP003` | error | The surface has no feature lines yet, so no line can be marked. | Find them first: edge.detect, or edge.propose with the cell size. |
+| `PREP004` | error | The surface cannot carry feature lines: a facet is not a triangle, or an edge has more than two facets (not manifold). | Repair the STL so every edge has one or two triangles; mesh.info lists its warnings (MESH023 non-manifold). |
+| `PREP005` | error | A value for the feature lines is out of range: a cell size or min size that is not positive (or a min size above the cell size), an angle not between 0 and 180 degrees (or a weak angle above the strong one), a line or small feature number that does not exist, or a selection that holds no line. | edge.list gives the line and small feature numbers; feature.small the small features. |
+| `PREP006` | error | The line is an open border of the surface or a border between two patches: such lines are always kept and cannot be relaxed (requirement PM-02). | Merge the two patches (patch.merge) to give the border up. |
+| `PREP007` | error | The surface lists no small features: no proposal has run yet. | Run edge.propose with the cell size first. |
+| `PREP008` | error | The feature settings or the small features stored in the surface file cannot be read (their JSON is broken). | Find the lines again (edge.detect) and propose again (edge.propose). |
 | `MESH001` | error | The mesh file cannot be read (missing, unreadable or not a file). | Check the path and the file permissions. |
 | `MESH002` | error | The file is not a VTK XML UnstructuredGrid. | Open a KoflCraft mesh or a FoehnCraft result (.vtu, .vtkhdf); other tools' meshes come in through File, Import (OpenFOAM polyMesh, VTK file). |
 | `MESH003` | error | The XML of the file is malformed or an expected element is missing. | Write the file again; it may be truncated. |

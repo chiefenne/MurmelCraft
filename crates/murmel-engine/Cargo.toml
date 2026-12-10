@@ -9,6 +9,7 @@ description = "Scene, camera, navigation bindings, theme tokens and session of M
 fluent-bundle.workspace = true
 glam.workspace = true
 murmel-mesh.workspace = true
+mesh-features.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true

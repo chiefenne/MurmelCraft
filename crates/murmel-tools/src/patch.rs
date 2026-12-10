@@ -982,8 +982,19 @@ pub(crate) fn patch_save(input: Value, s: &mut Session) -> Run {
         .map(|p| s.display.patch_color(&s.tokens, p))
         .collect();
     let colors = murmel_engine::patch_colors::metadata_value(&colors);
-    murmel_mesh::surface_file::write_with_colors(&i.path, &m.mesh, None, Some(&colors))
+    // The feature lines are the editor's (Prepare for meshing): format
+    // 1.1 with them, 1.0 without.
+    let lines = match &s.patches {
+        Some(e) => e.table.features.clone(),
+        None => m.mesh.features.clone().map(std::sync::Arc::new),
+    };
+    murmel_mesh::surface_file::write_full(&i.path, &m.mesh, None, Some(&colors), lines.as_deref())
         .map_err(diag)?;
+    let format = if lines.is_some() {
+        murmel_mesh::surface_file::VERSION_LINES
+    } else {
+        murmel_mesh::surface_file::VERSION
+    };
     let (facets, count) = (m.mesh.boundary.len(), m.mesh.patches.len());
     // The panel's Save and its unsaved-changes dot follow the file.
     s.patch_editor().map_err(diag)?.mark_saved(&i.path);
@@ -991,6 +1002,7 @@ pub(crate) fn patch_save(input: Value, s: &mut Session) -> Run {
         "files": [i.path],
         "facets": facets,
         "patches": count,
+        "format": format,
     }))
 }
 

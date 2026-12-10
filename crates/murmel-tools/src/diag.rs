@@ -805,9 +805,9 @@ const OWN: &[Code] = &[
     Code {
         code: "PREP001",
         severity: Severity::Error,
-        meaning: "The Edges and Small features steps of Prepare for meshing arrive with the feature-edge crate shared with KoflCraft (requirement PM-07); they are not built yet.",
+        meaning: "Auto of the Edges or Small features step needs the cell size the mesh will have, and none is stored yet.",
         fix: Some(
-            "Name the patches (prepare.auto with step patches, or the patch.* tools) and save the surface file; KoflCraft detects feature lines itself for now.",
+            "Give it once: edge.propose with cell_size (the Edges step's Cell size box); later Autos use the stored one.",
         ),
     },
     Code {
@@ -815,6 +815,46 @@ const OWN: &[Code] = &[
         severity: Severity::Error,
         meaning: "The surface model has no surface file yet, so prepare.save needs a path.",
         fix: Some("Give path, a .vtkhdf file; later saves go to it."),
+    },
+    Code {
+        code: "PREP003",
+        severity: Severity::Error,
+        meaning: "The surface has no feature lines yet, so no line can be marked.",
+        fix: Some("Find them first: edge.detect, or edge.propose with the cell size."),
+    },
+    Code {
+        code: "PREP004",
+        severity: Severity::Error,
+        meaning: "The surface cannot carry feature lines: a facet is not a triangle, or an edge has more than two facets (not manifold).",
+        fix: Some(
+            "Repair the STL so every edge has one or two triangles; mesh.info lists its warnings (MESH023 non-manifold).",
+        ),
+    },
+    Code {
+        code: "PREP005",
+        severity: Severity::Error,
+        meaning: "A value for the feature lines is out of range: a cell size or min size that is not positive (or a min size above the cell size), an angle not between 0 and 180 degrees (or a weak angle above the strong one), a line or small feature number that does not exist, or a selection that holds no line.",
+        fix: Some(
+            "edge.list gives the line and small feature numbers; feature.small the small features.",
+        ),
+    },
+    Code {
+        code: "PREP006",
+        severity: Severity::Error,
+        meaning: "The line is an open border of the surface or a border between two patches: such lines are always kept and cannot be relaxed (requirement PM-02).",
+        fix: Some("Merge the two patches (patch.merge) to give the border up."),
+    },
+    Code {
+        code: "PREP007",
+        severity: Severity::Error,
+        meaning: "The surface lists no small features: no proposal has run yet.",
+        fix: Some("Run edge.propose with the cell size first."),
+    },
+    Code {
+        code: "PREP008",
+        severity: Severity::Error,
+        meaning: "The feature settings or the small features stored in the surface file cannot be read (their JSON is broken).",
+        fix: Some("Find the lines again (edge.detect) and propose again (edge.propose)."),
     },
 ];
 

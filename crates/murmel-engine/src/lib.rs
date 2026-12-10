@@ -24,6 +24,7 @@ pub mod derive;
 pub mod device;
 pub mod display;
 pub mod extract;
+pub mod features;
 pub mod field;
 pub mod foehn;
 pub mod geometry;

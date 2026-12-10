@@ -100,6 +100,11 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Ctrl + Z` | Undo (camera and display) | `journal.undo` (input from the session) |
 | `Ctrl + Shift + Z` | Redo | `journal.redo` (input from the session) |
 | `Shift + B` | Prepare for meshing | window, then `prepare.status` |
+| `K` | Keep the selected lines | `edge.set` (input from the session) |
+| `R` | Relax the selected lines | `edge.set` (input from the session) |
+| `U` | Selected lines back to automatic | `edge.set` (input from the session) |
+| `J` | Go to the next small feature | window, then `feature.go` |
+| `Shift + J` | Go to the previous small feature | window, then `feature.go` |
 | `Ctrl + Shift + C` | Copy the view as an image | window |
 | `Ctrl + P` | Print… | window |
 | `F1` | Manual | window |
@@ -371,6 +376,9 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Undo the last preparing edit | `prepare.undo` (input from the session) |
 | palette | Redo the last preparing edit | `prepare.redo` (input from the session) |
 | palette | Save surface file | window, then `prepare.save` |
+| palette | Find feature lines | `edge.detect` (input from the session) |
+| palette | Propose keep or relax for the cell size | `edge.propose` (input from the session) |
+| palette | Prepare: Small features | window, then `feature.small` |
 | palette | Define patches | window, then `patch.select_plane` |
 | palette | Pick a flat face | window, then `patch.select_plane` |
 | palette | Pick a smooth surface | window, then `patch.grow` |

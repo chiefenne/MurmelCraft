@@ -92,6 +92,9 @@ geometry. The checks of the STL reader and the surface file are in
 | `stl/cylinder.stl` | as above | a cylinder of 64 segments along x with flat fan caps (`wall`, `inlet`, `outlet`): closed, outward, for the patch editor's plane pick (a cap, not the side) |
 | `stl/koflcraft-unit-box.stl` | Copied unchanged from KoflCraft (MIT, github.com/chiefenne/KoflCraft, `test-fixtures/unit-box.stl`, commit `33bdee1`) | solid names with spaces (`west inlet` → `west_inlet`, source name kept), the box KoflCraft's patch tests use |
 | `surface/vtk-sphere.vtkhdf` | `python3 -I test-fixtures/surface/make_vtk_surface.py` with VTK 9.7.2 (BSD, `pip install vtk`), its own `vtkHDFWriter` | a PolyData of another writer: chunked datasets, VTKHDF 2.8, variable-length field-data strings `patch_names`, `patch_roles`, cell data `patch` |
+| `surface/tjunction.vtkhdf` | copied from KoflCraft's `test-fixtures/tjunction/` (a made-up T-junction of pipes, public; written by MurmelCraft 0.7.2) | surface file 1.0 with patches: the input of the feature-line contract test |
+| `surface/tjunction-proposed.vtkhdf` | KoflCraft `kofl` built at commit c5fd430: `edge.propose` with `cell_size` 0.12 on `tjunction.vtkhdf` | surface file 1.1 as KoflCraft writes it: 12 lines (11 patch borders, 1 sharp line), one thin gap resolved with cells of 0.0785 |
+| `surface/tjunction-prepared.vtkhdf` | the same `kofl`: `edge.set` with `class` relax, `lines` [1] on the proposed file | a line relaxed by hand (origin 1, reason 20) and the proposal run again |
 
 ## Tables of a spray run (`spray-run/`)
 

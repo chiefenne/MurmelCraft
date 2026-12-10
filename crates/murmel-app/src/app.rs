@@ -196,6 +196,8 @@ pub struct MurmelApp {
     pub(crate) prepare_step: murmel_engine::prepare::Step,
     /// The panel's status as last read, and for what.
     pub(crate) prepare_cache: Option<crate::prepare::StatusCache>,
+    /// The Edges and Small features steps' own state.
+    pub(crate) lines: crate::lines_step::LinesUi,
     /// The role named last in the name popup; the next popup suggests
     /// the next free name of it.
     pub(crate) last_patch_role: murmel_mesh::PatchRole,
@@ -369,6 +371,7 @@ impl MurmelApp {
             show_prepare: false,
             prepare_step: murmel_engine::prepare::Step::Patches,
             prepare_cache: None,
+            lines: Default::default(),
             last_patch_role: murmel_mesh::PatchRole::Inlet,
             patch_list: None,
             patch_rename: None,
@@ -412,6 +415,7 @@ impl MurmelApp {
                     | "view.rotate"
                     | "view.fit"
                     | "views.go"
+                    | "feature.go"
                     | "journal.undo"
                     | "journal.redo"
             )
@@ -447,6 +451,19 @@ impl MurmelApp {
             if matches!(id, "mesh.open" | "mesh.close" | "session.load") {
                 self.show_prepare = id != "mesh.close" && self.patch_surface();
                 self.prepare_step = murmel_engine::prepare::Step::Patches;
+            }
+            if matches!(id, "mesh.open" | "mesh.close" | "session.load") {
+                self.lines = Default::default();
+            }
+            // Undo and Redo of the panel go to the step of the edit.
+            if matches!(id, "prepare.undo" | "prepare.redo")
+                && self.show_prepare
+                && let Some(step) = e.result["step"]
+                    .as_str()
+                    .and_then(murmel_engine::prepare::Step::from_key)
+                && step != self.prepare_step
+            {
+                self.open_prepare(step);
             }
             if id == "session.load" || id == "mesh.open" {
                 // The first warning (a changed mesh, skipped items; what

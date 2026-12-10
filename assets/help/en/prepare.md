@@ -1,6 +1,6 @@
 +++
 covers = ["prepare.*", "window.prepare", "window.prepare_*"]
-related = ["patches", "import", "undo"]
+related = ["patches", "feature-lines", "import", "undo"]
 chapter = "boundaries"
 +++
 Take an STL to a surface KoflCraft can mesh, in four steps: **Patches**, **Edges**, **Small features** and **Check**. Each step shows only its own controls and has an **Auto** button; everything is saved in the surface file.
@@ -23,8 +23,8 @@ The panel opens by itself on the right when an STL or a surface file opens, at t
 3. **Small features**: short lines, narrow faces, thin gaps, thin walls and small holes, each relaxed or resolved.
 4. **Check**: what KoflCraft will meet: the patches, the steps and whether the surface file is saved.
 
-Edges and Small features arrive with the feature-edge crate shared with KoflCraft, so both tools find the same lines. Until then they show what they will do, and their Auto is greyed.
+Edges and Small features use the feature-edge crate shared with KoflCraft, so MurmelCraft and KoflCraft find the same lines and the same small features (see the feature lines page). Their Auto proposes for the cell size typed in the Edges step.
 
 ## For scripts and assistants
 
-`prepare.status` gives each step's state, the patches and the file; `prepare.auto` with `step` patches (or all) runs Auto; `prepare.undo` and `prepare.redo` walk the history; `prepare.save` writes the surface file.
+`prepare.status` gives each step's state, the patches, the lines, the small features and the file; `prepare.auto` with `step` patches, edges, small_features or all runs Auto (edges needs a cell size given once with `edge.propose`); `prepare.undo` and `prepare.redo` walk the history and name the step of the edit; `prepare.save` writes the surface file (version 1.1 when it holds lines).

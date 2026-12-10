@@ -48,9 +48,9 @@ crate is there.
 | **Small features** | Filter chips by kind (and *Stops the mesh*); one list of the features, each with its number, kind, size, the local cell size and its action (Relax or Resolve); a click flies to it | finds them and sets each action by the rule of PM-09 | with the crate |
 | **Check** | One row per step and one for the file: green, yellow or red with a short line each; Go to (the first red item); Save surface file | runs Auto of every step in order that is not done yet, then checks | with the shell (patches and file rows); the rest with the crate |
 
-Before the crate is tagged, Edges and Small features are visible but
-inactive: their Auto is greyed and a dashed box says the step arrives
-with KoflCraft's shared feature-edge crate.
+Before the crate existed, Edges and Small features were visible but
+inactive (the picture below). Since 2026-12-10 both work on the crate
+(section 12).
 
 ![Edges, Small features and Check before the crate](images/prepare-for-meshing/3-shell-before-crate.jpg)
 
@@ -129,43 +129,47 @@ Everything is saved into the surface file (PM-04), never in the session
 file. **Save** in the foot row (and Ctrl + S while the panel is open)
 writes the surface file; the first save asks for the path, beside the
 STL. A dot marks unsaved changes, closing the panel or the model with
-unsaved changes asks. Until the crate is tagged, Save writes format 1.0
-(patches only) through today's `patch.save`; with the crate it writes
-1.1 through the crate.
+unsaved changes asks. Save writes format 1.1 when the surface has
+feature lines, else 1.0. The 1.1 reading and writing is MurmelCraft's
+own HDF5 code (the maintainer, 2026-12-10: it is not in the crate), with
+a contract test against KoflCraft-written files.
 
 ## 9. Tools for agents
 
 Every control calls one of these tools, so `murmel call`, `murmel run`
-and the MCP server do what the panel does (PM-11). Ids proposed so that
-KoflCraft's registry can use the same ones.
+and the MCP server do what the panel does (PM-11). The line tools are
+named as KoflCraft's (the maintainer, 2026-12-10). Unlike KoflCraft's,
+which read and write a file each call, MurmelCraft's work on the open
+surface model; `prepare.save` writes the file.
 
-| Tool | Does | Arrives |
-|---|---|---|
-| `window.prepare` (`:patches`, `:edges`, `:small`, `:check`) | opens the panel at a step (Shift + B) | shell |
-| `prepare.status` | each step's state and counts, the file's state (read-only; the Check step) | shell |
-| `prepare.auto` `{step}` | Auto of one step or `all` | shell (patches), crate (rest) |
-| `prepare.undo`, `prepare.redo` | the panel's history | shell |
-| `prepare.save` `{path}` | writes the surface file (1.0 now, 1.1 with the crate) | shell |
-| `patch.*` | the patch editor as today | exists |
-| `edge.detect` `{angle_deg}` | finds the feature lines | crate |
-| `edge.propose` | keep or relax by the rule, person's marks untouched | crate |
-| `edge.list` `{class?}` | lines with class, origin, reason, length, ends | crate |
-| `edge.at` `{ndc}` | the line under a screen point (hover; read-only) | crate |
-| `edge.select` `{lines \| chain \| box}` | the selection | crate |
-| `edge.mark` `{lines, class: keep \| relax \| auto}` | marks lines (origin 1, or back to the rule) | crate |
-| `edge.show` `{class, on}` | a class's eye | crate |
-| `small_feature.find` | finds them | crate |
-| `small_feature.list` `{kind?}` | the list with sizes and actions | crate |
-| `small_feature.set` `{id, action: relax \| resolve}` | one feature's action | crate |
-| `small_feature.go` `{id}` | flies the camera to it | crate |
+| Tool | Does |
+|---|---|
+| `window.prepare`, `window.prepare_step:<step>` | opens the panel, at a step (Shift + B) |
+| `prepare.status` | each step's state and counts, the file's state (read-only) |
+| `prepare.auto` `{step}` | Auto of patches, edges, small_features or all |
+| `prepare.undo`, `prepare.redo` | the panel's one history; names the step of the edit |
+| `prepare.save` `{path?}` | writes the surface file (1.1 with lines) |
+| `patch.*` | the patch editor |
+| `edge.detect` `{strong_deg?}` | finds the feature lines, no proposal |
+| `edge.propose` `{cell_size?, min_size?, strong_deg?, weak_deg?}` | keep or relax by the rule, finds the small features; marks set by hand stay |
+| `edge.set` `{class: keep \| relax \| auto, lines \| selected}` | marks lines by hand (origin 1), or back to the rule; the proposal runs again |
+| `edge.list` `{class?}` | lines with class, origin, reason, length, turn, loose ends; the small features |
+| `feature.small` `{relax?, auto?}` | lets the mesh go over small features, or gives them back to the rule |
+| `edge.preview` `{strong_deg \| clear}` | the slider's live lines (nothing stored) |
+| `edge.hover` `{ndc}` | the line under a screen point (read-only) |
+| `edge.select` `{lines \| ndc \| box, mode}` | the selection (set, add, remove) |
+| `edge.show` `{class, on}` | a class's eye |
+| `feature.go` `{number}` | flies the camera to a small feature |
 
-New diagnostic codes go in a `PREP` family. The tools that wait for the
-crate are not registered until it is there, so `diag.codes` and
-`tools.md` never list a tool that cannot run.
+Codes PREP001 to PREP008 (`murmel diag codes`).
 
 ## 10. What MurmelCraft needs from the shared crate
 
-For the KoflCraft project, to shape the crate's API.
+Written before the crate, for the KoflCraft project, to shape its API.
+Crate commit c5fd430 answers 3, 5, 6, 8 and 12 in its own way (one cell
+size instead of a local size; line numbers instead of stable keys; the
+1.1 file stays in each tool, item 9 dropped); what is still open is in
+section 12.
 
 1. **Borrowed input.** Work on the surface as MurmelCraft holds it:
    points `&[[f64; 3]]`, triangles `&[[u32; 3]]`, facet patch `&[i32]`,
@@ -215,7 +219,7 @@ For the KoflCraft project, to shape the crate's API.
 
 ## 11. The shell (built before the crate)
 
-What works now, without the crate (PM-12):
+What the shell built (PM-12), before the crate:
 
 - The panel, its step bar, Next, and the foot row; the Prepare menu
   (Prepare for meshing, the four steps, Define patches, Pick tool, Auto,
@@ -233,5 +237,40 @@ What works now, without the crate (PM-12):
 - Edges and Small features show a note and a greyed Auto; Check lists
   the patches, the two waiting steps and the surface file.
 
-Not yet: the line tokens of section 3 (they come with the lines), the
-`edge.*` and `small_feature.*` tools, the slider and the list.
+## 12. Edges and Small features (built on the crate, 2026-12-10)
+
+- `mesh-features` from KoflCraft, pinned to commit c5fd430 (a tag once
+  KoflCraft releases it). MurmelCraft calls `detect`, `propose`,
+  `hand_marks` and `small_features` and mirrors KoflCraft's
+  `mesh-engine/src/features.rs` around them: patch ids into detect, one
+  cell size (`cell_size`, `min_size` a sixth unless given), borders
+  always kept, a hand mark is origin 1 with reason 4 or 20 and the
+  proposal runs again, a small feature relaxed by hand is carried to one
+  of the same kind at the same place, `auto` drops the mark.
+- The slider runs detect only while it moves (`edge.preview`), and
+  detect plus propose when let go: one undo step.
+- Line colours are tokens `edge_keep`, `edge_relax`, `edge_unmarked`,
+  `edge_loose` in `[mesh.field]` of `assets/tokens.toml` (configurable as
+  every colour), not a new `[prepare]` table. Keep lines are drawn in
+  the line width of the renderer (no thicker line yet); relax lines are
+  dashed.
+- Not built: a double-click selecting a chain; filter chips by kind (a
+  switch shows only the features that stop the mesh); a drop-down to
+  resolve a feature by hand (the user's ask was relax or automatic).
+
+Still needed from the crate (for the KoflCraft project):
+
+1. A tag, so the dependency does not hang on a commit of a branch.
+2. The stored layout as crate types: the `feature_settings` and
+   `small_features` JSON structs and the kind and action keys, so both
+   tools serialise from one definition (MurmelCraft copies them now).
+3. The hand-mark rules of KoflCraft's `features.rs` (propose again after
+   a mark, carry a hand-relaxed small feature, `auto`) as crate calls,
+   so MurmelCraft stops mirroring them.
+4. The loose ends of stored lines (`End` exists in a detection, not for
+   lines read back from a file); MurmelCraft finds them itself now.
+5. Speed for the live slider on large surfaces (item 10 of section 10)
+   and a cancel flag with progress for the long calls (item 11); not
+   measured on 1 M triangles yet.
+6. An answer for non-manifold surfaces: `Surface::new` refuses them
+   (MurmelCraft PREP004), so a broken STL gets no lines at all.
