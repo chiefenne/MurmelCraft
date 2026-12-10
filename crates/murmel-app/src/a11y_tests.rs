@@ -1010,6 +1010,50 @@ fn schlieren_image_in_the_window() {
     assert_eq!(problems(&h), Vec::<String>::new(), "hidden");
 }
 
+/// Invariant (the maintainer's cards 6 and 7 of 2026-12-09, stage 2):
+/// on a 3-D result "Add schlieren image" makes the image along the line
+/// of sight, its named "Line of sight" box ticked and the view
+/// orthographic; unticking it calls schlieren.set, and the perspective
+/// view the window had comes back. Breaks if the box loses its name,
+/// changes the image behind the tools' back, or the projection is lost;
+/// the tool tests do not click.
+#[test]
+fn schlieren_line_of_sight_in_the_window() {
+    use murmel_engine::camera::Projection;
+    let mut h = harness();
+    let result = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/vtkhdf/blast_fields.vtkhdf");
+    h.state_mut().open_path(result);
+    h.state_mut().call(
+        "view.set_camera",
+        serde_json::json!({"projection": "perspective"}),
+    );
+    h.run_steps(3);
+    add_from(
+        &mut h,
+        "Slices and surfaces",
+        "Add schlieren image (Alt + K)",
+    );
+    h.run_steps(3);
+    assert!(h.state().session.sight_shown(), "along the line of sight");
+    assert_eq!(
+        h.state().session.camera.projection,
+        Projection::Orthographic
+    );
+    assert_eq!(problems(&h), Vec::<String>::new(), "the image");
+
+    h.get_by_role_and_label(Role::CheckBox, "Line of sight")
+        .click();
+    h.run_steps(3);
+    let s = &h.state().session;
+    assert!(
+        s.display.schlieren_shown() && !s.sight_shown(),
+        "on the planes"
+    );
+    assert_eq!(s.camera.projection, Projection::Perspective);
+    assert_eq!(problems(&h), Vec::<String>::new(), "on the planes");
+}
+
 /// Invariant (stage 4 of field results, the maintainer's cards of
 /// 2026-11-24): the tree's "Add streamlines" menu adds a set from a seed
 /// line, named after its field and seeds, with its own named colour bar

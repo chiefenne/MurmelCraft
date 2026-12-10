@@ -1269,6 +1269,16 @@ impl Display {
                 .is_some_and(|f| f.name == crate::schlieren::FIELD)
     }
 
+    /// Whether the schlieren image shows along the line of sight
+    /// ([`crate::sight`]): it takes the place of the view's surfaces.
+    pub fn sight_shown(&self) -> bool {
+        self.schlieren_shown()
+            && self
+                .schlieren
+                .as_ref()
+                .is_some_and(|s| s.image.line_of_sight)
+    }
+
     /// Show the schlieren image (colour by its field, keeping the
     /// colouring it takes the place of) or hide it (that colouring back).
     pub fn show_schlieren(&mut self, on: bool) {

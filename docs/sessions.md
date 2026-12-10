@@ -177,7 +177,11 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   field is named and `before` (the colouring to go back to) while it is
   shown. Its field `schlieren` is in the list of made fields, so loading
   makes it again; an image whose field cannot be made is skipped as
-  `schlieren`.
+  `schlieren`. Since format 1.29 the image holds `line_of_sight`
+  (`true`: along the line of sight through the volume) and the
+  schlieren image holds `projection_before`, the view's projection to go
+  back to, while the image along the line of sight keeps the view
+  orthographic.
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the

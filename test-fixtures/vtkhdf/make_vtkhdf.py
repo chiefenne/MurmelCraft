@@ -15,8 +15,8 @@ every value.
 
     python3 -I test-fixtures/vtkhdf/make_vtkhdf.py
 
-writes channel_fields.vtkhdf, box_chunked.vtkhdf, box_latest.vtkhdf and
-shock_fields.vtkhdf beside this script.
+writes channel_fields.vtkhdf, box_chunked.vtkhdf, box_latest.vtkhdf,
+shock_fields.vtkhdf and blast_fields.vtkhdf beside this script.
 """
 
 import math
@@ -410,6 +410,85 @@ def shock_fields(pts, cells):
     ]
 
 
+def blast_mesh(n=(40, 25, 25), hi=(1.6, 1.0, 1.0), body=((10, 15), (10, 15), (10, 15))):
+    """A box of hexahedra with a cube of cells left out (the body, its
+    faces patch `body_wall`): inlet at x = 0, outlet at x = hi[0], walls at
+    y = 0 and y = hi[1], windows (walls too, as a test section's glass
+    is) at z = 0 and z = hi[2]."""
+    nx, ny, nz = n
+    xs, ys, zs = (np.linspace(0, hi[k], n[k] + 1) for k in range(3))
+    pts = np.array([[x, y, z] for z in zs for y in ys for x in xs])
+
+    def node(i, j, k):
+        return (k * (ny + 1) + j) * (nx + 1) + i
+
+    def solid(i, j, k):
+        return all(body[a][0] <= v < body[a][1] for a, v in enumerate((i, j, k)))
+
+    def fluid(i, j, k):
+        inside = 0 <= i < nx and 0 <= j < ny and 0 <= k < nz
+        return inside and not solid(i, j, k)
+
+    names = {0: "inlet", 1: "outlet", 2: "side_walls", 3: "window_walls", 4: "body_wall"}
+    outer = {(0, -1): 0, (0, 1): 1, (1, -1): 2, (1, 1): 2, (2, -1): 3, (2, 1): 3}
+    cells, bpolys, bpatch = [], [], []
+    for k in range(nz):
+        for j in range(ny):
+            for i in range(nx):
+                if not fluid(i, j, k):
+                    continue
+                corner = [node(i + a, j + b, k + c) for a in (0, 1) for b in (0, 1) for c in (0, 1)]
+                centre = pts[corner].mean(0)
+                faces = []
+                for axis in range(3):
+                    for side in (-1, 1):
+                        q = [i, j, k]
+                        q[axis] += side
+                        lift = [0, 0, 0]
+                        lift[axis] = 1 if side == 1 else 0
+                        u, v = [a for a in range(3) if a != axis]
+                        quad = []
+                        for du, dv in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                            d = list(lift)
+                            d[u], d[v] = du, dv
+                            quad.append(node(i + d[0], j + d[1], k + d[2]))
+                        a, b, e = pts[quad[0]], pts[quad[1]], pts[quad[3]]
+                        if np.dot(np.cross(b - a, e - a), a - centre) < 0:
+                            quad = quad[::-1]
+                        faces.append(quad)
+                        if not fluid(*q):
+                            bpolys.append(quad)
+                            bpatch.append(4 if solid(*q) else outer[(axis, side)])
+                cells.append(faces)
+    return pts, cells, [0] * len(cells), bpolys, bpatch, names
+
+
+# A blast wave about a cube in a wind tunnel: a spherical shell of
+# compressed gas of radius BLAST_R about the cube's centre, smeared over
+# BLAST_W, and a hot, light wake behind the cube along x.
+BLAST_CENTRE = (0.5, 0.5, 0.5)
+BLAST_R = 0.38
+BLAST_W = 0.04
+
+
+def blast_fields(pts, cells):
+    """Density and temperature, analytic in the cell centres: rho = 1.2 +
+    0.6 exp(-((r - R) / W)^2) - 0.35 exp(-(dy^2 + dz^2) / 0.1^2) s(x),
+    s rising from 0 to 1 behind the cube; T = p / (R_air rho) at the
+    ambient pressure."""
+    c = centres(pts, cells)
+    d = c - np.array(BLAST_CENTRE)
+    r = np.sqrt((d * d).sum(axis=1))
+    shell = 0.6 * np.exp(-(((r - BLAST_R) / BLAST_W) ** 2))
+    behind = 0.5 * (1.0 + np.tanh((c[:, 0] - 0.65) / 0.05))
+    wake = 0.35 * np.exp(-(d[:, 1] ** 2 + d[:, 2] ** 2) / 0.1**2) * behind
+    rho = 1.2 + shell - wake
+    return [
+        ("density", rho),
+        ("temperature", 101325.0 / (287.05 * rho)),
+    ]
+
+
 UNITS = (
     "coordinates m; velocity_x m/s; velocity_y m/s; velocity_z m/s; speed m/s; "
     "pressure Pa; velocity_error m/s; k m2/s2; omega 1/s; nu_t m2/s; "
@@ -459,6 +538,15 @@ def main():
     ]
     write(os.path.join(HERE, "shock_fields.vtkhdf"), pts, cells, zone, bpolys, bpatch, names,
           shock_fields(pts, cells), [], attrs_s, Writer(chunks=8192, compress=True, shuffle=True))
+
+    pts, cells, zone, bpolys, bpatch, names = blast_mesh()
+    attrs_b = attrs[:3] + [
+        ("case", "blast"),
+        ("units", "coordinates m; density kg/m3; temperature K"),
+        ("iteration", 400),
+    ]
+    write(os.path.join(HERE, "blast_fields.vtkhdf"), pts, cells, zone, bpolys, bpatch, names,
+          blast_fields(pts, cells), [], attrs_b, Writer(chunks=8192, compress=True, shuffle=True))
 
 
 if __name__ == "__main__":

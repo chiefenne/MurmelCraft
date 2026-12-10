@@ -3464,6 +3464,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         }
       ]
     },
+    "line_of_sight": {
+      "description": "true: the image along the line of sight through the whole volume, as an optical schlieren system sees it (parallel light along the view, which turns orthographic); false: on the planes shown (slices, walls, a 2-D mesh)",
+      "type": "boolean"
+    },
     "look": {
       "enum": [
         "exponential",
@@ -6223,6 +6227,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `SCHL001` | error | The schlieren image cannot be made: the result has no density or temperature field, the field named in source is not a scalar in the cells or at the nodes, or a value is out of range. | Name the field to make it from with source (field.list lists the fields), or open a result with a density. |
 | `SCHL002` | error | A setting of the schlieren image makes no sense: an unknown look, a sensitivity outside 0.001 to 1000, an angle outside -360 to 360, or a light without a direction. | Give a look exponential, knife_edge, colour or shadowgraph, and the values in range. |
 | `SCHL003` | error | There is no schlieren image to change or take away. | Make one with schlieren.set. |
+| `SCHL004` | error | The schlieren image along the line of sight cannot be made here: the mesh is a surface without cells, it is open as an overview of a larger mesh, or a perspective view was asked for while the image shows (it is made with parallel light). | Open the volume mesh (or a region of an overview), or show the image on planes with schlieren.set line_of_sight false. |
 | `GEOM004` | error | The case's geometry cannot be removed: it is the open mesh. | Hide it with geometry.set shown false, or open another mesh. |
 | `ARROW001` | error | Arrows need a vector field (one with x, y and z components), and the field named or the open mesh has none. | Name a vector field (field.list shows each field's components), or open a result with velocity. |
 | `REGION001` | error | No region of interest has this number. | Regions count from 1 (region:1); region.list names them. |

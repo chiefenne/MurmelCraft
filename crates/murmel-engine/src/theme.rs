@@ -132,6 +132,8 @@ pub struct FieldTokens {
     pub geometry: Rgb,
     /// Datum surfaces without a field to show.
     pub datum: Rgb,
+    /// A body's shadow in the line-of-sight schlieren image.
+    pub schlieren_body: Rgb,
 }
 
 /// Colours of the patch roles.

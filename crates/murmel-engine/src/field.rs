@@ -917,6 +917,11 @@ impl FieldSet {
         }
     }
 
+    /// The volume centroids of the cells.
+    pub(crate) fn centroids(&self, mesh: &Mesh) -> &[[f64; 3]] {
+        &self.topology(mesh).centre
+    }
+
     /// The volume centroid of cell `c`.
     pub(crate) fn centroid(&self, mesh: &Mesh, c: usize) -> [f64; 3] {
         self.topology(mesh)

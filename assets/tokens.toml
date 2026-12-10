@@ -128,6 +128,9 @@ geometry = "#8FA9C8"
 # Datum surfaces with no field to show: a warm sand, apart from the
 # geometry's steel blue and the iso-surfaces' colours.
 datum = "#C9AE7E"
+# A solid body in the line-of-sight schlieren image: its shadow, as a
+# model is black in a schlieren photograph, on both viewports.
+schlieren_body = "#050607"
 
 # Patch roles (UI spec, Colour by): wall grey, inlet blue, outlet orange,
 # symmetry green, interface violet, unspecified sand. Searched in OKLCH

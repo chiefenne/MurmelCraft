@@ -6336,3 +6336,65 @@ fn schlieren_set_changes_hides_and_clears() {
     assert!(call(tool, input, &mut s).ok());
     assert!(s.display.schlieren_shown());
 }
+
+/// Invariant (the maintainer's cards 6 and 7 of 2026-12-09, stage 2): on
+/// a 3-D result schlieren.set starts along the line of sight and the
+/// view turns orthographic; a perspective view is refused while it shows
+/// (SCHL004) and the projection before comes back when it is turned off
+/// (Alt + Shift + K), hidden, or another mesh is opened; a 2-D result
+/// starts on its plane. Breaks if the tools stop reaching the engine's
+/// line of sight, or the view's projection is lost on the way.
+#[test]
+fn schlieren_line_of_sight_keeps_the_view_orthographic() {
+    use murmel_engine::camera::Projection;
+    let mut s = session();
+    let blast = root().join("test-fixtures/vtkhdf/blast_fields.vtkhdf");
+    assert!(call("mesh.open", json!({ "path": blast }), &mut s).ok());
+    let persp = json!({"projection": "perspective"});
+    assert!(call("view.set_camera", persp.clone(), &mut s).ok());
+    let e = call("schlieren.set", json!({}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["schlieren"]["line_of_sight"], true);
+    assert!(e.result["schlieren"].get("line_of_sight_problem").is_none());
+    assert!(s.sight_shown());
+    assert_eq!(s.camera.projection, Projection::Orthographic);
+    let e = call("view.set_camera", persp.clone(), &mut s);
+    assert_eq!(e.diagnostics[0].code, "SCHL004");
+    assert_eq!(s.camera.projection, Projection::Orthographic);
+    let ortho = json!({"projection": "orthographic"});
+    assert!(call("view.set_camera", ortho, &mut s).ok());
+    // The exact image of this view, made here as exports make it.
+    let d = s.sight_exact([64, 48]).unwrap();
+    let raw = d.image.unwrap();
+    assert!(raw.texels.iter().any(|t| t[3] < -0.5), "the cube's shadow");
+    assert!(raw.texels.iter().any(|t| t[3] > 0.5), "the flow");
+
+    // Alt + Shift + K: on the planes, and the perspective view is back.
+    let k = crate::commands::commands()
+        .into_iter()
+        .find(|c| c.id == "schlieren.set:line-of-sight")
+        .unwrap();
+    assert_eq!(k.keys, ["Alt+Shift+K"]);
+    let (tool, input) = k.input(&s).unwrap();
+    assert!(call(tool, input, &mut s).ok());
+    assert!(!s.sight_shown() && s.display.schlieren_shown());
+    assert_eq!(s.camera.projection, Projection::Perspective);
+    let (tool, input) = k.input(&s).unwrap();
+    assert!(call(tool, input, &mut s).ok());
+    assert!(s.sight_shown());
+    assert_eq!(s.camera.projection, Projection::Orthographic);
+    // Hidden: perspective again; shown: orthographic.
+    assert!(call("schlieren.set", json!({"enabled": false}), &mut s).ok());
+    assert_eq!(s.camera.projection, Projection::Perspective);
+    assert!(call("schlieren.set", json!({"enabled": true}), &mut s).ok());
+    assert_eq!(s.camera.projection, Projection::Orthographic);
+
+    // Another mesh: the projection before; a 2-D result on its plane.
+    let shock = root().join("test-fixtures/vtkhdf/shock_fields.vtkhdf");
+    assert!(call("mesh.open", json!({ "path": shock }), &mut s).ok());
+    assert_eq!(s.camera.projection, Projection::Perspective);
+    let e = call("schlieren.set", json!({}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["schlieren"]["line_of_sight"], false);
+    assert_eq!(s.camera.projection, Projection::Perspective);
+}

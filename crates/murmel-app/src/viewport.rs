@@ -11,6 +11,10 @@ use crate::app::MurmelApp;
 use crate::i18n::count;
 use crate::style::color;
 
+/// How often the window looks again while the line-of-sight image is
+/// being made on its threads (milliseconds).
+const SIGHT_POLL_MS: u64 = 50;
+
 /// The pointer resting over the viewport: where, since when, and what
 /// `inspect.at` found there once it rested 400 ms (UI spec, Picking).
 pub struct Hover {
@@ -548,6 +552,15 @@ impl MurmelApp {
                 &d.clips,
             )
         });
+        // The schlieren image along the line of sight: rays through the
+        // preview grid while the view moves, the exact image once it
+        // rests (made on threads; draw again until it is in).
+        let sight = self.session.sight_drawn(px);
+        let sight_key = sight.as_ref().map(|d| d.key());
+        if sight.as_ref().is_some_and(|d| d.pending) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(SIGHT_POLL_MS));
+        }
         // While the view moves the edges are left out if frames with
         // them are slow (the maintainer's card: over 33 ms).
         let display = &self.session.display;
@@ -566,7 +579,7 @@ impl MurmelApp {
         let edges = display.draw_edges() && !moving.hide;
         let cutouts: Vec<_> = display.active_cutouts().copied().collect();
         let key = format!(
-            "{cam:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}",
+            "{cam:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{sight_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}",
             display.render_mode,
             display.geometry_alpha()
         );
@@ -594,6 +607,7 @@ impl MurmelApp {
                     slice: slice.as_ref(),
                     iso: iso.as_ref(),
                     geometry_alpha: self.session.display.geometry_alpha(),
+                    sight: sight.as_ref(),
                 },
             );
             if let Some(view) = g.renderer.egui_view() {

@@ -26,6 +26,7 @@ tests know every value.
 | `vtkhdf/box_chunked.vtkhdf` | the 4 Voronoi polyhedra of `box/` with 14 cell fields (two chunks each, deflate with the shuffle filter), units in one attribute, step and time |
 | `vtkhdf/box_latest.vtkhdf` | the same written with the newest HDF5 file format (`libver="latest"`): compact datasets, a single-chunk dataset, a big-endian dataset and many root attributes |
 | `vtkhdf/shock_fields.vtkhdf` | a plane channel one hexahedron thick (60 × 30 cells, made by the script, not by KoflCraft), as FoehnCraft's 2-D cases are, with the oblique shock of a Mach 2 flow over a 10° wedge (shock angle 39.3°, density ratio 1.458, pressure ratio 1.707 from the oblique shock tables, NACA 1135) smeared over 0.02 m and a hot bubble behind it: density, pressure, temperature and velocity, deflate with the shuffle filter; the schlieren images' tests and help picture |
+| `vtkhdf/blast_fields.vtkhdf` | a box of 40 × 25 × 25 hexahedra (1.6 × 1 × 1 m, made by the script) with a cube of 5 × 5 × 5 cells left out as a body (patch `body_wall`), walls on the sides (`side_walls`) and on the front and back (`window_walls`, a test section's windows), inlet and outlet: the density and temperature of a spherical blast wave about the cube (radius 0.38 m, smeared over 0.04 m) and a light wake behind it, analytic in the cell centres; the tests of the schlieren image along the line of sight |
 
 ## Blocked VTKHDF from KoflCraft (`vtkhdf/koflcraft/`)
 
