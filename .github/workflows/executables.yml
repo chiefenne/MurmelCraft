@@ -11,13 +11,14 @@ name: Executables
 # line) and murmel-mcp (the MCP server on its own).
 #
 # Beside them Kraxn, the installer of all three programs (docs/kraxn.md),
-# one file per system: Kraxn.app in kraxn-<v>-macos-universal.dmg,
-# kraxn-<v>-linux-<arch>.tar.gz and kraxn-<v>-windows-x86_64.exe, <v>
-# being Kraxn's own version. KoflCraft's and FoehnCraft's releases attach
-# the same files, taken from MurmelCraft's latest release. Kraxn needs
-# nothing else on the computer (README, "Quick install with Kraxn"; every
-# kraxn-<v>-<system> file is also attached as kraxn-<system> for the
-# releases/latest/download links): the
+# one file per system: Kraxn.app in kraxn-macos-universal.dmg,
+# kraxn-linux-<arch>.tar.gz and kraxn-windows-x86_64.exe. The names carry
+# no version (Kraxn's own version is in the release notes and in
+# `kraxn --version`), so that the releases/latest/download links of the
+# README and docs/kraxn.md never go stale, and each file is attached once.
+# KoflCraft's and FoehnCraft's releases attach the same files, taken from
+# MurmelCraft's latest release. Kraxn needs nothing else on the computer
+# (README, "Quick install with Kraxn"): the
 # Windows .exe links the C runtime in like the programs, and on Linux it
 # is built in the same manylinux container (glibc 2.28).
 #
@@ -122,8 +123,7 @@ jobs:
           "dist/$name/murmel" help > /dev/null
           bins="dist/$name/murmel*"
           if [ -f target/release/kraxn ]; then
-            kv="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/kraxn/Cargo.toml | head -n1)"
-            k="kraxn-$kv-linux-$ARCH"
+            k="kraxn-linux-$ARCH"
             mkdir -p "dist/$k"
             cp target/release/kraxn LICENSE "dist/$k/"
             "dist/$k/kraxn" --version
@@ -173,9 +173,8 @@ jobs:
           rm -rf "dist/$name"
           # Kraxn: one .exe, nothing to unpack
           if [ -f target/release/kraxn.exe ]; then
-            kv="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/kraxn/Cargo.toml | head -n1)"
-            cp target/release/kraxn.exe "dist/kraxn-$kv-windows-x86_64.exe"
-            "dist/kraxn-$kv-windows-x86_64.exe" --version
+            cp target/release/kraxn.exe dist/kraxn-windows-x86_64.exe
+            dist/kraxn-windows-x86_64.exe --version
           fi
           ls -l dist
       - uses: actions/upload-artifact@v4
@@ -394,7 +393,7 @@ jobs:
             fi
           }
           dmg "MurmelCraft $v" stage "dist/murmelcraft-$v-macos-universal.dmg"
-          [ -d kstage/Kraxn.app ] && dmg "Kraxn $kv" kstage "dist/kraxn-$kv-macos-universal.dmg"
+          [ -d kstage/Kraxn.app ] && dmg "Kraxn $kv" kstage dist/kraxn-macos-universal.dmg
 
           # what Gatekeeper says about the apps (Developer ID, notarized)
           if [ -n "${SIGN_ID:-}" ]; then
@@ -424,17 +423,6 @@ jobs:
           pattern: pkg-*
           merge-multiple: true
           path: dist
-      - name: Kraxn without the version in its name
-        run: |
-          # kraxn-<v>-macos-universal.dmg is also kraxn-macos-universal.dmg, so that
-          # releases/latest/download/<name> (README, docs/kraxn.md) never goes stale
-          set -euo pipefail
-          cd dist
-          for f in kraxn-[0-9]*; do
-            n="$(printf '%s' "$f" | sed 's/^kraxn-[0-9][0-9.]*-/kraxn-/')"
-            [ "$n" != "$f" ] && cp -- "$f" "$n"
-          done
-          ls -l kraxn-*
       - name: Checksums
         run: |
           set -euo pipefail
