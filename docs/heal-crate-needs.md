@@ -83,6 +83,16 @@ line the largest wall distance.
     STEP problems (gaps between faces, sliver faces, tiny edges, open
     shells, STP-06) as heal items with `cad_face` and `cad_edge`. Its
     licence and its dependencies' (`step-io` 0.4.0) must be permissive.
+    Decided by the maintainer on 2026-12-11: MurmelCraft and KoflCraft
+    use the **identical** crate for reading STEP and for the
+    tessellation, unchanged in both.
+11a. **Triangles that lead back to the exact surface** (proposal, PM-21,
+    [step-without-tessellation.md](step-without-tessellation.md)): every
+    triangle of the tessellation with its CAD face number, every corner
+    with its (u, v) on that face, every CAD edge cut once; and the exact
+    queries beside it (closest point, normal, curvature, edge curve), so
+    the triangles are MurmelCraft's picture and KoflCraft's start mesh
+    while the exact faces stay the geometry.
 
 ## kofl mesh and the file
 
