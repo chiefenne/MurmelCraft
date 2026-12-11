@@ -22,11 +22,19 @@ serde_json.workspace = true
 unic-langid.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
 
 # The workspace's lints, except that unsafe code is denied instead of
-# forbidden: the one exception is hide_own_console in main.rs (two
-# Windows console calls, #[allow(unsafe_code)] on that function only).
+# forbidden: the exceptions are Windows system calls, hide_own_console in
+# main.rs and winadmin.rs (token check and UAC prompt), each with
+# #[allow(unsafe_code)] on that code only.
 [lints.rust]
 unsafe_code = "deny"
 
