@@ -4,6 +4,7 @@
 
 | Version | Milestone | Highlights |
 |---|---|---|
+| 0.11.0 (2026-12-11) | V0.1 to V0.6 done, V1.0 in progress | Prepare for meshing (Heal, Patches, Edges, Small features, Check) on the crate shared with KoflCraft, surface file 1.1; schlieren and shadowgraph images on surfaces and along the line of sight; Kraxn 0.2.1 asks for administrator rights on Windows again (KRX008); the MurmelCraft guide. Session format 1.27. |
 | 0.10.1 (2026-12-08) | V0.1 to V0.6 done, V1.0 in progress | A patch on 0.10.0: the Run monitor draws every run opened, also steady runs beside a transient `run.jsonl`, instead of only the first. No change to the file formats. |
 | 0.10.0 (2026-12-08) | V0.1 to V0.6 done, V1.0 in progress | The Run monitor plots and compares FoehnCraft runs without a mesh (run.jsonl, CSV tables or flow.log, up to six runs on two y axes, live while they run); Fluent `.msh` meshes by File ▸ Import; the mouse orbit turns past the poles with the turntable as a switch; a model tree redesigned for reading (groups, + menus, row icons, row height); VTKHDF files written by h5py open; a README with a picture grid and a gallery page. Session format 1.27, `mesh.open` 8. |
 | 0.9.2 (2026-12-05) | V0.1 to V0.6 done, V1.0 in progress | The Mac programs, `MurmelCraft.app` and `Kraxn.app`, are signed with an Apple Developer ID and notarized by Apple, so they open with a normal double click; for the first start of an older release the README gives System Settings ▸ Open Anyway first; a note for Linux virtual machines whose window opens empty. No change to the programs or the file formats. |
@@ -14,6 +15,75 @@
 | 0.7.1 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | A patch on 0.7.0: the README shows how to connect an AI assistant (Claude Code, Claude Desktop, ChatGPT through Codex, Gemini CLI and other MCP hosts) to `murmel mcp`, with two example prompts and troubleshooting. No change to the programs or the file formats. |
 | 0.7.0 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | Foehncraft's injector devices drawn with the spray at every step; statistics, helicity, swirling strength, turbulence intensities, mean-flow and wall heat quantities of Foehncraft; exploded view and colour by block of KoflCraft's block meshes; ready-to-run programs for macOS (.app in a .dmg), Linux (glibc 2.28 or newer) and Windows; shared install on Linux; example chats of an assistant driving MurmelCraft; **slices through a 10 M cell file on a NAS in 48 s instead of 56 s.** Released with Foehncraft 1.3.0 and KoflCraft 0.3.0 at 10:00 Vienna. |
 | 0.6.0 (2026-11-26) | V0.1 to V0.6 of the UI spec done, V1.0 in progress | First release. The desktop viewer of KoflCraft meshes and FoehnCraft results: model tree, picking, properties, view cube, clip planes with handles, regions of interest, cell quality, measurements and probes; fields with slices, smooth iso-surfaces, vector arrows, streamlines, derived fields and a field calculator; spray parcels, time series and run charts; OpenFOAM and VTK import, an own HDF5 reader for VTKHDF, blocked files and overviews of meshes larger than memory; sessions, undo, pictures, movies, print and PDF; one tool registry for the window, the command line and an MCP server that can also drive the open window. **A 1 million cell ascii `.vtu` opens in 3.3 s instead of 12.8 s; at 4 million cells a flat clip cut builds in 0.66 s and the cell quality in 2.1 s on 4 threads.** |
+
+## 0.11.0 (2026-12-11) – Schlieren images, Prepare for meshing, Kraxn on Windows
+
+**In one paragraph.** MurmelCraft 0.11.0 adds **Prepare for meshing**, one
+guided panel that takes an STL to a surface KoflCraft can mesh in the steps
+Heal, Patches, Edges, Small features and Check, on the feature-edge and heal
+crate shared with KoflCraft, so both programs find the same lines, small
+features and problems. Compressible results show as **schlieren and
+shadowgraph images**, on surfaces and, for 3-D results, along the line of
+sight through the whole volume. **Kraxn 0.2.1** asks for administrator
+rights on Windows again (KRX008, Foehncraft #408). The surface file goes to
+1.1 (feature lines); 1.0 files open as before. Session files stay at format
+1.27.
+
+### Highlights
+
+- **Prepare for meshing**: Heal, Patches, Edges, Small features and Check in one panel, shared with KoflCraft; surface file 1.1.
+- **Schlieren and shadowgraph images**: four looks, on planes and along the line of sight.
+- **Kraxn 0.2.1**: the Windows system install shows the UAC prompt again instead of KRX008.
+- **MurmelCraft guide**: which tool fits which job, with matrices of what works with what.
+
+### Known limits
+
+- Kraxn's Windows fix was built from the cause in the code; it was not yet run on a Windows machine before this release.
+- STEP files are read through the tessellation; meshing on the exact CAD faces is planned (PM-21).
+- The SpaceMouse works on macOS only; Windows and Linux follow.
+
+### All changes
+
+### Prepare for meshing
+
+- **Prepare for meshing.** One guided panel on the right takes an STL to a surface KoflCraft can mesh, in four steps: Patches, Edges, Small features and Check. It opens by itself at Patches when an STL or a surface file opens (Shift + B opens or closes it, the new Prepare menu replaces Boundaries). The step bar shows each step's state and any step opens with a click; each step has an Auto button (in Patches: all the rest becomes walls); the foot row has Undo, Redo (new: the patch editor now redoes), Save (Ctrl + S while the panel is open; a dot marks unsaved changes) and Next. The Patches step is the patch editor. Edges and Small features are visible but wait for the feature-edge crate shared with KoflCraft. New tools `prepare.status`, `prepare.auto`, `prepare.undo`, `prepare.redo`, `prepare.save`; codes PATCH009, PREP001, PREP002.
+- **Requirements and design.** `docs/requirements.md` records the feature-edge requirements decided on 2026-12-10 for KoflCraft and MurmelCraft (PM-01 to PM-13), with the parts that wait for the shared crate marked; `docs/prepare-for-meshing.md` holds the panel's design, the maintainer's twelve choices and what MurmelCraft needs from the crate.
+- **Prepare for meshing: Edges and Small features.** The two steps now work, on the feature-edge crate `mesh-features` shared with KoflCraft, so both programs find the same lines and the same small features. Edges: a slider finds the lines turning more than an angle (live while it moves, proposed again when let go, savable as your default), a cell size the proposal is made for, lines drawn keep (thick amber), relax (dashed grey) and unmarked (blue) with red rings at loose ends, each class with an eye; click, Shift / Ctrl (Cmd) click or drag a box to select lines, a tip names the line's class, length and the rule's reason, and Keep (K), Relax (R) and Automatic (U) mark them. Small features: one list, those that stop the mesh first with "The mesh will stop here" and the cell size that would resolve it, Go to (J, Shift + J), Let the mesh go over it and Back to automatic. Every edit is one step of the panel's undo history, and the step bar goes to the step of the edit.
+- **Surface file 1.1.** The surface file now holds the feature lines (VTK line cells), their class, origin and reason, the settings and the small features, in the layout agreed with KoflCraft; a file without lines is still written as 1.0, and 1.0 files open as before. A contract test checks both directions on KoflCraft-written files of the public T-junction.
+- **New tools** named as KoflCraft's: `edge.detect`, `edge.propose`, `edge.set`, `edge.list`, `feature.small`, and for the window `edge.preview`, `edge.hover`, `edge.select`, `edge.show`, `feature.go`; codes PREP003 to PREP008; `prepare.auto` now runs Edges and Small features too (PREP001 when no cell size is known yet). New help page "Feature lines and small features".
+- **Kept feature lines are drawn thick.** In Prepare for meshing, lines the mesh keeps are 3 px wide (scaled in exported pictures), relaxed lines stay thin and dashed and unmarked ones thin, so the classes read apart in grey-scale prints too (the maintainer's card 3 of 2026-12-10). The renderer gained a thick-line pass for them.
+- **A surface file's feature lines show as it opens**, before any edit (they showed only after the first edit).
+- **Heal step and problem zones in Prepare for meshing** (requirements PM-14 to PM-20, the maintainer's eleven cards of 2026-12-11). Heal is step 1: its checks (near-equal points, duplicate and needle triangles, winding, holes, non-manifold edges, loose pieces, self-intersections, almost planar openings) show what the STL import found and arrive working with the heal module of KoflCraft's shared crate (`heal.check`). Problem zones colour the surface red where KoflCraft stops the mesh and yellow where poor cells are likely, and the Check step lists them with their options (`zone.list`, `zone.set`, `zone.show`, `zone.go`): cap a dead-end gap (a preview from the crate's `cap_gaps` and `apply_caps`, the gap outlined; never written into the file), let the mesh go over it, allow smaller cells, close it in the CAD (Save writes `<surface>.cad-todo.toml`), back to automatic.
+- **Shared crate at KoflCraft d7517e8:** narrow rings at least the min size wide are resolved with cells of their width, and dead-end gaps narrower than a cell get the action `cap`, as in KoflCraft. A new contract fixture (a made-up slotted box with a chamfered edge, written by `kofl`) checks both.
+- Docs: STEP is read and tessellated by one crate that MurmelCraft and
+  KoflCraft use unchanged (PM-19); PM-21 (decided on a card) and the note
+  `docs/step-without-tessellation.md` on meshing a STEP file on its exact
+  CAD faces, with the tessellation only as picture and start mesh.
+
+### Schlieren and shadowgraph
+
+- **Schlieren and shadowgraph images** (Results ▸ Schlieren, Alt + K, `schlieren.set`, `schlieren.clear`): a compressible result as a schlieren system or a shadowgraph sees it, on the walls, slices, iso-surfaces and datum surfaces and on 2-D results. Four looks: exponential (Quirk and Karni), knife edge at an angle, colour schlieren with a colour-wheel legend, and shadowgraph. The refractive index comes from the density by Gladstone–Dale, with FoehnCraft's species mixed in, else from the temperature at constant pressure or a scalar you name; the light is parallel, along the view (across the plane of a 2-D result). The sensitivity k (default 3) is scaled to the 99th percentile of the gradient and can be saved as your default. The image is a field of the result (`schlieren`), so it follows time steps, exports and session files (format 1.28).
+- **Density quantities in Derived fields:** the density gradient, its magnitude and the density Laplacian, under a new Density group.
+- A test file of an oblique shock, `test-fixtures/vtkhdf/shock_fields.vtkhdf`, written by the fixture script.
+- **Schlieren and shadowgraph images along the line of sight** (stage 2; tree row **Line of sight**, Results ▸ Schlieren, Alt + Shift + K, `schlieren.set` `line_of_sight`): on a 3-D result the image is now made through the whole volume, as an optical schlieren system or shadowgraph sees the flow: parallel light along the view, which turns orthographic while it shows. While the view moves, the graphics card draws a preview from a grid of the cells' values; once it rests, the exact image follows, each ray summed through every cell it crosses with the cell's value and gradient (found from the cells' faces, on all processor cores); exports always use the exact image. Bodies in the flow block the light and show as black shadows, while the walls the light enters and leaves by (windows) let it through. The exposure is fixed by the whole flow seen from that direction, so zooming keeps it. Alt + K on a 3-D result now starts along the line of sight; 2-D results stay on their plane. Saving it as your default works as for the other settings. Session format 1.29.
+- A test file of a blast wave about a cube, `test-fixtures/vtkhdf/blast_fields.vtkhdf`, written by the fixture script.
+
+### Kraxn and releases
+
+- **Kraxn on Windows asks for administrator rights again** (Foehncraft
+  #408): started by a double click, Kraxn could not start any helper
+  program (os error 50), so it thought it had no rights even when run as
+  administrator and then could not show the UAC prompt (KRX008). Kraxn now
+  checks its rights from its own process token and shows the UAC prompt
+  itself (ShellExecuteEx), with no PowerShell in between. When the prompt
+  is refused or cannot open, the message says why and points to "Only for
+  you", which installs into your own folder without administrator rights.
+- **Kraxn files once, without the version in the name.** Each release now carries `kraxn-macos-universal.dmg`, `kraxn-windows-x86_64.exe`, `kraxn-linux-x86_64.tar.gz` and `kraxn-linux-aarch64.tar.gz` once, instead of a second, identical copy named `kraxn-<v>-…`. The download links (`releases/latest/download/…`) stay the same; `kraxn --version` tells which Kraxn it is. The Linux archive now unpacks to `kraxn-linux-<arch>/kraxn`.
+
+### Docs
+
+- **MurmelCraft guide.** `docs/guide.md` shows which tool fits which job and how to do each kind of work in the window, with `murmel` and through an assistant (MCP), with five combination matrices of what works with what (checked by running the tools), typical workflows, what does not work yet and a command card. `docs/recipes.md` adds four everyday scripts. The README and `docs/features.md` link the guide, and AGENTS.md now asks every feature pull request to keep it current.
+- **READMEs use neutral hardware names.** CPU and GPU instead of vendor brand names; vendor names remain only in build flags, crate names, macOS signing steps and other places where an instruction needs them.
 
 ## 0.10.1 (2026-12-08) – Run monitor compares every run
 

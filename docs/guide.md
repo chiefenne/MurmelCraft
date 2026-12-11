@@ -468,11 +468,12 @@ Not on `main` yet, so not in the matrices: a chat panel in the window
 KoflCraft and FoehnCraft through the same tools) is being built on a
 branch. This page will list it when it is merged.
 
-**Feature lines, small features, the Heal step and problem zones** in
-Prepare for meshing are on the integration branch `dev-integration`, not
-on `main` yet ([requirements](requirements.md) PM-01 to PM-20, design in
-[prepare-for-meshing.md](prepare-for-meshing.md) and
-[heal-and-problem-zones.md](heal-and-problem-zones.md)).
+**Still to come in Prepare for meshing** ([requirements](requirements.md)
+PM-01 to PM-21, design in [prepare-for-meshing.md](prepare-for-meshing.md)
+and [heal-and-problem-zones.md](heal-and-problem-zones.md)): the Heal
+checks and repairs (they wait for KoflCraft's heal module), the gap-width
+map, the mesh run report, and opening STEP files with the crate both
+tools share ([step-without-tessellation.md](step-without-tessellation.md)).
 
 ## Command card
 
