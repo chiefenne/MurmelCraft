@@ -3287,15 +3287,16 @@ mod tests {
                     assert!(e.ok(), "{}: {:?}", c.id, e.diagnostics);
                 }
                 // Undo and redo apply only with a step to walk; the
-                // journal tests run them. The patch, line and prepare
-                // commands need a surface model; their tools' tests run
-                // them.
+                // journal tests run them. The patch, line, zone and
+                // prepare commands need a surface model; their tools'
+                // tests run them.
                 None => assert!(
                     matches!(c.run, Run::Window(_))
                         || c.id == "select.clear"
                         || c.id.starts_with("journal.")
                         || c.id.starts_with("patch.")
                         || c.id.starts_with("edge.")
+                        || c.id.starts_with("zone.")
                         || c.id.starts_with("prepare."),
                     "{} has no input with a selection",
                     c.id
