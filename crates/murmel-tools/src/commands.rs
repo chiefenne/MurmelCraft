@@ -2431,6 +2431,17 @@ pub fn commands() -> Vec<Command> {
         &["Shift+J"],
         Window(Some("feature.go")),
     ));
+    v.push(cmd(
+        "zone.show",
+        "cmd-zone-show",
+        "patch",
+        &[],
+        Dynamic("zone.show", |s| {
+            murmel_engine::prepare::status(s)
+                .surface
+                .then(|| json!({"on": !s.display.zones.shown}))
+        }),
+    ));
     // The patch editor of a surface model (the Patches step): the pick
     // mode, whose click ends in the name popup and patch.select_plane;
     // its own undo, the rest of the facets to walls, every patch
@@ -2710,6 +2721,15 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
         "a click or a drag in the Edges step selects lines",
     ),
     ("edge.show", "the eyes of the Edges step's line classes"),
+    (
+        "zone.list",
+        "the Check step lists the problem zones; agents read them with this tool",
+    ),
+    (
+        "zone.set",
+        "the buttons of a zone in the Check step take its options",
+    ),
+    ("zone.go", "a click on a zone in the Check step frames it"),
     (
         "cutout.list",
         "the model tree's Geometry group shows the cutouts",

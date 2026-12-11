@@ -140,6 +140,15 @@ edge_keep = "#F5B53D"
 edge_relax = "#8A9099"
 edge_unmarked = "#4A9BEA"
 edge_loose = "#E5484D"
+# Problem zones (Prepare for meshing, docs/heal-and-problem-zones.md
+# section 4): a strong red where KoflCraft stops the mesh, a warm yellow
+# where poor cells are likely, a teal for the cap a dead-end gap gets
+# (apart from the patch colours and the amber kept lines), and a pale
+# grey-blue for the outline of what the cap removes.
+zone_stop = "#D93C3C"
+zone_poor = "#E8C547"
+zone_cap = "#2FB3A6"
+zone_ghost = "#AEB9CA"
 
 # Patch roles (UI spec, Colour by): wall grey, inlet blue, outlet orange,
 # symmetry green, interface violet, unspecified sand. Searched in OKLCH

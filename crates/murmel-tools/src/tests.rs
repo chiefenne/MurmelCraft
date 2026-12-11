@@ -6599,6 +6599,149 @@ fn koflcraft_contract_on_a_cap_and_a_ring() {
     assert_eq!(stored_lines(&file), theirs);
 }
 
+/// Invariant (PM-14 to PM-16): on the made-up slotted, chamfered box the
+/// problem zones are the crate's small features sorted into levels: the
+/// blind slot is a decided zone with the crate's cap preview (a cap of
+/// the slot's mouth, 0.6 x 6, and the facets it replaces hidden while the
+/// zones show, the cap's triangles drawn in their place), the chamfer a
+/// yellow zone; relax and auto walk a zone and back as undo steps;
+/// resolve and cad are refused (PREP009), a wrong number too (PREP010).
+/// With cells of 0.5 and a min size of 0.25 the slot is no dead end
+/// narrower than a cell, so it stops the mesh (red), and smaller_cells
+/// lowers the min size until it is resolved. Breaks when the zones drift
+/// from the stored actions, the preview is not the crate's cap, or the
+/// options act on the wrong feature; the contract test checks only the
+/// stored arrays.
+#[test]
+fn zones_show_caps_rings_and_stops_on_the_slotted_box() {
+    let mut s = session();
+    let src = tjunction("slotted-chamfered-box.stl");
+    assert!(call("mesh.open", json!({"path": src}), &mut s).ok());
+    let run = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(e.ok(), "{id}: {:?}", e.diagnostics);
+        e.result
+    };
+    let code = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(!e.ok(), "{id} should fail");
+        e.diagnostics[0].code
+    };
+    run(
+        &mut s,
+        "edge.propose",
+        json!({"cell_size": 2.0, "min_size": 0.1}),
+    );
+    let l = run(&mut s, "zone.list", json!({}));
+    assert_eq!(l["summary"]["stop"], 0);
+    assert_eq!(l["summary"]["poor"], 1);
+    assert_eq!(l["summary"]["decided"], 1);
+    let zones = l["zones"].as_array().unwrap();
+    let cap = zones.iter().find(|z| z["action"] == "cap").unwrap();
+    assert_eq!(cap["level"], "decided");
+    assert!(
+        (cap["cap"]["cap_area"].as_f64().unwrap() - 3.6).abs() < 1e-6,
+        "{cap}"
+    );
+    assert!(cap["cap"]["triangles"].as_u64().unwrap() > 0);
+    assert_eq!(cap["options"]["cap"]["available"], true);
+    let ring = zones.iter().find(|z| z["level"] == "poor").unwrap();
+    assert_eq!(ring["kind_key"], "narrow_face");
+    // the view: the facets the cap replaces are hidden, the preview drawn
+    s.redraw();
+    let paint = s.display.zones.paint.clone().expect("zone paint");
+    assert!(!paint.preview.replaced.is_empty());
+    let f = paint.preview.replaced[0] as usize;
+    let m = s.mesh.as_ref().unwrap();
+    assert!(!s.display.face_visible(&m.mesh, f));
+    assert!(paint.facet.iter().any(|&l| l == 2), "the ring is painted");
+    run(&mut s, "zone.show", json!({"on": false}));
+    let m = s.mesh.as_ref().unwrap();
+    assert!(s.display.face_visible(&m.mesh, f));
+    run(&mut s, "zone.show", json!({"on": true}));
+    // options
+    let n = cap["number"].clone();
+    assert_eq!(
+        code(
+            &mut s,
+            "zone.set",
+            json!({"number": n, "option": "resolve"})
+        ),
+        "PREP009"
+    );
+    assert_eq!(
+        code(&mut s, "zone.set", json!({"number": n, "option": "cad"})),
+        "PREP009"
+    );
+    assert_eq!(
+        code(&mut s, "zone.set", json!({"number": 99, "option": "relax"})),
+        "PREP010"
+    );
+    assert_eq!(
+        code(
+            &mut s,
+            "zone.set",
+            json!({"number": n, "option": "smaller_cells"})
+        ),
+        "PREP009"
+    );
+    let r = run(&mut s, "zone.set", json!({"number": n, "option": "relax"}));
+    let z = r["zones"].as_array().unwrap();
+    assert!(
+        z.iter()
+            .any(|z| z["action"] == "relax" && z["set"] == "by hand")
+    );
+    let r = run(&mut s, "zone.set", json!({"number": n, "option": "cap"}));
+    assert!(
+        r["zones"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|z| z["action"] == "cap")
+    );
+    // undo walks back the cap, then the relax
+    assert_eq!(
+        run(&mut s, "prepare.undo", json!({}))["step"],
+        "small_features"
+    );
+    assert_eq!(
+        run(&mut s, "prepare.undo", json!({}))["step"],
+        "small_features"
+    );
+    let l = run(&mut s, "zone.list", json!({}));
+    assert!(
+        l["zones"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|z| z["action"] == "cap" && z["set"] == "automatic")
+    );
+    // smaller cells: the slot stops the mesh at cells of 0.5, min 0.25
+    run(
+        &mut s,
+        "edge.propose",
+        json!({"cell_size": 0.5, "min_size": 0.25}),
+    );
+    let l = run(&mut s, "zone.list", json!({}));
+    let stop = l["zones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|z| z["level"] == "stop")
+        .unwrap_or_else(|| panic!("{l}"))
+        .clone();
+    assert_eq!(stop["kind_key"], "thin_gap");
+    assert_eq!(stop["options"]["smaller_cells"]["available"], true);
+    let r = run(
+        &mut s,
+        "zone.set",
+        json!({"number": stop["number"], "option": "smaller_cells"}),
+    );
+    let min = r["done"]["min_size"].as_f64().unwrap();
+    assert!((min - 0.999 * 0.2).abs() < 1e-9, "{min}");
+    assert_eq!(r["summary"]["stop"], 0);
+}
+
 /// Invariant: the edge tools walk the Edges and Small features steps on
 /// a surface: edge.detect stores unmarked lines (Edges needs a look),
 /// edge.propose with a cell size proposes (Edges done, Small features

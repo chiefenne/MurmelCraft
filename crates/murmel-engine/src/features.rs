@@ -713,7 +713,7 @@ impl Editor {
 }
 
 /// The surface of the open model as the crate holds it, made once.
-fn lines_surface(mesh: &Mesh, e: &mut Editor) -> Result<Arc<Surface>, MeshError> {
+pub(crate) fn lines_surface(mesh: &Mesh, e: &mut Editor) -> Result<Arc<Surface>, MeshError> {
     if let Some(s) = &e.lines_surface {
         return Ok(s.clone());
     }
@@ -735,7 +735,7 @@ impl crate::Session {
     /// The open surface model, its patch editor and the crate's surface
     /// (PATCH005 without a surface model, PREP004 when it cannot carry
     /// lines).
-    fn lines_parts(&mut self) -> Result<(&mut Editor, Arc<Surface>), MeshError> {
+    pub(crate) fn lines_parts(&mut self) -> Result<(&mut Editor, Arc<Surface>), MeshError> {
         self.patch_editor()?;
         let (Some(m), Some(e)) = (self.mesh.as_ref(), self.patches.as_mut()) else {
             return Err(err("PATCH005", "no surface model is open"));
@@ -1168,6 +1168,7 @@ pub(crate) fn append(
     tokens: &crate::theme::Tokens,
     display: &crate::Display,
 ) {
+    crate::zones::append_ghost(s, tokens, display);
     let draw = &display.edge_lines;
     let o = s.origin;
     let at = |p: u32| -> Option<[f32; 3]> {

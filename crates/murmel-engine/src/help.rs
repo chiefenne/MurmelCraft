@@ -96,6 +96,7 @@ pages!(
     "probes",
     "prepare",
     "feature-lines",
+    "problem-zones",
     "patches",
     "undo",
     "help",

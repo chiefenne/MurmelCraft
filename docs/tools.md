@@ -172,6 +172,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `edge.select` | 1 | read | Select feature lines: by number, the line under a screen point (ndc, a click) or every line with a point seen inside a screen box (box, a drag); mode set (default), add (Shift) or remove (Ctrl, Cmd). Gives the selection, its length and its reason codes; edge.set with selected true marks it. |
 | `edge.show` | 1 | read | Show or hide the feature lines of a class (keep, relax, unmarked) or the rings at loose ends: the eyes of the Edges step. |
 | `feature.go` | 1 | read | Frame a small feature (by number, feature.small): the view centres on it and shows a box of six times its size or cell around it. A camera step of journal.undo. |
+| `zone.list` | 1 | read | The problem zones of the open surface model (Prepare for meshing): the small features where KoflCraft stops the mesh (level stop, red), where poor cells are likely (poor, yellow: resolved rings whose wall layers thin out, gaps narrower than a cell) and those a decision changed (decided: caps, features let go by hand), red first. Each zone has its small feature's number, kind, size, cell, place, a line of why, its options (cap, resolve, relax, smaller_cells, cad, auto: available or not, with a note) and for a cap the crate's preview (cap and removed area) or why the crate could not cap it. Changes nothing. |
+| `zone.set` | 1 | read | Take an option for a problem zone (by number, zone.list): cap (a dead-end gap narrower than a cell is closed at its mouth; the crate decides whether it can, and the file keeps only the action, kofl mesh caps again), relax (the mesh goes over it, as feature.small), smaller_cells (the min size of the whole surface becomes what resolves a gap that stops the mesh, and the proposal runs again; set the same min size for kofl mesh), auto (back to the rule). resolve with a size of your own and cad (close it in the CAD) are refused with PREP009 until they arrive. An undo step of prepare.undo; numbers can change after it. |
+| `zone.show` | 1 | read | The switch Problem zones: on colours the surface red where KoflCraft stops the mesh and yellow where poor cells are likely, and draws the caps' preview (the cap in teal, an outline where the cap removes the gap); off draws the surface as it is. |
+| `zone.go` | 1 | read | Frame a problem zone (by number, zone.list), as feature.go frames its small feature. A camera step of journal.undo. |
 | `view.move6` | 1 | read | One step of a SpaceMouse (the window calls it each frame the cap is moved): axes [tx, ty, tz, rx, ry, rz] from -1 to 1 in the puck frame (x right, y up, z towards you; turns by the right-hand rule about them), held for dt_s seconds (default 1/60, at most 0.1). With the SpaceMouse settings (settings.set_spacemouse): in object mode the model follows the cap (slide, pull closer, twist and tilt about pivot, default the target; a pull or push zooms towards cursor_ndc, -1..1 y up, when given), in camera mode the eye does. The window passes the point of the model under the cursor as the gesture starts (pivot cursor, the default) or the centre of the shown faces, and the cursor while Zoom to cursor is on. Speeds are per second, so the frame rate does not matter. Gives the camera and whether it moved. |
 | `spacemouse.status` | 1 | read | The SpaceMouse: the device the window reads now (source driver or hid, and its name; null in the CLI or with none), its settings, the buttons bound to commands (button n is the key SpaceMouse<n> of the command table, set with settings.set_keys), and link: how the window's connection went (attempts, source, heard: whether the device answered since the last one, problem). Changes nothing. |
 | `spacemouse.reconnect` | 1 | read | Connect to the SpaceMouse again, as switching it off and on in its settings does: the window unregisters from the 3Dconnexion driver and registers anew (or restarts the direct read) on its next frame. For a puck that does not answer, for example after another program took the driver. Gives requested (false, with the reason, while the SpaceMouse is off). The window also retries by itself when the driver names no device after a connection; spacemouse.status shows how the link went. |
@@ -6358,6 +6362,84 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `zone.list`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `zone.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "number": {
+      "description": "the zone's number (its small feature's, zone.list)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "option": {
+      "description": "cap: close a dead-end gap at its mouth (the crate decides whether it can); relax: let the mesh go over it; smaller_cells: lower the min size of the whole surface to what resolves a gap that stops the mesh; auto: back to the rule; resolve and cad are not available yet",
+      "enum": [
+        "cap",
+        "resolve",
+        "relax",
+        "smaller_cells",
+        "cad",
+        "auto"
+      ]
+    }
+  },
+  "required": [
+    "number",
+    "option"
+  ],
+  "type": "object"
+}
+```
+
+### `zone.show`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "on": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "on"
+  ],
+  "type": "object"
+}
+```
+
+### `zone.go`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "number": {
+      "description": "the zone's number (zone.list)",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "number"
+  ],
+  "type": "object"
+}
+```
+
 ### `view.move6`
 
 ```json
@@ -6718,6 +6800,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `PREP006` | error | The line is an open border of the surface or a border between two patches: such lines are always kept and cannot be relaxed (requirement PM-02). | Merge the two patches (patch.merge) to give the border up. |
 | `PREP007` | error | The surface lists no small features: no proposal has run yet. | Run edge.propose with the cell size first. |
 | `PREP008` | error | The feature settings or the small features stored in the surface file cannot be read (their JSON is broken). | Find the lines again (edge.detect) and propose again (edge.propose). |
+| `PREP009` | error | The option cannot be taken for this problem zone now: the crate does not cap the gap (it caps only dead-end gaps narrower than one cell), smaller cells are offered only for a gap that stops the mesh, or the option (resolve with a size of your own, close it in the CAD) has not arrived yet. | zone.list gives each zone's options with a note on why one is not available. |
+| `PREP010` | error | There is no small feature with that number, so no problem zone either. | zone.list gives the zones by number; numbers change after a proposal. |
 | `MESH001` | error | The mesh file cannot be read (missing, unreadable or not a file). | Check the path and the file permissions. |
 | `MESH002` | error | The file is not a VTK XML UnstructuredGrid. | Open a KoflCraft mesh or a FoehnCraft result (.vtu, .vtkhdf); other tools' meshes come in through File, Import (OpenFOAM polyMesh, VTK file). |
 | `MESH003` | error | The XML of the file is malformed or an expected element is missing. | Write the file again; it may be truncated. |

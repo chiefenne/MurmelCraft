@@ -379,6 +379,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Find feature lines | `edge.detect` (input from the session) |
 | palette | Propose keep or relax for the cell size | `edge.propose` (input from the session) |
 | palette | Prepare: Small features | window, then `feature.small` |
+| palette | Problem zones: show or hide | `zone.show` (input from the session) |
 | palette | Define patches | window, then `patch.select_plane` |
 | palette | Pick a flat face | window, then `patch.select_plane` |
 | palette | Pick a smooth surface | window, then `patch.grow` |

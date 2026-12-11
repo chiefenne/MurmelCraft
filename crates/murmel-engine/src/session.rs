@@ -2060,6 +2060,17 @@ impl Session {
             m.mesh.features.as_ref(),
             crate::patches::editable(m),
         );
+        if crate::zones::stale(&self.display) {
+            let surface = if crate::zones::wanted(&self.display) {
+                match self.patches.as_mut() {
+                    Some(e) => crate::features::lines_surface(&m.mesh, e).ok(),
+                    None => crate::features::surface_of(&m.mesh).ok().map(Arc::new),
+                }
+            } else {
+                None
+            };
+            crate::zones::ensure(&mut self.display, surface.as_ref(), m.mesh.boundary.len());
+        }
         find_regions(&mut self.display, m);
         ensure_quality(&mut self.display, &m.mesh);
         crate::field::ensure_field(&mut self.display, &m.mesh, &m.fields);

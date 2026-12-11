@@ -833,6 +833,10 @@ impl Surface {
             explosion.as_ref(),
             hue.as_ref(),
         );
+        // the cap preview stands in for the facets it replaces
+        crate::zones::append_faces(&mut s, mesh, tokens, all);
+        s.extras_at.vertices = s.positions.len();
+        s.extras_at.indices = s.indices.len();
         let extras = all.extras_shown();
         let sel = tokens.mesh.selection;
         let _phase = murmel_mesh::profile::span("surface.extras");
