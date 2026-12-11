@@ -6655,7 +6655,7 @@ fn zones_show_caps_rings_and_stops_on_the_slotted_box() {
     let f = paint.preview.replaced[0] as usize;
     let m = s.mesh.as_ref().unwrap();
     assert!(!s.display.face_visible(&m.mesh, f));
-    assert!(paint.facet.iter().any(|&l| l == 2), "the ring is painted");
+    assert!(paint.facet.contains(&2), "the ring is painted");
     run(&mut s, "zone.show", json!({"on": false}));
     let m = s.mesh.as_ref().unwrap();
     assert!(s.display.face_visible(&m.mesh, f));

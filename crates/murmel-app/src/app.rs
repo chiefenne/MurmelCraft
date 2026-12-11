@@ -198,6 +198,8 @@ pub struct MurmelApp {
     pub(crate) prepare_cache: Option<crate::prepare::StatusCache>,
     /// The Edges and Small features steps' own state.
     pub(crate) lines: crate::lines_step::LinesUi,
+    /// `zone.list` as last read, and for which state ([`crate::zones_ui`]).
+    pub(crate) zone_list: Option<(u64, serde_json::Value)>,
     /// The role named last in the name popup; the next popup suggests
     /// the next free name of it.
     pub(crate) last_patch_role: murmel_mesh::PatchRole,
@@ -372,6 +374,7 @@ impl MurmelApp {
             prepare_step: murmel_engine::prepare::Step::Patches,
             prepare_cache: None,
             lines: Default::default(),
+            zone_list: None,
             last_patch_role: murmel_mesh::PatchRole::Inlet,
             patch_list: None,
             patch_rename: None,

@@ -59,7 +59,7 @@ impl MurmelApp {
         self.show_prepare && self.prepare_step == Step::Edges && self.patch_surface()
     }
 
-    fn editor_state(&self) -> u64 {
+    pub(crate) fn editor_state(&self) -> u64 {
         self.session.patches.as_ref().map_or(0, |e| e.state())
     }
 

@@ -333,6 +333,7 @@ impl MurmelApp {
         if self.tip(b, "window.prepare_save").clicked() {
             self.prepare_save();
         }
+        self.zones_section(ui);
     }
 
     /// Undo, Redo, Save (with a dot for unsaved changes) and Next.

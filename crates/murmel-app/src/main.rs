@@ -63,6 +63,7 @@ mod tips;
 mod tree_pictures;
 mod tree_ui;
 mod viewport;
+mod zones_ui;
 
 use std::path::PathBuf;
 
