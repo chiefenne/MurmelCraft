@@ -64,6 +64,8 @@ assistant use (inputs in [tools.md](tools.md)).
 | follow and compare solver runs | File ▸ Open run…; Shift + L | `runs.open`, `runs.plot`, `runs.export` |
 | name the patches of an STL for KoflCraft | Prepare for meshing panel, Patches step (Shift + B) | `patch.*`, `prepare.*` |
 | decide which feature lines the mesh keeps, and the small features | Prepare for meshing panel, Edges and Small features steps | `edge.*`, `feature.small` |
+| see what an STL needs healing before KoflCraft can mesh it | Prepare for meshing panel, Heal step (step 1) | `heal.check` |
+| see where KoflCraft will stop or make poor cells, and decide each place | Prepare for meshing panel, Check step, Problem zones | `zone.list`, `zone.set`, `zone.show`, `zone.go` |
 | make a large mesh fast to open | the window offers it; or the command | `blocks.make`, `murmel blocks make` |
 | save a picture | Ctrl + Shift + E | `export.image` (`view.screenshot` for a quick one) |
 | save a movie | Ctrl + Shift + M | `export.movie` |
@@ -180,8 +182,12 @@ plus its gradient times the offset, as a finite-volume solver does.
 
 1. File ▸ Import ▸ STL surface… (`mesh.open`); holes, winding and volume
    are reported as warnings.
-2. The Prepare for meshing panel opens at its Patches step
-   ([prepare-for-meshing.md](prepare-for-meshing.md)); Define patches (or
+2. The Prepare for meshing panel opens at its Heal step when the import
+   found something to heal, else at Patches
+   ([prepare-for-meshing.md](prepare-for-meshing.md),
+   [heal-and-problem-zones.md](heal-and-problem-zones.md)). Heal lists its
+   checks with what the import found; the checks and repairs arrive with
+   KoflCraft's heal module (`heal.check` reads them). Define patches (or
    Shift + B) starts picking. Pick tools: **Flat** (one flat
    face), **Smooth** (grows over edges flatter than 30°: a whole pipe wall
    in one click), **Normal**, **Box**, **Brush**. A name like `inlet`,
@@ -201,11 +207,22 @@ plus its gradient times the offset, as a finite-volume solver does.
    are always kept. Same in KoflCraft: the crate `mesh-features` is shared.
 6. Small features: the list shows those that stop the mesh first, with
    the cell size that would resolve them; Go to (J), Let the mesh go over
-   it, Back to automatic. Save writes surface file 1.1 with the lines.
+   it, Back to automatic. A dead-end gap narrower than a cell is capped,
+   a narrow ring at least the min size wide is resolved with cells of its
+   width. Save writes surface file 1.1 with the lines.
+7. Problem zones ([help](../assets/help/en/problem-zones.md)): red where
+   KoflCraft stops, yellow where poor cells are likely, teal for a cap's
+   preview with the removed gap outlined. The Check step lists them with
+   their options: Cap, Let the mesh go over it, Allow smaller cells (the
+   min size of the whole surface; give `kofl mesh` the same), Close it in
+   the CAD (Save then writes `<surface>.cad-todo.toml`), Back to
+   automatic.
 
 Line tools: `edge.detect`, `edge.propose` (`cell_size`), `edge.set`
 (`lines`, `class` keep / relax / auto), `edge.list`, `feature.small`
-(`relax`, `auto`).
+(`relax`, `auto`). Zone tools: `zone.list`, `zone.set` (`number`,
+`option` cap / relax / smaller_cells / cad / auto), `zone.show`,
+`zone.go`; `heal.check`.
 
 Tools: `patch.select_plane`, `patch.grow`, `patch.select_normal`,
 `patch.select_box`, `patch.brush`, `patch.rename`, `patch.set_role`,
@@ -434,6 +451,10 @@ settings (SET001). `--live` has no bridge on Windows yet (LIVE001).
 | STL patch names in a session file | not kept | save the surface file (`prepare.save`) and open that |
 | feature lines on a surface with a non-manifold edge or a facet that is not a triangle | refused (PREP004) | repair the STL first; KoflCraft refuses such a surface too |
 | a double-click selecting a chain of lines; filter chips by kind in Small features | not built | select with Shift + click or a box; the "only those that stop the mesh" switch |
+| Heal checks and repairs (weld, remove, flip, fill holes, split non-manifold edges, self-intersections) | shown, not active (PREP011): wait for KoflCraft's heal module | the Heal step shows what the STL import found; repair in the CAD tool |
+| a problem zone resolved with a cell size of your own | greyed: `kofl mesh` does not read it from the file yet | Allow smaller cells (the min size), and the same `advanced.thickness.min_size` for `kofl mesh` |
+| a click on a zone in the view | not built | the zone list in the Check step, Go to |
+| STEP files | not built (MurmelCraft will open them itself, through a crate shared with KoflCraft) | export an STL from the CAD tool |
 | `--live` on Windows | not built (LIVE001) | `murmel mcp` headless |
 | several windows for one `--live` agent | not built (LIVE003) | one window listens |
 | a derived quantity of a calculated field found by name | not found (FIELD005) | name it: `field.derive` `{"velocity": "U2"}` |
@@ -447,10 +468,11 @@ Not on `main` yet, so not in the matrices: a chat panel in the window
 KoflCraft and FoehnCraft through the same tools) is being built on a
 branch. This page will list it when it is merged.
 
-**Feature lines and small features** in Prepare for meshing are on the
-integration branch `dev-integration`, not on `main` yet
-([requirements](requirements.md) PM-01 to PM-13, design in
-[prepare-for-meshing.md](prepare-for-meshing.md)).
+**Feature lines, small features, the Heal step and problem zones** in
+Prepare for meshing are on the integration branch `dev-integration`, not
+on `main` yet ([requirements](requirements.md) PM-01 to PM-20, design in
+[prepare-for-meshing.md](prepare-for-meshing.md) and
+[heal-and-problem-zones.md](heal-and-problem-zones.md)).
 
 ## Command card
 

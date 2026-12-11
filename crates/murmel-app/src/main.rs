@@ -31,6 +31,7 @@ mod extracts;
 mod field;
 mod focus;
 mod foehn_rows;
+mod heal_step;
 mod help_panel;
 mod i18n;
 mod lines_step;

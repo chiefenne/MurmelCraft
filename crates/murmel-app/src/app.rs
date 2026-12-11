@@ -449,11 +449,22 @@ impl MurmelApp {
                 self.patch_rename = None;
             }
             // Prepare for meshing opens by itself on an STL or a surface
-            // file (the maintainer's card 10 of 2026-12-10), at Patches,
-            // and closes on a volume mesh.
+            // file (the maintainer's card 10 of 2026-12-10) and closes on
+            // a volume mesh.
             if matches!(id, "mesh.open" | "mesh.close" | "session.load") {
                 self.show_prepare = id != "mesh.close" && self.patch_surface();
-                self.prepare_step = murmel_engine::prepare::Step::Patches;
+                // at Heal while the import found something to heal, else
+                // straight at Patches (the maintainer's card of
+                // 2026-12-11)
+                let st = murmel_engine::prepare::status(&self.session);
+                self.prepare_step = if st.state(murmel_engine::prepare::Step::Heal)
+                    == murmel_engine::prepare::State::Done
+                    || !st.surface
+                {
+                    murmel_engine::prepare::Step::Patches
+                } else {
+                    murmel_engine::prepare::Step::Heal
+                };
             }
             if matches!(id, "mesh.open" | "mesh.close" | "session.load") {
                 self.lines = Default::default();

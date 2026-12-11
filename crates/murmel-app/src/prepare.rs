@@ -133,6 +133,7 @@ impl MurmelApp {
             ui.set_min_height(body);
             self.step_head(ui, &st);
             match self.prepare_step {
+                Step::Heal => self.heal_step(ui, &st),
                 Step::Patches => {
                     ui.label(
                         RichText::new(self.i18n.tr("prepare-patches-lead"))
@@ -150,13 +151,14 @@ impl MurmelApp {
         self.prepare_foot(ui, &st);
     }
 
-    /// The four steps side by side, each with its state: a number (not
+    /// The five steps side by side, each with its state: a number (not
     /// done), a tick (done), ! (needs a look), ✕ (stops the mesh); with
     /// no surface model every step is dimmed.
     fn step_bar(&mut self, ui: &mut Ui, st: &Status) {
         let p = self.palette(ui.ctx()).clone();
         let gap = 2.0;
-        let w = ((ui.available_width() - 3.0 * gap) / 4.0).max(40.0);
+        let n = Step::ALL.len() as f32;
+        let w = ((ui.available_width() - (n - 1.0) * gap) / n).max(36.0);
         let mut chosen = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
@@ -236,14 +238,21 @@ impl MurmelApp {
                     .filter(|c| *c > 0.0);
                 let stored = st.edges.as_ref().and_then(|e| e.cell_size);
                 let lines_step = matches!(step, Step::Edges | Step::SmallFeatures);
-                let ready = st.surface && (!lines_step || typed.or(stored).is_some());
+                // Heal's Auto (the safe repairs) arrives with KoflCraft's
+                // heal module
+                let ready =
+                    st.surface && step != Step::Heal && (!lines_step || typed.or(stored).is_some());
                 let b = ui.add_enabled(
                     ready,
                     egui::Button::new(RichText::new(&label).color(color(p.bg_app)))
                         .fill(color(p.accent)),
                 );
-                let line = (lines_step && !ready && st.surface)
-                    .then(|| self.i18n.tr("prepare-edges-cell-needed"));
+                let line = if step == Step::Heal {
+                    Some(self.i18n.tr("heal-auto-waits"))
+                } else {
+                    (lines_step && !ready && st.surface)
+                        .then(|| self.i18n.tr("prepare-edges-cell-needed"))
+                };
                 let b = self.tip_as(b, "prepare.auto", Some(label), line);
                 if b.clicked() {
                     if lines_step && typed.is_some() {
@@ -305,7 +314,19 @@ impl MurmelApp {
             (None, false) => (State::Look, self.i18n.tr("prepare-check-file-none")),
         };
         let [edges, small] = self.check_rows(st);
+        let heal_line = match &st.heal {
+            Some(h) if h.refused => self.i18n.tr("heal-check-row-refused"),
+            Some(h) if h.checks.iter().any(|c| c.import_count.unwrap_or(0) > 0) => {
+                self.i18n.tr("heal-check-row-look")
+            }
+            _ => self.i18n.tr("heal-check-row-done"),
+        };
         let rows = [
+            (
+                st.state(Step::Heal),
+                self.i18n.tr("prepare-step-heal"),
+                heal_line,
+            ),
             (
                 st.state(Step::Patches),
                 self.i18n.tr("prepare-step-patches"),
@@ -395,6 +416,11 @@ fn state_key(s: State) -> &'static str {
         State::Open => "open",
         State::None => "none",
     }
+}
+
+/// The colour of a state's dot (for the other steps' files).
+pub(crate) fn step_state_color(s: State, p: &murmel_engine::theme::Palette) -> Color32 {
+    state_color(s, p)
 }
 
 fn state_color(s: State, p: &murmel_engine::theme::Palette) -> Color32 {

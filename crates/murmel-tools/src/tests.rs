@@ -1224,8 +1224,8 @@ fn reads_only_tools_change_nothing() {
             && s.series.is_none()
             && e.diagnostics.first().is_some_and(|d| d.code == "SERIES002");
         // The channel is a volume mesh: it has no feature lines nor
-        // problem zones.
-        let no_surface = matches!(t.id, "edge.list" | "zone.list")
+        // problem zones, nor a Heal step.
+        let no_surface = matches!(t.id, "edge.list" | "zone.list" | "heal.check")
             && e.diagnostics.first().is_some_and(|d| d.code == "PATCH005");
         assert!(
             e.ok() || no_results || no_series || no_surface,
