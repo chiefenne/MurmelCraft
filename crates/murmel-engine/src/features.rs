@@ -107,6 +107,12 @@ pub struct StoredSmall {
     pub feature: SmallFeature,
     #[serde(default)]
     pub by_hand: bool,
+    /// Marked to be closed in the CAD (MurmelCraft's zone option, the
+    /// maintainer's card of 2026-12-11): the run still stops there, and
+    /// prepare.save lists it in the CAD to-do list. Written only when
+    /// set, so KoflCraft's files and ours stay the same otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fix_in_cad: bool,
 }
 
 /// The surface of `mesh` as the crate takes it: triangles only, no edge
@@ -303,11 +309,13 @@ pub fn propose_lines(
                         ..feature
                     },
                     by_hand: true,
+                    fix_in_cad: o.fix_in_cad,
                 },
                 None => StoredSmall {
                     number,
                     feature,
                     by_hand: false,
+                    fix_in_cad: false,
                 },
             }
         })
@@ -477,6 +485,7 @@ pub fn set_small(
             ));
         };
         entry.by_hand = relax;
+        entry.fix_in_cad = false;
         if relax {
             entry.feature.action = Action::Relax;
         }
@@ -488,6 +497,74 @@ pub fn set_small(
         stored = propose_lines(surface, facet_patch, Some(&stored), None, None, None)?;
     }
     Ok(stored)
+}
+
+/// Mark small features to be closed in the CAD (`on`) or take the mark
+/// away: the action stays (a gap that stops the mesh still stops it).
+pub fn set_cad(f: &FeatureLines, numbers: &[usize], on: bool) -> Result<FeatureLines, MeshError> {
+    let mut small = small_of(Some(f))?;
+    for &n in numbers {
+        let Some(entry) = small.get_mut(n) else {
+            return Err(err("PREP005", format!("there is no small feature {n}")));
+        };
+        entry.fix_in_cad = on;
+        entry.by_hand = on || entry.feature.action == Action::Relax && entry.by_hand;
+    }
+    let mut stored = f.clone();
+    stored.small_features = json_text(&small)?;
+    Ok(stored)
+}
+
+/// The CAD to-do list of the small features marked to be closed in the
+/// CAD, as TOML (the maintainer's card of 2026-12-11), or `None` when
+/// none is marked.
+pub fn cad_todo(f: Option<&FeatureLines>, surface_name: &str) -> Result<Option<String>, MeshError> {
+    let small = small_of(f)?;
+    let marked: Vec<&StoredSmall> = small.iter().filter(|s| s.fix_in_cad).collect();
+    if marked.is_empty() {
+        return Ok(None);
+    }
+    let mut t = String::new();
+    t.push_str("# Places to close in the CAD before KoflCraft meshes this surface.\n");
+    t.push_str("# Written by MurmelCraft's Prepare for meshing (zone option\n");
+    t.push_str("# \"Close it in the CAD\"); sizes in the units of the surface file.\n");
+    t.push_str(&format!("surface = {}\n", toml_string(surface_name)));
+    t.push_str(&format!("places = {}\n", marked.len()));
+    for s in marked {
+        let f = &s.feature;
+        t.push_str("\n[[place]]\n");
+        t.push_str(&format!("number = {}\n", s.number));
+        t.push_str(&format!("kind = {}\n", toml_string(kind_name(f.kind))));
+        t.push_str(&format!("size = {}\n", f.size));
+        t.push_str(&format!("cell = {}\n", f.cell));
+        t.push_str(&format!(
+            "location = [{}, {}, {}]\n",
+            f.location[0], f.location[1], f.location[2]
+        ));
+        let what = match f.action {
+            Action::Stop => "stops the mesh",
+            Action::Cap => "capped at its mouth",
+            Action::Relax => "the mesh goes over it",
+            Action::Resolve { .. } => "resolved with small cells",
+        };
+        t.push_str(&format!("now = {}\n", toml_string(what)));
+    }
+    Ok(Some(t))
+}
+
+/// A TOML basic string.
+fn toml_string(v: &str) -> String {
+    let mut out = String::from("\"");
+    for c in v.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04X}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 pub fn class_name(code: i8) -> &'static str {
@@ -690,6 +767,9 @@ pub fn small_value(s: &StoredSmall) -> Value {
         "action": action_value(s.feature.action),
         "set": if s.by_hand { "by hand" } else { "automatic" },
     });
+    if s.fix_in_cad {
+        v["fix_in_cad"] = json!(true);
+    }
     if s.feature.action == Action::Stop {
         v["resolve_cell_size"] = json!(s.feature.size / GAP_CELLS);
     }
@@ -705,7 +785,7 @@ impl Editor {
     }
 
     /// Make `f` the table's feature lines, as one undo step of `tool`.
-    fn commit_lines(&mut self, tool: &str, f: FeatureLines) {
+    pub(crate) fn commit_lines(&mut self, tool: &str, f: FeatureLines) {
         let mut t = self.table.clone();
         t.features = Some(Arc::new(f));
         self.commit(tool, t);

@@ -22,7 +22,8 @@ The colour lies on the triangles around the zone's place, and between the lines 
 - **Cap:** a dead-end gap narrower than a cell is closed at its mouth by a flat wall before meshing. The cap is drawn as a preview, the gap it removes as an outline. The surface file keeps only the action, and `kofl mesh` caps again every run. A gap the crate cannot cap says why: open at both ends, the mouth too wide, too many points, or the cap would fold.
 - **Let the mesh go over it:** the mesh no longer stops there.
 - **Allow smaller cells:** the min size of the whole surface becomes what resolves the gap, and the proposal runs again. Give `kofl mesh` the same min size (`advanced.thickness.min_size`).
-- **Back to automatic:** the rule decides again.
-- **Resolve with a size of your own** and **Close it in the CAD** are shown, not yet active.
+- **Close it in the CAD:** for a place that stops the mesh. The mesh still stops there, and Save writes the CAD to-do list `<surface>.cad-todo.toml` beside the surface file: each place with its number, kind, size, cell and position, for whoever changes the CAD model.
+- **Back to automatic:** the rule decides again (a CAD mark goes too).
+- **Resolve with a size of your own** is shown, not yet active: `kofl mesh` does not read such a size from the file yet.
 
 Each option is one undo step of the panel. After it the proposal runs again, so zone numbers can change.

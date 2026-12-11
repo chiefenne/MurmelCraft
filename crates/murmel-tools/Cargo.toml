@@ -19,6 +19,7 @@ nix.workspace = true
 
 [dev-dependencies]
 png.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true

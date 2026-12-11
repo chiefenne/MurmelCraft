@@ -6432,9 +6432,9 @@ fn prepare_steps_on_a_surface() {
     let state = |st: &serde_json::Value, i: usize| st["steps"][i]["state"].clone();
     let st = run(&mut s, "prepare.status", json!({}));
     assert_eq!(st["surface"], true);
-    assert_eq!(state(&st, 0), "look", "one patch without a role");
-    assert_eq!(state(&st, 1), "open");
+    assert_eq!(state(&st, 1), "look", "one patch without a role");
     assert_eq!(state(&st, 2), "open");
+    assert_eq!(state(&st, 3), "open");
     assert_eq!(st["file"]["path"], serde_json::Value::Null);
     assert_eq!(
         code(&mut s, "prepare.auto", json!({"step": "edges"})),
@@ -6447,7 +6447,7 @@ fn prepare_steps_on_a_surface() {
     assert_eq!(code(&mut s, "prepare.redo", json!({})), "PATCH009");
     let r = run(&mut s, "prepare.auto", json!({"step": "patches"}));
     assert_eq!(r["auto"]["ran"][0]["changed"], true);
-    assert_eq!(state(&r["status"], 0), "done");
+    assert_eq!(state(&r["status"], 1), "done");
     assert_eq!(r["status"]["file"]["unsaved_changes"], true);
     assert_eq!(
         run(&mut s, "patch.list", json!({}))["patches"][0]["name"],
@@ -6463,11 +6463,11 @@ fn prepare_steps_on_a_surface() {
     // One history: undo, then redo brings the walls back.
     let r = run(&mut s, "prepare.undo", json!({}));
     assert_eq!(r["undone"], "patch.rest");
-    assert_eq!(state(&r["status"], 0), "look");
+    assert_eq!(state(&r["status"], 1), "look");
     assert_eq!(r["status"]["redo"], 1);
     let r = run(&mut s, "prepare.redo", json!({}));
     assert_eq!(r["redone"], "patch.rest");
-    assert_eq!(state(&r["status"], 0), "done");
+    assert_eq!(state(&r["status"], 1), "done");
     assert_eq!(r["status"]["redo"], 0);
     // Save: a path the first time, then the same file.
     assert_eq!(code(&mut s, "prepare.save", json!({})), "PREP002");
@@ -6476,12 +6476,12 @@ fn prepare_steps_on_a_surface() {
     assert_eq!(r["format"], "1.0");
     assert_eq!(r["status"]["file"]["unsaved_changes"], false);
     // Check still needs a look: no feature lines yet
-    assert_eq!(state(&r["status"], 3), "look");
+    assert_eq!(state(&r["status"], 4), "look");
     assert!(file.is_file());
     run(&mut s, "prepare.undo", json!({}));
     let st = run(&mut s, "prepare.status", json!({}));
     assert_eq!(st["file"]["unsaved_changes"], true);
-    assert_eq!(state(&st, 3), "look");
+    assert_eq!(state(&st, 4), "look");
     let r = run(&mut s, "prepare.save", json!({}));
     assert_eq!(r["files"][0], json!(file));
     // The surface file opens with its file known and nothing unsaved.
@@ -6733,6 +6733,40 @@ fn zones_show_caps_rings_and_stops_on_the_slotted_box() {
         .clone();
     assert_eq!(stop["kind_key"], "thin_gap");
     assert_eq!(stop["options"]["smaller_cells"]["available"], true);
+    // close it in the CAD: the stop stays, Save lists it beside the file
+    assert_eq!(stop["options"]["cad"]["available"], true);
+    let r = run(
+        &mut s,
+        "zone.set",
+        json!({"number": stop["number"], "option": "cad"}),
+    );
+    let marked = r["zones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|z| z["fix_in_cad"] == true)
+        .unwrap()
+        .clone();
+    assert_eq!(marked["level"], "stop");
+    let dir = scratch("zones-cad");
+    let file = dir.join("slotted.vtkhdf");
+    let r = run(&mut s, "prepare.save", json!({"path": file}));
+    let todo = dir.join("slotted.cad-todo.toml");
+    assert_eq!(r["files"][1], json!(todo));
+    let t: toml::Value = toml::from_str(&std::fs::read_to_string(&todo).unwrap()).unwrap();
+    assert_eq!(t["places"].as_integer(), Some(1));
+    assert_eq!(t["place"][0]["kind"].as_str(), Some("thin gap"));
+    assert_eq!(t["place"][0]["now"].as_str(), Some("stops the mesh"));
+    // the mark survives the file and goes with auto; Save then removes
+    // the list
+    assert!(stored_lines(&file).small_features.contains("fix_in_cad"));
+    run(
+        &mut s,
+        "zone.set",
+        json!({"number": stop["number"], "option": "auto"}),
+    );
+    run(&mut s, "prepare.save", json!({}));
+    assert!(!todo.exists());
     let r = run(
         &mut s,
         "zone.set",
@@ -6787,7 +6821,7 @@ fn edge_tools_prepare_the_tjunction() {
     let r = run(&mut s, "edge.detect", json!({}));
     assert_eq!(r["summary"]["lines"], 12);
     assert_eq!(r["summary"]["unmarked"]["lines"], 12);
-    assert_eq!(state(&r["status"], 1), "look");
+    assert_eq!(state(&r["status"], 2), "look");
     assert_eq!(r["status"]["file"]["format"], "1.1");
     // the slider's preview draws without storing
     let r = run(&mut s, "edge.preview", json!({"strong_deg": 80}));
@@ -6798,8 +6832,8 @@ fn edge_tools_prepare_the_tjunction() {
     assert_eq!(code(&mut s, "edge.propose", json!({})), "PREP005");
     let r = run(&mut s, "edge.propose", json!({"cell_size": 0.12}));
     assert_eq!(r["summary"]["keep"]["lines"], 12);
-    assert_eq!(state(&r["status"], 1), "done");
     assert_eq!(state(&r["status"], 2), "done");
+    assert_eq!(state(&r["status"], 3), "done");
     assert_eq!(r["status"]["small"]["features"], 1);
     let list = run(&mut s, "edge.list", json!({}));
     let lines = list["lines"].as_array().unwrap();
@@ -6847,8 +6881,8 @@ fn edge_tools_prepare_the_tjunction() {
     // a stop names the cell size that would resolve it
     let r = run(&mut s, "edge.propose", json!({"min_size": 0.1}));
     assert_eq!(r["summary"]["stop_the_mesh"], 1);
-    assert_eq!(state(&r["status"], 2), "stop");
     assert_eq!(state(&r["status"], 3), "stop");
+    assert_eq!(state(&r["status"], 4), "stop");
     let small = run(&mut s, "feature.small", json!({}));
     let f = &small["small_features"][0];
     let want = f["size"].as_f64().unwrap() / 3.0;

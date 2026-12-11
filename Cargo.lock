@@ -2227,6 +2227,7 @@ dependencies = [
  "png",
  "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

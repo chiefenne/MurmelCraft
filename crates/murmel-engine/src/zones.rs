@@ -296,10 +296,15 @@ fn why(s: &StoredSmall, min: Option<f64>) -> String {
     let fmt = |x: f64| format!("{x:.4}");
     match f.action {
         Action::Stop => format!(
-            "thinner than {} cells of the min size {}: the mesh stops here; cells of {} would resolve it",
+            "thinner than {} cells of the min size {}: the mesh stops here; cells of {} would resolve it{}",
             GAP_CELLS,
             min.map_or("?".into(), fmt),
-            fmt(f.size / GAP_CELLS)
+            fmt(f.size / GAP_CELLS),
+            if s.fix_in_cad {
+                " (marked: close it in the CAD)"
+            } else {
+                ""
+            }
         ),
         Action::Cap => format!(
             "a dead end narrower than one cell ({}): closed at its mouth by a flat wall before meshing",
@@ -369,8 +374,13 @@ fn options(s: &StoredSmall, min: Option<f64>, preview: Option<&CapPreview>) -> V
     );
     put(
         Choice::Cad,
-        false,
-        Some("waits for the decision on the CAD to-do list".into()),
+        f.action == Action::Stop && !s.fix_in_cad,
+        Some(if s.fix_in_cad {
+            "marked: listed in the CAD to-do list prepare.save writes beside the surface file"
+                .into()
+        } else {
+            "the mesh still stops here; prepare.save lists it in the CAD to-do list beside the surface file".into()
+        }),
     );
     put(Choice::Auto, s.by_hand, None);
     Value::Object(out)
@@ -772,10 +782,22 @@ impl crate::Session {
                     s.feature.size / GAP_CELLS
                 ),
             )),
-            Choice::Cad => Err(err(
-                "PREP009",
-                "closing a zone in the CAD waits for the maintainer's decision on the CAD to-do list",
-            )),
+            Choice::Cad => {
+                if s.feature.action != Action::Stop {
+                    return Err(err(
+                        "PREP009",
+                        "close it in the CAD is offered for a place that stops the mesh",
+                    ));
+                }
+                let (e, _) = self.lines_parts()?;
+                let Some(f) = e.table.features.clone() else {
+                    return Err(err("PREP007", "the surface lists no small features"));
+                };
+                let f = crate::features::set_cad(&f, &[number], true)?;
+                e.commit_lines("zone.set", f);
+                self.redraw();
+                Ok(done("zone.set", None))
+            }
         }
     }
 

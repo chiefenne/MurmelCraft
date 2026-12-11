@@ -1,6 +1,9 @@
 # What MurmelCraft needs from `mesh-features` for Heal and problem zones
 
-For the KoflCraft project, 2026-12-11. Requirements PM-14 to PM-20 of
+For the KoflCraft project, 2026-12-11; the maintainer's card answers of
+the same day are in. The methods proposed for each check are in section
+12 of the design (published computer graphics methods, at the
+maintainer's wish). Requirements PM-14 to PM-20 of
 MurmelCraft ([requirements.md](requirements.md)); design
 [heal-and-problem-zones.md](heal-and-problem-zones.md). Numbers are
 for one core of the maintainer's iMac on 1 M triangles. Test shapes
@@ -28,8 +31,13 @@ made up only (PM-13).
    flat cap triangles, so MurmelCraft can name the cap a patch with a
    role (inlet, outlet).
 5. **Gap width per triangle:** the width of the fluid in front of every
-   triangle (`cap.rs` computes it as `Field`), public, for a map of local
-   width over cell size (card 5).
+   triangle (`cap.rs` computes it as `Field`; the shape diameter function
+   of Shapira, Shamir and Cohen-Or 2008 is the published form), public,
+   for the width map switch (card 5: marks now, the map then).
+5a. **A feature's triangles:** each small feature with the triangles of
+   its walls (thin gaps and walls) or its face (narrow faces), so the zone
+   colour lies exactly on them; MurmelCraft marks a radius around the
+   place meanwhile.
 6. **Funnels:** places beside a cap or a resolved ring where the width
    stays under two cells, as zones with place, width and length, so the
    view can mark them yellow before meshing.
@@ -38,9 +46,9 @@ made up only (PM-13).
 8. **Where a cap starts:** the wall each cap closes (the first removed
    triangle's parent), as `kofl mesh` takes it, so the preview and the
    mesh agree on the cap's patch.
-9. **A min size per zone** (later): `CellSize` beside `Uniform` that
-   takes a smaller min size in given zones, so "allow smaller cells" need
-   not lower it for the whole surface (card 6).
+9. **A min size per zone:** `CellSize` beside `Uniform` that takes a
+   smaller min size in given zones, so "allow smaller cells" need not
+   lower it for the whole surface (card 6: global now, per zone then).
 10. **Stored JSON types in the crate:** `feature_settings`,
     `small_features` (with `cap`), and a `heal_log` type, so both tools
     serialise from one definition.
@@ -55,7 +63,8 @@ plus the numbers that fill it), and for STEP models `cad_face` and
 
 ## Run report (FE-10, FE-11)
 
-One human-readable report beside the mesh (TOML proposed, card 8):
+One human-readable report beside the mesh, `<mesh>.report.toml` (card 8,
+decided):
 the surface file's BLAKE3; per small feature by number and place what was
 done, the cell size reached and the wall layers there; the cells within
 two cell sizes of each feature (count, worst non-orthogonality and
@@ -64,13 +73,27 @@ on a failure the code, message, stage and the nearest line or feature by
 number and place; per kept line whether the wall follows it, per relaxed
 line the largest wall distance.
 
-## STEP (card 10)
+## STEP (card 10: way B, MurmelCraft opens STEP itself)
 
-For (A): `step.tessellate` writing a surface file 1.1 with CAD faces as
-patches (face id and name kept), CAD edges as feature lines, every CAD
-edge shared by its faces (STP-05), and the STEP problems (gaps between
-faces, sliver faces, tiny edges, open shells, STP-06) in the heal list
-with face and edge ids.
+11. **The STEP reader and its tessellation in a shared crate** (like
+    `mesh-features`: no other KoflCraft crate as a dependency): read a
+    STEP file to bodies, CAD faces (id, name, surface type, colour) and
+    CAD edges, unit and uncertainty (STP-01 to STP-04); a watertight
+    tessellation with every CAD edge shared by its faces (STP-05); the
+    STEP problems (gaps between faces, sliver faces, tiny edges, open
+    shells, STP-06) as heal items with `cad_face` and `cad_edge`. Its
+    licence and its dependencies' (`step-io` 0.4.0) must be permissive.
+
+## kofl mesh and the file
+
+12. **Read a hand-set cell size** of a small feature (`resolve` set by
+    hand) from the surface file, as caps, rings and features let go are
+    read now; until then MurmelCraft greys *resolve with a size*.
+13. **Take the min size from the file** (`feature_settings.min_size`), or
+    warn when its own `advanced.thickness.min_size` differs, so *allow
+    smaller cells* in MurmelCraft reaches the mesh.
+14. **The run report as TOML** beside the mesh, `<mesh>.report.toml`
+    (card 8), with the content of the section above.
 
 ## Speed on 1 M triangles (live view)
 
@@ -91,10 +114,10 @@ order on every platform.
 
 ## Fixture
 
-A public KoflCraft-written surface file 1.1 holding a capped dead-end
-gap and a resolved narrow ring, made from the slotted box and the
-chamfered bar of the crate's tests, for MurmelCraft's contract test (card
-11). And for Heal: made-up broken shapes (a box with a hole, a box with
+Done for caps and rings (card 11): `kofl` at d7517e8 wrote
+`slotted-chamfered-box-proposed.vtkhdf` in MurmelCraft's
+`test-fixtures/surface/` from a made-up box with the crate's slot and
+chamfer. Still wanted for Heal: made-up broken shapes (a box with a hole, a box with
 near-equal points, an inward box, a fin, a self-crossing pair).
 
 ## Also still open from step 2

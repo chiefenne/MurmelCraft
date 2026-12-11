@@ -868,6 +868,14 @@ const OWN: &[Code] = &[
         meaning: "There is no small feature with that number, so no problem zone either.",
         fix: Some("zone.list gives the zones by number; numbers change after a proposal."),
     },
+    Code {
+        code: "PREP011",
+        severity: Severity::Error,
+        meaning: "The Heal step's checks and repairs (and its Auto: weld, remove duplicate and zero-area triangles, flip outward) arrive with the heal module of KoflCraft's shared crate; MurmelCraft writes no repair of its own (PM-18).",
+        fix: Some(
+            "heal.check shows what the STL import found meanwhile; repair the STL in the CAD tool, or wait for the heal module.",
+        ),
+    },
 ];
 
 /// Every code: the tools' own, then the mesh and render codes.

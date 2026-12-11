@@ -2722,6 +2722,10 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
     ),
     ("edge.show", "the eyes of the Edges step's line classes"),
     (
+        "heal.check",
+        "the Heal step shows its checks; agents read them with this tool",
+    ),
+    (
         "zone.list",
         "the Check step lists the problem zones; agents read them with this tool",
     ),

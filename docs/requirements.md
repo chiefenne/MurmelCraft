@@ -15,7 +15,7 @@ so a requirement both tools share reads the same in both.
 The column *Waits for* names what has to exist first. **crate** is the
 shared feature-edge crate `mesh-features` in the KoflCraft repository:
 MurmelCraft takes it as a git dependency (pinned to KoflCraft commit
-c5fd430 since 2026-12-10, a tag once KoflCraft releases it) and does
+d7517e8 since 2026-12-11, first c5fd430; a tag once KoflCraft releases it) and does
 not write its own version of what the crate computes (PM-07). Where the
 crate is the only thing a row waited for, the column is now empty.
 
@@ -60,7 +60,9 @@ caps or stops at thin places, and poor cells still appear where layer
 stacks end in thin funnels. **KC** below is KoflCraft: its crate
 `mesh-features` (heal module, cap functions), its `kofl mesh` report
 (its FE-10, FE-11) or its STEP reader (its STP-05, STP-06). The design
-is [heal-and-problem-zones.md](heal-and-problem-zones.md).
+is [heal-and-problem-zones.md](heal-and-problem-zones.md), with the
+maintainer's eleven card answers and the published methods proposed for
+each heal check (its section 12).
 
 | Id | Status | Requirement | Waits for |
 |---|---|---|---|
@@ -69,5 +71,5 @@ is [heal-and-problem-zones.md](heal-and-problem-zones.md).
 | PM-16 | D | **Cap as a preview.** MurmelCraft draws a cap from the crate's `cap_gaps` and `apply_caps` and ghosts the part it removes; the file stores only the action `cap`, and `kofl mesh` redoes the cap from the stored gap every time. The capped triangles are never written into the surface file. A gap the crate cannot cap says why in words (not found, open at both ends, a border of several loops, a mouth too wide, too large, it would fold). | |
 | PM-17 | D | **Heal step for STL.** Checks with a count, a jump-to and an option per item: near-equal points (weld within a tolerance), duplicate, zero-area and needle triangles (remove), inconsistent or inward winding (flip), holes and open borders (fill flat or smooth, or name as an opening patch), non-manifold edges and fins (split or remove), loose pieces (remove or keep as their own body), self-intersections (listed and shown; repaired only on an explicit pick, never silently, as KoflCraft's STP-06), openings that are almost planar (flatten). | KC (heal module of the crate) |
 | PM-18 | D | **One code for heal.** Every check and repair is in the shared crate `mesh-features` (a heal module, built by KoflCraft), so both tools agree on what is broken; MurmelCraft builds the step on it and writes no repair code (extends PM-07). MurmelCraft's own STL import checks (MESH022 to MESH027) stay as import warnings and give way to the crate's counts in the Heal step. | KC |
-| PM-19 | D | **Heal for STEP.** Gaps between faces, sliver faces, tiny edges and open shells, and a tessellation in which every CAD edge is shared by its faces. Every heal item and every zone can carry a CAD face or edge id beside its triangles and points. STL is built first. | KC (STP-05, STP-06; the way in: design section 8) |
+| PM-19 | D | **Heal for STEP.** Gaps between faces, sliver faces, tiny edges and open shells, and a tessellation in which every CAD edge is shared by its faces. Every heal item and every zone can carry a CAD face or edge id beside its triangles and points. MurmelCraft opens STEP itself (the maintainer's card of 2026-12-11, way B): KoflCraft's reader and tessellation move into a shared crate. STL is built first. | KC (a shared STEP crate: its STP-01 to STP-06) |
 | PM-20 | D | **Run results come back.** A failed or poor `kofl mesh` run comes back into the zone view: each small feature with what the mesher did and the worst cells near it, and an error that names the feature it failed at, so the zone turns red with the run's words and a jump-to. | KC (its FE-10 and FE-11) |

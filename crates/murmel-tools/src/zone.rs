@@ -53,7 +53,7 @@ pub(crate) fn set_schema() -> Value {
     object(
         json!({
             "number": {"type": "integer", "minimum": 0, "description": "the zone's number (its small feature's, zone.list)"},
-            "option": {"enum": ["cap", "resolve", "relax", "smaller_cells", "cad", "auto"], "description": "cap: close a dead-end gap at its mouth (the crate decides whether it can); relax: let the mesh go over it; smaller_cells: lower the min size of the whole surface to what resolves a gap that stops the mesh; auto: back to the rule; resolve and cad are not available yet"},
+            "option": {"enum": ["cap", "resolve", "relax", "smaller_cells", "cad", "auto"], "description": "cap: close a dead-end gap at its mouth (the crate decides whether it can); relax: let the mesh go over it; smaller_cells: lower the min size of the whole surface to what resolves a gap that stops the mesh; cad: mark a place that stops the mesh to be closed in the CAD (listed by prepare.save in <stem>.cad-todo.toml); auto: back to the rule; resolve is not available yet"},
         }),
         &["number", "option"],
     )
