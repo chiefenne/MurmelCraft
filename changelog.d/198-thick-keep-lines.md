@@ -1,2 +1,0 @@
-- **Kept feature lines are drawn thick.** In Prepare for meshing, lines the mesh keeps are 3 px wide (scaled in exported pictures), relaxed lines stay thin and dashed and unmarked ones thin, so the classes read apart in grey-scale prints too (the maintainer's card 3 of 2026-12-10). The renderer gained a thick-line pass for them.
-- **A surface file's feature lines show as it opens**, before any edit (they showed only after the first edit).
