@@ -3583,7 +3583,8 @@ fn patch_pick_mode_names_a_face() {
 }
 
 /// Invariant (Prepare for meshing, the maintainer's cards of
-/// 2026-12-10): the panel opens by itself at Patches when an STL opens;
+/// 2026-12-10 and 2026-12-11): the panel opens by itself at Patches when
+/// a clean STL opens (Heal, step 1, is done then and lists its checks);
 /// its step bar names each step with its state; Edges and Small
 /// features open and say they wait for the shared crate; Next walks on;
 /// Auto in Patches puts the rest into walls; Ctrl + Z and Ctrl + Shift +
@@ -3599,9 +3600,20 @@ fn prepare_panel_walks_its_steps() {
     assert_eq!(h.state().prepare_step, Step::Patches);
     assert!(h.state().patching.is_none(), "but does not start picking");
     assert!(shows(&h, "PREPARE FOR MESHING"));
-    assert!(named(&h, "Step 1 of 4: Patches, needs a look"));
+    assert!(named(&h, "Step 2 of 5: Patches, needs a look"));
     assert_eq!(problems(&h), Vec::<String>::new(), "Patches step");
-    let edges = "Step 2 of 4: Edges, not run yet";
+    // Heal is step 1: on a clean box it is done, its checks are listed
+    // and say they wait for KoflCraft's heal module.
+    h.get_by_label("Step 1 of 5: Heal, done").click();
+    h.run_steps(2);
+    assert_eq!(h.state().prepare_step, Step::Heal);
+    assert!(shows(&h, "Self-intersections"));
+    assert!(shows(
+        &h,
+        "The checks and repairs arrive with KoflCraft's heal module. Until then each row shows what the STL import found."
+    ));
+    assert_eq!(problems(&h), Vec::<String>::new(), "Heal step");
+    let edges = "Step 3 of 5: Edges, not run yet";
     h.get_by_label(edges).click();
     h.run_steps(2);
     assert_eq!(h.state().prepare_step, Step::Edges);
@@ -3656,7 +3668,7 @@ fn prepare_panel_walks_its_steps() {
     h.run_steps(2);
     assert_eq!(h.state().prepare_step, Step::SmallFeatures);
     assert_eq!(problems(&h), Vec::<String>::new(), "Small features step");
-    h.get_by_label("Step 1 of 4: Patches, needs a look").click();
+    h.get_by_label("Step 2 of 5: Patches, needs a look").click();
     h.run_steps(2);
     h.get_by_role_and_label(Role::Button, "Auto").click();
     h.run_steps(3);
@@ -3669,7 +3681,7 @@ fn prepare_panel_walks_its_steps() {
         vec!["walls".to_string()],
         "Auto: the rest is walls"
     );
-    assert!(named(&h, "Step 1 of 4: Patches, done"));
+    assert!(named(&h, "Step 2 of 5: Patches, done"));
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
     h.run_steps(3);
     assert_eq!(roles(&h), vec!["surface".to_string()], "Ctrl + Z");
@@ -3680,11 +3692,37 @@ fn prepare_panel_walks_its_steps() {
     h.run_steps(3);
     assert_eq!(roles(&h), vec!["walls".to_string()], "Ctrl + Shift + Z");
     assert!(named(&h, "Save, unsaved changes"));
-    h.get_by_label("Step 4 of 4: Check, needs a look").click();
+    h.get_by_label("Step 5 of 5: Check, needs a look").click();
     h.run_steps(2);
     assert!(shows(&h, "Surface file"));
     assert!(shows(&h, "not saved yet") || shows(&h, "changes not saved"));
+    assert!(named(&h, "Problem zones"), "Check shows the zones");
     assert_eq!(problems(&h), Vec::<String>::new(), "Check step");
+}
+
+/// Invariant (problem zones, the maintainer's cards of 2026-12-11): the
+/// Check step lists the zones of a surface file kofl proposed, red
+/// first, each row named by its number, kind and level; the gap kofl
+/// caps reads decided, the ring poor cells likely; the switch turns the
+/// zones off in the view through `zone.show`. Every control has a name.
+/// Breaks if the list is not in the Check step, a row loses its level,
+/// or the switch changes the display behind the tool's back.
+#[test]
+fn check_step_lists_the_problem_zones() {
+    use murmel_engine::prepare::Step;
+    let mut h = stl_harness_of("../surface/slotted-chamfered-box-proposed.vtkhdf");
+    assert!(h.state().show_prepare, "a surface file opens the panel");
+    h.state_mut().prepare_step = Step::Check;
+    h.run_steps(3);
+    assert!(named(&h, "Problem zones"));
+    assert!(shows(&h, "#6 Thin gap: decided"), "the cap");
+    assert!(shows(&h, "#5 Narrow face: poor cells likely"), "the ring");
+    assert!(h.state().session.display.zones.shown);
+    assert_eq!(problems(&h), Vec::<String>::new(), "Check step with zones");
+    h.get_by_role_and_label(Role::CheckBox, "Problem zones")
+        .click();
+    h.run_steps(3);
+    assert!(!h.state().session.display.zones.shown, "zone.show off");
 }
 
 /// Invariant: the pick mode only starts on a surface model; on a volume

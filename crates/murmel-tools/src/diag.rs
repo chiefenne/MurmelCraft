@@ -856,6 +856,26 @@ const OWN: &[Code] = &[
         meaning: "The feature settings or the small features stored in the surface file cannot be read (their JSON is broken).",
         fix: Some("Find the lines again (edge.detect) and propose again (edge.propose)."),
     },
+    Code {
+        code: "PREP009",
+        severity: Severity::Error,
+        meaning: "The option cannot be taken for this problem zone now: the crate does not cap the gap (it caps only dead-end gaps narrower than one cell), smaller cells are offered only for a gap that stops the mesh, or the option (resolve with a size of your own, close it in the CAD) has not arrived yet.",
+        fix: Some("zone.list gives each zone's options with a note on why one is not available."),
+    },
+    Code {
+        code: "PREP010",
+        severity: Severity::Error,
+        meaning: "There is no small feature with that number, so no problem zone either.",
+        fix: Some("zone.list gives the zones by number; numbers change after a proposal."),
+    },
+    Code {
+        code: "PREP011",
+        severity: Severity::Error,
+        meaning: "The Heal step's checks and repairs (and its Auto: weld, remove duplicate and zero-area triangles, flip outward) arrive with the heal module of KoflCraft's shared crate; MurmelCraft writes no repair of its own (PM-18).",
+        fix: Some(
+            "heal.check shows what the STL import found meanwhile; repair the STL in the CAD tool, or wait for the heal module.",
+        ),
+    },
 ];
 
 /// Every code: the tools' own, then the mesh and render codes.

@@ -140,6 +140,13 @@ pub struct FieldTokens {
     pub edge_relax: Rgb,
     pub edge_unmarked: Rgb,
     pub edge_loose: Rgb,
+    /// Problem zones of a surface prepared for meshing: where KoflCraft
+    /// stops, where poor cells are likely, the cap a dead-end gap gets
+    /// (its preview), and the ghost of what the cap removes.
+    pub zone_stop: Rgb,
+    pub zone_poor: Rgb,
+    pub zone_cap: Rgb,
+    pub zone_ghost: Rgb,
 }
 
 /// Colours of the patch roles.
@@ -355,8 +362,8 @@ pub struct MeshColors {
     /// Field colouring and the colours of what draws inside the mesh
     /// (`none`, `edge`, `line`, `outline`, `arrow`, `stream`, `parcel`,
     /// `device`, `device_line`, `block`, `block_read`, `geometry`, `datum`,
-    /// `edge_keep`, `edge_relax`, `edge_unmarked`, `edge_loose`) to a
-    /// colour.
+    /// `edge_keep`, `edge_relax`, `edge_unmarked`, `edge_loose`,
+    /// `zone_stop`, `zone_poor`, `zone_cap`, `zone_ghost`) to a colour.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub field: BTreeMap<String, Rgb>,
 }
@@ -496,6 +503,10 @@ impl Tokens {
                 "edge_relax" => &mut f.edge_relax,
                 "edge_unmarked" => &mut f.edge_unmarked,
                 "edge_loose" => &mut f.edge_loose,
+                "zone_stop" => &mut f.zone_stop,
+                "zone_poor" => &mut f.zone_poor,
+                "zone_cap" => &mut f.zone_cap,
+                "zone_ghost" => &mut f.zone_ghost,
                 _ => return Err(format!("unknown field colour {name}")),
             } = rgb;
         }

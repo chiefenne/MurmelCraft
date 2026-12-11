@@ -161,7 +161,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `prepare.auto` | 1 | read | The Auto button of a Prepare for meshing step: patches puts every facet without a role into the patch walls (patch.rest; nothing to do when every facet has a role); check and all run Auto of every step not done, in order. Edges and small_features arrive with the feature-edge crate shared with KoflCraft and are refused until then (PREP001). An undo step of prepare.undo. |
 | `prepare.undo` | 1 | read | Step back the last edit of Prepare for meshing, whatever step made it: one history for the whole panel (today the patch edits, as patch.undo). Gives the edit undone, its step and the status. |
 | `prepare.redo` | 1 | read | Take the last undone edit of Prepare for meshing again (PATCH009 when there is none; a new edit drops the undone ones). Gives the edit redone, its step and the status. |
-| `prepare.save` | 1 | write-files | Write the work of Prepare for meshing to the surface file (VTKHDF PolyData, docs/surface-file.md): path, else the file written last or opened (PREP002 when there is none). Format 1.0 (the patches, as patch.save) until the feature-edge crate shared with KoflCraft writes 1.1 with the feature lines. Clears the unsaved-changes mark. |
+| `prepare.save` | 1 | write-files | Write the work of Prepare for meshing to the surface file (VTKHDF PolyData, docs/surface-file.md): path, else the file written last or opened (PREP002 when there is none). Format 1.1 with the feature lines and small features when the surface has them, else 1.0 (the patches, as patch.save). When places are marked to be closed in the CAD (zone.set cad), also writes the CAD to-do list <stem>.cad-todo.toml beside it (number, kind, size, cell, place; TOML), and removes an old one when none is marked. Clears the unsaved-changes mark. |
 | `edge.detect` | 1 | read | Prepare for meshing, Edges step 1 (KoflCraft's tool of the same name, on the open surface model): find the feature lines, chains of sharp edges open or closed, with the crate shared with KoflCraft, and keep them unmarked; borders between patches are lines. strong_deg (default 40) and weak_deg (default 20, or half a strong angle given alone) replace the stored angles. Marks set by hand stay; an earlier proposal is dropped (run edge.propose). An undo step of prepare.undo; prepare.save writes the surface file 1.1. |
 | `edge.propose` | 1 | read | Prepare for meshing, Edges step 2 (KoflCraft's tool): propose keep or relax for every feature line for the cell size of the mesh (kept: sharp, long and connected; borders always) and find the small features, as KoflCraft does; detects first with strong_deg and weak_deg when given (the slider), else with the stored angles. cell_size is stored; min_size defaults to a sixth of it. Marks and small-feature actions set by hand stay. An undo step of prepare.undo. |
 | `edge.set` | 1 | read | Mark feature lines by hand (KoflCraft's tool): class keep, relax or auto (back to the proposal), for lines (numbers from edge.list), every line inside a box, every line with a reason code, or the lines selected (selected true; the window's K, R, U). Borders are always kept (PREP006). A mark by hand is never changed by the proposal; the lines that depend on it are proposed again, so line numbers can change. An undo step of prepare.undo. |
@@ -172,6 +172,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `edge.select` | 1 | read | Select feature lines: by number, the line under a screen point (ndc, a click) or every line with a point seen inside a screen box (box, a drag); mode set (default), add (Shift) or remove (Ctrl, Cmd). Gives the selection, its length and its reason codes; edge.set with selected true marks it. |
 | `edge.show` | 1 | read | Show or hide the feature lines of a class (keep, relax, unmarked) or the rings at loose ends: the eyes of the Edges step. |
 | `feature.go` | 1 | read | Frame a small feature (by number, feature.small): the view centres on it and shows a box of six times its size or cell around it. A camera step of journal.undo. |
+| `heal.check` | 1 | read | The Heal step of the open surface model (Prepare for meshing, step 1): its checks (near-equal points, duplicate and sliver triangles, winding, holes, non-manifold edges, loose pieces, self-intersections, almost planar openings), each with the count MurmelCraft's STL import found (import_count, from its warning import_code; null where the import does not look), the options per item with the pre-selected first, and active false: the checks and repairs arrive with the heal module of KoflCraft's shared crate. Also the weld tolerance (a millionth of the model's size) and refused: KoflCraft would refuse the surface as it is (open or not manifold). Changes nothing. |
+| `zone.list` | 1 | read | The problem zones of the open surface model (Prepare for meshing): the small features where KoflCraft stops the mesh (level stop, red), where poor cells are likely (poor, yellow: resolved rings whose wall layers thin out, gaps narrower than a cell) and those a decision changed (decided: caps, features let go by hand), red first. Each zone has its small feature's number, kind, size, cell, place, a line of why, its options (cap, resolve, relax, smaller_cells, cad, auto: available or not, with a note) and for a cap the crate's preview (cap and removed area) or why the crate could not cap it. Changes nothing. |
+| `zone.set` | 1 | read | Take an option for a problem zone (by number, zone.list): cap (a dead-end gap narrower than a cell is closed at its mouth; the crate decides whether it can, and the file keeps only the action, kofl mesh caps again), relax (the mesh goes over it, as feature.small), smaller_cells (the min size of the whole surface becomes what resolves a gap that stops the mesh, and the proposal runs again; set the same min size for kofl mesh), cad (a place that stops the mesh is marked to be closed in the CAD: the run still stops there, and prepare.save lists it in the CAD to-do list beside the surface file), auto (back to the rule, the CAD mark too). resolve with a size of your own is refused with PREP009 until kofl mesh reads one. An undo step of prepare.undo; numbers can change after it. |
+| `zone.show` | 1 | read | The switch Problem zones: on colours the surface red where KoflCraft stops the mesh and yellow where poor cells are likely, and draws the caps' preview (the cap in teal, an outline where the cap removes the gap); off draws the surface as it is. |
+| `zone.go` | 1 | read | Frame a problem zone (by number, zone.list), as feature.go frames its small feature. A camera step of journal.undo. |
 | `view.move6` | 1 | read | One step of a SpaceMouse (the window calls it each frame the cap is moved): axes [tx, ty, tz, rx, ry, rz] from -1 to 1 in the puck frame (x right, y up, z towards you; turns by the right-hand rule about them), held for dt_s seconds (default 1/60, at most 0.1). With the SpaceMouse settings (settings.set_spacemouse): in object mode the model follows the cap (slide, pull closer, twist and tilt about pivot, default the target; a pull or push zooms towards cursor_ndc, -1..1 y up, when given), in camera mode the eye does. The window passes the point of the model under the cursor as the gesture starts (pivot cursor, the default) or the centre of the shown faces, and the cursor while Zoom to cursor is on. Speeds are per second, so the frame rate does not matter. Gives the camera and whether it moved. |
 | `spacemouse.status` | 1 | read | The SpaceMouse: the device the window reads now (source driver or hid, and its name; null in the CLI or with none), its settings, the buttons bound to commands (button n is the key SpaceMouse<n> of the command table, set with settings.set_keys), and link: how the window's connection went (attempts, source, heard: whether the device answered since the last one, problem). Changes nothing. |
 | `spacemouse.reconnect` | 1 | read | Connect to the SpaceMouse again, as switching it off and on in its settings does: the window unregisters from the 3Dconnexion driver and registers anew (or restarts the direct read) on its next frame. For a puck that does not answer, for example after another program took the driver. Gives requested (false, with the reason, while the SpaceMouse is off). The window also retries by itself when the driver names no device after a connection; spacemouse.status shows how the link went. |
@@ -5994,8 +5999,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   "additionalProperties": false,
   "properties": {
     "step": {
-      "description": "the step whose Auto runs; check and all run every step that is not done, in order",
+      "description": "the step whose Auto runs; check and all run every step that is not done, in order (Heal's Auto, the safe repairs, arrives with KoflCraft's heal module)",
       "enum": [
+        "heal",
         "patches",
         "edges",
         "small_features",
@@ -6347,6 +6353,95 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   "properties": {
     "number": {
       "description": "the small feature's number (feature.small)",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "number"
+  ],
+  "type": "object"
+}
+```
+
+### `heal.check`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `zone.list`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `zone.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "number": {
+      "description": "the zone's number (its small feature's, zone.list)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "option": {
+      "description": "cap: close a dead-end gap at its mouth (the crate decides whether it can); relax: let the mesh go over it; smaller_cells: lower the min size of the whole surface to what resolves a gap that stops the mesh; cad: mark a place that stops the mesh to be closed in the CAD (listed by prepare.save in <stem>.cad-todo.toml); auto: back to the rule; resolve is not available yet",
+      "enum": [
+        "cap",
+        "resolve",
+        "relax",
+        "smaller_cells",
+        "cad",
+        "auto"
+      ]
+    }
+  },
+  "required": [
+    "number",
+    "option"
+  ],
+  "type": "object"
+}
+```
+
+### `zone.show`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "on": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "on"
+  ],
+  "type": "object"
+}
+```
+
+### `zone.go`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "number": {
+      "description": "the zone's number (zone.list)",
       "minimum": 0,
       "type": "integer"
     }
@@ -6718,6 +6813,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `PREP006` | error | The line is an open border of the surface or a border between two patches: such lines are always kept and cannot be relaxed (requirement PM-02). | Merge the two patches (patch.merge) to give the border up. |
 | `PREP007` | error | The surface lists no small features: no proposal has run yet. | Run edge.propose with the cell size first. |
 | `PREP008` | error | The feature settings or the small features stored in the surface file cannot be read (their JSON is broken). | Find the lines again (edge.detect) and propose again (edge.propose). |
+| `PREP009` | error | The option cannot be taken for this problem zone now: the crate does not cap the gap (it caps only dead-end gaps narrower than one cell), smaller cells are offered only for a gap that stops the mesh, or the option (resolve with a size of your own, close it in the CAD) has not arrived yet. | zone.list gives each zone's options with a note on why one is not available. |
+| `PREP010` | error | There is no small feature with that number, so no problem zone either. | zone.list gives the zones by number; numbers change after a proposal. |
+| `PREP011` | error | The Heal step's checks and repairs (and its Auto: weld, remove duplicate and zero-area triangles, flip outward) arrive with the heal module of KoflCraft's shared crate; MurmelCraft writes no repair of its own (PM-18). | heal.check shows what the STL import found meanwhile; repair the STL in the CAD tool, or wait for the heal module. |
 | `MESH001` | error | The mesh file cannot be read (missing, unreadable or not a file). | Check the path and the file permissions. |
 | `MESH002` | error | The file is not a VTK XML UnstructuredGrid. | Open a KoflCraft mesh or a FoehnCraft result (.vtu, .vtkhdf); other tools' meshes come in through File, Import (OpenFOAM polyMesh, VTK file). |
 | `MESH003` | error | The XML of the file is malformed or an expected element is missing. | Write the file again; it may be truncated. |

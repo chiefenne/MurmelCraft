@@ -74,6 +74,7 @@ mod tets;
 pub mod theme;
 pub mod turbo;
 pub mod walls;
+pub mod zones;
 
 pub use camera::{Camera, Projection, ScreenAxis, StandardView};
 pub use clip::{Clip, ClipMode};

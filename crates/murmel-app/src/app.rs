@@ -198,6 +198,8 @@ pub struct MurmelApp {
     pub(crate) prepare_cache: Option<crate::prepare::StatusCache>,
     /// The Edges and Small features steps' own state.
     pub(crate) lines: crate::lines_step::LinesUi,
+    /// `zone.list` as last read, and for which state ([`crate::zones_ui`]).
+    pub(crate) zone_list: Option<(u64, serde_json::Value)>,
     /// The role named last in the name popup; the next popup suggests
     /// the next free name of it.
     pub(crate) last_patch_role: murmel_mesh::PatchRole,
@@ -372,6 +374,7 @@ impl MurmelApp {
             prepare_step: murmel_engine::prepare::Step::Patches,
             prepare_cache: None,
             lines: Default::default(),
+            zone_list: None,
             last_patch_role: murmel_mesh::PatchRole::Inlet,
             patch_list: None,
             patch_rename: None,
@@ -446,11 +449,22 @@ impl MurmelApp {
                 self.patch_rename = None;
             }
             // Prepare for meshing opens by itself on an STL or a surface
-            // file (the maintainer's card 10 of 2026-12-10), at Patches,
-            // and closes on a volume mesh.
+            // file (the maintainer's card 10 of 2026-12-10) and closes on
+            // a volume mesh.
             if matches!(id, "mesh.open" | "mesh.close" | "session.load") {
                 self.show_prepare = id != "mesh.close" && self.patch_surface();
-                self.prepare_step = murmel_engine::prepare::Step::Patches;
+                // at Heal while the import found something to heal, else
+                // straight at Patches (the maintainer's card of
+                // 2026-12-11)
+                let st = murmel_engine::prepare::status(&self.session);
+                self.prepare_step = if st.state(murmel_engine::prepare::Step::Heal)
+                    == murmel_engine::prepare::State::Done
+                    || !st.surface
+                {
+                    murmel_engine::prepare::Step::Patches
+                } else {
+                    murmel_engine::prepare::Step::Heal
+                };
             }
             if matches!(id, "mesh.open" | "mesh.close" | "session.load") {
                 self.lines = Default::default();

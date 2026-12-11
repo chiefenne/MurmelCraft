@@ -271,6 +271,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 ## Prepare
 
 - Prepare for meshing `Shift + B` → `prepare.status`
+- Prepare: Heal → `prepare.status`
 - Prepare: Patches → `prepare.status`
 - Prepare: Edges → `prepare.status`
 - Prepare: Small features → `prepare.status`

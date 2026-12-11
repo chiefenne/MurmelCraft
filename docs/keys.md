@@ -367,6 +367,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Fit the selection | `view.fit` (input from the session) |
 | palette | Click picks cells | `select.filter` `{"target":"cell"}` |
 | palette | Click picks faces | `select.filter` `{"target":"face"}` |
+| palette | Prepare: Heal | window, then `prepare.status` |
 | palette | Prepare: Patches | window, then `prepare.status` |
 | palette | Prepare: Edges | window, then `prepare.status` |
 | palette | Prepare: Small features | window, then `prepare.status` |
@@ -379,6 +380,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Find feature lines | `edge.detect` (input from the session) |
 | palette | Propose keep or relax for the cell size | `edge.propose` (input from the session) |
 | palette | Prepare: Small features | window, then `feature.small` |
+| palette | Problem zones: show or hide | `zone.show` (input from the session) |
 | palette | Define patches | window, then `patch.select_plane` |
 | palette | Pick a flat face | window, then `patch.select_plane` |
 | palette | Pick a smooth surface | window, then `patch.grow` |

@@ -48,6 +48,7 @@ mod spacemouse;
 mod stream;
 mod surface_values;
 mod tools;
+mod zone;
 
 use std::time::Instant;
 

@@ -1496,3 +1496,28 @@ fn line_of_sight_preview_matches_the_exact_image() {
     let share = diff_share(&exact.rgba, &preview.rgba, 24);
     assert!(share < 0.03, "{share} of the pixels differ");
 }
+
+/// Problem zones (the maintainer's cards of 2026-12-11): the slotted box
+/// kofl proposed at cell size 2 shows, as soon as it is open and seen
+/// from the top, its thin gap capped as a preview: the cap in teal where
+/// the slot opens, the slot's walls as grey ghost lines over it, and the
+/// chamfer's narrow face in yellow, poor cells likely, over the solid
+/// green mesh with its kept and relaxed lines. A cap drawn from
+/// the wrong triangles, the slot's facets left visible under the cap, a
+/// ghost that stops drawing, or a zone painted in the wrong colour moves
+/// pixels here, and so do zones that wait for a later redraw; the tool
+/// tests check the numbers, not the picture.
+#[test]
+fn surface_problem_zones_with_a_cap_preview() {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    s.open(&root().join("test-fixtures/surface/slotted-chamfered-box-proposed.vtkhdf"))
+        .unwrap();
+    assert!(
+        s.display.zones.paint.is_some(),
+        "the zones are painted on open"
+    );
+    s.camera.set_standard(StandardView::TOP);
+    s.fit();
+    check_session("surface-problem-zones", &s);
+}

@@ -31,6 +31,7 @@ mod extracts;
 mod field;
 mod focus;
 mod foehn_rows;
+mod heal_step;
 mod help_panel;
 mod i18n;
 mod lines_step;
@@ -63,6 +64,7 @@ mod tips;
 mod tree_pictures;
 mod tree_ui;
 mod viewport;
+mod zones_ui;
 
 use std::path::PathBuf;
 

@@ -57,6 +57,24 @@ pub(crate) fn prepare_status(_: Value, s: &mut Session) -> Run {
     Ok(status_json(s))
 }
 
+/// What the Heal step's repairs wait for.
+const HEAL_MODULE: &str = "the heal module of KoflCraft's shared crate mesh-features";
+
+// ---- heal.check -----------------------------------------------------------------
+
+pub(crate) fn heal_check(input: Value, s: &mut Session) -> Run {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct In {}
+    let _: In = parse(input)?;
+    surface(s)?;
+    let st = prepare::status(s);
+    Ok(json!({
+        "heal": st.heal,
+        "state": st.state(Step::Heal),
+    }))
+}
+
 // ---- prepare.auto ----------------------------------------------------------------
 
 #[derive(Deserialize)]
@@ -69,8 +87,8 @@ pub(crate) fn auto_schema() -> Value {
     object(
         json!({"step": {
             "type": "string",
-            "enum": ["patches", "edges", "small_features", "check", "all"],
-            "description": "the step whose Auto runs; check and all run every step that is not done, in order",
+            "enum": ["heal", "patches", "edges", "small_features", "check", "all"],
+            "description": "the step whose Auto runs; check and all run every step that is not done, in order (Heal's Auto, the safe repairs, arrives with KoflCraft's heal module)",
         }}),
         &["step"],
     )
@@ -94,8 +112,11 @@ pub(crate) fn prepare_auto(input: Value, s: &mut Session) -> Run {
     surface(s)?;
     let done = match i.step.as_str() {
         "check" | "all" => {
-            let mut ran = vec![auto_patches(s)?];
             let mut waiting = Vec::new();
+            if prepare::status(s).state(Step::Heal) != prepare::State::Done {
+                waiting.push(json!({"step": Step::Heal.key(), "needs": HEAL_MODULE}));
+            }
+            let mut ran = vec![auto_patches(s)?];
             let st = prepare::status(s);
             let has_cell = st.edges.as_ref().is_some_and(|e| e.cell_size.is_some());
             if has_cell {
@@ -110,6 +131,14 @@ pub(crate) fn prepare_auto(input: Value, s: &mut Session) -> Run {
             json!({"ran": ran, "waiting": waiting})
         }
         k => match Step::from_key(k) {
+            Some(Step::Heal) => {
+                return Err(Diagnostic::new(
+                    "PREP011",
+                    format!(
+                        "Heal's Auto (weld, remove duplicate and zero-area triangles, flip outward) arrives with {HEAL_MODULE}; the Heal step shows the import checks' counts meanwhile"
+                    ),
+                ));
+            }
             Some(Step::Patches) => json!({"ran": [auto_patches(s)?], "waiting": []}),
             Some(step @ (Step::Edges | Step::SmallFeatures)) => {
                 json!({"ran": [auto_edges(s, step)?], "waiting": []})
@@ -118,7 +147,9 @@ pub(crate) fn prepare_auto(input: Value, s: &mut Session) -> Run {
             None => {
                 return Err(Diagnostic::new(
                     "TOOL002",
-                    format!("step {k:?} is none of patches, edges, small_features, check, all"),
+                    format!(
+                        "step {k:?} is none of heal, patches, edges, small_features, check, all"
+                    ),
                 ));
             }
         },
@@ -161,6 +192,15 @@ pub(crate) fn prepare_redo(_: Value, s: &mut Session) -> Run {
 
 // ---- prepare.save -------------------------------------------------------------------
 
+/// The CAD to-do list beside surface file `path`: `<stem>.cad-todo.toml`.
+fn cad_todo_path(path: &std::path::Path) -> PathBuf {
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "surface".into());
+    path.with_file_name(format!("{stem}.cad-todo.toml"))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SaveIn {
@@ -192,8 +232,38 @@ pub(crate) fn prepare_save(input: Value, s: &mut Session) -> Run {
         }
     };
     let r = crate::patch::patch_save(json!({"path": path}), s)?;
+    // the CAD to-do list beside it, when places are marked (card of
+    // 2026-12-11); an old list goes when none is marked any more
+    let mut files = r["files"].as_array().cloned().unwrap_or_default();
+    let todo = cad_todo_path(&path);
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let features = s.patches.as_ref().and_then(|e| e.features());
+    match murmel_engine::features::cad_todo(features, &name)
+        .map_err(|e| Diagnostic::new(e.code, e.message))?
+    {
+        Some(text) => {
+            std::fs::write(&todo, text).map_err(|e| {
+                Diagnostic::new(
+                    "MESH028",
+                    format!(
+                        "the CAD to-do list {} cannot be written: {e}",
+                        todo.display()
+                    ),
+                )
+            })?;
+            files.push(json!(todo));
+        }
+        None => {
+            if todo.is_file() {
+                let _ = std::fs::remove_file(&todo);
+            }
+        }
+    }
     Ok(json!({
-        "files": r["files"],
+        "files": files,
         "format": r["format"],
         "status": status_json(s),
     }))

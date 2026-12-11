@@ -489,6 +489,10 @@ pub struct Display {
     /// draws them ([`crate::features::EdgeDraw`], synced from the patch
     /// editor by `Session::redraw`); not part of a journal step.
     pub edge_lines: crate::features::EdgeDraw,
+    /// The problem zones of a surface prepared for meshing as the view
+    /// draws them ([`crate::zones::ZoneDraw`], synced with the lines by
+    /// `Session::redraw`); not part of a journal step.
+    pub zones: crate::zones::ZoneDraw,
     /// Where the probes the cells shown do not hold were found in the
     /// blocks of the open overview's file ([`crate::probe_blocks`],
     /// `Session::sync_probes`); `None` unless the open mesh is an
@@ -855,6 +859,11 @@ impl Display {
 
     /// The colour of boundary face `f` of `mesh` before shading.
     pub fn face_color(&self, mesh: &Mesh, tokens: &Tokens, f: usize) -> Rgb {
+        match self.zones.facet_level(f) {
+            1 => return tokens.mesh.field.zone_stop,
+            2 => return tokens.mesh.field.zone_poor,
+            _ => {}
+        }
         let patch = mesh.boundary_patch.get(f).copied().unwrap_or(0);
         let owner = mesh
             .boundary_owner
@@ -1764,6 +1773,10 @@ impl Display {
 
     /// Whether boundary face `f` is drawn.
     pub fn face_visible(&self, mesh: &Mesh, f: usize) -> bool {
+        // a cap's preview stands in for the facets it replaces
+        if self.zones.replaced(f) {
+            return false;
+        }
         if self.hidden.is_empty() && !self.thresholding() && !self.region_filtering() {
             return true;
         }

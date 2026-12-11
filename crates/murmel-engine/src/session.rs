@@ -934,6 +934,14 @@ fn prepare(
     crate::region::ensure(&mut base, mesh);
     ensure_quality(&mut base, mesh);
     crate::field::ensure_field(&mut base, mesh, fields);
+    // A surface file with small features shows its problem zones (and
+    // its caps as a preview) at once, as its lines do.
+    if crate::zones::stale(&base) {
+        let surface = crate::zones::wanted(&base)
+            .then(|| crate::features::surface_of(mesh).ok().map(Arc::new))
+            .flatten();
+        crate::zones::ensure(&mut base, surface.as_ref(), mesh.boundary.len());
+    }
     let _t = murmel_mesh::profile::span("open.surface");
     let surface = Surface::build_with(mesh, Some(fields), tokens, &base);
     (base, surface)
@@ -2060,6 +2068,17 @@ impl Session {
             m.mesh.features.as_ref(),
             crate::patches::editable(m),
         );
+        if crate::zones::stale(&self.display) {
+            let surface = if crate::zones::wanted(&self.display) {
+                match self.patches.as_mut() {
+                    Some(e) => crate::features::lines_surface(&m.mesh, e).ok(),
+                    None => crate::features::surface_of(&m.mesh).ok().map(Arc::new),
+                }
+            } else {
+                None
+            };
+            crate::zones::ensure(&mut self.display, surface.as_ref(), m.mesh.boundary.len());
+        }
         find_regions(&mut self.display, m);
         ensure_quality(&mut self.display, &m.mesh);
         crate::field::ensure_field(&mut self.display, &m.mesh, &m.fields);
