@@ -2087,7 +2087,7 @@ dependencies = [
 [[package]]
 name = "mesh-features"
 version = "0.6.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=c5fd43094448477153b6e985c5212b3287990a6f#c5fd43094448477153b6e985c5212b3287990a6f"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=d7517e8f73cb1ea79850a70d084838eab73b4602#d7517e8f73cb1ea79850a70d084838eab73b4602"
 dependencies = [
  "serde",
 ]

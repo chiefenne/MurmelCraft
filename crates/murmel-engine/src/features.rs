@@ -264,6 +264,9 @@ pub fn propose_lines(
     }
     settings.cell_size = Some(cell);
     settings.min_size = Some(min);
+    // a narrow ring the smallest cell can resolve keeps its lines (as
+    // KoflCraft's features.rs, its FE-06)
+    settings.propose.resolve_rings = Some(min);
     let hand = by_hand(old, surface);
     let before = small_of(old)?;
     let detection = mesh_features::detect(surface, &settings.detect, Some(&patch_ids(facet_patch)));
@@ -552,6 +555,7 @@ fn action_value(action: Action) -> Value {
         Action::Relax => json!("relax"),
         Action::Resolve { size } => json!({"resolve": size}),
         Action::Stop => json!("stop"),
+        Action::Cap => json!("cap"),
     }
 }
 
@@ -643,6 +647,14 @@ pub fn listing(surface: &Surface, f: Option<&FeatureLines>) -> Result<Value, Mes
         .iter()
         .filter(|s| s.feature.action == Action::Stop)
         .count();
+    let caps = small
+        .iter()
+        .filter(|s| s.feature.action == Action::Cap)
+        .count();
+    let resolved = small
+        .iter()
+        .filter(|s| matches!(s.feature.action, Action::Resolve { .. }))
+        .count();
     let small: Vec<Value> = small.iter().map(small_value).collect();
     let settings = settings_of(f)?;
     Ok(json!({
@@ -655,6 +667,8 @@ pub fn listing(surface: &Surface, f: Option<&FeatureLines>) -> Result<Value, Mes
             "loose_ends": loose_total,
             "small_features": small.len(),
             "stop_the_mesh": stops,
+            "capped": caps,
+            "resolved": resolved,
         },
         "settings": settings,
         "lines": lines,

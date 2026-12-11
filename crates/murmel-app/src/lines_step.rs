@@ -489,6 +489,8 @@ impl MurmelApp {
                         format_size(f["resolve_cell_size"].as_f64().unwrap_or(size / 3.0)).into(),
                     )],
                 )
+            } else if f["action"] == "cap" {
+                self.i18n.tr("prepare-small-cap")
             } else if let Some(c) = f["action"]["resolve"].as_f64() {
                 self.i18n
                     .tr_args("prepare-small-resolve", &[("cell", format_size(c).into())])

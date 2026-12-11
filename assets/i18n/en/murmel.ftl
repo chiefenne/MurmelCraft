@@ -1348,6 +1348,7 @@ prepare-kind-thin_wall = Thin wall
 prepare-small-stop-line = The mesh will stop here. Cells of { $cell } would resolve it.
 prepare-small-resolve = Resolved with cells of { $cell }
 prepare-small-relax = The mesh goes over it
+prepare-small-cap = A dead end: closed at its mouth by a flat wall before meshing
 prepare-small-by-hand = (set by hand)
 prepare-small-go = Go to
 prepare-small-let-go = Let the mesh go over it

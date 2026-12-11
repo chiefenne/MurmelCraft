@@ -18,7 +18,7 @@ murmel-input = { path = "crates/murmel-input" }
 # detection, the keep or relax proposal and the small-feature finder.
 # Pinned to KoflCraft's `integration` commit c5fd430 until KoflCraft tags
 # a release; MIT, no unsafe, depends only on serde.
-mesh-features = { git = "https://github.com/chiefenne/KoflCraft", rev = "c5fd43094448477153b6e985c5212b3287990a6f" }
+mesh-features = { git = "https://github.com/chiefenne/KoflCraft", rev = "d7517e8f73cb1ea79850a70d084838eab73b4602" }
 bytemuck = { version = "1.25", features = ["derive"] }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "links", "wgpu", "wayland", "x11", "persistence"] }
 egui = "0.37"

@@ -6508,7 +6508,7 @@ fn stored_lines(path: &Path) -> murmel_mesh::surface_file::FeatureLines {
 /// Invariant (the contract with KoflCraft, its docs/feature-lines.md):
 /// MurmelCraft opens the surface files 1.1 KoflCraft wrote
 /// (`edge.propose` with cell size 0.12, then `edge.set` relaxing line 1
-/// by hand, KoflCraft commit c5fd430), and the same steps in MurmelCraft
+/// by hand, KoflCraft commit d7517e8), and the same steps in MurmelCraft
 /// give exactly the same arrays: lines, classes, origins, reasons, the
 /// settings JSON and the small features JSON, also after prepare.save
 /// writes and reads them back. Breaks if MurmelCraft's file layer or its
@@ -6546,6 +6546,57 @@ fn koflcraft_contract_on_the_tjunction() {
     assert!(e.ok(), "{:?}", e.diagnostics);
     assert_eq!(e.result["format"], "1.1");
     assert_eq!(stored_lines(&file), prepared);
+}
+
+/// Invariant (the contract with KoflCraft for its FE-06, card "Cap the
+/// dead-end gaps" of 2026-12-11): on the made-up slotted, chamfered box,
+/// MurmelCraft's edge.propose with cell size 2 and min size 0.1 gives
+/// exactly the arrays KoflCraft wrote at commit d7517e8 (lines, classes,
+/// origins, reasons, the settings and the small features JSON), among
+/// them the blind slot as a thin gap with action cap and the chamfer as
+/// a narrow face resolved at its width; feature.small lists both so, and
+/// the file prepare.save writes reads back the same. Breaks if
+/// MurmelCraft stops asking the crate to resolve rings (the chamfer
+/// would be relaxed), loses the cap action, or writes it differently;
+/// the T-junction contract has neither a cap nor a ring.
+#[test]
+fn koflcraft_contract_on_a_cap_and_a_ring() {
+    let dir = scratch("kc-contract-cap");
+    let theirs = stored_lines(&tjunction("slotted-chamfered-box-proposed.vtkhdf"));
+    assert!(theirs.small_features.contains("\"cap\""));
+    let mut s = session();
+    let src = tjunction("slotted-chamfered-box.stl");
+    let e = call("mesh.open", json!({"path": src}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let e = call(
+        "edge.propose",
+        json!({"cell_size": 2.0, "min_size": 0.1}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["summary"]["capped"], 1);
+    assert_eq!(e.result["summary"]["resolved"], 1);
+    let ours = s.patches.as_ref().unwrap().features().unwrap().clone();
+    assert_eq!(ours, theirs, "edge.propose differs from KoflCraft's");
+    let list = call("feature.small", json!({}), &mut s);
+    assert!(list.ok(), "{:?}", list.diagnostics);
+    let small = list.result["small_features"].as_array().unwrap();
+    let gap = small.iter().find(|f| f["kind_key"] == "thin_gap").unwrap();
+    assert_eq!(gap["action"], "cap");
+    assert!((gap["size"].as_f64().unwrap() - 0.6).abs() < 1e-9);
+    let ring = small
+        .iter()
+        .find(|f| f["action"]["resolve"].is_number())
+        .unwrap();
+    assert_eq!(ring["kind_key"], "narrow_face");
+    // the chamfer is 0.4 * sqrt(2) = 0.566 wide; the crate measures its
+    // triangles' width
+    let width = ring["action"]["resolve"].as_f64().unwrap();
+    assert!((0.5..0.6).contains(&width), "{width}");
+    let file = dir.join("slotted-mc.vtkhdf");
+    let e = call("prepare.save", json!({"path": file}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(stored_lines(&file), theirs);
 }
 
 /// Invariant: the edge tools walk the Edges and Small features steps on
