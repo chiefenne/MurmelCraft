@@ -279,8 +279,19 @@ fn plan_of(v: &Value) -> Res<Plan> {
         .map_err(|e| diag("KRX010", format!("the plan is not valid: {e}")))
 }
 
+static ADMIN_CHECK: std::sync::OnceLock<fn() -> bool> = std::sync::OnceLock::new();
+
+/// Sets how [`is_admin`] finds out (the Kraxn program asks the Windows
+/// token directly; this crate has no unsafe code to do it itself).
+pub fn set_admin_check(check: fn() -> bool) {
+    let _ = ADMIN_CHECK.set(check);
+}
+
 /// Whether this process has administrator rights.
 pub fn is_admin() -> bool {
+    if let Some(check) = ADMIN_CHECK.get() {
+        return check();
+    }
     #[cfg(unix)]
     {
         crate::proc::command("id")
