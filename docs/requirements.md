@@ -47,3 +47,27 @@ The panel's design (layout, line looks, picking, the angle slider, the
 small-features list, undo, saving and the tool ids) is in
 [prepare-for-meshing.md](prepare-for-meshing.md), with the choices the
 maintainer made on decision cards.
+
+## 2. Heal and problem zones
+
+Decided by the maintainer on 2026-12-11, for MurmelCraft, after a
+surface failed in KoflCraft's wall remesh and layers without naming the
+place. KoflCraft meshes one closed shell (every edge with two
+triangles, one piece, no holes), wound outwards, with clean triangles,
+every triangle in one patch and planar openings; it repairs none of
+this today (its GEO-05 is not built). Its small-feature rule resolves,
+caps or stops at thin places, and poor cells still appear where layer
+stacks end in thin funnels. **KC** below is KoflCraft: its crate
+`mesh-features` (heal module, cap functions), its `kofl mesh` report
+(its FE-10, FE-11) or its STEP reader (its STP-05, STP-06). The design
+is [heal-and-problem-zones.md](heal-and-problem-zones.md).
+
+| Id | Status | Requirement | Waits for |
+|---|---|---|---|
+| PM-14 | D | **Problem zones.** One view across all steps of the panel shows where KoflCraft will have trouble with the surface: red where it stops the mesh, yellow where poor cells are likely. Each zone has a number, a short text in words (kind, size against the cell size, why) and its options (PM-15); a list with jump-to walks them, red first. | KC (yellow funnel zones, a width per triangle: section 4 of the design) |
+| PM-15 | D | **Options per zone:** *cap* (a dead-end gap closed at its mouth, shown as a preview), *resolve* with a given cell size, *let the mesh go over it*, *allow smaller cells* (the min size), *close it in the CAD*. Each option is a tool (PM-11), one undo step, and stored in the surface file. | KC (a min size per zone) |
+| PM-16 | D | **Cap as a preview.** MurmelCraft draws a cap from the crate's `cap_gaps` and `apply_caps` and ghosts the part it removes; the file stores only the action `cap`, and `kofl mesh` redoes the cap from the stored gap every time. The capped triangles are never written into the surface file. A gap the crate cannot cap says why in words (not found, open at both ends, a border of several loops, a mouth too wide, too large, it would fold). | |
+| PM-17 | D | **Heal step for STL.** Checks with a count, a jump-to and an option per item: near-equal points (weld within a tolerance), duplicate, zero-area and needle triangles (remove), inconsistent or inward winding (flip), holes and open borders (fill flat or smooth, or name as an opening patch), non-manifold edges and fins (split or remove), loose pieces (remove or keep as their own body), self-intersections (listed and shown; repaired only on an explicit pick, never silently, as KoflCraft's STP-06), openings that are almost planar (flatten). | KC (heal module of the crate) |
+| PM-18 | D | **One code for heal.** Every check and repair is in the shared crate `mesh-features` (a heal module, built by KoflCraft), so both tools agree on what is broken; MurmelCraft builds the step on it and writes no repair code (extends PM-07). MurmelCraft's own STL import checks (MESH022 to MESH027) stay as import warnings and give way to the crate's counts in the Heal step. | KC |
+| PM-19 | D | **Heal for STEP.** Gaps between faces, sliver faces, tiny edges and open shells, and a tessellation in which every CAD edge is shared by its faces. Every heal item and every zone can carry a CAD face or edge id beside its triangles and points. STL is built first. | KC (STP-05, STP-06; the way in: design section 8) |
+| PM-20 | D | **Run results come back.** A failed or poor `kofl mesh` run comes back into the zone view: each small feature with what the mesher did and the worst cells near it, and an error that names the feature it failed at, so the zone turns red with the run's words and a jump-to. | KC (its FE-10 and FE-11) |
