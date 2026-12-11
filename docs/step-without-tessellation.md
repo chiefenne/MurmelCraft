@@ -1,7 +1,8 @@
 # Meshing a STEP file without a tessellation as the geometry
 
-**Status:** investigation of 2026-12-11, asked by the maintainer; the
-route is on a decision card (PM-21 in [requirements.md](requirements.md)).
+**Status:** investigation of 2026-12-11, asked by the maintainer, who
+chose **route 2, exact faces behind a start mesh**, on a decision card the
+same day (PM-21 in [requirements.md](requirements.md)).
 Decided the same day: MurmelCraft and KoflCraft use the **identical**
 crate for reading STEP and for its tessellation (PM-19). The work is
 KoflCraft's; this page says what MurmelCraft expects of it. KoflCraft
@@ -42,7 +43,7 @@ Triangles do not disappear, but none of them is the geometry:
 | Route | Wall mesh made by | Error against the CAD | Small CAD faces and edges | Work | Verdict |
 |---|---|---|---|---|---|
 | 1 tessellate, then mesh the triangles | a fine triangle surface (STP-05) meshed like an STL | two tolerances add up | keep or relax on triangle lines | smallest | works, throws the exact surface away |
-| 2 exact faces behind a start mesh | a coarse watertight start mesh for the connectivity; every node projected onto the exact faces and edge curves | one tolerance, measured against the CAD | relaxed edges are crossed, kept edges are exact curves | moderate | **recommended** |
+| 2 exact faces behind a start mesh | a coarse watertight start mesh for the connectivity; every node projected onto the exact faces and edge curves | one tolerance, measured against the CAD | relaxed edges are crossed, kept edges are exact curves | moderate | **decided** |
 | 3 mesh each face in its parameter plane | edges first, then each face in (u, v) with the surface metric, as Gmsh does | as route 2 | every CAD edge ends up in the mesh | large: metric Delaunay or advancing front, seams, poles, bad parametrisations | not now: against keep or relax |
 | 4 no surface triangles at all | seeds on the exact faces, inside and outside by winding numbers on trimmed NURBS | smallest | open research | a new mesher | not recommended |
 

@@ -196,9 +196,9 @@ in, its licence and those of its dependencies are reviewed (AGENTS.md:
 no copyleft). STL is built first.
 
 Both tools use the identical crate, for reading and for the tessellation
-(the maintainer, 2026-12-11). Whether the mesh is made on that
-tessellation or on the exact faces behind it is PM-21:
-[step-without-tessellation.md](step-without-tessellation.md).
+(the maintainer, 2026-12-11). The mesh is made on the exact faces behind
+that tessellation, not on its triangles (PM-21, the maintainer's card of
+the same day): [step-without-tessellation.md](step-without-tessellation.md).
 
 ## 9. Tools
 

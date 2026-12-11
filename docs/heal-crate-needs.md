@@ -86,7 +86,7 @@ line the largest wall distance.
     Decided by the maintainer on 2026-12-11: MurmelCraft and KoflCraft
     use the **identical** crate for reading STEP and for the
     tessellation, unchanged in both.
-11a. **Triangles that lead back to the exact surface** (proposal, PM-21,
+11a. **Triangles that lead back to the exact surface** (decided, PM-21,
     [step-without-tessellation.md](step-without-tessellation.md)): every
     triangle of the tessellation with its CAD face number, every corner
     with its (u, v) on that face, every CAD edge cut once; and the exact
