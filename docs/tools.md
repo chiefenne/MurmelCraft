@@ -47,7 +47,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `clip.set` | 2 | read | Set a clip plane (plane: its number, clip:1 is the first; left out: the current plane, the one selected last or else added last; new: add one, up to 8): its normal by axis (x, y, z or view; the half nearer the eye is cut away, so the cut faces the camera) or as a vector, its place by origin or by offset along the normal from the centre of the mesh, the mode (crinkle keeps whole cells, flat slices them), flip (swap the side cut away) and enabled, and what it cuts (targets: all, the default; geometry, the case's and the added geometries; results, slices, iso-surfaces, surface values, arrows, streamlines, parcels and devices; or a list of ids such as ["geometry:case", "slice:2"]; arrows on a slice are cut as the slice). The side the normal points to is cut away; fields left out keep their value (a new plane: x through the centre, crinkle). A cell shows when every enabled plane keeps it; flat planes slice in the order they were added. |
 | `clip.rotate` | 1 | read | Tilt a clip plane (plane: its number; left out: the current plane) by deg degrees about an axis through pivot (right-hand rule). The axis is a screen axis (x right, y up, z towards the viewer, as in view.rotate) or a world vector; the pivot defaults to the centre of the plane inside the mesh's box, so the plane stays in the mesh. The window's tilt arcs and Alt + arrow keys call it. |
 | `clip.clear` | 2 | read | Remove a clip plane (plane: its number; left out: the current plane), or all of them (all); the planes after it move up one. |
-| `slice.set` | 1 | read | Add or change a slice (slice: its number, slice:1 is the first; left out: the current slice, the one selected last or else added last; new: add one, up to 8): a plane through the cells shown that cuts nothing away and draws their sections in the colours of the mesh (the field shown in its style, or the colour mode's cell colours). Its normal by axis (x, y, z or view) or as a vector, its place by origin or by offset along the normal from the centre of the mesh, flip and enabled, as for clip.set. A series: count planes (1 to 64) spacing apart along the normal, the middle one at the origin; a count without spacing spreads them evenly through the mesh. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). Clip planes cut slices too. |
+| `slice.set` | 1 | read | Add or change a slice (slice: its number, slice:1 is the first; left out: the current slice, the one selected last or else added last; new: add one, up to 8): a plane through the cells shown that cuts nothing away and draws their sections in the colours of the mesh (the field shown in its style, or the colour mode's cell colours). Its normal by axis (x, y, z or view) or as a vector, its place by origin or by offset along the normal from the centre of the mesh, flip and enabled, as for clip.set; arrows false keeps the vector arrows off this slice (true puts them back, adding or switching on arrows.set's arrows when none show). A series: count planes (1 to 64) spacing apart along the normal, the middle one at the origin; a count without spacing spreads them evenly through the mesh. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). Clip planes cut slices too. |
 | `slice.rotate` | 1 | read | Tilt a slice (slice: its number; left out: the current slice) by deg degrees about an axis through pivot, as clip.rotate tilts a clip plane: a screen axis (x right, y up, z towards the viewer) or a world vector; the pivot defaults to the centre of the plane inside the mesh's box. The window's tilt arcs call it. |
 | `slice.clear` | 1 | read | Remove a slice (slice: its number; left out: the current slice), or all of them (all); the slices after it move up one. |
 | `iso.set` | 1 | read | Add or change an iso-surface (iso: its number, iso:1 is the first; left out: the current one; new: add one, up to 8): the surface where field (with component for a vector; left out: its own field, else the field shown, else the file's first) takes value (left out: its own value, or the middle of the field's range for a new one or a new field). color solid gives it a colour of its own (the patch hues in turn, or display.set_color on iso:<n>); field colours it by the field on the colour bar in that field's style. Made by marching tetrahedra in every cell shown (cell centroid, face centres and nodes), so it closes across cells; clip planes cut it. |
@@ -85,6 +85,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `region.list` | 1 | read | The regions of interest: each with its shape, whether it is enabled, and what it takes (cells, halo cells, points and the size of that part of the mesh model in MiB); shown is what the enabled regions take together (null while none is enabled and the whole mesh shows). |
 | `blocks.make` | 1 | write-files | Write a mesh and its fields as a blocked VTKHDF file (docs/blocked-vtkhdf.md, layout 1), the layout from which MurmelCraft reads a region of a large mesh without reading it all: the cells sorted along a 3-D Hilbert curve and cut into blocks of block_cells owned cells (default 65536, 16384 to 1048576), each block a partition with its own points and one layer of ghost cells (the point neighbours), global point and cell ids, the bounds and field ranges of every block, and the boundary patches as PolyData with their owner cells. mesh: the mesh to convert (a .vtu, an OpenFOAM case or polyMesh folder, or a VTKHDF file; it is read, not opened); left out, the open mesh and its fields. The file is an ordinary VTKHDF 2.4 file that VTK 9.6 and later open (9.4 and 9.5, as in ParaView 6.0 and earlier, crash on its polyhedra); it opens whole with mesh.open. The result counts the blocks, ghost cells, linear cells and polyhedra written. |
 | `display.mesh_look` | 2 | read | The look the case's geometry takes the first time results (slices, iso-surfaces, streamlines, parcels, devices, block boxes) show: see_through (the default: its faces at the geometry's opacity, 25 % unless changed, with its feature edges, blended without sorting), outline (its feature edges only, faint; a click then picks the results) or faces (as the render mode says). It switches the geometry once; after that only geometry.set changes it, also when the results go away. While results show, the geometry takes this look at once too. A view default (settings.set_default kind view). |
+| `slice.export` | 1 | write-files | Write a slice's values as CSV at path (slice: its number, the current slice when left out): a line per section of a cell shown (not hidden, kept by the clip planes) by each plane of the slice, with plane (1 to the series' count), cell, x, y, z (the section's centroid) and area, then a column per field and component (velocity_x, velocity_y, velocity_z) named "<field> [unit]" with the cell's value (node fields: the mean of its nodes); fields picks the columns. Values in full precision. Returns the rows and fields written. |
 | `display.handles` | 1 | read | Show or hide the dashed outline and the drag handles (slide arrow, tilt arcs) of the clip plane or slice that carries them: the one selected last, else the slice added last, else the current clip plane. plane (a slice or clip plane id, with show true) selects that plane first, so the handles move to it. One switch for all planes; the window's Shift + H and the lit handle icon in the model tree call it. Nothing in the picture changes (exports never show them). Returns whether they show and the plane (null when none is on). A view default (settings.set_default kind view, key hide_handles). |
 | `geometry.set` | 1 | read | Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's) or one added beside it (geometry:1 on, geometry.add). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: see_through (its faces at its opacity with its feature edges, so the results inside show), faces (as the render mode says) or outline (its feature edges, faint). opacity: how opaque its faces are while see-through, 0.05 to 1 (0.25 unless changed). A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye, look and opacity. |
 | `geometry.list` | 1 | read | List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces; then each geometry added beside it (geometry:1 on) with its name, file, eye, look, opacity, cells, boundary faces, triangles, feature edges and box. |
@@ -1733,6 +1734,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 {
   "additionalProperties": false,
   "properties": {
+    "arrows": {
+      "type": "boolean"
+    },
     "axis": {
       "enum": [
         "x",
@@ -3176,6 +3180,35 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   },
   "required": [
     "look"
+  ],
+  "type": "object"
+}
+```
+
+### `slice.export`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "fields": {
+      "description": "Cell field names; every field with cell values when left out",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "path": {
+      "description": "The CSV file to write",
+      "type": "string"
+    },
+    "slice": {
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "path"
   ],
   "type": "object"
 }
@@ -6723,6 +6756,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `CLIP002` | error | The display has the most clip planes it holds (8). | Remove a clip plane with clip.clear, or change one with clip.set. |
 | `SLICE001` | error | No slice has this number. | Slices count from 1 (slice:1); the slices list of the result names them. |
 | `SLICE002` | error | The display has the most slices it holds (8; a series counts once). | Remove a slice with slice.clear, change one with slice.set, or make a series (count). |
+| `SLICE004` | error | The slice's table could not be written to the file given. | Give a path in a folder that exists and can be written. |
 | `SLICE003` | error | A series has a count outside 1 to 64 or a spacing that is not positive. | Give count 1 to 64, and a positive spacing or none (the planes then spread through the mesh). |
 | `ISO001` | error | No iso-surface has this number. | Iso-surfaces count from 1 (iso:1); the isos list of the result names them. |
 | `ISO002` | error | The display has the most iso-surfaces it holds (8). | Remove one with iso.clear, or change one with iso.set. |

@@ -4299,3 +4299,42 @@ fn slice_menu_numbers_duplicate_and_isolate() {
         .collect();
     assert_eq!(on, [false, true, false]);
 }
+
+/// Invariant (the slice menu's results, the maintainer's card of
+/// 2026-12-13): on a result with a vector field the slice's menu offers
+/// "Arrows on this slice" (which adds the arrows there), "Streamlines
+/// from this slice" (a plane of seeds on it) and "Export values to
+/// CSV…", every entry named. Breaks if an entry calls the wrong tool or
+/// slice, or loses its name; the tool test checks what the calls do.
+#[test]
+fn slice_menu_results_entries() {
+    let mut h = harness();
+    let result = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/vtkhdf/channel_fields.vtkhdf");
+    h.state_mut().open_path(result);
+    h.state_mut()
+        .call("slice.set", serde_json::json!({"axis": "x"}));
+    h.run_steps(3);
+    let open_menu = |h: &mut Harness<'_, MurmelApp>| {
+        let row = h.get_by_label("Slice 1: X").rect();
+        right_click(h, egui::pos2(row.right() + 30.0, row.center().y));
+    };
+    open_menu(&mut h);
+    for name in [
+        "Arrows on this slice",
+        "Streamlines from this slice",
+        "Export values to CSV…",
+    ] {
+        assert!(named(&h, name), "{name}");
+    }
+    assert_eq!(problems(&h), Vec::<String>::new(), "the results entries");
+    h.get_by_label("Arrows on this slice").click();
+    h.run_steps(3);
+    assert!(h.state().session.display.arrows_shown(), "arrows added");
+    open_menu(&mut h);
+    h.get_by_label("Streamlines from this slice").click();
+    h.run_steps(3);
+    let d = &h.state().session.display;
+    assert_eq!(d.streams.len(), 1);
+    assert_eq!(d.streams[0].seed.key(), "plane");
+}

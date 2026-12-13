@@ -115,6 +115,7 @@ impl MurmelApp {
                 "window.runs_open" => self.runs_open_dialog(),
                 "window.runs_export" => self.runs_export_dialog(),
                 "window.screenshot" => self.screenshot_dialog(),
+                "window.slice_export" => self.slice_export_dialog(None),
                 "window.export_image" => self.export.open = true,
                 "window.export_movie" => self.movie.open = true,
                 "window.derived" => self.open_derived(),
@@ -486,6 +487,39 @@ impl MurmelApp {
             self.open_bindings(crate::shortcuts::Tab::Keys);
         }
         self.shortcuts_open &= open;
+    }
+
+    /// Ask for a CSV file and write slice `slice`'s values (the current
+    /// slice when `None`; its menu's "Export values to CSV…").
+    pub(crate) fn slice_export_dialog(&mut self, slice: Option<u64>) {
+        let Some(k) = slice
+            .map(|n| n as usize)
+            .or_else(|| self.session.display.current_slice().map(|k| k + 1))
+        else {
+            return;
+        };
+        let picked = rfd::FileDialog::new()
+            .set_title(self.i18n.tr("cmd-slice-export"))
+            .add_filter("CSV", &["csv"])
+            .set_file_name(format!("slice-{k}.csv"))
+            .save_file();
+        if let Some(path) = picked {
+            self.call(
+                "slice.export",
+                serde_json::json!({"slice": k, "path": path}),
+            );
+        }
+    }
+
+    /// Run a call a menu picked: the windows' own (`window.*`) here, the
+    /// rest through the registry.
+    pub(crate) fn picked_call(&mut self, tool: &str, input: serde_json::Value) {
+        match tool {
+            "window.slice_export" => self.slice_export_dialog(input["slice"].as_u64()),
+            _ => {
+                self.call(tool, input);
+            }
+        }
     }
 
     pub(crate) fn screenshot_dialog(&mut self) {
