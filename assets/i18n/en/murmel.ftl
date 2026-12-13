@@ -194,6 +194,13 @@ tree-slice-series = Slice { $n }: { $normal } · { $count } planes
 tree-slice-current = { $row }, moved by the handles
 tree-slice-tip = Click to make it the slice the handles move; double-click to fit it; right-click for more
 tree-slice-remove = Remove this slice
+slice-menu-offset = Offset from the centre
+slice-menu-normal = Normal
+slice-menu-normal-part = Normal { $axis }
+slice-menu-count = Planes in the series
+slice-menu-spacing = Spacing
+slice-menu-duplicate = Duplicate the slice
+slice-menu-isolate = Show only this slice
 tree-slice-new = Add slice ({ $key-slice-set-new })
 tree-iso-label = Iso { $n }: { $field } = { $value }
 tree-iso-tip = Click to select it, then click the colour bar to move it; double-click to fit

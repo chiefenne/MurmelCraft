@@ -3858,7 +3858,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-display-visibility",
-        summary: "Show, hide or isolate items by id (mesh, zone:<name>, kind:<cell type>, patch:<name>, cell:<n>, face:<n>; on an overview, blocks: the boxes of its blocks), or show all; isolating cells or faces shows only them. Returns the hidden and isolated items and the visible counts.",
+        summary: "Show, hide or isolate items by id (mesh, zone:<name>, kind:<cell type>, patch:<name>, cell:<n>, face:<n>; on an overview, blocks: the boxes of its blocks), or show all; isolating cells or faces shows only them, and isolating results (slice:<n>, iso:<n>, stream:<n>, surface:<n>, datum:<n>, arrows, parcels, devices) switches the other results off while the geometry stays. Returns the hidden and isolated items and the visible counts.",
         outputs: &[],
         reads: &[],
         input_schema: || {

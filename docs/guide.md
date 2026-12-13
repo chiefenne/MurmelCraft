@@ -130,6 +130,7 @@ values), smooth (the default) or banded, contour lines, nine colour maps
 | What | Window | Tool | Good to know |
 |---|---|---|---|
 | slice (up to 8; a series of up to 64 planes) | Shift + X/Y/Z, Alt + S | `slice.set` | in the field's style; clip planes cut it |
+| a slice's exact place, normal, series; duplicate; show only it | right-click its row or inside its outline | `slice.set` (`offset`, `normal`, `count`, `spacing`, `new`), `display.visibility` isolate | isolating results switches the other results off |
 | iso-surface (up to 8) | Alt + I, click the colour bar | `iso.set` | smooth (least-squares gradients), solid or coloured |
 | vector arrows | Alt + V | `arrows.set` | stand on slices (or `surface`); at most 10 000 |
 | streamlines (up to 8 sets) | Alt + L | `stream.set` | seeds on a line, ball, patch or plane; lines or tubes |

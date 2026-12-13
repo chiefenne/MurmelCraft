@@ -4250,3 +4250,52 @@ fn plane_handles_switch_in_tree_keys_and_menus() {
     assert!(own, "the viewport's own");
     assert_eq!(problems(&h), Vec::<String>::new(), "the menus");
 }
+
+/// Invariant (the slice menu, the maintainer's card of 2026-12-13): the
+/// right-click menu of a slice holds named number fields for its
+/// offset, normal and series, and Duplicate and "Show only this slice"
+/// act on that slice. Breaks if a field loses its name for screen
+/// readers or the entries call the wrong slice; the tool test checks
+/// what the calls do.
+#[test]
+fn slice_menu_numbers_duplicate_and_isolate() {
+    let mut h = harness();
+    h.state_mut()
+        .call("slice.set", serde_json::json!({"axis": "x", "count": 3}));
+    h.state_mut()
+        .call("slice.set", serde_json::json!({"new": true, "axis": "z"}));
+    h.run_steps(3);
+    let row = h.get_by_label("Slice 1: X · 3 planes").rect();
+    right_click(&mut h, egui::pos2(row.right() + 30.0, row.center().y));
+    for name in [
+        "Offset from the centre",
+        "Normal x",
+        "Normal y",
+        "Normal z",
+        "Planes in the series",
+        "Spacing",
+    ] {
+        assert!(named(&h, name), "{name}");
+    }
+    assert_eq!(problems(&h), Vec::<String>::new(), "the slice menu");
+    h.get_by_label("Duplicate the slice").click();
+    h.run_steps(3);
+    let d = &h.state().session.display;
+    assert_eq!(d.slices.len(), 3);
+    assert_eq!(d.slices[2].normal, d.slices[0].normal);
+    assert_eq!(d.slices[2].count, 3);
+
+    let row = h.get_by_label("Slice 2: Z").rect();
+    right_click(&mut h, egui::pos2(row.right() + 30.0, row.center().y));
+    h.get_by_label("Show only this slice").click();
+    h.run_steps(3);
+    let on: Vec<bool> = h
+        .state()
+        .session
+        .display
+        .slices
+        .iter()
+        .map(|x| x.enabled)
+        .collect();
+    assert_eq!(on, [false, true, false]);
+}

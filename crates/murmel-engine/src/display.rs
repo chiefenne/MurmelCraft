@@ -626,6 +626,24 @@ impl Display {
 
     /// Apply a visibility change to `items` of `mesh`.
     pub fn set_visibility(&mut self, v: Visibility, items: &[Item], mesh: &Mesh) {
+        // Isolating results shows only them among the results (a slice's
+        // "Show only this slice", 2026-12-13); the geometry stays as it is.
+        let result = |i: &Item| {
+            matches!(
+                i,
+                Item::Slice(_)
+                    | Item::Iso(_)
+                    | Item::Surface(_)
+                    | Item::Datum(_)
+                    | Item::Stream(_)
+                    | Item::Arrows
+                    | Item::Parcels
+                    | Item::Devices
+            )
+        };
+        if v == Visibility::Isolate && items.iter().any(result) {
+            self.keep_results(|i| items.contains(&i));
+        }
         // A clip plane's eye turns its cut on and off, a measurement's or
         // a probe's shows it; they are never in `hidden`.
         for &i in items {
