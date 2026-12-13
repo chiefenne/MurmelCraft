@@ -77,10 +77,14 @@ pub enum Kind {
     /// edge angle and whether it is made along the line of sight (the
     /// maintainer's cards of 2026-12-09).
     Schlieren,
+    /// How exported pictures and movies start: size, background,
+    /// overlays and print resolution (the maintainer's card of
+    /// 2026-12-13, "Defaults + named presets").
+    Export,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 17] = [
+    pub const ALL: [Kind; 18] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -98,6 +102,7 @@ impl Kind {
         Kind::Prepare,
         Kind::Monitor,
         Kind::Schlieren,
+        Kind::Export,
     ];
 
     pub fn key(self) -> &'static str {
@@ -119,6 +124,7 @@ impl Kind {
             Kind::Prepare => "prepare",
             Kind::Monitor => "monitor",
             Kind::Schlieren => "schlieren",
+            Kind::Export => "export",
         }
     }
 
@@ -163,6 +169,7 @@ impl Kind {
             Kind::Prepare => &["detect_angle_deg"],
             Kind::Monitor => &["plots", "x", "x_log", "follow"],
             Kind::Schlieren => &["look", "sensitivity", "angle", "line_of_sight"],
+            Kind::Export => &crate::export_look::KEYS,
         }
     }
 
@@ -221,6 +228,7 @@ impl Kind {
             Kind::Prepare => serde_json::to_value(crate::features::PrepareSettings::default()),
             Kind::Monitor => serde_json::to_value(crate::monitor::MonitorSpec::default()),
             Kind::Schlieren => serde_json::to_value(crate::schlieren::Image::default()),
+            Kind::Export => serde_json::to_value(crate::export_look::ExportLook::default()),
         };
         v.unwrap_or(Value::Null)
     }
@@ -281,6 +289,10 @@ impl Kind {
             Kind::Schlieren => serde_json::from_value::<crate::schlieren::Image>(item)
                 .map_err(|e| e.to_string())
                 .and_then(|i| i.check())
+                .map_err(serde::de::Error::custom),
+            Kind::Export => serde_json::from_value::<crate::export_look::ExportLook>(item)
+                .map_err(|e| e.to_string())
+                .and_then(|l| l.check())
                 .map_err(serde::de::Error::custom),
         };
         typed.map_err(|e| format!("{}.{key} = {value}: {e}", self.key()))?;
@@ -667,6 +679,10 @@ mod tests {
                 Kind::FieldStyle => json!({"map": "viridis"}),
                 Kind::Parcels => json!({"size": "diameter", "scale": 2.0, "map": "inferno",
                                        "reverse": true}),
+                Kind::Export => json!({"width": 1920, "height": 1080, "scale": 2.0,
+                                      "color": "#FFFFFF", "top": "#000000", "bottom": "#FFFFFF",
+                                      "angle": 45.0, "theme": "light", "dpi": 300.0,
+                                      "line_width": 2.0}),
                 _ => sample.clone(),
             };
             for key in kind.keys() {

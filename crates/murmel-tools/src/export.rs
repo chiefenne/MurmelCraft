@@ -9,41 +9,122 @@
 
 use std::path::PathBuf;
 
+use murmel_engine::defaults::Kind;
+use murmel_engine::export_look::{self, Backdrop, ExportLook};
 use murmel_engine::i18n::I18n;
-use murmel_engine::{Legend, Session, Theme};
+use murmel_engine::{Legend, Session};
 use murmel_render::overlay::{self, Overlays};
 use murmel_render::{MAX_SIDE, Shoot};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::tools::{camera_json, need_mesh, object, parse};
 use crate::{Diagnostic, Run};
 
 /// Smallest and largest export scale (pixels per point of the window).
-pub const SCALE: (f64, f64) = (0.25, 8.0);
-
-fn yes() -> bool {
-    true
-}
+pub const SCALE: (f64, f64) = export_look::SCALE;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ExportImage {
     path: PathBuf,
-    width: Option<u32>,
-    height: Option<u32>,
-    scale: Option<f64>,
-    #[serde(default)]
-    transparent: bool,
-    #[serde(default = "yes")]
-    legend: bool,
-    #[serde(default = "yes")]
-    axes: bool,
-    #[serde(default)]
-    time: bool,
-    dpi: Option<f64>,
-    theme: Option<Theme>,
-    line_width: Option<f64>,
+}
+
+/// A call's look laid over your defaults and the preset it names, and
+/// the rest of its input for the tool's own fields.
+pub struct Resolved {
+    pub look: ExportLook,
+    /// The input without the look's values, `preset` and `transparent`.
+    pub rest: Value,
+    /// Whether any layer said whether to draw the time label.
+    pub time_given: bool,
+    pub preset: Option<String>,
+}
+
+/// Split `input` into the look and the rest, and lay the look over the
+/// layers below it: the built-in look, your defaults (`[defaults.export]`),
+/// the preset named by `preset`, then the call's own values (the
+/// maintainer's card of 2026-12-13). `transparent: true` is the older
+/// spelling of `background: "transparent"`; `transparent: false` turns a
+/// transparent default or preset back to the theme's gradient.
+pub fn resolve(input: Value, s: &Session) -> Result<Resolved, Diagnostic> {
+    let Value::Object(mut all) = input else {
+        return Err(Diagnostic::new("TOOL002", "input must be an object"));
+    };
+    let preset = match all.remove("preset") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(n)) => Some(n),
+        Some(v) => {
+            return Err(Diagnostic::new(
+                "TOOL002",
+                format!("preset must be a preset's name, not {v}"),
+            ));
+        }
+    };
+    let transparent = match all.remove("transparent") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(b),
+        Some(v) => {
+            return Err(Diagnostic::new(
+                "TOOL002",
+                format!("transparent must be true or false, not {v}"),
+            ));
+        }
+    };
+    let mut call = Map::new();
+    for k in export_look::KEYS {
+        if let Some(v) = all.remove(k)
+            && !v.is_null()
+        {
+            call.insert(k.to_string(), v);
+        }
+    }
+    if transparent == Some(true) {
+        match call.get("background").and_then(Value::as_str) {
+            None | Some("transparent") => {
+                call.insert("background".into(), json!("transparent"));
+            }
+            Some(b) => {
+                return Err(Diagnostic::new(
+                    "TOOL002",
+                    format!("transparent: true and background: {b} disagree; give one"),
+                ));
+            }
+        }
+    }
+    let empty = Map::new();
+    let defaults = s.defaults.of(Kind::Export).unwrap_or(&empty);
+    let chosen = match &preset {
+        None => &empty,
+        Some(n) => s.export_presets.get(n).ok_or_else(|| {
+            let names: Vec<&str> = s.export_presets.keys().map(String::as_str).collect();
+            Diagnostic::new(
+                "EXPORT009",
+                format!(
+                    "no export preset {n}; {}",
+                    if names.is_empty() {
+                        "none is saved (export.preset_save)".to_string()
+                    } else {
+                        format!("there are {}", names.join(", "))
+                    }
+                ),
+            )
+        })?,
+    };
+    let time_given = [defaults, chosen, &call]
+        .iter()
+        .any(|l| l.contains_key("time"));
+    let mut look = export_look::layered(&[defaults, chosen, &call])
+        .map_err(|e| Diagnostic::new("EXPORT001", e))?;
+    if transparent == Some(false) && look.transparent() && !call.contains_key("background") {
+        look.background = export_look::Background::Theme;
+    }
+    Ok(Resolved {
+        look,
+        rest: Value::Object(all),
+        time_given,
+        preset,
+    })
 }
 
 /// The size of a picture and its scale (pixels per point): the viewport
@@ -106,6 +187,9 @@ pub struct Look {
     pub height: u32,
     pub scale: f64,
     pub transparent: bool,
+    /// The background in place of the theme's gradient (solid or your
+    /// own gradient); `None`: the theme's.
+    pub backdrop: Option<Backdrop>,
     pub legend: bool,
     pub axes: bool,
     /// The time and step of the open series, bottom right.
@@ -114,12 +198,36 @@ pub struct Look {
 }
 
 impl Look {
+    /// The picture `look` asks for of `s` (whose theme is already the
+    /// picture's): its size from the viewport, its background from the
+    /// session's tokens.
+    pub fn of(look: &ExportLook, s: &Session) -> Result<Look, Diagnostic> {
+        let (width, height, scale) = picture_size(s.viewport, look.width, look.height, look.scale)?;
+        let line_width = line_width(look.line_width, scale)?;
+        let backdrop = match look.background {
+            export_look::Background::Theme | export_look::Background::Transparent => None,
+            _ => look.backdrop(&s.tokens, s.theme.is_dark(None)),
+        };
+        Ok(Look {
+            width,
+            height,
+            scale,
+            transparent: look.transparent(),
+            backdrop,
+            legend: look.legend,
+            axes: look.axes,
+            time: look.time,
+            line_width,
+        })
+    }
+
     pub fn shoot(&self) -> Shoot {
         Shoot {
             width: self.width,
             height: self.height,
             transparent: self.transparent,
             line_width: self.line_width as f32,
+            backdrop: self.backdrop,
         }
     }
 }
@@ -156,77 +264,169 @@ pub fn i18n() -> Result<I18n, Diagnostic> {
 }
 
 pub fn export_image(input: Value, s: &mut Session) -> Run {
-    let i: ExportImage = parse(input)?;
+    let r = resolve(input, s)?;
+    let i: ExportImage = parse(r.rest)?;
     need_mesh(s)?;
     crate::series::ensure_steps_range(s)?;
-    let (width, height, scale) = picture_size(s.viewport, i.width, i.height, i.scale)?;
-    let line_width = line_width(i.line_width, scale)?;
-    if let Some(d) = i.dpi
-        && !(1.0..=10_000.0).contains(&d)
-    {
-        return Err(Diagnostic::new(
-            "EXPORT001",
-            format!("dpi {d} is outside 1 to 10000"),
-        ));
-    }
-    let look = Look {
-        width,
-        height,
-        scale,
-        transparent: i.transparent,
-        legend: i.legend,
-        axes: i.axes,
-        time: i.time,
-        line_width,
-    };
+    let x = r.look;
     let i18n = i18n()?;
     let keep = s.theme;
-    if let Some(t) = i.theme {
+    if let Some(t) = x.theme {
         s.theme = t;
     }
-    let shot = murmel_render::render_session_with(s, &look.shoot())
-        .map_err(|e| Diagnostic::new(e.code, e.message))
-        .and_then(|mut shot| {
-            draw_overlays(s, &look, &i18n, &mut shot.rgba)?;
-            Ok(shot)
-        });
+    let shot = Look::of(&x, s).and_then(|look| {
+        let mut shot = murmel_render::render_session_with(s, &look.shoot())
+            .map_err(|e| Diagnostic::new(e.code, e.message))?;
+        draw_overlays(s, &look, &i18n, &mut shot.rgba)?;
+        Ok((shot, look))
+    });
     s.theme = keep;
-    let shot = shot?;
-    murmel_render::write_png_with(&i.path, shot.width, shot.height, &shot.rgba, i.dpi)
+    let (shot, look) = shot?;
+    murmel_render::write_png_with(&i.path, shot.width, shot.height, &shot.rgba, x.dpi)
         .map_err(|e| Diagnostic::new(e.code, e.message))?;
     Ok(json!({
         "files": [i.path],
         "width": shot.width,
         "height": shot.height,
-        "scale": scale,
-        "line_width": line_width,
-        "transparent": i.transparent,
-        "legend": i.legend,
-        "axes": i.axes,
-        "time": i.time && s.series.is_some(),
-        "dpi": i.dpi,
+        "scale": look.scale,
+        "line_width": look.line_width,
+        "transparent": look.transparent,
+        "background": x.background.key(),
+        "preset": r.preset,
+        "legend": x.legend,
+        "axes": x.axes,
+        "time": x.time && s.series.is_some(),
+        "dpi": x.dpi,
         "adapter": shot.adapter,
         "camera": camera_json(s),
     }))
 }
 
+/// The JSON schema of the look's values, shared by `export.image`,
+/// `export.movie` and `export.preset_save`.
+pub fn look_schema() -> Map<String, Value> {
+    let v = json!({
+        "width": {"type": "integer", "minimum": 1, "maximum": MAX_SIDE, "description": "Pixels; without it the viewport's width times the scale (or the height's aspect)"},
+        "height": {"type": "integer", "minimum": 1, "maximum": MAX_SIDE, "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)"},
+        "scale": {"type": "number", "minimum": SCALE.0, "maximum": SCALE.1, "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)"},
+        "background": {"enum": ["theme", "transparent", "solid", "gradient"], "default": "theme", "description": "theme: the theme's viewport gradient; transparent: alpha 0; solid: one colour (color); gradient: your own (top, bottom, angle)"},
+        "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "background solid: its colour (default white)"},
+        "top": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "background gradient: the first colour (default: the theme's viewport top)"},
+        "bottom": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "background gradient: the last colour (default: the theme's viewport bottom)"},
+        "angle": {"type": "number", "minimum": -360, "maximum": 360, "default": 0, "description": "background gradient: its direction in degrees, clockwise from top to bottom (90: left to right)"},
+        "theme": {"enum": ["dark", "light", "system"], "description": "The picture's theme (default: the window's)"},
+        "legend": {"type": "boolean", "default": true, "description": "Draw the colour legend (top left)"},
+        "axes": {"type": "boolean", "default": true, "description": "Draw the axis triad (bottom left)"},
+        "time": {"type": "boolean", "default": false, "description": "Draw the time and step of the open time series (bottom right); nothing without a series"},
+        "dpi": {"type": "number", "minimum": 1, "maximum": 10000, "description": "Resolution stored in the file (pHYs), for print"},
+        "line_width": {"type": "number", "minimum": 1, "maximum": 32, "description": "Edge width in pixels (default: the scale)"}
+    });
+    match v {
+        Value::Object(o) => o,
+        _ => Map::new(),
+    }
+}
+
+/// The fields every exporting tool takes beside the look: a preset and
+/// the older `transparent`.
+pub fn look_extras(m: &mut Map<String, Value>) {
+    m.insert(
+        "preset".into(),
+        json!({"type": "string", "description": "A saved export preset (export.preset_list) laid under this call's own values and over your defaults"}),
+    );
+    m.insert(
+        "transparent".into(),
+        json!({"type": "boolean", "description": "true: background transparent (older spelling); false: not transparent even if a default or preset says so"}),
+    );
+}
+
 pub fn export_image_schema() -> Value {
+    let mut m = look_schema();
+    look_extras(&mut m);
+    m.insert(
+        "path".into(),
+        json!({"type": "string", "description": "The PNG file to write"}),
+    );
+    object(Value::Object(m), &["path"])
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PresetSave {
+    name: String,
+    #[serde(default)]
+    values: Map<String, Value>,
+}
+
+pub fn preset_save_schema() -> Value {
     object(
         json!({
-            "path": {"type": "string", "description": "The PNG file to write"},
-            "width": {"type": "integer", "minimum": 1, "maximum": MAX_SIDE, "description": "Pixels; without it the viewport's width times the scale (or the height's aspect)"},
-            "height": {"type": "integer", "minimum": 1, "maximum": MAX_SIDE, "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)"},
-            "scale": {"type": "number", "minimum": SCALE.0, "maximum": SCALE.1, "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)"},
-            "transparent": {"type": "boolean", "default": false, "description": "Leave the background out (alpha 0)"},
-            "legend": {"type": "boolean", "default": true, "description": "Draw the colour legend (top left)"},
-            "axes": {"type": "boolean", "default": true, "description": "Draw the axis triad (bottom left)"},
-            "time": {"type": "boolean", "default": false, "description": "Draw the time and step of the open time series (bottom right); nothing without a series"},
-            "dpi": {"type": "number", "minimum": 1, "maximum": 10000, "description": "Resolution stored in the PNG (pHYs), for print"},
-            "theme": {"enum": ["dark", "light", "system"]},
-            "line_width": {"type": "number", "minimum": 1, "maximum": 32, "description": "Edge width in pixels (default: the scale)"}
+            "name": {"type": "string", "minLength": 1, "maxLength": export_look::MAX_PRESET_NAME, "description": "The preset's name, such as Paper 300 dpi; a preset of this name is replaced"},
+            "values": {"type": "object", "properties": look_schema(), "additionalProperties": false, "description": "The look the preset sets (export.image's size, background, overlay and print values); values left out stay as your defaults or the call say"}
         }),
-        &["path"],
+        &["name"],
     )
+}
+
+/// Keep a named export look in settings.toml (the maintainer's card of
+/// 2026-12-13, "Defaults + named presets").
+pub fn export_preset_save(input: Value, s: &mut Session) -> Run {
+    let i: PresetSave = parse(input)?;
+    export_look::check_preset_name(&i.name).map_err(|e| Diagnostic::new("TOOL002", e))?;
+    // Checked as a look on its own, so a preset never holds a value a
+    // picture would refuse.
+    let look = export_look::layered(&[&i.values]).map_err(|e| Diagnostic::new("EXPORT001", e))?;
+    let values = i
+        .values
+        .into_iter()
+        .filter(|(_, v)| !v.is_null())
+        .collect::<Map<String, Value>>();
+    if !s.export_presets.contains_key(&i.name) && s.export_presets.len() >= export_look::MAX_PRESETS
+    {
+        return Err(Diagnostic::new(
+            "TOOL002",
+            format!(
+                "you keep {} presets already; delete one first",
+                export_look::MAX_PRESETS
+            ),
+        ));
+    }
+    let _ = look;
+    s.export_presets.insert(i.name.clone(), values);
+    let path = crate::tools::save_session_settings(s)?;
+    Ok(json!({"name": i.name, "presets": s.export_presets, "files": [path]}))
+}
+
+pub fn preset_list_schema() -> Value {
+    object(json!({}), &[])
+}
+
+/// Your export presets with the values each sets.
+pub fn export_preset_list(input: Value, s: &mut Session) -> Run {
+    let _: Map<String, Value> = parse(input)?;
+    Ok(json!({"presets": s.export_presets}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PresetDelete {
+    name: String,
+}
+
+pub fn preset_delete_schema() -> Value {
+    object(json!({"name": {"type": "string"}}), &["name"])
+}
+
+pub fn export_preset_delete(input: Value, s: &mut Session) -> Run {
+    let i: PresetDelete = parse(input)?;
+    if s.export_presets.remove(&i.name).is_none() {
+        return Err(Diagnostic::new(
+            "EXPORT009",
+            format!("no export preset {}", i.name),
+        ));
+    }
+    let path = crate::tools::save_session_settings(s)?;
+    Ok(json!({"presets": s.export_presets, "files": [path]}))
 }
 
 #[cfg(test)]

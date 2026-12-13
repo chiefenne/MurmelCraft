@@ -178,6 +178,17 @@ pub struct Tokens {
     pub gizmo: GizmoTokens,
     pub measure: MeasureTokens,
     pub chart: ChartTokens,
+    /// The colours exported pictures start from ([`ExportTokens`]).
+    pub export: ExportTokens,
+}
+
+/// The colours an exported picture's background starts from when none
+/// is picked (the maintainer's card of 2026-12-13, "All four modes"):
+/// the solid colour; a gradient without colours takes the theme's
+/// viewport gradient.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ExportTokens {
+    pub solid: Rgb,
 }
 
 /// The colours of charts (D268): the series hues per theme, in order.

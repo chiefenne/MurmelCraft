@@ -533,6 +533,12 @@ const OWN: &[Code] = &[
         fix: Some("Wait for the movie, or cancel it in the Export movie window."),
     },
     Code {
+        code: "EXPORT009",
+        severity: Severity::Error,
+        meaning: "No export preset has this name.",
+        fix: Some("export.preset_list names your presets; export.preset_save keeps one."),
+    },
+    Code {
         code: "MEAS001",
         severity: Severity::Error,
         meaning: "Nothing of the mesh lies under the screen point, so there is no point to measure from.",

@@ -231,3 +231,10 @@ halo = "#FFFFFF"
 series = ["#0465AF", "#BF7B0F", "#724AAB", "#00A66D", "#A8372A", "#179FA5"]
 [chart.dark]
 series = ["#2D78BD", "#C7852A", "#8160B5", "#39AD79", "#B45244", "#19A9B0"]
+
+# Exported pictures (thread "Build richer image export options",
+# 2026-12-13): the solid background a picture starts from until you pick
+# one; white, as papers and slides want. A gradient without colours
+# takes its theme's viewport gradient.
+[export]
+solid = "#FFFFFF"

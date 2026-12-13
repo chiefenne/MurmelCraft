@@ -7,10 +7,12 @@
 use std::path::PathBuf;
 
 use egui::{Key, Modifiers, RichText};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::app::MurmelApp;
+use crate::export_look_ui::{LookEdit, PresetAction, size_of};
 use crate::style::color;
+use murmel_engine::defaults::Kind;
 
 /// The picture's size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,9 +79,16 @@ pub struct ExportDialog {
     pub axes: bool,
     /// The time and step of the open series, bottom right.
     pub time: bool,
-    pub transparent: bool,
+    /// The background and theme.
+    pub look: LookEdit,
     /// Resolution stored in the PNG; `None` stores none (screen).
     pub dpi: Option<u32>,
+    /// The preset last picked or saved, and the name typed for a new one.
+    pub preset: Option<String>,
+    pub preset_name: String,
+    /// Whether the window has taken your defaults (once, when it first
+    /// opens).
+    pub started: bool,
     /// What the last export did, shown in the window.
     pub last: Option<String>,
     /// Write here instead of asking with the file dialog (window tests).
@@ -95,8 +104,11 @@ impl Default for ExportDialog {
             legend: true,
             axes: true,
             time: true,
-            transparent: false,
+            look: LookEdit::default(),
             dpi: None,
+            preset: None,
+            preset_name: String::new(),
+            started: false,
             last: None,
             path: None,
         }
@@ -110,13 +122,42 @@ impl ExportDialog {
             "legend": self.legend,
             "axes": self.axes,
             "time": self.time,
-            "transparent": self.transparent,
         });
+        self.look.put(&mut v, true);
         self.size.put(&mut v, self.custom);
         if let Some(d) = self.dpi {
             v["dpi"] = json!(d);
         }
         v
+    }
+
+    /// Take the values `m` sets (a preset or your defaults); values it
+    /// leaves out stay as they are.
+    pub fn apply(&mut self, m: &Map<String, Value>) {
+        if let Some(c) = size_of(m) {
+            self.size = c;
+            if c == SizeChoice::Custom
+                && let (Some(w), Some(h)) = (
+                    m.get("width").and_then(Value::as_u64),
+                    m.get("height").and_then(Value::as_u64),
+                )
+            {
+                self.custom = [w as u32, h as u32];
+            }
+        }
+        if let Some(d) = m.get("dpi").and_then(Value::as_f64) {
+            self.dpi = Some(d.round() as u32);
+        }
+        for (key, flag) in [
+            ("legend", &mut self.legend),
+            ("axes", &mut self.axes),
+            ("time", &mut self.time),
+        ] {
+            if let Some(b) = m.get(key).and_then(Value::as_bool) {
+                *flag = b;
+            }
+        }
+        self.look.apply(m);
     }
 }
 
@@ -146,9 +187,19 @@ impl MurmelApp {
             return;
         }
         let p = self.palette(ctx).clone();
+        let dark = self.dark(ctx);
+        if !self.export.started {
+            self.export.started = true;
+            if let Some(d) = self.session.defaults.of(Kind::Export) {
+                let d = d.clone();
+                self.export.apply(&d);
+            }
+        }
         let mut ed = self.export.clone();
         let mut open = true;
         let mut go = false;
+        let mut action = None;
+        let mut calls: Vec<(&'static str, Value)> = Vec::new();
         let pixels = SizeChoice::pixels(&ed.input(), self.session.viewport);
         egui::Window::new(self.i18n.tr("export-title"))
             .id(egui::Id::unique("export-image"))
@@ -157,13 +208,15 @@ impl MurmelApp {
             .resizable(false)
             .default_width(320.0)
             .show(ctx, |ui| {
+                let mut responses = Vec::new();
                 egui::Grid::new("export-grid")
                     .num_columns(2)
                     .spacing([10.0, 8.0])
                     .show(ui, |ui| {
+                        action = self.preset_rows(ui, &mut ed.preset, &mut ed.preset_name);
                         let name = self.i18n.tr("export-size");
                         let label = ui.label(&name);
-                        egui::ComboBox::from_id_salt("export-size")
+                        let r = egui::ComboBox::from_id_salt("export-size")
                             .selected_text(self.size_name(ed.size))
                             .width(190.0)
                             .show_ui(ui, |ui| {
@@ -173,17 +226,20 @@ impl MurmelApp {
                             })
                             .response
                             .labelled_by(label.id);
+                        responses.push(r);
                         ui.end_row();
                         if ed.size == SizeChoice::Custom {
                             for (k, key) in [(0, "export-width"), (1, "export-height")] {
                                 let name = self.i18n.tr(key);
                                 let label = ui.label(&name);
-                                ui.add(
-                                    egui::DragValue::new(&mut ed.custom[k])
-                                        .range(16..=murmel_render::MAX_SIDE)
-                                        .suffix(" px"),
-                                )
-                                .labelled_by(label.id);
+                                let r = ui
+                                    .add(
+                                        egui::DragValue::new(&mut ed.custom[k])
+                                            .range(16..=murmel_render::MAX_SIDE)
+                                            .suffix(" px"),
+                                    )
+                                    .labelled_by(label.id);
+                                responses.push(r);
                                 ui.end_row();
                             }
                         }
@@ -199,7 +255,7 @@ impl MurmelApp {
                         ui.end_row();
                         let name = self.i18n.tr("export-dpi");
                         let label = ui.label(&name);
-                        egui::ComboBox::from_id_salt("export-dpi")
+                        let r = egui::ComboBox::from_id_salt("export-dpi")
                             .selected_text(self.dpi_name(ed.dpi))
                             .width(190.0)
                             .show_ui(ui, |ui| {
@@ -209,15 +265,24 @@ impl MurmelApp {
                             })
                             .response
                             .labelled_by(label.id);
+                        responses.push(r);
                         ui.end_row();
+                        responses.extend(self.look_rows(ui, &mut ed.look, true, dark));
                     });
                 ui.add_space(4.0);
-                ui.checkbox(&mut ed.legend, self.i18n.tr("export-legend"));
-                ui.checkbox(&mut ed.axes, self.i18n.tr("export-axes"));
+                responses.push(ui.checkbox(&mut ed.legend, self.i18n.tr("export-legend")));
+                responses.push(ui.checkbox(&mut ed.axes, self.i18n.tr("export-axes")));
                 if self.session.series.is_some() {
-                    ui.checkbox(&mut ed.time, self.i18n.tr("export-time"));
+                    responses.push(ui.checkbox(&mut ed.time, self.i18n.tr("export-time")));
                 }
-                ui.checkbox(&mut ed.transparent, self.i18n.tr("export-transparent"));
+                // Right-click any value: keep the window's look as your
+                // default (the card of 2026-12-13).
+                let values = ed.input();
+                for r in &responses {
+                    if let Some(c) = self.export_default_menu(r, &values) {
+                        calls.push(c);
+                    }
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let ok = pixels.is_ok() && self.session.mesh.is_some();
@@ -235,7 +300,25 @@ impl MurmelApp {
         let esc = !ctx.text_edit_focused()
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         ed.open = open && !esc;
+        match action {
+            Some(PresetAction::Apply(n)) => {
+                if let Some(m) = self.session.export_presets.get(&n).cloned() {
+                    ed.apply(&m);
+                }
+            }
+            Some(PresetAction::Save(n)) => {
+                let values = ed.input();
+                calls.push(("export.preset_save", json!({"name": n, "values": values})));
+            }
+            Some(PresetAction::Delete(n)) => {
+                calls.push(("export.preset_delete", json!({"name": n})));
+            }
+            None => {}
+        }
         self.export = ed;
+        for (tool, input) in calls {
+            self.call(tool, input);
+        }
         if go {
             self.export_image();
         }
@@ -285,14 +368,14 @@ mod tests {
         assert!(d.input().get("dpi").is_none());
         d.size = SizeChoice::Uhd;
         d.dpi = Some(300);
-        d.transparent = true;
+        d.look.background = murmel_engine::export_look::Background::Transparent;
         let v = d.input();
         assert_eq!(
             (v["width"].clone(), v["height"].clone()),
             (json!(3840), json!(2160))
         );
         assert_eq!(v["dpi"], 300);
-        assert_eq!(v["transparent"], true);
+        assert_eq!(v["background"], "transparent");
         assert!(v.get("scale").is_none());
         d.size = SizeChoice::Custom;
         d.custom = [800, 600];

@@ -693,6 +693,7 @@ impl MurmelApp {
                     size: px,
                     bg_top: p.viewport_top.linear(),
                     bg_bottom: p.viewport_bottom.linear(),
+                    bg_angle: 0.0,
                     faces: self.session.display.draw_faces(),
                     edges,
                     line_width: 1.0,

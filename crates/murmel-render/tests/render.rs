@@ -949,6 +949,7 @@ fn export_scaled_with_legend_and_triad() {
             height: 320,
             transparent: false,
             line_width: 1.5,
+            backdrop: None,
         },
     )
     .unwrap();
@@ -990,6 +991,7 @@ fn transparent_background() {
             height: 160,
             transparent: true,
             line_width: 1.0,
+            backdrop: None,
         },
     )
     .unwrap();
@@ -1050,6 +1052,7 @@ fn wide_lines_are_wider() {
                 height: 160,
                 transparent: true,
                 line_width: w,
+                backdrop: None,
             },
         )
         .unwrap()

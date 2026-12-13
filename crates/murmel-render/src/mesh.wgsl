@@ -595,14 +595,18 @@ struct BgOut {
 };
 
 // One triangle that covers the viewport; t runs 0 at the top to 1 at the
-// bottom.
+// bottom, or along the gradient's direction turned clockwise by its angle
+// (bg_top.w its sine, bg_bottom.w its cosine), scaled so the corners it
+// points from and to take 0 and 1.
 @vertex
 fn vs_bg(@builtin(vertex_index) i: u32) -> BgOut {
     let x = f32(i32(i & 1u) * 4 - 1);
     let y = f32(i32(i >> 1u) * 4 - 1);
+    let s = g.bg_top.w;
+    let c = g.bg_bottom.w;
     var o: BgOut;
     o.clip = vec4<f32>(x, y, 1.0, 1.0);
-    o.t = 0.5 - 0.5 * y;
+    o.t = 0.5 + 0.5 * (x * s - y * c) / max(abs(s) + abs(c), 1e-6);
     return o;
 }
 

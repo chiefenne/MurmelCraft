@@ -165,6 +165,8 @@ impl MurmelApp {
                     (Kind::View, "projection") => Some("projection"),
                     (Kind::View, "mesh_look") => Some("mesh-look"),
                     (Kind::View, "color_by") => Some("color-by"),
+                    (Kind::Export, "background") => Some("export-bg"),
+                    (Kind::Export, "theme") => Some("export-theme"),
                     _ => None,
                 };
                 family
