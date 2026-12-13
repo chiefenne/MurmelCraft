@@ -30,6 +30,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Export PDF page… → `export.pdf`
   - Export movie… `Ctrl + Shift + M` → `export.movie`
   - Save a screenshot… → `view.screenshot`
+  - Restore view from picture… → `export.restore_view`
   - Save the chart as a picture… → `charts.export`
   - Save the Run monitor's plots… → `runs.export`
 - Page setup… → `settings.set_page`

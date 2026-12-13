@@ -38,6 +38,9 @@ series opened with `series.open`, the camera still.
 | `supersample` | 1 | 2 or 3: each pixel is the mean of 2 × 2 or 3 × 3 rendered pixels, taken in linear light, for smoother edges and thin lines (on top of the renderer's 4x multisampling). The picture keeps its size; it takes 4 or 9 times the rendering. |
 | `paper` | none | A print size by name: `a5`, `a4`, `a3`, `a2`, `letter`, `tabloid` pages, or `column` (85 mm) and `two_columns` (178 mm), the widths journals print figures at, with the view's aspect. |
 | `landscape` | false | `paper` turned, wider than high. |
+| `format` | png | `png`, `jpeg`, `tiff` or `webp`: the file type when `path` has no picture extension (the type's extension is added: `view` becomes `view.tif`). The extension of `path` wins: `.png`, `.jpg` or `.jpeg`, `.tif` or `.tiff`, `.webp`, in any case. |
+| `jpeg_quality` | 90 | 1 to 100, the quality of a JPEG. |
+| `recipe` | true | Keep the recipe (this look, the view and the mesh's file name) in the file, for `export.restore_view`. |
 | `print_width`, `print_height`, `print_unit` | none, none, `mm` | Your own print size in `mm` or `in` (1 to 2000 mm); a missing side keeps the view's aspect. |
 | `theme` | the session's | `dark`, `light` or `system` for this picture only. |
 | `title` | none | A title over the picture, without a panel; the placeholders below are filled in. |
@@ -79,6 +82,36 @@ tiles side by side and compares them with the whole picture). The bands
 are streamed into the PNG, so memory stays at one band (32768 × 512
 pixels, 64 MB) whatever the picture's size. The result says how many
 renders it took (`tiles`).
+
+### File types and the recipe
+
+Decided by the maintainer on cards (2026-12-13, "PNG, JPEG, TIFF, WebP"
+and "Recipe + restore view").
+
+| Type | Sizes | Transparent | Written | Recipe kept in |
+|---|---|---|---|---|
+| PNG | up to 32768 px a side | yes | band by band | an iTXt chunk `murmelcraft-recipe` |
+| TIFF | up to 32768 px a side (a file stays under 4 GB, else `RENDER004`: write a PNG) | yes (RGBA, unassociated alpha); an opaque picture is RGB | band by band, one strip a band, Deflate with the horizontal predictor | `ImageDescription` (non-ASCII as JSON `\u` escapes) |
+| JPEG | up to 16383 px a side | no (`EXPORT001`: pick a background, or another type) | whole, in memory; `jpeg_quality`, dpi in the JFIF header | COM segments after the JFIF header |
+| WebP | up to 16383 px a side (WebP's limit) | yes | whole, in memory, lossless | its XMP, as `murmel:recipe` |
+
+The size and transparency are checked before anything is drawn. The
+recipe is JSON: `format` `murmelcraft.picture-recipe`, `version` 1,
+`program`, `made` (the export time with its offset), `mesh` (the file
+name), `pixels`, `look` (the values that differ from the built-in ones;
+the logo by its file name) and `camera` (target, distance, yaw, pitch,
+roll, projection, field of view). It holds no folder: a picture shared
+with others does not tell where your files are. `recipe: false` leaves
+it out.
+
+`export.restore_view` (`path`) reads the recipe of a picture, sets the
+camera as it was, and answers with the look (ready for `export.image`
+or the window, without the logo: pick it again), `logo` (its file name),
+`mesh` and `same_mesh` (whether that mesh is open now). In the window:
+File ▸ Export ▸ Restore view from picture…, which also opens Export image
+with the picture's look. `EXPORT011` when the file holds no recipe (not
+exported by MurmelCraft, exported with `recipe: false`, or changed by a
+program that dropped it). An undo step, like `view.set_camera`.
 
 ### Texts, timestamp and places
 

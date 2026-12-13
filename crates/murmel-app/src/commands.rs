@@ -117,6 +117,7 @@ impl MurmelApp {
                 "window.screenshot" => self.screenshot_dialog(),
                 "window.slice_export" => self.slice_export_dialog(None),
                 "window.export_image" => self.export.open = true,
+                "window.restore_view" => self.restore_view_dialog(),
                 "window.export_movie" => self.movie.open = true,
                 "window.derived" => self.open_derived(),
                 "window.probe_history" => self.open_probe_history(),

@@ -545,6 +545,14 @@ const OWN: &[Code] = &[
         fix: Some("Name a PNG or SVG file in logo; text in an SVG must be converted to paths."),
     },
     Code {
+        code: "EXPORT011",
+        severity: Severity::Error,
+        meaning: "The picture holds no MurmelCraft recipe (not exported by MurmelCraft, exported with recipe off, or changed by another program that dropped it).",
+        fix: Some(
+            "Pick a PNG, JPEG, TIFF or WebP picture exported by MurmelCraft with recipe on (the default).",
+        ),
+    },
+    Code {
         code: "MEAS001",
         severity: Severity::Error,
         meaning: "Nothing of the mesh lies under the screen point, so there is no point to measure from.",

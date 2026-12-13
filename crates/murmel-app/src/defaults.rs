@@ -171,6 +171,7 @@ impl MurmelApp {
                     (Kind::Export, "timestamp_format") => Some("export-stamp"),
                     (Kind::Export, "watermark_mode") => Some("export-watermark"),
                     (Kind::Export, "paper") => Some("export-at-paper"),
+                    (Kind::Export, "format") => Some("export-format"),
                     (Kind::Export, k) if k.ends_with("_at") => Some("export-at"),
                     _ => None,
                 };

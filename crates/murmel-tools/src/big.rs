@@ -6,10 +6,8 @@
 //! larger with k times wider lines and each pixel made the mean of its
 //! k × k samples in linear light. The overlays are laid out for the
 //! whole picture and drawn on each band, and the bands are streamed into
-//! the PNG, so memory stays at one band whatever the picture's size.
-
-use std::io::Write;
-use std::path::Path;
+//! the file ([`crate::picture_file`]), so memory stays at one band
+//! whatever the picture's size.
 
 use murmel_engine::Session;
 use murmel_engine::i18n::I18n;
@@ -31,59 +29,60 @@ pub struct Made {
     pub adapter: String,
 }
 
-/// Draw `look` of `s` with its overlays and write it to `path` as a PNG.
-pub fn write_png(s: &Session, look: &Look, i18n: &I18n, path: &Path) -> Result<Made, Diagnostic> {
-    write_png_in(s, look, i18n, path, TILE, BAND)
+/// The size of a picture's pieces: whether it is drawn in one piece, the
+/// widest tile and the rows of a band.
+#[derive(Clone, Copy, Debug)]
+pub struct Pieces {
+    pub whole: bool,
+    pub tile: u32,
+    pub rows: u32,
 }
 
-/// [`write_png`] in tiles at most `tile` wide and bands of `band` rows
-/// when the picture is larger than one render (or than `tile` and
+/// The pieces of `look` in tiles at most `tile` wide and bands of `band`
+/// rows when the picture is larger than one render (or than `tile` and
 /// `band`, which tests make small).
-pub fn write_png_in(
-    s: &Session,
-    look: &Look,
-    i18n: &I18n,
-    path: &Path,
-    tile: u32,
-    band: u32,
-) -> Result<Made, Diagnostic> {
+pub fn pieces(look: &Look, tile: u32, band: u32) -> Pieces {
     let k = look.supersample.max(1);
     let (w, h) = (look.width, look.height);
     let whole = w * k <= MAX_SIDE && h * k <= MAX_SIDE && w <= tile && h <= tile;
-    let (tw, bh) = if whole {
-        (w, h)
+    if whole {
+        Pieces {
+            whole,
+            tile: w,
+            rows: h,
+        }
     } else {
-        (tile.min(MAX_SIDE / k).max(1), band.min(MAX_SIDE / k).max(1))
-    };
-    let io = |e: &dyn std::fmt::Display| {
-        Diagnostic::new("RENDER004", format!("{}: {e}", path.display()))
-    };
-    let file = std::fs::File::create(path).map_err(|e| io(&e))?;
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-    if let Some(d) = look.dpi.filter(|d| d.is_finite() && *d > 0.0) {
-        let ppm = (d / 0.0254).round() as u32;
-        enc.set_pixel_dims(Some(png::PixelDimensions {
-            xppu: ppm,
-            yppu: ppm,
-            unit: png::Unit::Meter,
-        }));
+        Pieces {
+            whole,
+            tile: tile.min(MAX_SIDE / k).max(1),
+            rows: band.min(MAX_SIDE / k).max(1),
+        }
     }
-    let mut writer = enc.write_header().map_err(|e| io(&e))?;
-    let mut stream = writer.stream_writer().map_err(|e| io(&e))?;
-    let made = with_offscreen(|o| -> Result<Made, Diagnostic> {
+}
+
+/// Draw `look` of `s` with its overlays band by band, from the top, in
+/// the pieces `p`, giving each band (RGBA, straight alpha, the
+/// picture's width) and its rows to `each`.
+pub fn bands(
+    s: &Session,
+    look: &Look,
+    i18n: &I18n,
+    p: Pieces,
+    mut each: impl FnMut(&[u8], u32) -> Result<(), Diagnostic>,
+) -> Result<Made, Diagnostic> {
+    let k = look.supersample.max(1);
+    let (w, h) = (look.width, look.height);
+    with_offscreen(|o| -> Result<Made, Diagnostic> {
         let mut tiles = 0;
         let mut adapter = String::new();
         let mut y0 = 0;
         while y0 < h {
-            let rows = bh.min(h - y0);
+            let rows = p.rows.min(h - y0);
             let mut strip = vec![0u8; 4 * w as usize * rows as usize];
             let mut x0 = 0;
             while x0 < w {
-                let cols = tw.min(w - x0);
-                let part = (!whole).then_some(Tile {
+                let cols = p.tile.min(w - x0);
+                let part = (!p.whole).then_some(Tile {
                     full: [k * w, k * h],
                     origin: [k * x0, k * y0],
                 });
@@ -98,19 +97,17 @@ pub fn write_png_in(
                 }
                 x0 += cols;
             }
-            let part = (!whole).then_some(Tile {
+            let part = (!p.whole).then_some(Tile {
                 full: [w, h],
                 origin: [0, y0],
             });
             draw_overlays_tile(s, look, i18n, &mut strip, w, rows, part)?;
-            stream.write_all(&strip).map_err(|e| io(&e))?;
+            each(&strip, rows)?;
             y0 += rows;
         }
         Ok(Made { tiles, adapter })
     })
-    .map_err(|e| Diagnostic::new(e.code, e.message))??;
-    stream.finish().map_err(|e| io(&e))?;
-    Ok(made)
+    .map_err(|e| Diagnostic::new(e.code, e.message))?
 }
 
 /// One frame of `look` (a movie's, at most one render a side times the

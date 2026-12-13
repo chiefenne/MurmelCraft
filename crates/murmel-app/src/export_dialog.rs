@@ -98,6 +98,9 @@ pub struct ExportDialog {
     pub last: Option<String>,
     /// Write here instead of asking with the file dialog (window tests).
     pub path: Option<PathBuf>,
+    /// Restore the view from this picture instead of asking (window
+    /// tests).
+    pub restore_from: Option<PathBuf>,
 }
 
 impl Default for ExportDialog {
@@ -116,6 +119,7 @@ impl Default for ExportDialog {
             started: false,
             last: None,
             path: None,
+            restore_from: None,
         }
     }
 }
@@ -205,7 +209,16 @@ impl MurmelApp {
         let mut go = false;
         let mut action = None;
         let mut calls: Vec<(&'static str, Value)> = Vec::new();
-        let pixels = SizeChoice::pixels(&ed.input(), self.session.viewport);
+        let pixels =
+            SizeChoice::pixels(&ed.input(), self.session.viewport).and_then(|(w, h, k)| {
+                murmel_tools::picture_file::check(
+                    ed.look.words.format,
+                    w,
+                    h,
+                    ed.look.background == murmel_engine::export_look::Background::Transparent,
+                )
+                .map(|_| (w, h, k))
+            });
         egui::Window::new(self.i18n.tr("export-title"))
             .id(egui::Id::unique("export-image"))
             .open(&mut open)
@@ -274,6 +287,7 @@ impl MurmelApp {
                             .labelled_by(label.id);
                         responses.push(r);
                         ui.end_row();
+                        responses.extend(self.file_rows(ui, &mut ed.look));
                         responses.extend(self.print_rows(ui, &mut ed.look, true));
                         responses.extend(self.look_rows(ui, &mut ed.look, true, dark));
                     });
@@ -336,21 +350,24 @@ impl MurmelApp {
 
     /// Ask for the file (unless the window test set one) and export.
     fn export_image(&mut self) {
+        let format = self.export.look.words.format;
         let path = match self.export.path.clone() {
             Some(p) => Some(p),
             None => rfd::FileDialog::new()
                 .set_title(self.i18n.tr("export-file-title"))
-                .add_filter("PNG", &["png"])
-                .set_file_name("murmelcraft.png")
+                .add_filter(format.name(), format.exts())
+                .set_file_name(format!("murmelcraft.{}", format.ext()))
                 .save_file(),
         };
         let Some(path) = path else { return };
         let mut input = self.export.input();
         input["path"] = json!(path);
-        let file = path
-            .file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         self.export.last = self.call("export.image", input).map(|r| {
+            // The file written: an extension may have been added.
+            let file = r["files"][0]
+                .as_str()
+                .and_then(|p| std::path::Path::new(p).file_name())
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             self.i18n.tr_args(
                 "export-done",
                 &[
@@ -360,6 +377,55 @@ impl MurmelApp {
                 ],
             )
         });
+    }
+}
+
+impl MurmelApp {
+    /// File, "Restore view from picture…": pick a picture exported with
+    /// its recipe, bring its view back and open the Export image window
+    /// with its look (`export.restore_view`).
+    pub(crate) fn restore_view_dialog(&mut self) {
+        let exts: Vec<&str> = murmel_tools::picture_file::Format::ALL
+            .iter()
+            .flat_map(|f| f.exts().iter().copied())
+            .collect();
+        let path = match self.export.restore_from.take() {
+            Some(p) => Some(p),
+            None => rfd::FileDialog::new()
+                .set_title(self.i18n.tr("restore-view-title"))
+                .add_filter(self.i18n.tr("restore-view-filter"), &exts)
+                .pick_file(),
+        };
+        let Some(path) = path else { return };
+        let Some(r) = self.call("export.restore_view", json!({"path": path})) else {
+            return;
+        };
+        if !self.export.started {
+            self.export.started = true;
+            if let Some(d) = self.session.defaults.of(Kind::Export) {
+                let d = d.clone();
+                self.export.apply(&d);
+            }
+        }
+        if let Some(m) = r["look"].as_object() {
+            self.export.apply(m);
+        }
+        let file = path
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let mut note = self
+            .i18n
+            .tr_args("export-restored", &[("file", file.into())]);
+        if let Some(logo) = r["logo"].as_str() {
+            note.push(' ');
+            note.push_str(
+                &self
+                    .i18n
+                    .tr_args("export-restored-logo", &[("logo", logo.to_string().into())]),
+            );
+        }
+        self.export.last = Some(note);
+        self.export.open = true;
     }
 }
 

@@ -686,6 +686,71 @@ fn export_window_print_and_supersampling() {
     assert_eq!((px.0, px.1), (1748, 2480));
 }
 
+/// Invariant (file types and restore view, the maintainer's cards of
+/// 2026-12-13): the export window names File type, JPEG quality (for a
+/// JPEG only) and the recipe box; "Export…" writes the type picked with
+/// its quality; Restore view from picture brings the camera of that
+/// picture back and opens the window with its look. Breaks if the window
+/// dropped the type or quality, or the restore left the camera or the
+/// look; the tool tests do not click.
+#[test]
+fn export_window_file_types_and_restore() {
+    let mut h = harness();
+    let dir = std::env::temp_dir().join(format!("murmel-export-types-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    h.state_mut().export.open = true;
+    h.run_steps(3);
+    assert!(named(&h, "File type"));
+    assert!(named(
+        &h,
+        "Keep the recipe in the file (to restore the view)"
+    ));
+    assert!(!named(&h, "JPEG quality"));
+    {
+        let e = &mut h.state_mut().export;
+        e.look.words.format = murmel_engine::export_look::FileFormat::Jpeg;
+        e.look.words.jpeg_quality = 70;
+        e.look.words.title = "Restored".into();
+        e.size = crate::export_dialog::SizeChoice::Custom;
+        e.custom = [96, 64];
+        e.path = Some(dir.join("view"));
+    }
+    h.run_steps(3);
+    assert!(named(&h, "JPEG quality"));
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+    let v = h.state().export.input();
+    assert_eq!(
+        (v["format"].clone(), v["jpeg_quality"].clone()),
+        (serde_json::json!("jpeg"), serde_json::json!(70))
+    );
+    let camera = h.state().session.camera.clone();
+    h.get_by_label("Export…").click();
+    h.run_steps(3);
+    let jpg = dir.join("view.jpg");
+    assert!(jpg.exists(), "{:?}", h.state().export.last);
+
+    // Somewhere else, with another look; then restore.
+    let moved = serde_json::json!({"yaw_deg": 80.0, "pitch_deg": -10.0, "distance": 1.0});
+    assert!(h.state_mut().call("view.set_camera", moved).is_some());
+    {
+        let e = &mut h.state_mut().export;
+        e.open = false;
+        e.look.words.title = String::new();
+        e.restore_from = Some(jpg);
+    }
+    h.state_mut().restore_view_dialog();
+    h.run_steps(3);
+    let st = h.state();
+    assert!(st.export.open);
+    assert_eq!(st.export.look.words.title, "Restored");
+    assert_eq!(st.export.look.words.jpeg_quality, 70);
+    assert_eq!(st.session.camera.yaw_deg, camera.yaw_deg);
+    assert_eq!(st.session.camera.distance, camera.distance);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Invariant: Ctrl + Shift + M opens the movie window with every control
 /// named; "Export…" makes the movie on its own thread while the window
 /// stays live, shows the result when it is done, and leaves the view as

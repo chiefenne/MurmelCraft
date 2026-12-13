@@ -27,10 +27,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `views.delete` | 1 | read | Delete a saved view (undo brings it back). |
 | `views.list` | 1 | read | The saved views of the open mesh, in the order they were saved, with their cameras. |
 | `view.screenshot` | 1 | write-files | Render the current view offscreen (wgpu) to a PNG at path; mesh and view set up the session first for one-shot use. |
-| `export.image` | 1 | write-files | Export the view as a PNG at path for reports and posters: the viewport's size times scale (or width and height in pixels), lines, legend and text grown with the scale so the picture looks like the window, the colour legend (top left) and the axis triad (bottom left) each optional, the background transparent if asked, the resolution (dpi) stored for print. |
+| `export.image` | 1 | write-files | Export the view as a picture at path (PNG, JPEG, TIFF or WebP by its extension, the recipe kept in the file) for reports and posters: the viewport's size times scale (or width and height in pixels), lines, legend and text grown with the scale so the picture looks like the window, the colour legend (top left) and the axis triad (bottom left) each optional, the background transparent if asked, the resolution (dpi) stored for print. |
 | `export.preset_save` | 1 | write-files | Keep a named export look (name, values: export.image's size, background, colours, overlays, theme, dpi, line width) in settings.toml as [export_presets.<name>]; export.image and export.movie take it with preset, laid over your defaults and under the call's own values. A preset of the same name is replaced; at most 64. |
 | `export.preset_list` | 1 | read | List your export presets with the values each sets. |
 | `export.preset_delete` | 1 | write-files | Delete one of your export presets, by name (EXPORT009 when there is none). Writes settings.toml. |
+| `export.restore_view` | 1 | read | Bring back the view a picture was exported with (camera target, distance, angles, roll, projection, field of view) from the recipe MurmelCraft keeps in its PNG, JPEG, TIFF or WebP file, and give the picture's look (export.image's values; the logo by file name only, pick it again), the mesh's file name and whether it is the mesh open now. EXPORT011 when the file holds no recipe. |
 | `export.pdf` | 1 | write-files | Export the view as a one-page PDF at path for reports and for print: the view rendered to fill the page inside its margins (with the legend and axes of export.image, and the time of an open series), and above it a title (the mesh's file name unless given) and a line naming MurmelCraft, the date and the file. paper, orientation, margin_mm, header, dpi and theme come from [page] in settings.toml (settings.set_page: A4 landscape, 12 mm, header, 200 dpi, light) unless given. A page that would need more than the renderer's largest picture gets a lower resolution (dpi in the result). The text is Helvetica; characters outside Latin-1 print as ?. |
 | `export.movie` | 1 | write-files | Export a movie at path (.mp4, .gif, or a folder of PNG frames) with the look of export.image (size, scale, legend, axes, lines): the camera turning about its target (orbit; a whole turn loops), a clip plane sweeping through the mesh (clip), or a flight through saved views that eases into each and holds there (views). MP4 is H.264 made by the ffmpeg installed on the machine (EXPORT002 without one); GIF and PNG are written by MurmelCraft. The view stays as it was. |
 | `display.render_mode` | 1 | read | Draw the mesh shaded with edges (the default), shaded, as a wireframe of every edge, or as feature edges only (creases over 30 degrees, patch borders, open borders). |
@@ -748,9 +749,26 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "minimum": 1,
       "type": "number"
     },
+    "format": {
+      "default": "png",
+      "description": "The file type when path has no picture extension (its extension is added); the path's own extension wins",
+      "enum": [
+        "png",
+        "jpeg",
+        "tiff",
+        "webp"
+      ]
+    },
     "height": {
       "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)",
       "maximum": 32768,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "jpeg_quality": {
+      "default": 90,
+      "description": "The quality of a .jpg picture",
+      "maximum": 100,
       "minimum": 1,
       "type": "integer"
     },
@@ -844,7 +862,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       ]
     },
     "path": {
-      "description": "The PNG file to write",
+      "description": "The picture file to write; its extension picks the type: .png, .jpg or .jpeg, .tif or .tiff, .webp (JPEG and WebP at most 16383 px a side, JPEG never transparent); without one, format's extension is added",
       "type": "string"
     },
     "preset": {
@@ -865,6 +883,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     "print_width": {
       "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
       "type": "number"
+    },
+    "recipe": {
+      "default": true,
+      "description": "Keep the recipe (this look, the view and the mesh's file name; no paths) in the picture file, so export.restore_view can bring the view back",
+      "type": "boolean"
     },
     "scale": {
       "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)",
@@ -1162,9 +1185,26 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
           "minimum": 1,
           "type": "number"
         },
+        "format": {
+          "default": "png",
+          "description": "The file type when path has no picture extension (its extension is added); the path's own extension wins",
+          "enum": [
+            "png",
+            "jpeg",
+            "tiff",
+            "webp"
+          ]
+        },
         "height": {
           "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)",
           "maximum": 32768,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "jpeg_quality": {
+          "default": 90,
+          "description": "The quality of a .jpg picture",
+          "maximum": 100,
           "minimum": 1,
           "type": "integer"
         },
@@ -1271,6 +1311,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "print_width": {
           "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
           "type": "number"
+        },
+        "recipe": {
+          "default": true,
+          "description": "Keep the recipe (this look, the view and the mesh's file name; no paths) in the picture file, so export.restore_view can bring the view back",
+          "type": "boolean"
         },
         "scale": {
           "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)",
@@ -1527,6 +1572,24 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `export.restore_view`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "description": "A PNG, JPEG, TIFF or WebP picture exported by MurmelCraft with its recipe",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
 ### `export.pdf`
 
 ```json
@@ -1693,6 +1756,13 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "minimum": 0,
       "type": "number"
     },
+    "jpeg_quality": {
+      "default": 90,
+      "description": "The quality of a .jpg picture",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+    },
     "landscape": {
       "default": false,
       "description": "paper turned, wider than high",
@@ -1818,6 +1888,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     "print_width": {
       "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
       "type": "number"
+    },
+    "recipe": {
+      "default": true,
+      "description": "Keep the recipe (this look, the view and the mesh's file name; no paths) in the picture file, so export.restore_view can bring the view back",
+      "type": "boolean"
     },
     "scale": {
       "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)",
@@ -7923,6 +7998,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `EXPORT007` | error | The window is making a movie already; it makes one at a time. | Wait for the movie, or cancel it in the Export movie window. |
 | `EXPORT009` | error | No export preset has this name. | export.preset_list names your presets; export.preset_save keeps one. |
 | `EXPORT010` | error | The logo file could not be read (missing, larger than 64 MB, not a PNG or SVG). | Name a PNG or SVG file in logo; text in an SVG must be converted to paths. |
+| `EXPORT011` | error | The picture holds no MurmelCraft recipe (not exported by MurmelCraft, exported with recipe off, or changed by another program that dropped it). | Pick a PNG, JPEG, TIFF or WebP picture exported by MurmelCraft with recipe on (the default). |
 | `MEAS001` | error | Nothing of the mesh lies under the screen point, so there is no point to measure from. | Point at a face of the mesh, or give typed coordinates (point), a node, a face or a cell. |
 | `MEAS002` | error | The open mesh has no node, face or cell with this number. | mesh.info gives the counts; numbers start at 0. |
 | `MEAS003` | error | The name of a measurement or probe is empty, longer than 64 characters or holds control characters. |  |

@@ -261,7 +261,7 @@ pub(crate) fn finite(v: f64, name: &str) -> Result<f64, Diagnostic> {
     }
 }
 
-fn view_set(input: Value, s: &mut Session) -> Run {
+pub(crate) fn view_set(input: Value, s: &mut Session) -> Run {
     let i: SetCamera = parse(input)?;
     // The schlieren image along the line of sight is made with parallel
     // light (the maintainer's card 7 of 2026-12-09).
@@ -2920,6 +2920,7 @@ fn field_style(input: Value, s: &mut Session) -> Run {
 /// the reason (a test checks).
 pub const JOURNALED: &[&str] = &[
     "view.set_camera",
+    "export.restore_view",
     "view.orbit",
     "view.move6",
     "view.pan",
@@ -3612,7 +3613,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-export-image",
-        summary: "Export the view as a PNG at path for reports and posters: the viewport's size times scale (or width and height in pixels), lines, legend and text grown with the scale so the picture looks like the window, the colour legend (top left) and the axis triad (bottom left) each optional, the background transparent if asked, the resolution (dpi) stored for print.",
+        summary: "Export the view as a picture at path (PNG, JPEG, TIFF or WebP by its extension, the recipe kept in the file) for reports and posters: the viewport's size times scale (or width and height in pixels), lines, legend and text grown with the scale so the picture looks like the window, the colour legend (top left) and the axis triad (bottom left) each optional, the background transparent if asked, the resolution (dpi) stored for print.",
         outputs: &["path"],
         reads: &["logo"],
         input_schema: crate::export::export_image_schema,
@@ -3650,6 +3651,17 @@ pub static TOOLS: &[Tool] = &[
         reads: &[],
         input_schema: crate::export::preset_delete_schema,
         run: crate::export::export_preset_delete,
+    },
+    Tool {
+        id: "export.restore_view",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-export-restore-view",
+        summary: "Bring back the view a picture was exported with (camera target, distance, angles, roll, projection, field of view) from the recipe MurmelCraft keeps in its PNG, JPEG, TIFF or WebP file, and give the picture's look (export.image's values; the logo by file name only, pick it again), the mesh's file name and whether it is the mesh open now. EXPORT011 when the file holds no recipe.",
+        outputs: &[],
+        reads: &["path"],
+        input_schema: crate::export::restore_view_schema,
+        run: crate::export::export_restore_view,
     },
     Tool {
         id: "export.pdf",
