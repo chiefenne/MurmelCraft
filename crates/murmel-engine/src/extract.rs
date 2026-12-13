@@ -85,6 +85,15 @@ pub struct Slice {
     /// Distance between neighbouring planes of a series.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub spacing: f64,
+    /// The vector arrows stand on every slice shown but this one (its
+    /// menu's "Arrows on this slice" switched off, 2026-12-13; format
+    /// 1.30).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub no_arrows: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl Slice {
@@ -95,6 +104,7 @@ impl Slice {
             enabled: true,
             count: 1,
             spacing: 0.0,
+            no_arrows: false,
         }
     }
 
@@ -571,6 +581,130 @@ fn section(mesh: &Mesh, c: usize, dist: &dyn Fn(u32) -> Option<f64>) -> Rings {
     loops
 }
 
+/// One cell's section by one plane of a slice, for the slice's table
+/// (`slice.export`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SectionRow {
+    /// The plane of the series, from 1, in order along the normal.
+    pub plane: u32,
+    pub cell: usize,
+    /// The centroid of the section polygon.
+    pub centroid: [f64; 3],
+    /// The area of the section polygon.
+    pub area: f64,
+}
+
+/// The sections of the cells shown (not hidden, kept by the clip planes
+/// that cut) by every plane of slice `k`, one row per closed loop with
+/// an area (a plane that only touches a cell gives none), in
+/// plane then cell order; `None` without that slice. A loop's centroid
+/// and area are those of the polygon of its cut points, by the vector
+/// area of its triangles about the first point (Newell's method, as in
+/// Sutherland, Sproull and Schumacker, "A characterization of ten
+/// hidden-surface algorithms", 1974).
+pub fn section_rows(
+    mesh: &Mesh,
+    fields: Option<&FieldSet>,
+    display: &Display,
+    k: usize,
+) -> Option<Vec<SectionRow>> {
+    let slice = display.slices.get(k)?;
+    let shown = display.shown_cells(mesh);
+    let normal = unit(slice.normal);
+    let mut out = Vec::new();
+    for (j, origin) in slice.plane_origins().into_iter().enumerate() {
+        let plane = Clip {
+            targets: Default::default(),
+            origin,
+            normal,
+            mode: ClipMode::Flat,
+            enabled: true,
+        };
+        let dist = |i: u32| mesh.points.get(i as usize).map(|&p| plane.distance(p));
+        let ring_of = |c: usize| (c, section(mesh, c, &dist));
+        let mut sections: Vec<(usize, Rings)> = match fields.filter(|_| crate::bins::on()) {
+            Some(set) => {
+                let near = set.bins(mesh).near_plane(|x| plane.distance(x));
+                murmel_mesh::par::collect(near.len(), 1 << 10, |r| {
+                    near[r]
+                        .iter()
+                        .map(|&c| c as usize)
+                        .filter(|&c| shown.get(c).copied().unwrap_or(false))
+                        .map(ring_of)
+                        .filter(|(_, rings)| !rings.is_empty())
+                        .collect()
+                })
+            }
+            None => murmel_mesh::par::collect(shown.len(), 1 << 12, |r| {
+                r.filter(|&c| shown[c])
+                    .map(ring_of)
+                    .filter(|(_, rings)| !rings.is_empty())
+                    .collect()
+            }),
+        };
+        sections.sort_unstable_by_key(|(c, _)| *c);
+        let at = |(a, b): (u32, u32)| -> Option<[f64; 3]> {
+            let (pa, pb) = (*mesh.points.get(a as usize)?, *mesh.points.get(b as usize)?);
+            let (da, db) = (plane.distance(pa), plane.distance(pb));
+            let t = if (db - da).abs() > 0.0 {
+                da / (da - db)
+            } else {
+                0.5
+            };
+            Some([0, 1, 2].map(|i| pa[i] + t * (pb[i] - pa[i])))
+        };
+        for (c, rings) in sections {
+            for ring in rings {
+                let Some(pts) = ring.iter().map(|&e| at(e)).collect::<Option<Vec<_>>>() else {
+                    continue;
+                };
+                let (centroid, area) = polygon_centroid(&pts, normal);
+                // A plane through a node or along a face only touches
+                // the cell: no section.
+                if area <= 0.0 {
+                    continue;
+                }
+                out.push(SectionRow {
+                    plane: j as u32 + 1,
+                    cell: c,
+                    centroid,
+                    area,
+                });
+            }
+        }
+    }
+    Some(out)
+}
+
+/// The centroid and area of the planar polygon `pts` with normal `n`:
+/// triangles about the first point, each weighted by its signed area
+/// along `n`; the mean of the points when the polygon has no area.
+fn polygon_centroid(pts: &[[f64; 3]], n: [f64; 3]) -> ([f64; 3], f64) {
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let o = pts[0];
+    let (mut sum, mut weighted) = (0.0, [0.0; 3]);
+    for w in pts[1..].windows(2) {
+        let (u, v) = (sub(w[0], o), sub(w[1], o));
+        let a = 0.5 * dot(cross(u, v), n);
+        sum += a;
+        for i in 0..3 {
+            weighted[i] += a * (o[i] + w[0][i] + w[1][i]) / 3.0;
+        }
+    }
+    if sum.abs() > 1e-300 {
+        (weighted.map(|x| x / sum), sum.abs())
+    } else {
+        let k = pts.len() as f64;
+        let mut m = [0.0; 3];
+        for p in pts {
+            for i in 0..3 {
+                m[i] += p[i] / k;
+            }
+        }
+        (m, 0.0)
+    }
+}
+
 /// Whether `item` is selected.
 /// The colour schlieren's frame and its field's components while it
 /// shows ([`crate::schlieren`]).
@@ -676,6 +810,7 @@ pub fn append(
         }
         let picked = selected(display, Item::Slice(k as u32));
         let normal = unit(slice.normal);
+        let arrows = arrows.as_ref().filter(|_| !slice.no_arrows);
         for origin in slice.plane_origins() {
             let plane = Clip {
                 targets: Default::default(),

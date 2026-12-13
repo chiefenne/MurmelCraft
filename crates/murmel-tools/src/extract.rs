@@ -90,6 +90,7 @@ struct SliceSet {
     enabled: Option<bool>,
     count: Option<u32>,
     spacing: Option<f64>,
+    arrows: Option<bool>,
 }
 
 /// The index of slice `n` (counted from 1), or of the current slice.
@@ -127,6 +128,12 @@ pub(crate) fn slice_set(input: Value, s: &mut Session) -> Run {
         }
     };
     both(i.axis.is_some(), i.normal.is_some(), "axis or normal")?;
+    // Arrows on this slice: arrows not shown yet are added (or switched
+    // on), so the field they need is checked before anything changes.
+    let add_arrows = i.arrows == Some(true) && !s.display.arrows_shown();
+    if add_arrows {
+        arrow_field(s, None)?;
+    }
     both(i.origin.is_some(), i.offset.is_some(), "origin or offset")?;
     both(i.new, i.slice.is_some(), "new or slice")?;
     let b = bounds(s);
@@ -189,6 +196,9 @@ pub(crate) fn slice_set(input: Value, s: &mut Session) -> Run {
     if let Some(e) = i.enabled {
         c.enabled = e;
     }
+    if let Some(a) = i.arrows {
+        c.no_arrows = !a;
+    }
     let series = |why: String| Diagnostic::new("SLICE003", why);
     // A new slice with a default count of planes spreads them as a count
     // alone does.
@@ -222,6 +232,9 @@ pub(crate) fn slice_set(input: Value, s: &mut Session) -> Run {
             s.display.selection.retain(|i| !matches!(i, Item::Slice(_)));
             s.display.slices.push(c);
         }
+    }
+    if add_arrows {
+        return arrows_set(json!({"enabled": true}), s);
     }
     done(s)
 }
@@ -719,9 +732,133 @@ pub(crate) fn slice_set_schema() -> Value {
             "flip": {"type": "boolean"},
             "enabled": {"type": "boolean"},
             "count": {"type": "integer", "minimum": 1, "maximum": MAX_SERIES},
-            "spacing": {"type": "number", "exclusiveMinimum": 0}
+            "spacing": {"type": "number", "exclusiveMinimum": 0},
+            "arrows": {"type": "boolean"}
         }),
         &[],
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SliceExport {
+    slice: Option<u32>,
+    path: std::path::PathBuf,
+    fields: Option<Vec<String>>,
+}
+
+/// Write slice `slice`'s sections as CSV (its menu's "Export values to
+/// CSV…", the maintainer's card of 2026-12-13): a line per section of a
+/// cell shown by a plane of the slice, with the plane, the cell, the
+/// section's centroid and area, and each field's cell value (vectors
+/// as _x, _y, _z), in full precision.
+pub(crate) fn slice_export(input: Value, s: &mut Session) -> Run {
+    let i: SliceExport = parse(input)?;
+    need_mesh(s)?;
+    let Some(k) = slice_index(s, i.slice)? else {
+        return Err(Diagnostic::new(
+            "SLICE001",
+            "there is no slice to export; add one with slice.set first",
+        ));
+    };
+    let Some(m) = &s.mesh else {
+        return Err(Diagnostic::new("VIEW001", "no mesh is open"));
+    };
+    let fields = (!m.fields.is_empty()).then_some(&*m.fields);
+    let rows =
+        murmel_engine::extract::section_rows(&m.mesh, fields, &s.display, k).unwrap_or_default();
+    // The columns: every field with a value in cells, or those asked for.
+    let probe = rows.first().map(|r| r.cell).unwrap_or(0);
+    let mut names: Vec<(String, Option<String>, usize)> = match fields {
+        Some(f) => f
+            .cell_values(&m.mesh, probe)
+            .into_iter()
+            .map(|v| (v.name, v.unit, v.value.len()))
+            .collect(),
+        None => Vec::new(),
+    };
+    if let Some(want) = &i.fields {
+        if let Some(bad) = want.iter().find(|w| !names.iter().any(|(n, _, _)| n == *w)) {
+            return Err(Diagnostic::new(
+                "FIELD002",
+                format!(
+                    "no cell field {bad}; there are {}",
+                    names
+                        .iter()
+                        .map(|(n, _, _)| n.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ));
+        }
+        names.retain(|(n, _, _)| want.contains(n));
+    }
+    let unit = |u: &Option<String>| u.as_ref().map(|u| format!(" [{u}]")).unwrap_or_default();
+    let mut head = vec![
+        "plane".to_string(),
+        "cell".into(),
+        "x".into(),
+        "y".into(),
+        "z".into(),
+        "area".into(),
+    ];
+    for (n, u, k) in &names {
+        if *k == 3 {
+            for c in ["x", "y", "z"] {
+                head.push(format!("{n}_{c}{}", unit(u)));
+            }
+        } else {
+            head.push(format!("{n}{}", unit(u)));
+        }
+    }
+    let quote = |t: &str| {
+        if t.contains([',', '"', '\n']) {
+            format!("\"{}\"", t.replace('"', "\"\""))
+        } else {
+            t.to_string()
+        }
+    };
+    let mut csv = head.iter().map(|h| quote(h)).collect::<Vec<_>>().join(",");
+    csv.push('\n');
+    for r in &rows {
+        let mut line = vec![
+            r.plane.to_string(),
+            r.cell.to_string(),
+            r.centroid[0].to_string(),
+            r.centroid[1].to_string(),
+            r.centroid[2].to_string(),
+            r.area.to_string(),
+        ];
+        if let Some(f) = fields {
+            let values = f.cell_values(&m.mesh, r.cell);
+            for (n, _, k) in &names {
+                match values.iter().find(|v| &v.name == n) {
+                    Some(v) => line.extend(v.value.iter().map(f64::to_string)),
+                    None => line.extend(std::iter::repeat_n(String::new(), *k)),
+                }
+            }
+        }
+        csv.push_str(&line.join(","));
+        csv.push('\n');
+    }
+    std::fs::write(&i.path, csv)
+        .map_err(|e| Diagnostic::new("SLICE004", format!("{}: {e}", i.path.display())))?;
+    Ok(json!({
+        "files": [i.path],
+        "slice": format!("slice:{}", k + 1),
+        "rows": rows.len(),
+        "fields": names.iter().map(|(n, _, _)| n).collect::<Vec<_>>(),
+    }))
+}
+
+pub(crate) fn slice_export_schema() -> Value {
+    object(
+        json!({
+            "slice": {"type": "integer", "minimum": 1},
+            "path": {"type": "string", "description": "The CSV file to write"},
+            "fields": {"type": "array", "items": {"type": "string"}, "description": "Cell field names; every field with cell values when left out"}
+        }),
+        &["path"],
     )
 }
 

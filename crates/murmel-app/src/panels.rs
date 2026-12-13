@@ -307,6 +307,9 @@ impl MurmelApp {
             Some(("window.swatch_click", input)) => {
                 self.swatch_clicked(input["item"].as_str().unwrap_or_default());
             }
+            Some(("window.slice_export", input)) => {
+                self.slice_export_dialog(input["slice"].as_u64())
+            }
             Some(("window.parcels_open", _)) => self.parcels_open_dialog(),
             Some(("window.devices_open", _)) => self.devices_open_dialog(),
             Some(("window.geometry_add", _)) => self.geometry_add_dialog(),

@@ -185,6 +185,8 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
 - **Plane handles** (format 1.30): `display.hide_handles` is `true`
   while the dashed outline and the drag handles of the clip planes and
   slices are hidden (`display.handles`); left out when they show.
+  A slice holds `"no_arrows": true` (also 1.30) when the vector arrows
+  are kept off it (`slice.set` `arrows`).
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the
