@@ -30,7 +30,8 @@
 //! again on loading (since 1.25), what each clip plane cuts and the
 //! cutouts (since 1.26), the datum surfaces (since 1.27), the schlieren
 //! image and the density quantities of derived fields (since 1.28), the
-//! schlieren image along the line of sight (since 1.29), the user's
+//! schlieren image along the line of sight (since 1.29), whether the
+//! plane handles and their outline are hidden (since 1.30), the user's
 //! mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
@@ -64,7 +65,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.29";
+pub const SESSION_VERSION: &str = "1.30";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -212,6 +213,9 @@ pub struct DisplayState {
     /// Whether the boxes of an overview's blocks show (1.16).
     #[serde(skip_serializing_if = "is_false")]
     pub show_blocks: bool,
+    /// Whether the plane handles and their outline are hidden (1.30).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hide_handles: bool,
     /// The cell field colour mode category shows (1.18).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
@@ -393,6 +397,7 @@ impl SessionFile {
                     None => BTreeMap::new(),
                 },
                 show_blocks: d.show_blocks,
+                hide_handles: d.hide_handles,
                 arrows: if s.mesh.is_some() {
                     d.arrows.clone()
                 } else {
@@ -851,6 +856,7 @@ impl Session {
         d.mesh_look = s.mesh_look;
         d.geometry = s.geometry.unwrap_or_default();
         d.show_blocks = s.show_blocks;
+        d.hide_handles = s.hide_handles;
         d.category = s.category;
         d.explode = s.explode;
         if let Some(m) = &self.mesh {

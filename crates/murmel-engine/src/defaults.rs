@@ -152,6 +152,7 @@ impl Kind {
                 "projection",
                 "show_blocks",
                 "color_by",
+                "hide_handles",
             ],
             Kind::Reference => &crate::derive::REFERENCE_KEYS,
             Kind::Rotation => &["rpm", "axis"],
@@ -382,6 +383,10 @@ pub struct View {
     /// cell_type or zone; quality, field and category belong to a mesh.
     #[serde(default)]
     pub color_by: ColorBy,
+    /// Whether the window starts with the plane handles and their
+    /// outline hidden (`display.handles`).
+    #[serde(default)]
+    pub hide_handles: bool,
 }
 
 impl Default for View {
@@ -393,6 +398,7 @@ impl Default for View {
             projection: Projection::default(),
             show_blocks: false,
             color_by: ColorBy::default(),
+            hide_handles: false,
         }
     }
 }
@@ -419,6 +425,7 @@ impl View {
             geometry_opacity: s.display.geometry.opacity,
             projection: s.camera.projection,
             show_blocks: s.display.show_blocks,
+            hide_handles: s.display.hide_handles,
             // A colouring of one mesh (quality, field, category) keeps
             // the start colouring as it is.
             color_by: if START_COLORS.contains(&s.display.color_by) {
@@ -436,6 +443,7 @@ impl View {
         s.display.geometry.opacity = crate::geometry::opacity(self.geometry_opacity);
         s.camera.projection = self.projection;
         s.display.show_blocks = self.show_blocks;
+        s.display.hide_handles = self.hide_handles;
         if START_COLORS.contains(&self.color_by) {
             s.display.color_by = self.color_by;
         }

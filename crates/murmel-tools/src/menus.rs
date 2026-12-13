@@ -170,6 +170,7 @@ pub fn menus() -> Vec<Menu> {
                 C("display.visibility:hide"),
                 C("display.visibility:isolate"),
                 C("display.visibility:show_all"),
+                C("display.handles:toggle"),
                 S,
                 Sub(
                     "menu-region",

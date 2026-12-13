@@ -77,6 +77,72 @@ impl MurmelApp {
             .unwrap_or_else(|| self.i18n.tr("tree-clip-oblique"))
     }
 
+    /// The right-click menu of slice `k` (its row in the tree, or inside
+    /// its dashed outline in the viewport): its handles, series, normal,
+    /// fit and removal, its opacity and keeping its values as defaults.
+    pub(crate) fn slice_menu(&self, ui: &mut Ui, k: usize) -> Option<(&'static str, Value)> {
+        let m = self.session.mesh.as_ref()?;
+        let c = self.session.display.slices.get(k)?;
+        let item = Item::Slice(k as u32);
+        let id = item.id(&m.mesh);
+        let n = k + 1;
+        let mut picked = None;
+        if let Some(a) = self.handles_entries(ui, item, c.enabled) {
+            picked = Some(a);
+        }
+        ui.separator();
+        let count = if c.count > 1 {
+            (
+                "cmd-slice-single",
+                ("slice.set", json!({"slice": n, "count": 1})),
+            )
+        } else {
+            (
+                "cmd-slice-series",
+                ("slice.set", json!({"slice": n, "count": SERIES})),
+            )
+        };
+        for (key, call) in [
+            count,
+            (
+                "cmd-clip-flip",
+                ("slice.set", json!({"slice": n, "flip": true})),
+            ),
+            (
+                "cmd-slice-x",
+                ("slice.set", json!({"slice": n, "axis": "x"})),
+            ),
+            (
+                "cmd-slice-y",
+                ("slice.set", json!({"slice": n, "axis": "y"})),
+            ),
+            (
+                "cmd-slice-z",
+                ("slice.set", json!({"slice": n, "axis": "z"})),
+            ),
+            (
+                "cmd-slice-view",
+                ("slice.set", json!({"slice": n, "axis": "view"})),
+            ),
+            ("tree-fit", ("view.fit", json!({ "item": id }))),
+            ("tree-slice-remove", ("slice.clear", json!({ "slice": n }))),
+        ] {
+            if ui.button(self.i18n.tr(key)).clicked() {
+                picked = Some(call);
+                ui.close();
+            }
+        }
+        ui.separator();
+        if let Some(a) = self.opacity_row(ui, item) {
+            picked = Some(a);
+        }
+        ui.separator();
+        if let Some(a) = self.default_entries(ui, item, &[]) {
+            picked = Some(a);
+        }
+        picked
+    }
+
     /// The label of slice `k` in the tree and the Properties heading.
     pub(crate) fn slice_label(&self, k: usize) -> String {
         let Some(c) = self.session.display.slices.get(k) else {
@@ -727,109 +793,65 @@ impl MurmelApp {
                     let id = item.id(mesh);
                     let n = k + 1;
                     let label = self.slice_label(k);
-                    tree_ui::row_with(ui, look, |ui, sel| {
-                        if self.eye(ui, c.enabled, &label, p).clicked() {
-                            action =
-                                Some(("slice.set", json!({"slice": n, "enabled": !c.enabled})));
-                        }
-                        // lying flat (normal along z) or standing
-                        let flat = c.normal[2].abs() > 0.9;
-                        tree_ui::glyph(
-                            ui,
-                            look,
-                            Some(if flat { icon::SLICE_Z } else { icon::SLICE_X }),
-                        );
-                        let selected = d.is_selected(item);
-                        let text = if c.enabled {
-                            RichText::new(&label)
-                        } else {
-                            RichText::new(&label).color(secondary)
-                        };
-                        let r = {
-                            *sel = selected;
-                            tree_ui::name(ui, text)
-                        };
-                        // Said, and marked, when another plane could carry
-                        // the handles.
-                        let moved = handle == Some(crate::clip_handle::Target::Slice(k))
-                            && (d.slices.len() > 1 || d.active_clips().next().is_some());
-                        let row = if moved {
-                            self.i18n
-                                .tr_args("tree-slice-current", &[("row", label.clone().into())])
-                        } else {
-                            label.clone()
-                        };
-                        r.widget_info(|| {
-                            WidgetInfo::selected(Role::Button, true, selected, row.clone())
-                        });
-                        let r = r.on_hover_text(self.i18n.tr("tree-slice-tip"));
-                        if r.clicked() {
-                            action = Some(("select.item", json!({ "item": id })));
-                        }
-                        if r.double_clicked() {
-                            action = Some(("view.fit", json!({ "item": id })));
-                        }
-                        r.context_menu(|ui| {
-                            let count = if c.count > 1 {
-                                (
-                                    "cmd-slice-single",
-                                    ("slice.set", json!({"slice": n, "count": 1})),
-                                )
+                    let (_, picked) = tree_ui::menu_row(
+                        ui,
+                        look,
+                        ("slice", k),
+                        |ui, sel| {
+                            if self.eye(ui, c.enabled, &label, p).clicked() {
+                                action =
+                                    Some(("slice.set", json!({"slice": n, "enabled": !c.enabled})));
+                            }
+                            // lying flat (normal along z) or standing
+                            let flat = c.normal[2].abs() > 0.9;
+                            tree_ui::glyph(
+                                ui,
+                                look,
+                                Some(if flat { icon::SLICE_Z } else { icon::SLICE_X }),
+                            );
+                            let selected = d.is_selected(item);
+                            let text = if c.enabled {
+                                RichText::new(&label)
                             } else {
-                                (
-                                    "cmd-slice-series",
-                                    ("slice.set", json!({"slice": n, "count": SERIES})),
-                                )
+                                RichText::new(&label).color(secondary)
                             };
-                            for (key, call) in [
-                                count,
-                                (
-                                    "cmd-clip-flip",
-                                    ("slice.set", json!({"slice": n, "flip": true})),
-                                ),
-                                (
-                                    "cmd-slice-x",
-                                    ("slice.set", json!({"slice": n, "axis": "x"})),
-                                ),
-                                (
-                                    "cmd-slice-y",
-                                    ("slice.set", json!({"slice": n, "axis": "y"})),
-                                ),
-                                (
-                                    "cmd-slice-z",
-                                    ("slice.set", json!({"slice": n, "axis": "z"})),
-                                ),
-                                (
-                                    "cmd-slice-view",
-                                    ("slice.set", json!({"slice": n, "axis": "view"})),
-                                ),
-                                ("tree-fit", ("view.fit", json!({ "item": id }))),
-                                ("tree-slice-remove", ("slice.clear", json!({ "slice": n }))),
-                            ] {
-                                if ui.button(self.i18n.tr(key)).clicked() {
-                                    action = Some(call);
-                                    ui.close();
-                                }
-                            }
-                            ui.separator();
-                            if let Some(a) = self.opacity_row(ui, item) {
-                                action = Some(a);
-                            }
-                            ui.separator();
-                            if let Some(a) = self.default_entries(ui, item, &[]) {
-                                action = Some(a);
-                            }
-                        });
-                        if moved {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(
-                                    RichText::new(self.i18n.tr("tree-clip-current-mark"))
-                                        .small()
-                                        .color(secondary),
-                                );
+                            let r = {
+                                *sel = selected;
+                                tree_ui::name(ui, text)
+                            };
+                            // Said, and marked, when another plane could carry
+                            // the handles.
+                            let moved = handle == Some(crate::clip_handle::Target::Slice(k))
+                                && !d.hide_handles
+                                && (d.slices.len() > 1 || d.active_clips().next().is_some());
+                            let row = if moved {
+                                self.i18n
+                                    .tr_args("tree-slice-current", &[("row", label.clone().into())])
+                            } else {
+                                label.clone()
+                            };
+                            r.widget_info(|| {
+                                WidgetInfo::selected(Role::Button, true, selected, row.clone())
                             });
-                        }
-                    });
+                            let r = r.on_hover_text(self.i18n.tr("tree-slice-tip"));
+                            if r.clicked() {
+                                action = Some(("select.item", json!({ "item": id })));
+                            }
+                            if r.double_clicked() {
+                                action = Some(("view.fit", json!({ "item": id })));
+                            }
+                            let icon = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                self.handle_icon(ui, item, c.enabled, &label, p)
+                            });
+                            if let Some(a) = icon.inner {
+                                action = Some(a);
+                            }
+                        },
+                        |ui| self.slice_menu(ui, k),
+                    );
+                    if let Some(a) = picked {
+                        action = Some(a);
+                    }
                 }
                 for (k, c) in d.isos.iter().enumerate() {
                     let item = Item::Iso(k as u32);

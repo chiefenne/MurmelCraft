@@ -679,7 +679,7 @@ fn view_screenshot(input: Value, s: &mut Session) -> Run {
 
 // ---- display, selection and properties ----------------------------------
 
-fn item(s: &Session, id: &str) -> Result<Item, Diagnostic> {
+pub(crate) fn item(s: &Session, id: &str) -> Result<Item, Diagnostic> {
     let m = s
         .mesh
         .as_ref()
@@ -2958,6 +2958,7 @@ pub const JOURNALED: &[&str] = &[
     "region.set",
     "region.clear",
     "display.mesh_look",
+    "display.handles",
     "geometry.set",
     "geometry.add",
     "geometry.remove",
@@ -4355,6 +4356,17 @@ pub static TOOLS: &[Tool] = &[
         reads: &[],
         input_schema: crate::extract::mesh_look_schema,
         run: crate::extract::mesh_look,
+    },
+    Tool {
+        id: "display.handles",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-display-handles",
+        summary: "Show or hide the dashed outline and the drag handles (slide arrow, tilt arcs) of the clip plane or slice that carries them: the one selected last, else the slice added last, else the current clip plane. plane (a slice or clip plane id, with show true) selects that plane first, so the handles move to it. One switch for all planes; the window's Shift + H and the lit handle icon in the model tree call it. Nothing in the picture changes (exports never show them). Returns whether they show and the plane (null when none is on). A view default (settings.set_default kind view, key hide_handles).",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::extract::handles_schema,
+        run: crate::extract::handles,
     },
     Tool {
         id: "geometry.set",

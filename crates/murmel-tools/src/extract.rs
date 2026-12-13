@@ -467,6 +467,61 @@ pub(crate) fn mesh_look(input: Value, s: &mut Session) -> Run {
     done(s)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Handles {
+    show: bool,
+    plane: Option<String>,
+}
+
+/// Show or hide the dashed outline and the drag handles of the plane
+/// that carries them (the maintainer's cards of 2026-12-13). Nothing in
+/// the picture changes, so the surface is not built again.
+pub(crate) fn handles(input: Value, s: &mut Session) -> Run {
+    let i: Handles = parse(input)?;
+    if let Some(id) = &i.plane {
+        let it = crate::tools::item(s, id)?;
+        if !matches!(it, Item::Clip(_) | Item::Slice(_)) {
+            return Err(Diagnostic::new(
+                "TOOL002",
+                format!("{id} is no slice or clip plane; only they carry handles"),
+            ));
+        }
+        if !i.show {
+            return Err(Diagnostic::new(
+                "TOOL002",
+                "plane moves the handles to it, so it goes with show true",
+            ));
+        }
+        s.display.select(it, false);
+        // The selection is drawn, so the surface follows it.
+        s.redraw();
+    }
+    s.display.hide_handles = !i.show;
+    Ok(handles_json(s))
+}
+
+/// Whether the plane handles show and the plane that carries them.
+pub(crate) fn handles_json(s: &Session) -> Value {
+    let d = &s.display;
+    let plane = match (&s.mesh, d.handle_plane()) {
+        (Some(m), Some(i)) => json!(i.id(&m.mesh)),
+        _ => Value::Null,
+    };
+    json!({
+        "shown": !d.hide_handles,
+        "plane": plane,
+        "note": "the handles sit on the clip plane or slice selected last (select.item), else the slice added last, else the current clip plane; exports never show them",
+    })
+}
+
+pub(crate) fn handles_schema() -> Value {
+    object(
+        json!({"show": {"type": "boolean"}, "plane": {"type": "string"}}),
+        &["show"],
+    )
+}
+
 /// The arrows with their id, grid spacing and what the last build drew
 /// (null without arrows).
 pub(crate) fn arrows_json(s: &Session) -> Value {

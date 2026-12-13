@@ -189,6 +189,8 @@ pub mod icon {
     pub const CAMERA: &str = "\u{E068}";
     pub const CHART_AREA: &str = "\u{E4D8}";
     pub const CROSSHAIR: &str = "\u{E0B0}";
+    // the plane handles' switch in the model tree (2026-12-13)
+    pub const MOVE: &str = "\u{E125}";
 }
 
 /// The MurmelCraft logo (assets/logo, supplied by the maintainer) as RGBA.
