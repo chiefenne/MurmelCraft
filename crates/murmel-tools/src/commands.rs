@@ -342,6 +342,13 @@ pub fn commands() -> Vec<Command> {
             Window(Some("export.image")),
         ),
         cmd(
+            "window.export_again",
+            "cmd-export-again",
+            "file",
+            &["Ctrl+Alt+E"],
+            Window(Some("export.image")),
+        ),
+        cmd(
             "window.restore_view",
             "cmd-restore-view",
             "file",
@@ -2563,6 +2570,15 @@ pub fn commands() -> Vec<Command> {
         "edit",
         &["Ctrl+Shift+C"],
         Window(None),
+    ));
+    // The view with the export window's look (background, overlays,
+    // texts, logo) on the clipboard.
+    v.push(cmd(
+        "window.copy_export_look",
+        "cmd-copy-export-look",
+        "edit",
+        &["Ctrl+Alt+C"],
+        Window(Some("export.preview")),
     ));
     for t in ["dark", "light", "system"] {
         v.push(cmd(

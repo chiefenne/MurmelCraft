@@ -7801,3 +7801,58 @@ fn tiff_rgba(path: &Path) -> (u32, u32, Vec<u8>) {
     };
     (w, h, px)
 }
+
+/// Invariant (preview and copy, the maintainer's cards of 2026-12-13,
+/// "Frame guide + thumbnail" and "Both commands"): export.preview gives a
+/// picture of the look at most max_side a side with the aspect and the
+/// full size of the export, as a PNG that decodes; the same look at full
+/// size (the clipboard's copy) is the exported picture pixel for pixel;
+/// the theme of the look does not stay. Breaks if the preview framed
+/// another view or size than the export, or the copy drew another look;
+/// the window test only shows the thumbnail.
+#[test]
+fn export_preview_and_full_copy() {
+    let dir = std::env::temp_dir().join(format!("murmel-export-preview-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    s.viewport = [300.0, 200.0];
+    let theme = s.theme;
+    let look = json!({"scale": 2, "title": "Preview", "background": "solid", "theme": "light"});
+    let mut v = look.clone();
+    v["max_side"] = json!(100);
+    let e = call("export.preview", v, &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(
+        (e.result["width"].clone(), e.result["height"].clone()),
+        (json!(100), json!(67))
+    );
+    assert_eq!(e.result["picture"], json!({"width": 600, "height": 400}));
+    use base64::Engine;
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(e.result["png_base64"].as_str().unwrap())
+        .unwrap();
+    let thumb = dir.join("thumb.png");
+    std::fs::write(&thumb, png).unwrap();
+    assert_eq!(murmel_render::read_png(&thumb).unwrap().0, 100);
+    assert_eq!(s.theme, theme);
+    let mut v = look.clone();
+    v["max_side"] = json!(8);
+    assert_eq!(
+        call("export.preview", v, &mut s).diagnostics[0].code,
+        "EXPORT001"
+    );
+
+    let (x, _) = crate::export::look_of_input(look.clone(), &s).unwrap();
+    let full = crate::export::picture_of(&x, &mut s, murmel_render::MAX_SIDE).unwrap();
+    assert_eq!((full.width, full.height), (600, 400));
+    let mut v = look.clone();
+    v["path"] = json!(dir.join("full.png"));
+    v["timestamp"] = json!(false);
+    assert!(call("export.image", v, &mut s).ok());
+    let (_, _, want) = murmel_render::read_png(&dir.join("full.png")).unwrap();
+    same_pixels(&full.rgba, &want, "copy");
+    let _ = std::fs::remove_dir_all(&dir);
+}

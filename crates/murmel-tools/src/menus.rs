@@ -77,6 +77,7 @@ pub fn menus() -> Vec<Menu> {
                     "menu-export",
                     vec![
                         C("window.export_image"),
+                        C("window.export_again"),
                         C("window.export_pdf"),
                         C("window.export_movie"),
                         C("window.screenshot"),
@@ -100,6 +101,7 @@ pub fn menus() -> Vec<Menu> {
                 C("window.undo_history"),
                 S,
                 C("window.copy_image"),
+                C("window.copy_export_look"),
                 S,
                 C("window.filter"),
                 C("select.clear"),

@@ -2349,6 +2349,7 @@ dependencies = [
 name = "murmel-tools"
 version = "0.11.0"
 dependencies = [
+ "base64",
  "flate2",
  "gif",
  "image",

@@ -3002,6 +3002,7 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
     ("export.pdf", "writes a file; the view stays as it is"),
     ("export.preset_save", "settings are files, not undone"),
     ("export.preset_list", READS_ONLY),
+    ("export.preview", READS_ONLY),
     ("export.preset_delete", "settings are files, not undone"),
     ("settings.set_page", "settings are files, not undone"),
     (
@@ -3651,6 +3652,17 @@ pub static TOOLS: &[Tool] = &[
         reads: &[],
         input_schema: crate::export::preset_delete_schema,
         run: crate::export::export_preset_delete,
+    },
+    Tool {
+        id: "export.preview",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-export-preview",
+        summary: "A small picture (max_side pixels, 320 by default) of what export.image would write with the same look: the view, background, legend, texts, logo and watermark scaled down with the picture, as a PNG in base64 (png_base64), with the full picture's size. Print size and supersampling are left out. Writes nothing.",
+        outputs: &[],
+        reads: &["logo"],
+        input_schema: crate::export::preview_schema,
+        run: crate::export::export_preview,
     },
     Tool {
         id: "export.restore_view",
