@@ -140,6 +140,18 @@ impl Anchor {
     }
 }
 
+fn top_right() -> Anchor {
+    Anchor::TopRight
+}
+fn logo_pct() -> f64 {
+    LOGO_PCT
+}
+fn watermark_pt() -> f64 {
+    WATERMARK_PT
+}
+fn watermark_opacity() -> f64 {
+    WATERMARK_OPACITY
+}
 fn top_left() -> Anchor {
     Anchor::TopLeft
 }
@@ -163,6 +175,37 @@ pub enum Orientation {
     /// Lying, low values on the left: the usual layout under a figure.
     Horizontal,
 }
+
+/// How a watermark covers the picture (the maintainer's card of
+/// 2026-12-13, "Corner, diagonal choice").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatermarkMode {
+    /// Repeated across the picture, turned 30 degrees.
+    #[default]
+    Diagonal,
+    /// Once, at `watermark_at`.
+    Corner,
+}
+
+impl WatermarkMode {
+    pub fn key(self) -> &'static str {
+        match self {
+            WatermarkMode::Diagonal => "diagonal",
+            WatermarkMode::Corner => "corner",
+        }
+    }
+}
+
+/// The logo's width, percent of the picture's width.
+pub const LOGO_SIZE: (f64, f64) = (1.0, 50.0);
+/// The logo's default width, percent.
+pub const LOGO_PCT: f64 = 12.0;
+/// The watermark text's size, points.
+pub const WATERMARK_SIZES: (f64, f64) = (6.0, 200.0);
+/// The watermark's default size, points, and opacity.
+pub const WATERMARK_PT: f64 = 48.0;
+pub const WATERMARK_OPACITY: f64 = 0.15;
 
 /// How the timestamp writes the export's date and time (the
 /// maintainer's card of 2026-12-13, "Export time, formats").
@@ -326,6 +369,33 @@ pub struct ExportLook {
     /// The size of every overlay, times the window's (with the scale).
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub overlay_scale: f64,
+    /// A logo: the PNG or SVG file it is read from (empty: none).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub logo: String,
+    #[serde(default = "top_right")]
+    pub logo_at: Anchor,
+    /// The logo's width, percent of the picture's width.
+    #[serde(default = "logo_pct")]
+    pub logo_size: f64,
+    #[serde(default = "one")]
+    pub logo_opacity: f64,
+    /// A watermark's text (empty: none, unless `watermark_logo`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub watermark: String,
+    /// The logo is the watermark (and is not drawn at `logo_at`).
+    #[serde(default)]
+    pub watermark_logo: bool,
+    #[serde(default)]
+    pub watermark_mode: WatermarkMode,
+    #[serde(default = "bottom_right")]
+    pub watermark_at: Anchor,
+    #[serde(default = "watermark_pt")]
+    pub watermark_size: f64,
+    #[serde(default = "watermark_opacity")]
+    pub watermark_opacity: f64,
+    /// Default: the theme's text colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watermark_color: Option<Rgb>,
 }
 
 impl Default for ExportLook {
@@ -358,12 +428,23 @@ impl Default for ExportLook {
             axes_at: Anchor::BottomLeft,
             time_at: Anchor::BottomRight,
             overlay_scale: 1.0,
+            logo: String::new(),
+            logo_at: Anchor::TopRight,
+            logo_size: LOGO_PCT,
+            logo_opacity: 1.0,
+            watermark: String::new(),
+            watermark_logo: false,
+            watermark_mode: WatermarkMode::Diagonal,
+            watermark_at: Anchor::BottomRight,
+            watermark_size: WATERMARK_PT,
+            watermark_opacity: WATERMARK_OPACITY,
+            watermark_color: None,
         }
     }
 }
 
 /// The names of the values of a look, as defaults and presets keep them.
-pub const KEYS: [&str; 27] = [
+pub const KEYS: [&str; 38] = [
     "width",
     "height",
     "scale",
@@ -391,11 +472,22 @@ pub const KEYS: [&str; 27] = [
     "axes_at",
     "time_at",
     "overlay_scale",
+    "logo",
+    "logo_at",
+    "logo_size",
+    "logo_opacity",
+    "watermark",
+    "watermark_logo",
+    "watermark_mode",
+    "watermark_at",
+    "watermark_size",
+    "watermark_opacity",
+    "watermark_color",
 ];
 
 /// The values of the texts and the overlay layout (KEYS from the
 /// title on), which the export windows edit in one section.
-pub const WORD_KEYS: [&str; 13] = [
+pub const WORD_KEYS: [&str; 24] = [
     "title",
     "title_at",
     "title_size",
@@ -409,6 +501,17 @@ pub const WORD_KEYS: [&str; 13] = [
     "axes_at",
     "time_at",
     "overlay_scale",
+    "logo",
+    "logo_at",
+    "logo_size",
+    "logo_opacity",
+    "watermark",
+    "watermark_logo",
+    "watermark_mode",
+    "watermark_at",
+    "watermark_size",
+    "watermark_opacity",
+    "watermark_color",
 ];
 
 /// A background as the renderer takes it: linear colours from top to
@@ -454,6 +557,20 @@ impl ExportLook {
             .any(|t| t.chars().count() > MAX_TEXT)
         {
             return Err(format!("a text has at most {MAX_TEXT} characters"));
+        }
+        within("logo size", Some(self.logo_size), LOGO_SIZE)?;
+        within("logo opacity", Some(self.logo_opacity), (0.0, 1.0))?;
+        within("watermark size", Some(self.watermark_size), WATERMARK_SIZES)?;
+        within(
+            "watermark opacity",
+            Some(self.watermark_opacity),
+            (0.0, 1.0),
+        )?;
+        if self.watermark.chars().count() > MAX_TEXT || self.logo.len() > 4096 {
+            return Err(format!("a text has at most {MAX_TEXT} characters"));
+        }
+        if self.watermark_logo && self.logo.trim().is_empty() {
+            return Err("watermark_logo needs a logo file".into());
         }
         if self.timestamp_format == StampFormat::Custom && self.timestamp_pattern.trim().is_empty()
         {
@@ -651,6 +768,9 @@ mod tests {
             }],
             timestamp_pattern: "%Y".into(),
             overlay_scale: 2.0,
+            logo: "logo.svg".into(),
+            watermark: "DRAFT".into(),
+            watermark_color: Some(Rgb([255, 0, 0])),
             ..ExportLook::default()
         };
         let v = serde_json::to_value(&full).unwrap();
@@ -700,5 +820,26 @@ mod tests {
         assert!(check_preset_name("  ").is_err());
         assert!(check_preset_name("a\nb").is_err());
         assert!(check_preset_name(&"x".repeat(65)).is_err());
+    }
+
+    /// Invariant: the logo and watermark values are bounded as the cards
+    /// have them (logo 1 to 50 % of the width, opacities 0 to 1,
+    /// watermark 6 to 200 points) and the logo as watermark needs a logo
+    /// file. Breaks if a preset could keep a logo of 0 % or a watermark
+    /// the picture would refuse; the tool test reads pictures, not bounds.
+    #[test]
+    fn logo_and_watermark_values() {
+        let ok = |m: Value| layered(&[m.as_object().unwrap()]);
+        assert!(ok(json!({"logo": "a.png", "logo_size": 20, "watermark": "DRAFT", "watermark_mode": "corner"})).is_ok());
+        assert!(ok(json!({"logo_size": 0.5})).is_err());
+        assert!(ok(json!({"logo_opacity": 1.5})).is_err());
+        assert!(ok(json!({"watermark_size": 300})).is_err());
+        assert!(ok(json!({"watermark_logo": true})).is_err());
+        assert!(ok(json!({"watermark_mode": "tiled"})).is_err());
+        let d = ExportLook::default();
+        assert_eq!(
+            (d.watermark_mode, d.watermark_opacity, d.logo_at),
+            (WatermarkMode::Diagonal, WATERMARK_OPACITY, Anchor::TopRight)
+        );
     }
 }

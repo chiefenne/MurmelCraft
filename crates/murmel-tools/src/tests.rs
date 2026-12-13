@@ -7399,3 +7399,111 @@ fn export_texts_land_at_their_anchor() {
     assert!(!dir.join("bad.png").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Invariant (logo and watermark; the maintainer's cards of 2026-12-13,
+/// "PNG and SVG" and "Corner, diagonal choice"): an SVG logo is drawn
+/// at its anchor at logo_size percent of the picture's width, a PNG logo
+/// too; the logo as the watermark leaves its own corner empty; a
+/// diagonal text watermark reaches all four quarters, a corner one only
+/// its own; a missing logo file says EXPORT010. Breaks if the tool lost
+/// a value on the way to the overlay or read the logo at the wrong
+/// size; the render test checks the drawing of ready pictures.
+#[test]
+fn export_logo_and_watermark() {
+    let dir = std::env::temp_dir().join(format!("murmel-export-logo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    s.viewport = [400.0, 200.0];
+    let e = call(
+        "display.visibility",
+        json!({"action": "hide", "items": ["mesh"]}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let svg = dir.join("logo.svg");
+    std::fs::write(
+        &svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="5"><rect width="10" height="5" fill="#E6007E"/></svg>"##,
+    )
+    .unwrap();
+    let png = dir.join("logo.png");
+    murmel_render::write_png(&png, 4, 2, &[0u8, 0, 255, 255].repeat(8)).unwrap();
+    // White background, no legend or triad: anything not white is ours.
+    let mut shot = |name: &str, extra: serde_json::Value| {
+        let path = dir.join(format!("{name}.png"));
+        let mut v = json!({"legend": false, "axes": false, "background": "solid", "path": path});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k.as_str()] = x.clone();
+        }
+        let e = call("export.image", v, &mut s);
+        assert!(e.ok(), "{name}: {:?}", e.diagnostics);
+        let (w, _, img) = murmel_render::read_png(&path).unwrap();
+        move |x: u32, y: u32| {
+            let i = 4 * (y * w + x) as usize;
+            [img[i], img[i + 1], img[i + 2]]
+        }
+    };
+    // 10 % of 400 px: 40 x 20 px, 16 px in from the top right corner.
+    let px = shot("svg", json!({"logo": svg, "logo_size": 10}));
+    assert_eq!(px(400 - 16 - 20, 16 + 10), [0xE6, 0x00, 0x7E]);
+    assert_eq!(px(400 - 16 - 41, 16 + 10), [255, 255, 255], "40 px wide");
+    assert_eq!(px(400 - 16 - 20, 16 + 21), [255, 255, 255], "20 px high");
+    let px = shot(
+        "png",
+        json!({"logo": png, "logo_size": 10, "logo_at": "bottom_left"}),
+    );
+    assert_eq!(px(16 + 20, 200 - 16 - 10), [0, 0, 255]);
+    let px = shot(
+        "mark-logo",
+        json!({"logo": svg, "watermark_logo": true, "watermark_mode": "corner", "watermark_at": "bottom_right", "watermark_opacity": 1.0}),
+    );
+    assert_eq!(
+        px(400 - 16 - 20, 16 + 2),
+        [255, 255, 255],
+        "no logo at its own corner"
+    );
+    assert_eq!(px(400 - 16 - 20, 200 - 16 - 2), [0xE6, 0x00, 0x7E]);
+
+    let quarters = |name: &str, extra: serde_json::Value, s: &mut Session| {
+        let path = dir.join(format!("{name}.png"));
+        let mut v = json!({"legend": false, "axes": false, "background": "solid", "theme": "light", "path": path});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k.as_str()] = x.clone();
+        }
+        assert!(call("export.image", v, s).ok());
+        let (w, h, img) = murmel_render::read_png(&path).unwrap();
+        let mut q = [0usize; 4];
+        for y in 0..h {
+            for x in 0..w {
+                let i = 4 * (y * w + x) as usize;
+                if img[i] < 250 {
+                    q[(x >= w / 2) as usize + 2 * (y >= h / 2) as usize] += 1;
+                }
+            }
+        }
+        q
+    };
+    let d = quarters(
+        "diag",
+        json!({"watermark": "DRAFT", "watermark_opacity": 0.5}),
+        &mut s,
+    );
+    assert!(d.iter().all(|&n| n > 100), "{d:?}");
+    let c = quarters(
+        "corner",
+        json!({"watermark": "DRAFT", "watermark_mode": "corner", "watermark_at": "top_left", "watermark_size": 24}),
+        &mut s,
+    );
+    assert!(c[0] > 50 && c[1] + c[2] + c[3] == 0, "{c:?}");
+
+    let e = call(
+        "export.image",
+        json!({"logo": dir.join("missing.svg"), "path": dir.join("x.png")}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "EXPORT010");
+    let _ = std::fs::remove_dir_all(&dir);
+}

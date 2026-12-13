@@ -407,6 +407,8 @@ fn field_export_with_legend() {
             caption: None,
             texts: &[],
             place: Placement::default(),
+            logo: None,
+            watermark: None,
             i18n: &i18n,
             tokens: &s.tokens,
             dark: true,
@@ -467,6 +469,8 @@ fn export_overlays_anchored_and_lying() {
                 triad: Anchor::TopRight,
                 caption: Anchor::TopLeft,
             },
+            logo: None,
+            watermark: None,
             i18n: &i18n,
             tokens: &s.tokens,
             dark: true,
@@ -475,6 +479,91 @@ fn export_overlays_anchored_and_lying() {
     )
     .unwrap();
     check_shot("export-overlays-anchored", &shot);
+}
+
+/// A logo and watermarks (the maintainer's cards of 2026-12-13, "PNG and
+/// SVG" and "Corner, diagonal choice"): a 64 px two-colour logo top right
+/// above nothing else, half opaque; a text watermark repeated across the
+/// picture turned 30 degrees; then the logo itself as a corner watermark
+/// bottom left beside the legend's place. A logo drawn blurred, off its
+/// corner, without its alpha, or a watermark not covering the picture
+/// shows here; the tool test checks the files.
+#[test]
+fn export_logo_and_watermarks() {
+    use murmel_engine::export_look::{Anchor, WatermarkMode};
+    use murmel_render::overlay::{Logo, Mark, Picture, Watermark};
+    let s = field_session("velocity", murmel_mesh::Component::Magnitude);
+    let i18n = murmel_engine::i18n::I18n::english().unwrap();
+    // A square, left half magenta, right half white, a transparent ring
+    // round it.
+    let mut rgba = vec![0u8; 64 * 64 * 4];
+    for y in 4..60 {
+        for x in 4..60 {
+            let i = 4 * (y * 64 + x);
+            let c = if x < 32 {
+                [230, 0, 126, 255]
+            } else {
+                [255, 255, 255, 255]
+            };
+            rgba[i..i + 4].copy_from_slice(&c);
+        }
+    }
+    let pic = Picture {
+        rgba,
+        width: 64,
+        height: 64,
+    };
+    for (name, watermark) in [
+        (
+            "export-logo-diagonal",
+            Watermark {
+                mark: Mark::Text {
+                    text: "DRAFT",
+                    pt: 36.0,
+                    color: None,
+                },
+                mode: WatermarkMode::Diagonal,
+                at: Anchor::BottomRight,
+                opacity: 0.3,
+            },
+        ),
+        (
+            "export-logo-corner",
+            Watermark {
+                mark: Mark::Picture(&pic),
+                mode: WatermarkMode::Corner,
+                at: Anchor::BottomLeft,
+                opacity: 0.4,
+            },
+        ),
+    ] {
+        let mut shot = render_session_with(&s, &Shoot::new(480, 320)).unwrap();
+        overlay::draw(
+            &mut shot.rgba,
+            480,
+            320,
+            &Overlays {
+                legend: None,
+                own_bars: &[],
+                triad: None,
+                caption: None,
+                texts: &[],
+                place: Placement::default(),
+                logo: Some(Logo {
+                    picture: &pic,
+                    at: Anchor::TopRight,
+                    opacity: 0.5,
+                }),
+                watermark: Some(watermark),
+                i18n: &i18n,
+                tokens: &s.tokens,
+                dark: true,
+                scale: 1.0,
+            },
+        )
+        .unwrap();
+        check_shot(name, &shot);
+    }
 }
 
 /// Stage 2 slices (decided 2026-11-24: placed like clip planes, the mesh
@@ -809,6 +898,8 @@ fn field_streamlines_lines() {
             caption: None,
             texts: &[],
             place: Placement::default(),
+            logo: None,
+            watermark: None,
             i18n: &i18n,
             tokens: &s.tokens,
             dark: true,
@@ -906,6 +997,8 @@ fn spray_parcels_by_diameter() {
             caption: None,
             texts: &[],
             place: Placement::default(),
+            logo: None,
+            watermark: None,
             i18n: &i18n,
             tokens: &s.tokens,
             dark: true,
@@ -1032,6 +1125,8 @@ fn export_scaled_with_legend_and_triad() {
             caption: None,
             texts: &[],
             place: Placement::default(),
+            logo: None,
+            watermark: None,
             i18n: &i18n,
             tokens: &s.tokens,
             dark: true,
@@ -1463,6 +1558,8 @@ fn field_schlieren_colour_with_wheel() {
             caption: None,
             texts: &[],
             place: Placement::default(),
+            logo: None,
+            watermark: None,
             i18n: &i18n,
             tokens: &s.tokens,
             dark: true,

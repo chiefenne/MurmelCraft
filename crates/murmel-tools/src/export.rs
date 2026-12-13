@@ -13,7 +13,7 @@ use murmel_engine::defaults::Kind;
 use murmel_engine::export_look::{self, Backdrop, ExportLook};
 use murmel_engine::i18n::I18n;
 use murmel_engine::{Legend, Session};
-use murmel_render::overlay::{self, Overlays, Placement};
+use murmel_render::overlay::{self, Logo, Mark, Overlays, Picture, Placement, Watermark};
 use murmel_render::{MAX_SIDE, Shoot};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -214,6 +214,8 @@ pub struct Look {
     pub words: ExportLook,
     /// The time of the export, for the timestamp and {date}.
     pub now: jiff::ZonedDateTime,
+    /// The logo read at its size in this picture.
+    pub logo: Option<Picture>,
 }
 
 impl Look {
@@ -223,6 +225,13 @@ impl Look {
     pub fn of(look: &ExportLook, s: &Session) -> Result<Look, Diagnostic> {
         let (width, height, scale) = picture_size(s.viewport, look.width, look.height, look.scale)?;
         let line_width = line_width(look.line_width, scale)?;
+        let logo = match look.logo.trim() {
+            "" => None,
+            path => {
+                let w = (look.logo_size / 100.0 * width as f64).round().max(1.0) as u32;
+                Some(crate::logo::load(std::path::Path::new(path), w, height)?)
+            }
+        };
         let backdrop = match look.background {
             export_look::Background::Theme | export_look::Background::Transparent => None,
             _ => look.backdrop(&s.tokens, s.theme.is_dark(None)),
@@ -241,6 +250,7 @@ impl Look {
             overlay_scale: look.overlay_scale,
             words: look.clone(),
             now: jiff::ZonedDateTime::now(),
+            logo,
         })
     }
 
@@ -270,6 +280,32 @@ pub fn draw_overlays(
     };
     let caption = look.time.then(|| crate::series::caption(s, i18n)).flatten();
     let texts = crate::picture_text::blocks(&look.words, s, i18n, &look.now)?;
+    let w = &look.words;
+    let mark_text = crate::picture_text::watermark(w, s, i18n, &look.now);
+    let mark = match (&look.logo, w.watermark_logo) {
+        (Some(pic), true) => Some(Mark::Picture(pic)),
+        _ if !mark_text.trim().is_empty() => Some(Mark::Text {
+            text: &mark_text,
+            pt: w.watermark_size as f32,
+            color: w.watermark_color,
+        }),
+        _ => None,
+    };
+    let watermark = mark.map(|mark| Watermark {
+        mark,
+        mode: w.watermark_mode,
+        at: w.watermark_at,
+        opacity: w.watermark_opacity as f32,
+    });
+    let logo = look
+        .logo
+        .as_ref()
+        .filter(|_| !w.watermark_logo)
+        .map(|picture| Logo {
+            picture,
+            at: w.logo_at,
+            opacity: w.logo_opacity as f32,
+        });
     let o = Overlays {
         legend: legend.as_ref(),
         own_bars: &own,
@@ -277,6 +313,8 @@ pub fn draw_overlays(
         caption: caption.as_deref(),
         texts: &texts,
         place: look.place,
+        logo,
+        watermark,
         i18n,
         tokens: &s.tokens,
         dark: s.theme.is_dark(None),
@@ -380,7 +418,18 @@ pub fn look_schema() -> Map<String, Value> {
         "legend_orientation": {"enum": ["vertical", "horizontal"], "default": "vertical", "description": "How the colour bars run; horizontal stacks them lying"},
         "axes_at": anchor("Where the axis triad sits", "bottom_left"),
         "time_at": anchor("Where the series' time sits", "bottom_right"),
-        "overlay_scale": {"type": "number", "minimum": export_look::OVERLAY_SCALE.0, "maximum": export_look::OVERLAY_SCALE.1, "default": 1, "description": "The size of legend, triad and texts, times the scale"}
+        "overlay_scale": {"type": "number", "minimum": export_look::OVERLAY_SCALE.0, "maximum": export_look::OVERLAY_SCALE.1, "default": 1, "description": "The size of legend, triad and texts, times the scale"},
+        "logo": {"type": "string", "description": "A PNG or SVG file drawn as a logo (empty: none); text in an SVG is not drawn (convert it to paths)"},
+        "logo_at": anchor("Where the logo sits", "top_right"),
+        "logo_size": {"type": "number", "minimum": export_look::LOGO_SIZE.0, "maximum": export_look::LOGO_SIZE.1, "default": export_look::LOGO_PCT, "description": "The logo's width, percent of the picture's width"},
+        "logo_opacity": {"type": "number", "minimum": 0, "maximum": 1, "default": 1},
+        "watermark": {"type": "string", "maxLength": export_look::MAX_TEXT, "description": "A watermark's text (empty: none), with the title's placeholders"},
+        "watermark_logo": {"type": "boolean", "default": false, "description": "The logo is the watermark, not drawn at logo_at"},
+        "watermark_mode": {"enum": ["diagonal", "corner"], "default": "diagonal", "description": "diagonal: repeated across the picture, turned 30 degrees; corner: once at watermark_at"},
+        "watermark_at": anchor("watermark_mode corner: where the watermark sits", "bottom_right"),
+        "watermark_size": {"type": "number", "minimum": export_look::WATERMARK_SIZES.0, "maximum": export_look::WATERMARK_SIZES.1, "default": export_look::WATERMARK_PT, "description": "The watermark text's size in points (times the scale)"},
+        "watermark_opacity": {"type": "number", "minimum": 0, "maximum": 1, "default": export_look::WATERMARK_OPACITY},
+        "watermark_color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Default: the theme's text colour"}
     });
     match v {
         Value::Object(o) => o,

@@ -13,13 +13,14 @@ gif.workspace = true
 miniz_oxide.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-jiff = "1"
+jiff.workspace = true
+png.workspace = true
+resvg.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 nix.workspace = true
 
 [dev-dependencies]
-png.workspace = true
 toml.workspace = true
 
 [lints]
