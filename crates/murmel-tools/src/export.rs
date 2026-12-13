@@ -405,14 +405,21 @@ pub fn export_image(input: Value, s: &mut Session) -> Run {
     if let Some(t) = x.theme {
         s.theme = t;
     }
-    let made = Look::of(&x, s).and_then(|look| {
-        let made = crate::big::write_png(s, &look, &i18n, &i.path)?;
-        Ok((made, look))
-    });
+    let path = crate::picture_file::with_ext(&i.path, x.format);
+    let format = crate::picture_file::format_of(&path)?;
+    let made = look_size(&x, s.viewport)
+        .and_then(|(w, h, _, _)| crate::picture_file::check(format, w, h, x.transparent()))
+        .and_then(|_| Look::of(&x, s))
+        .and_then(|look| {
+            let made = crate::picture_file::write(s, &look, &i18n, &path)?;
+            Ok((made, look))
+        });
     s.theme = keep;
     let (made, look) = made?;
     Ok(json!({
-        "files": [i.path],
+        "files": [path],
+        "format": format.key(),
+        "recipe": x.recipe,
         "width": look.width,
         "height": look.height,
         "supersample": look.supersample,
@@ -481,7 +488,10 @@ pub fn look_schema() -> Map<String, Value> {
         "print_height": {"type": "number", "description": "The picture's height on paper in print_unit; without it the view's aspect"},
         "print_unit": {"enum": ["mm", "in"], "default": "mm"},
         "paper": {"enum": ["a5", "a4", "a3", "a2", "letter", "tabloid", "column", "two_columns"], "description": "A named print size in place of print_width and print_height: paper pages, or one (85 mm) or two (178 mm) journal columns wide with the view's aspect"},
-        "landscape": {"type": "boolean", "default": false, "description": "paper turned, wider than high"}
+        "landscape": {"type": "boolean", "default": false, "description": "paper turned, wider than high"},
+        "format": {"enum": ["png", "jpeg", "tiff", "webp"], "default": "png", "description": "The file type when path has no picture extension (its extension is added); the path's own extension wins"},
+        "jpeg_quality": {"type": "integer", "minimum": export_look::JPEG_QUALITY.0, "maximum": export_look::JPEG_QUALITY.1, "default": export_look::JPEG_QUALITY_DEFAULT, "description": "The quality of a .jpg picture"},
+        "recipe": {"type": "boolean", "default": true, "description": "Keep the recipe (this look, the view and the mesh's file name; no paths) in the picture file, so export.restore_view can bring the view back"}
     });
     let marks = json!({
         "logo": {"type": "string", "description": "A PNG or SVG file drawn as a logo (empty: none); text in an SVG is not drawn (convert it to paths)"},
@@ -532,7 +542,7 @@ pub fn export_image_schema() -> Value {
     look_extras(&mut m);
     m.insert(
         "path".into(),
-        json!({"type": "string", "description": "The PNG file to write"}),
+        json!({"type": "string", "description": "The picture file to write; its extension picks the type: .png, .jpg or .jpeg, .tif or .tiff, .webp (JPEG and WebP at most 16383 px a side, JPEG never transparent); without one, format's extension is added"}),
     );
     object(Value::Object(m), &["path"])
 }
@@ -615,6 +625,60 @@ pub fn export_preset_delete(input: Value, s: &mut Session) -> Run {
     }
     let path = crate::tools::save_session_settings(s)?;
     Ok(json!({"presets": s.export_presets, "files": [path]}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RestoreView {
+    path: PathBuf,
+}
+
+pub fn restore_view_schema() -> Value {
+    object(
+        json!({"path": {"type": "string", "description": "A PNG, JPEG, TIFF or WebP picture exported by MurmelCraft with its recipe"}}),
+        &["path"],
+    )
+}
+
+/// Bring back the view a picture was exported with, from the recipe in
+/// its file (the maintainer's card of 2026-12-13, "Recipe + restore
+/// view"), and give its look for the export windows: the logo by its
+/// file name only, to be picked again.
+pub fn export_restore_view(input: Value, s: &mut Session) -> Run {
+    let i: RestoreView = parse(input)?;
+    let r = crate::picture_file::read_recipe(&i.path)?;
+    let c = &r["camera"];
+    let mut set = Map::new();
+    for k in [
+        "target",
+        "distance",
+        "yaw_deg",
+        "pitch_deg",
+        "roll_deg",
+        "projection",
+        "fov_deg",
+    ] {
+        if !c[k].is_null() {
+            set.insert(k.into(), c[k].clone());
+        }
+    }
+    let camera = crate::tools::view_set(Value::Object(set), s)?;
+    let open = s
+        .mesh
+        .as_ref()
+        .and_then(|m| m.path.file_name())
+        .map(|n| n.to_string_lossy().into_owned());
+    let logo = r["look"]["logo"].as_str().filter(|l| !l.is_empty());
+    Ok(json!({
+        "camera": camera,
+        "look": crate::picture_file::recipe_look(&r),
+        "logo": logo,
+        "mesh": r["mesh"],
+        "same_mesh": open.is_some() && r["mesh"].as_str() == open.as_deref(),
+        "pixels": r["pixels"],
+        "made": r["made"],
+        "program": r["program"],
+    }))
 }
 
 #[cfg(test)]
