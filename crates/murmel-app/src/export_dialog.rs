@@ -75,7 +75,7 @@ impl SizeChoice {
 }
 
 /// The export window's settings, kept while the window is closed.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ExportDialog {
     pub open: bool,
     pub size: SizeChoice,
@@ -101,6 +101,13 @@ pub struct ExportDialog {
     /// Restore the view from this picture instead of asking (window
     /// tests).
     pub restore_from: Option<PathBuf>,
+    /// The last picture exported from the window (its input with the
+    /// file written), for Export again.
+    pub again: Option<Value>,
+    /// The thumbnail, what it was drawn for and when.
+    pub preview: Option<egui::TextureHandle>,
+    pub preview_for: Option<Value>,
+    pub preview_at: f64,
 }
 
 impl Default for ExportDialog {
@@ -120,6 +127,10 @@ impl Default for ExportDialog {
             last: None,
             path: None,
             restore_from: None,
+            again: None,
+            preview: None,
+            preview_for: None,
+            preview_at: f64::NEG_INFINITY,
         }
     }
 }
@@ -299,6 +310,17 @@ impl MurmelApp {
                 if self.session.series.is_some() {
                     responses.push(ui.checkbox(&mut ed.time, self.i18n.tr("export-time")));
                 }
+                if let Some(t) = &ed.preview {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(self.i18n.tr("export-preview")).small());
+                    let size = t.size_vec2();
+                    let k = (PREVIEW_SHOWN / size.x.max(size.y)).min(1.0);
+                    ui.add(
+                        egui::Image::new(t)
+                            .fit_to_exact_size(size * k)
+                            .alt_text(self.i18n.tr("export-preview")),
+                    );
+                }
                 // Right-click any value: keep the window's look as your
                 // default (the card of 2026-12-13).
                 let values = ed.input();
@@ -340,6 +362,7 @@ impl MurmelApp {
             None => {}
         }
         self.export = ed;
+        self.refresh_preview(ctx);
         for (tool, input) in calls {
             self.call(tool, input);
         }
@@ -362,8 +385,11 @@ impl MurmelApp {
         let Some(path) = path else { return };
         let mut input = self.export.input();
         input["path"] = json!(path);
-        self.export.last = self.call("export.image", input).map(|r| {
+        self.export.last = self.call("export.image", input.clone()).map(|r| {
             // The file written: an extension may have been added.
+            let mut again = input;
+            again["path"] = r["files"][0].clone();
+            self.export.again = Some(again);
             let file = r["files"][0]
                 .as_str()
                 .and_then(|p| std::path::Path::new(p).file_name())
@@ -380,7 +406,202 @@ impl MurmelApp {
     }
 }
 
+/// The thumbnail's longest side in the window, points.
+const PREVIEW_SHOWN: f32 = 240.0;
+
+/// `path` if no file is there, else the first of name-2.ext, name-3.ext,
+/// … that is free (Export again never writes over a picture).
+pub fn free_path(path: &std::path::Path) -> PathBuf {
+    if !path.exists() {
+        return path.to_path_buf();
+    }
+    let stem = path
+        .file_stem()
+        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    // name-3 goes on as name-4, not name-3-2.
+    let (base, from) = match stem.rsplit_once('-') {
+        Some((b, n)) if !b.is_empty() && n.parse::<u32>().is_ok_and(|n| n >= 2) => {
+            (b.to_string(), n.parse::<u32>().unwrap_or(2) + 1)
+        }
+        _ => (stem, 2),
+    };
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    (from..)
+        .map(|n| path.with_file_name(format!("{base}-{n}{ext}")))
+        .find(|p| !p.exists())
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
 impl MurmelApp {
+    /// Draw the thumbnail again when the look, the view or the size of
+    /// the viewport changed (at most five times a second), and every two
+    /// seconds for what else may change what is shown.
+    fn refresh_preview(&mut self, ctx: &egui::Context) {
+        if !self.export.open || self.session.mesh.is_none() {
+            return;
+        }
+        let input = self.export.input();
+        let key = json!([
+            input,
+            self.session.camera,
+            self.session.viewport,
+            self.session.theme
+        ]);
+        let now = ctx.input(|i| i.time);
+        let changed = self.export.preview_for.as_ref() != Some(&key);
+        let age = now - self.export.preview_at;
+        if !(changed && age >= 0.2 || age >= 2.0) {
+            if changed {
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+            }
+            return;
+        }
+        self.export.preview_for = Some(key);
+        self.export.preview_at = now;
+        let side = (PREVIEW_SHOWN * ctx.pixels_per_point()).round() as u32;
+        let picture = murmel_tools::export::look_of_input(input, &self.session)
+            .and_then(|(look, _)| murmel_tools::export::picture_of(&look, &mut self.session, side));
+        self.export.preview = picture.ok().map(|p| {
+            ctx.load_texture(
+                "export-preview",
+                egui::ColorImage::from_rgba_unmultiplied(
+                    [p.width as usize, p.height as usize],
+                    &p.rgba,
+                ),
+                egui::TextureOptions::LINEAR,
+            )
+        });
+        ctx.request_repaint_after(std::time::Duration::from_secs(2));
+    }
+
+    /// The frame guide while the Export image window is open (the
+    /// maintainer's card of 2026-12-13, "Frame guide + thumbnail"): the
+    /// part of the view the picture shows, outlined, the rest dimmed. A
+    /// picture frames the view by its height, as the viewport does, so a
+    /// narrower picture shows a middle strip; a wider one shows more at
+    /// the sides than the viewport, said in a note.
+    pub(crate) fn frame_guide(&self, ui: &egui::Ui, rect: egui::Rect) {
+        let Ok((w, h, _)) = SizeChoice::pixels(&self.export.input(), self.session.viewport) else {
+            return;
+        };
+        let p = self.palette(ui.ctx());
+        let painter = ui.painter_at(rect);
+        let accent = color(p.accent);
+        let aspect = w as f32 / h.max(1) as f32;
+        let width = rect.height() * aspect;
+        let stroke = egui::Stroke::new(1.5, accent);
+        if width <= rect.width() {
+            let frame =
+                egui::Rect::from_center_size(rect.center(), egui::vec2(width, rect.height()));
+            let dim = color(p.bg_panel).gamma_multiply(0.55);
+            painter.rect_filled(
+                egui::Rect::from_min_max(rect.min, egui::pos2(frame.left(), rect.bottom())),
+                0.0,
+                dim,
+            );
+            painter.rect_filled(
+                egui::Rect::from_min_max(egui::pos2(frame.right(), rect.top()), rect.max),
+                0.0,
+                dim,
+            );
+            painter.rect_stroke(frame.shrink(1.0), 0.0, stroke, egui::StrokeKind::Middle);
+        } else {
+            painter.rect_stroke(rect.shrink(1.0), 0.0, stroke, egui::StrokeKind::Middle);
+            let note = self.i18n.tr("export-guide-wider");
+            let at = egui::pos2(rect.center().x, rect.top() + 10.0);
+            let galley = painter.layout_no_wrap(
+                note,
+                egui::FontId::proportional(12.0),
+                color(p.text_primary),
+            );
+            let bg = egui::Rect::from_center_size(
+                at + egui::vec2(0.0, galley.size().y / 2.0 + 4.0),
+                galley.size() + egui::vec2(16.0, 8.0),
+            );
+            painter.rect_filled(bg, 6.0, color(p.bg_panel).gamma_multiply(0.92));
+            painter.galley(bg.min + egui::vec2(8.0, 4.0), galley, color(p.text_primary));
+        }
+    }
+
+    /// The export window's look, your defaults taken first if the window
+    /// has not opened yet.
+    fn export_look_now(&mut self) -> Value {
+        if !self.export.started {
+            self.export.started = true;
+            if let Some(d) = self.session.defaults.of(Kind::Export) {
+                let d = d.clone();
+                self.export.apply(&d);
+            }
+        }
+        self.export.input()
+    }
+
+    /// Edit, "Copy the view with the export look" (Ctrl + Alt + C): the
+    /// picture of the export window's look on the clipboard, at its size
+    /// up to one render (the maintainer's card of 2026-12-13, "Both
+    /// commands").
+    pub(crate) fn copy_export_look(&mut self, ctx: &egui::Context) {
+        let input = self.export_look_now();
+        let picture =
+            murmel_tools::export::look_of_input(input, &self.session).and_then(|(look, _)| {
+                murmel_tools::export::picture_of(&look, &mut self.session, murmel_render::MAX_SIDE)
+            });
+        match picture {
+            Ok(p) => {
+                ctx.copy_image(egui::ColorImage::from_rgba_unmultiplied(
+                    [p.width as usize, p.height as usize],
+                    &p.rgba,
+                ));
+                self.export.last = Some(self.i18n.tr_args(
+                    "export-copied",
+                    &[
+                        ("w", (p.width as i64).into()),
+                        ("h", (p.height as i64).into()),
+                    ],
+                ));
+            }
+            Err(d) => self.set_error(Some(d)),
+        }
+    }
+
+    /// File ▸ Export, "Export again" (Ctrl + Alt + E): the last picture
+    /// exported from the window once more, with the window's look as it
+    /// is now, beside the last file (name-2.png, …; never over it). Opens
+    /// the window when nothing was exported yet.
+    pub(crate) fn export_again(&mut self) {
+        let Some(last) = self.export.again.clone() else {
+            self.export.open = true;
+            return;
+        };
+        let Some(path) = last["path"].as_str().map(PathBuf::from) else {
+            self.export.open = true;
+            return;
+        };
+        let mut input = self.export_look_now();
+        input["path"] = json!(free_path(&path));
+        let file_of = |r: &Value| {
+            r["files"][0]
+                .as_str()
+                .and_then(|p| std::path::Path::new(p).file_name())
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+        };
+        if let Some(r) = self.call("export.image", input.clone()) {
+            input["path"] = r["files"][0].clone();
+            self.export.again = Some(input);
+            self.export.last = Some(self.i18n.tr_args(
+                "export-done",
+                &[
+                    ("file", file_of(&r).into()),
+                    ("w", r["width"].as_i64().unwrap_or(0).into()),
+                    ("h", r["height"].as_i64().unwrap_or(0).into()),
+                ],
+            ));
+        }
+    }
+
     /// File, "Restore view from picture…": pick a picture exported with
     /// its recipe, bring its view back and open the Export image window
     /// with its look (`export.restore_view`).

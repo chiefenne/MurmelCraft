@@ -113,6 +113,35 @@ with the picture's look. `EXPORT011` when the file holds no recipe (not
 exported by MurmelCraft, exported with `recipe: false`, or changed by a
 program that dropped it). An undo step, like `view.set_camera`.
 
+### Preview, frame guide and quick commands
+
+Decided by the maintainer on cards (2026-12-13, "Frame guide + thumbnail"
+and "Both commands").
+
+- **Thumbnail.** The Export image window shows the picture its look makes,
+  at most 240 points a side: the same view, background, overlays, texts,
+  logo and watermark, all scaled down with the picture so each keeps its
+  share of it. It is drawn again when the look, the view or the viewport
+  change (at most five times a second) and every two seconds. Print size
+  gives only its pixels, and supersampling is left out. Agents get the
+  same picture from `export.preview` (`max_side` 16 to 1024, 320 by
+  default; a PNG in base64, `png_base64`, with the full picture's size).
+- **Frame guide.** While the window is open the viewport outlines the
+  part of the view the picture shows. A picture frames the view by its
+  height, as the viewport does, so a narrower picture shows the middle
+  and the sides are dimmed; a wider one shows more at the sides than the
+  viewport, and a note says so.
+- **Export again** (File ▸ Export, Ctrl + Alt + E; Cmd + Option + E on
+  macOS) writes the last picture exported from the window once more,
+  with the window's look as it is now, beside the last file: `name-2.png`,
+  `name-3.png`, never over a file. Before any export it opens the window.
+- **Copy the view with the export look** (Edit, Ctrl + Alt + C) puts the
+  picture of the window's look on the clipboard at its size, up to 8192
+  pixels a side (larger looks are scaled down). Your defaults are the
+  look until the window has been opened. The plain Copy view (Ctrl +
+  Shift + C) stays as it was.
+- Both keys can be changed in Shortcuts, with the usual clash warning.
+
 ### Texts, timestamp and places
 
 Decided by the maintainer on cards (2026-12-13, "Title + text with fields",

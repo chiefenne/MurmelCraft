@@ -751,6 +751,72 @@ fn export_window_file_types_and_restore() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Invariant (preview and quick commands, the maintainer's cards of
+/// 2026-12-13, "Frame guide + thumbnail" and "Both commands"): the open
+/// export window shows a thumbnail with the picture's aspect;
+/// Ctrl+Alt+E writes the last picture again beside it (name-2, never
+/// over it); Ctrl+Alt+C copies the view with the window's look at the
+/// picture's size; the shortcuts run the commands. Breaks if the
+/// thumbnail never drew, Export again overwrote the file, or a command
+/// lost its key; the tool test checks the pixels.
+#[test]
+fn export_preview_and_quick_commands() {
+    let mut h = harness();
+    let dir = std::env::temp_dir().join(format!("murmel-export-quick-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    {
+        let e = &mut h.state_mut().export;
+        e.open = true;
+        e.size = crate::export_dialog::SizeChoice::Custom;
+        e.custom = [120, 60];
+        e.path = Some(dir.join("quick.png"));
+    }
+    h.run_steps(4);
+    let t = h.state().export.preview.clone().expect("a thumbnail");
+    let [tw, th] = t.size();
+    assert!((tw as f32 / th as f32 - 2.0).abs() < 0.05, "{tw} x {th}");
+    assert!(named(&h, "Preview"));
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+    h.get_by_label("Export…").click();
+    h.run_steps(3);
+    assert!(dir.join("quick.png").exists());
+    let first = std::fs::metadata(dir.join("quick.png"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    h.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::ALT,
+        egui::Key::E,
+    );
+    h.run_steps(3);
+    assert!(
+        dir.join("quick-2.png").exists(),
+        "{:?}",
+        h.state().export.last
+    );
+    assert_eq!(
+        std::fs::metadata(dir.join("quick.png"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        first
+    );
+    h.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::ALT,
+        egui::Key::C,
+    );
+    h.run_steps(3);
+    let last = h.state().export.last.clone().unwrap_or_default();
+    assert!(last.contains("120") && last.contains("60"), "{last}");
+    assert_eq!(
+        crate::export_dialog::free_path(&dir.join("quick-2.png")),
+        dir.join("quick-3.png")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Invariant: Ctrl + Shift + M opens the movie window with every control
 /// named; "Export…" makes the movie on its own thread while the window
 /// stays live, shows the result when it is done, and leaves the view as

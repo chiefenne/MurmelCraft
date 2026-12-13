@@ -31,6 +31,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `export.preset_save` | 1 | write-files | Keep a named export look (name, values: export.image's size, background, colours, overlays, theme, dpi, line width) in settings.toml as [export_presets.<name>]; export.image and export.movie take it with preset, laid over your defaults and under the call's own values. A preset of the same name is replaced; at most 64. |
 | `export.preset_list` | 1 | read | List your export presets with the values each sets. |
 | `export.preset_delete` | 1 | write-files | Delete one of your export presets, by name (EXPORT009 when there is none). Writes settings.toml. |
+| `export.preview` | 1 | read | A small picture (max_side pixels, 320 by default) of what export.image would write with the same look: the view, background, legend, texts, logo and watermark scaled down with the picture, as a PNG in base64 (png_base64), with the full picture's size. Print size and supersampling are left out. Writes nothing. |
 | `export.restore_view` | 1 | read | Bring back the view a picture was exported with (camera target, distance, angles, roll, projection, field of view) from the recipe MurmelCraft keeps in its PNG, JPEG, TIFF or WebP file, and give the picture's look (export.image's values; the logo by file name only, pick it again), the mesh's file name and whether it is the mesh open now. EXPORT011 when the file holds no recipe. |
 | `export.pdf` | 1 | write-files | Export the view as a one-page PDF at path for reports and for print: the view rendered to fill the page inside its margins (with the legend and axes of export.image, and the time of an open series), and above it a title (the mesh's file name unless given) and a line naming MurmelCraft, the date and the file. paper, orientation, margin_mm, header, dpi and theme come from [page] in settings.toml (settings.set_page: A4 landscape, 12 mm, header, 200 dpi, light) unless given. A page that would need more than the renderer's largest picture gets a lower resolution (dpi in the result). The text is Helvetica; characters outside Latin-1 print as ?. |
 | `export.movie` | 1 | write-files | Export a movie at path (.mp4, .gif, or a folder of PNG frames) with the look of export.image (size, scale, legend, axes, lines): the camera turning about its target (orbit; a whole turn loops), a clip plane sweeping through the mesh (clip), or a flight through saved views that eases into each and holds there (views). MP4 is H.264 made by the ffmpeg installed on the machine (EXPORT002 without one); GIF and PNG are written by MurmelCraft. The view stays as it was. |
@@ -1568,6 +1569,433 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   "required": [
     "name"
   ],
+  "type": "object"
+}
+```
+
+### `export.preview`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "angle": {
+      "default": 0,
+      "description": "background gradient: its direction in degrees, clockwise from top to bottom (90: left to right)",
+      "maximum": 360,
+      "minimum": -360,
+      "type": "number"
+    },
+    "axes": {
+      "default": true,
+      "description": "Draw the axis triad (bottom left)",
+      "type": "boolean"
+    },
+    "axes_at": {
+      "default": "bottom_left",
+      "description": "Where the axis triad sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "background": {
+      "default": "theme",
+      "description": "theme: the theme's viewport gradient; transparent: alpha 0; solid: one colour (color); gradient: your own (top, bottom, angle)",
+      "enum": [
+        "theme",
+        "transparent",
+        "solid",
+        "gradient"
+      ]
+    },
+    "bottom": {
+      "description": "background gradient: the last colour (default: the theme's viewport bottom)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "color": {
+      "description": "background solid: its colour (default white)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "dpi": {
+      "description": "Resolution stored in the file (pHYs), for print",
+      "maximum": 10000,
+      "minimum": 1,
+      "type": "number"
+    },
+    "format": {
+      "default": "png",
+      "description": "The file type when path has no picture extension (its extension is added); the path's own extension wins",
+      "enum": [
+        "png",
+        "jpeg",
+        "tiff",
+        "webp"
+      ]
+    },
+    "height": {
+      "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)",
+      "maximum": 32768,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "jpeg_quality": {
+      "default": 90,
+      "description": "The quality of a .jpg picture",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "landscape": {
+      "default": false,
+      "description": "paper turned, wider than high",
+      "type": "boolean"
+    },
+    "legend": {
+      "default": true,
+      "description": "Draw the colour legend (top left)",
+      "type": "boolean"
+    },
+    "legend_at": {
+      "default": "top_left",
+      "description": "Where the colour legend sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "legend_orientation": {
+      "default": "vertical",
+      "description": "How the colour bars run; horizontal stacks them lying",
+      "enum": [
+        "vertical",
+        "horizontal"
+      ]
+    },
+    "line_width": {
+      "description": "Edge width in pixels (default: the scale)",
+      "maximum": 32,
+      "minimum": 1,
+      "type": "number"
+    },
+    "logo": {
+      "description": "A PNG or SVG file drawn as a logo (empty: none); text in an SVG is not drawn (convert it to paths)",
+      "type": "string"
+    },
+    "logo_at": {
+      "default": "top_right",
+      "description": "Where the logo sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "logo_opacity": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "logo_size": {
+      "default": 12.0,
+      "description": "The logo's width, percent of the picture's width",
+      "maximum": 50.0,
+      "minimum": 1.0,
+      "type": "number"
+    },
+    "max_side": {
+      "default": 320,
+      "description": "The preview's longest side in pixels",
+      "maximum": 1024,
+      "minimum": 16,
+      "type": "integer"
+    },
+    "overlay_scale": {
+      "default": 1,
+      "description": "The size of legend, triad and texts, times the scale",
+      "maximum": 3.0,
+      "minimum": 0.5,
+      "type": "number"
+    },
+    "paper": {
+      "description": "A named print size in place of print_width and print_height: paper pages, or one (85 mm) or two (178 mm) journal columns wide with the view's aspect",
+      "enum": [
+        "a5",
+        "a4",
+        "a3",
+        "a2",
+        "letter",
+        "tabloid",
+        "column",
+        "two_columns"
+      ]
+    },
+    "preset": {
+      "description": "A saved export preset (export.preset_list) laid under this call's own values and over your defaults",
+      "type": "string"
+    },
+    "print_height": {
+      "description": "The picture's height on paper in print_unit; without it the view's aspect",
+      "type": "number"
+    },
+    "print_unit": {
+      "default": "mm",
+      "enum": [
+        "mm",
+        "in"
+      ]
+    },
+    "print_width": {
+      "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
+      "type": "number"
+    },
+    "recipe": {
+      "default": true,
+      "description": "Keep the recipe (this look, the view and the mesh's file name; no paths) in the picture file, so export.restore_view can bring the view back",
+      "type": "boolean"
+    },
+    "scale": {
+      "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)",
+      "maximum": 8.0,
+      "minimum": 0.25,
+      "type": "number"
+    },
+    "supersample": {
+      "default": 1,
+      "description": "Each pixel the mean of k x k rendered ones, in linear light: smoother edges and thin lines",
+      "maximum": 3,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "texts": {
+      "description": "Texts of your own, each one or more lines with the same placeholders as the title",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "default": "top_left",
+            "description": "Where the text sits",
+            "enum": [
+              "top_left",
+              "top",
+              "top_right",
+              "left",
+              "right",
+              "bottom_left",
+              "bottom",
+              "bottom_right"
+            ]
+          },
+          "color": {
+            "description": "Default: the theme's text colour",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "type": "string"
+          },
+          "opacity": {
+            "default": 1,
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "panel": {
+            "default": true,
+            "description": "On a panel like the legend's; false: bare text",
+            "type": "boolean"
+          },
+          "size": {
+            "default": 12.0,
+            "description": "Points (times the scale)",
+            "maximum": 96.0,
+            "minimum": 6.0,
+            "type": "number"
+          },
+          "text": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "maxItems": 16,
+      "type": "array"
+    },
+    "theme": {
+      "description": "The picture's theme (default: the window's)",
+      "enum": [
+        "dark",
+        "light",
+        "system"
+      ]
+    },
+    "time": {
+      "default": false,
+      "description": "Draw the time and step of the open time series (bottom right); nothing without a series",
+      "type": "boolean"
+    },
+    "time_at": {
+      "default": "bottom_right",
+      "description": "Where the series' time sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "timestamp": {
+      "default": false,
+      "description": "Draw the date and time of the export (the computer's time zone)",
+      "type": "boolean"
+    },
+    "timestamp_at": {
+      "default": "bottom_right",
+      "description": "Where the timestamp sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "timestamp_format": {
+      "default": "iso",
+      "description": "iso: 2026-12-13 14:05; long: 13 December 2026, 14:05; date: 2026-12-13; custom: timestamp_pattern",
+      "enum": [
+        "iso",
+        "long",
+        "date",
+        "custom"
+      ]
+    },
+    "timestamp_pattern": {
+      "description": "timestamp_format custom: a strftime pattern such as %d.%m.%Y %H:%M",
+      "maxLength": 200,
+      "type": "string"
+    },
+    "title": {
+      "description": "A title over the picture (empty: none); placeholders {date} {time} {datetime} {file} {field} {step} {sim_time} are filled in",
+      "maxLength": 2000,
+      "type": "string"
+    },
+    "title_at": {
+      "default": "top",
+      "description": "Where the title sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "title_size": {
+      "default": 18.0,
+      "description": "The title's size in points (times the scale)",
+      "maximum": 96.0,
+      "minimum": 6.0,
+      "type": "number"
+    },
+    "top": {
+      "description": "background gradient: the first colour (default: the theme's viewport top)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "transparent": {
+      "description": "true: background transparent (older spelling); false: not transparent even if a default or preset says so",
+      "type": "boolean"
+    },
+    "watermark": {
+      "description": "A watermark's text (empty: none), with the title's placeholders",
+      "maxLength": 2000,
+      "type": "string"
+    },
+    "watermark_at": {
+      "default": "bottom_right",
+      "description": "watermark_mode corner: where the watermark sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "watermark_color": {
+      "description": "Default: the theme's text colour",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "watermark_logo": {
+      "default": false,
+      "description": "The logo is the watermark, not drawn at logo_at",
+      "type": "boolean"
+    },
+    "watermark_mode": {
+      "default": "diagonal",
+      "description": "diagonal: repeated across the picture, turned 30 degrees; corner: once at watermark_at",
+      "enum": [
+        "diagonal",
+        "corner"
+      ]
+    },
+    "watermark_opacity": {
+      "default": 0.15,
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "watermark_size": {
+      "default": 48.0,
+      "description": "The watermark text's size in points (times the scale)",
+      "maximum": 200.0,
+      "minimum": 6.0,
+      "type": "number"
+    },
+    "width": {
+      "description": "Pixels; without it the viewport's width times the scale (or the height's aspect). Past 8192 the picture is drawn in tiles (export.image; a movie's frames stay within 8192)",
+      "maximum": 32768,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [],
   "type": "object"
 }
 ```

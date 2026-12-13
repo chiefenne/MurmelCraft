@@ -1,5 +1,5 @@
 +++
-covers = ["window.export_image", "window.restore_view", "window.export_movie", "window.screenshot", "window.copy_image", "export.*", "view.screenshot"]
+covers = ["window.export_image", "window.restore_view", "window.export_again", "window.copy_export_look", "window.export_movie", "window.screenshot", "window.copy_image", "export.*", "view.screenshot"]
 related = ["series", "views"]
 chapter = "export"
 +++
@@ -16,6 +16,8 @@ Turn the view into a picture or a movie. **Export image…** writes a PNG at any
 - **Logo and watermark**: a PNG or SVG logo at any place, its width a share of the picture's. A watermark is a text or the logo, faint and repeated across the picture or once at a place.
 - **File type**: PNG, JPEG (with a quality slider), TIFF or WebP. PNG and TIFF go up to 32768 pixels a side, JPEG and WebP up to 16383. JPEG has no transparency.
 - **Recipe and Restore view from picture…**: each picture keeps its recipe (the look, the view and the mesh's file name, never folders). **File ▸ Export ▸ Restore view from picture…** brings that view back and opens Export image with the picture's look. Pick the logo again, because the recipe keeps only its name.
+- **Preview and frame guide**: while Export image is open, a thumbnail shows the picture with its background, overlays, texts and logo, and the viewport outlines the part of the view the picture shows (the rest dimmed).
+- **Export again** (Ctrl + Alt + E) writes the last picture once more with the window's look, beside the last file (name-2.png, name-3.png, never over it). **Copy the view with the export look** (Ctrl + Alt + C) puts that picture on the clipboard. Both keys can be changed in Shortcuts.
 - **Presets**: pick a preset to fill the window with its look, or type a name and **Save preset** to keep the window's look. Right-click any value and choose **Save as default** so new exports start from it.
 - **Export movie…**: an orbit, a flight between saved views, or the steps of a time series. GIF is built in. MP4 needs `ffmpeg` on your system.
 - **Save a screenshot…** writes the view as it is, at the window's size.

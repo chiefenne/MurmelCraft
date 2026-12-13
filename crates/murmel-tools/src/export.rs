@@ -627,6 +627,124 @@ pub fn export_preset_delete(input: Value, s: &mut Session) -> Run {
     Ok(json!({"presets": s.export_presets, "files": [path]}))
 }
 
+/// The longest side of the export window's thumbnail, and the bounds of
+/// `export.preview`'s `max_side`.
+pub const PREVIEW_SIDE: u32 = 320;
+pub const PREVIEW_SIDES: (u32, u32) = (16, 1024);
+
+/// A picture in memory: the preview of a look or the look at its size.
+pub struct Shown {
+    pub width: u32,
+    pub height: u32,
+    /// The size of the picture the look exports.
+    pub full: [u32; 2],
+    /// RGBA, straight alpha.
+    pub rgba: Vec<u8>,
+}
+
+/// The picture `look` makes of `s`, drawn at most `side` pixels a side
+/// (the maintainer's card of 2026-12-13, "Frame guide + thumbnail"):
+/// the same view, background and overlays, everything scaled down with
+/// the picture (lines, text and logo keep their share of it), so the
+/// thumbnail shows where each overlay lands. A print size gives only its
+/// pixels; supersampling is kept only at the full size (the clipboard's
+/// copy) within one render. The theme is the look's, and the session is
+/// as it was after.
+pub fn picture_of(look: &ExportLook, s: &mut Session, side: u32) -> Result<Shown, Diagnostic> {
+    need_mesh(s)?;
+    let (w, h, scale, _) = look_size(look, s.viewport)?;
+    let lw = line_width(look.line_width, scale)?;
+    let f = (side as f64 / w.max(h) as f64).min(1.0);
+    let small = |v: u32| ((v as f64 * f).round() as u32).max(1);
+    let mut x = look.clone();
+    x.width = Some(small(w));
+    x.height = Some(small(h));
+    x.scale = Some((scale * f).clamp(SCALE.0, SCALE.1));
+    x.line_width = Some((lw * f).clamp(export_look::LINE_WIDTH.0, export_look::LINE_WIDTH.1));
+    x.paper = None;
+    x.print_width = None;
+    x.print_height = None;
+    x.dpi = None;
+    if f < 1.0 || w.max(h) * x.supersample as u32 > MAX_SIDE {
+        x.supersample = 1;
+    }
+    let i18n = i18n()?;
+    let keep = s.theme;
+    if let Some(t) = x.theme {
+        s.theme = t;
+    }
+    let shot = Look::of(&x, s).and_then(|l| {
+        murmel_render::with_offscreen(|o| crate::big::frame(o, s, &l, &i18n))
+            .map_err(|e| Diagnostic::new(e.code, e.message))?
+    });
+    s.theme = keep;
+    let shot = shot?;
+    Ok(Shown {
+        width: shot.width,
+        height: shot.height,
+        full: [w, h],
+        rgba: shot.rgba,
+    })
+}
+
+/// The look of an export call's `input` (a look's values, `preset`,
+/// `transparent`), and the rest of the input.
+pub fn look_of_input(input: Value, s: &Session) -> Result<(ExportLook, Value), Diagnostic> {
+    let r = resolve(input, s)?;
+    Ok((r.look, r.rest))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PreviewRest {
+    #[serde(default)]
+    max_side: Option<u32>,
+}
+
+pub fn preview_schema() -> Value {
+    let mut m = look_schema();
+    look_extras(&mut m);
+    m.insert(
+        "max_side".into(),
+        json!({"type": "integer", "minimum": PREVIEW_SIDES.0, "maximum": PREVIEW_SIDES.1, "default": PREVIEW_SIDE, "description": "The preview's longest side in pixels"}),
+    );
+    object(Value::Object(m), &[])
+}
+
+/// A small picture of the look export.image would make, as a PNG in
+/// base64, so the look can be checked before a large export.
+pub fn export_preview(input: Value, s: &mut Session) -> Run {
+    let (look, rest) = look_of_input(input, s)?;
+    let i: PreviewRest = parse(rest)?;
+    let side = i.max_side.unwrap_or(PREVIEW_SIDE);
+    if !(PREVIEW_SIDES.0..=PREVIEW_SIDES.1).contains(&side) {
+        return Err(Diagnostic::new(
+            "EXPORT001",
+            format!(
+                "max_side {side} is outside {} to {}",
+                PREVIEW_SIDES.0, PREVIEW_SIDES.1
+            ),
+        ));
+    }
+    let p = picture_of(&look, s, side)?;
+    let mut png = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png, p.width, p.height);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let bad = |e: png::EncodingError| Diagnostic::new("RENDER004", e.to_string());
+        let mut w = enc.write_header().map_err(bad)?;
+        w.write_image_data(&p.rgba).map_err(bad)?;
+    }
+    use base64::Engine;
+    Ok(json!({
+        "width": p.width,
+        "height": p.height,
+        "picture": {"width": p.full[0], "height": p.full[1]},
+        "png_base64": base64::engine::general_purpose::STANDARD.encode(&png),
+    }))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RestoreView {
