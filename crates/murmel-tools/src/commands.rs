@@ -2851,6 +2851,18 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
     ),
     ("field.catalogue", "the Derived fields window shows it"),
     (
+        "export.preset_save",
+        "the Export image window keeps its look as a preset",
+    ),
+    (
+        "export.preset_list",
+        "the Export image window lists the presets",
+    ),
+    (
+        "export.preset_delete",
+        "the Export image window deletes a preset",
+    ),
+    (
         "settings.keep_formula",
         "the Derived fields window keeps a formula among yours",
     ),

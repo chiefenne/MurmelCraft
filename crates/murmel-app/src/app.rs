@@ -270,6 +270,7 @@ impl MurmelApp {
             session.agents = st.agents.enabled;
             session.defaults = st.defaults;
             session.formulas = st.formulas;
+            session.export_presets = st.export_presets;
             session.keys = st.keys;
             session.help = st.help;
             session.tree = st.tree;

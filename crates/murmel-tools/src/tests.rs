@@ -612,6 +612,154 @@ fn export_image_options() {
     assert_eq!(bad.diagnostics[0].code, "RENDER003");
 }
 
+/// Invariant (export.image backgrounds, presets and defaults; the
+/// maintainer's cards of 2026-12-13): a solid background fills the
+/// corners with its colour (white unless picked); your own gradient runs
+/// from its first colour at the top to its last at the bottom, or left to
+/// right at 90 degrees; a preset saved by export.preset_save sets what
+/// the call leaves out, the call's own values win over it, and your
+/// defaults (settings.set_default, kind export) lie under both; presets
+/// and defaults reach settings.toml; deleting a preset and naming a
+/// missing one say EXPORT009. Breaks if a layer were laid the wrong way
+/// round or a background fell back to the theme; the engine's own test
+/// checks the layers without pictures.
+#[test]
+fn export_backgrounds_presets_and_defaults() {
+    let dir = std::env::temp_dir().join(format!("murmel-export-look-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    s.config_dir = Some(dir.clone());
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    s.viewport = [160.0, 100.0];
+    let out = |n: &str| dir.join(format!("{n}.png"));
+    let corner = |path: &Path, x: u32, y: u32| {
+        let (w, _, img) = murmel_render::read_png(path).unwrap();
+        let i = 4 * (y * w + x) as usize;
+        [img[i], img[i + 1], img[i + 2], img[i + 3]]
+    };
+    let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 2);
+    let flat = json!({"legend": false, "axes": false});
+    let with = |extra: serde_json::Value, name: &str| {
+        let mut v = flat.clone();
+        for (k, x) in extra.as_object().unwrap() {
+            v[k.as_str()] = x.clone();
+        }
+        v["path"] = json!(out(name));
+        v
+    };
+
+    let e = call(
+        "export.image",
+        with(json!({"background": "solid"}), "white"),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["background"], "solid");
+    assert_eq!(corner(&out("white"), 0, 0), [255, 255, 255, 255]);
+    let e = call(
+        "export.image",
+        with(json!({"background": "solid", "color": "#336699"}), "blue"),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(corner(&out("blue"), 159, 99), [0x33, 0x66, 0x99, 255]);
+
+    let grad = json!({"background": "gradient", "top": "#FF0000", "bottom": "#0000FF"});
+    let e = call("export.image", with(grad.clone(), "down"), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let (top, bottom) = (corner(&out("down"), 80, 0), corner(&out("down"), 80, 99));
+    assert!(top[0] > 240 && top[2] < 40, "top {top:?}");
+    assert!(bottom[2] > 240 && bottom[0] < 40, "bottom {bottom:?}");
+    let mut side = grad.clone();
+    side["angle"] = json!(90);
+    assert!(call("export.image", with(side, "side"), &mut s).ok());
+    let (left, right) = (corner(&out("side"), 0, 50), corner(&out("side"), 159, 50));
+    assert!(left[0] > 240 && right[2] > 240, "{left:?} {right:?}");
+    let e = call(
+        "export.image",
+        with(json!({"background": "solid", "transparent": true}), "x"),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "TOOL002");
+
+    // Your defaults lie under a preset, the preset under the call.
+    let e = call(
+        "settings.set_default",
+        json!({"kind": "export", "values": {"background": "solid", "color": "#00FF00", "legend": false, "axes": false}}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(call("export.image", json!({"path": out("default")}), &mut s).ok());
+    assert!(near(corner(&out("default"), 0, 0), [0, 255, 0, 255]));
+    let e = call(
+        "export.preset_save",
+        json!({"name": "Paper", "values": {"color": "#FF00FF", "dpi": 300}}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let e = call(
+        "export.image",
+        json!({"path": out("paper"), "preset": "Paper"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["dpi"], 300.0);
+    assert_eq!(e.result["preset"], "Paper");
+    assert!(near(corner(&out("paper"), 0, 0), [255, 0, 255, 255]));
+    let e = call(
+        "export.image",
+        json!({"path": out("call"), "preset": "Paper", "color": "#FFFF00"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(near(corner(&out("call"), 0, 0), [255, 255, 0, 255]));
+    let text = std::fs::read_to_string(dir.join("settings.toml")).unwrap();
+    assert!(text.contains("[export_presets.Paper]"), "{text}");
+    assert!(text.contains("[defaults.export]"), "{text}");
+    let st = murmel_engine::settings::load(&dir, false).0;
+    assert_eq!(st.export_presets.len(), 1);
+    let l = call("export.preset_list", json!({}), &mut s);
+    assert_eq!(l.result["presets"]["Paper"]["dpi"], 300);
+    let bad = call(
+        "export.preset_save",
+        json!({"name": "x", "values": {"scale": 99}}),
+        &mut s,
+    );
+    assert_eq!(bad.diagnostics[0].code, "EXPORT001");
+    let bad = call(
+        "export.image",
+        json!({"path": out("x"), "preset": "Poster"}),
+        &mut s,
+    );
+    assert_eq!(bad.diagnostics[0].code, "EXPORT009");
+    assert!(call("export.preset_delete", json!({"name": "Paper"}), &mut s).ok());
+    let bad = call("export.preset_delete", json!({"name": "Paper"}), &mut s);
+    assert_eq!(bad.diagnostics[0].code, "EXPORT009");
+    // transparent: false turns a transparent default back to the theme.
+    assert!(
+        call(
+            "settings.set_default",
+            json!({"kind": "export", "values": {"background": "transparent"}}),
+            &mut s
+        )
+        .ok()
+    );
+    assert!(call("export.image", json!({"path": out("clear")}), &mut s).ok());
+    assert_eq!(corner(&out("clear"), 0, 0)[3], 0);
+    assert!(
+        call(
+            "export.image",
+            json!({"path": out("opaque"), "transparent": false}),
+            &mut s
+        )
+        .ok()
+    );
+    assert_eq!(corner(&out("opaque"), 0, 0)[3], 255);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Invariant (layering): the mesh and engine crates have no window and no
 /// GPU, so everything they do runs headless; only murmel-render touches
 /// wgpu and only murmel-app touches egui. The MCP server, like the CLI,

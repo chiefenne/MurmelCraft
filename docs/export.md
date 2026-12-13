@@ -27,13 +27,39 @@ series opened with `series.open`, the camera still.
 | `legend` | true | The colour legend, top left: the swatches of patches, roles, cell types or zones, or the colour bar of quality (later field values) with nice ticks (Heckbert, Graphics Gems 1990). |
 | `axes` | true | The axis triad, bottom left, X red, Y green, Z blue. |
 | `time` | false (`export.movie`: true for motion `series`) | The time and step of the open time series' step shown, bottom right in a panel like the legend's: `t = 0.25 s · step 50`, or `Step 50` when the run gives no time. Nothing without a series. The window's export windows show the box while a series is open, on by default. |
-| `transparent` | false | No background: alpha 0 where nothing is drawn; the silhouette's soft edge keeps the faces' colour. |
+| `background` | `theme` | `theme`: the theme's viewport gradient, as in the window. `transparent`: no background, alpha 0 where nothing is drawn; the silhouette's soft edge keeps the faces' colour. `solid`: one colour, `color`. `gradient`: your own gradient from `top` to `bottom`, turned by `angle`. |
+| `color` | `#FFFFFF` (the `[export] solid` token) | `background: solid`: its colour, `#RRGGBB`. |
+| `top`, `bottom` | the theme's viewport gradient | `background: gradient`: the first and the last colour. |
+| `angle` | 0 | `background: gradient`: its direction in degrees, clockwise from top to bottom (90: left to right, 45: top left to bottom right corner). |
+| `transparent` | – | The older spelling: `true` is `background: "transparent"`; `false` turns a transparent default or preset back to the theme's gradient. |
+| `preset` | none | One of your presets (`export.preset_save`), laid over your defaults and under this call's own values. |
 | `line_width` | the scale (at least 1) | Edge width in pixels, 1 to 32. |
 | `dpi` | none | Resolution stored in the PNG (pHYs), so a 3000-pixel picture at 300 dpi prints 10 inches wide. |
 | `theme` | the session's | `dark`, `light` or `system` for this picture only. |
 
 The view, the colouring, the clip planes and the hidden items are the
 session's; the export changes nothing (it is no undo step).
+
+### Defaults and presets
+
+Decided by the maintainer on cards (2026-12-13): every value of the look
+above (size, background and its colours, theme, legend, axes, time, dpi,
+line width) can be your default, and named presets keep whole looks. A
+picture's look is laid together from four layers, each replacing what the
+one below says: the built-in values, your defaults (`[defaults.export]`,
+`settings.set_default {"kind": "export", "values": {…}}`, or right-click
+any value in the Export image or Export movie window, "Save as default"),
+the preset the call names (`preset`), then the call's own values.
+
+| Tool | What |
+|---|---|
+| `export.preset_save` | `{"name": "Paper 300 dpi", "values": {"background": "solid", "dpi": 300, "width": 3508}}` keeps a preset in settings.toml as `[export_presets."Paper 300 dpi"]`; a preset of the same name is replaced; at most 64. Values out of range are refused (`EXPORT001`). |
+| `export.preset_list` | Your presets with their values. |
+| `export.preset_delete` | `{"name": "…"}`; `EXPORT009` when there is none. |
+
+Both export windows list the presets (picking one fills the window with
+its values), keep the window's look under a new name, and delete the one
+picked. The windows start from your defaults when they first open.
 
 A 4K picture of a session from the command line:
 
@@ -50,8 +76,10 @@ murmel run --script shot.json
 ## `export.movie`
 
 Every frame is rendered as `export.image` renders a picture, with the same
-`width`, `height`, `scale`, `legend`, `axes`, `time`, `transparent`,
-`line_width` and `theme`; `time` is on by default for motion `series`, so
+`width`, `height`, `scale`, `background` (with `color`, `top`, `bottom`,
+`angle`), `legend`, `axes`, `time`, `transparent`, `line_width`, `theme`
+and `preset`, laid over your defaults the same way (an MP4 has no
+transparent background); `time` is on by default for motion `series`, so
 each frame names its step. The camera, the clip planes and the theme go back as they
 were; the movie is no undo step.
 
@@ -108,6 +136,7 @@ murmel run --script movie.json
 | `EXPORT005` | Nothing to move: no clip plane, fewer than two saved views, or an unknown view name. |
 | `EXPORT006` | Cancelled. A half-written MP4 or GIF is removed; PNG frames written stay, and the message says how many. |
 | `EXPORT007` | The window makes one movie at a time. |
+| `EXPORT009` | No export preset has this name. |
 
 Time steps of field results come later, when MurmelCraft reads them.
 
