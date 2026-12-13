@@ -167,10 +167,17 @@ impl MurmelApp {
                     (Kind::View, "color_by") => Some("color-by"),
                     (Kind::Export, "background") => Some("export-bg"),
                     (Kind::Export, "theme") => Some("export-theme"),
+                    (Kind::Export, "legend_orientation") => Some("export-legend"),
+                    (Kind::Export, "timestamp_format") => Some("export-stamp"),
+                    (Kind::Export, k) if k.ends_with("_at") => Some("export-at"),
                     _ => None,
                 };
                 family
-                    .map(|f| format!("{f}-{s}"))
+                    .map(|f| match f {
+                        // The places' keys are spelled with hyphens.
+                        "export-at" => format!("{f}-{}", s.replace('_', "-")),
+                        _ => format!("{f}-{s}"),
+                    })
                     .filter(|k| self.i18n.has(k))
                     .map_or_else(|| s.clone(), |k| self.i18n.tr(&k))
             }
@@ -180,6 +187,9 @@ impl MurmelApp {
             Value::Array(a) if (kind, key) == (Kind::Monitor, "plots") => self
                 .i18n
                 .tr_args("runs-default-plots", &[("count", a.len().into())]),
+            Value::Array(a) if (kind, key) == (Kind::Export, "texts") => self
+                .i18n
+                .tr_args("export-default-texts", &[("count", a.len().into())]),
             other => other.to_string(),
         }
     }

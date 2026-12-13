@@ -548,6 +548,63 @@ fn export_window_background_and_presets() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// Invariant (texts and layout, the maintainer's cards of 2026-12-13):
+/// the export window's "Texts and layout" section opens with every
+/// control named (title, place, add text, timestamp, legend place, colour
+/// bar, triad place, overlay size); a text added there and the timestamp
+/// reach export.image's input, and a preset's places come back into the
+/// window. Breaks if the section dropped a value on the way to the tool
+/// or lost its accessible names; the tool tests do not click.
+#[test]
+fn export_window_texts_and_layout() {
+    use murmel_engine::export_look::{Anchor, Orientation};
+    let mut h = harness();
+    h.state_mut().export.open = true;
+    h.run_steps(3);
+    h.get_by_label("Texts and layout").click();
+    h.run_steps(3);
+    for name in [
+        "Title",
+        "Title place and size",
+        "Add text",
+        "Date and time of the export",
+        "Legend place",
+        "Colour bar",
+        "Triad place",
+        "Overlay size",
+    ] {
+        assert!(named(&h, name), "{name}");
+    }
+    h.get_by_label("Add text").click();
+    h.run_steps(3);
+    h.get_by_label("Date and time of the export").click();
+    h.run_steps(3);
+    for name in [
+        "Text 1",
+        "Text colour",
+        "Text opacity",
+        "Format",
+        "Timestamp place",
+    ] {
+        assert!(named(&h, name), "{name}");
+    }
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+    h.state_mut().export.look.words.texts[0].text = "Re 167 {file}".into();
+    let v = h.state().export.input();
+    assert_eq!(v["texts"][0]["text"], "Re 167 {file}");
+    assert_eq!(v["timestamp"], true);
+    assert_eq!(v["legend_at"], "top_left");
+    let preset = serde_json::json!({"legend_at": "bottom", "legend_orientation": "horizontal", "axes_at": "top_right"});
+    h.state_mut().export.apply(preset.as_object().unwrap());
+    let w = &h.state().export.look.words;
+    assert_eq!(
+        (w.legend_at, w.legend_orientation, w.axes_at),
+        (Anchor::Bottom, Orientation::Horizontal, Anchor::TopRight)
+    );
+    assert_eq!(w.texts.len(), 1, "values the preset leaves out stay");
+}
+
 /// Invariant: Ctrl + Shift + M opens the movie window with every control
 /// named; "Export…" makes the movie on its own thread while the window
 /// stays live, shows the result when it is done, and leaves the view as

@@ -1038,6 +1038,43 @@ export-dpi-n = { $n } dpi
 export-legend = Colour legend
 export-axes = Axis triad
 export-time = Time and step
+export-words = Texts and layout
+export-title-text = Title
+export-title-at = Title place and size
+export-text-n = Text { $n }
+export-text-color = Text colour
+export-text-opacity = Text opacity
+export-text-panel = Panel
+export-text-remove = Remove
+export-text-add = Add text
+export-default-texts = { $count ->
+    [one] 1 text
+   *[other] { $count } texts
+}
+export-fields = Fields: { $fields }
+export-timestamp = Date and time of the export
+export-timestamp-format = Format
+export-timestamp-pattern = Pattern (strftime)
+export-timestamp-at = Timestamp place
+export-stamp-iso = 2026-12-13 14:05
+export-stamp-long = 13 December 2026, 14:05
+export-stamp-date = Date only
+export-stamp-custom = Your own pattern
+export-legend-at = Legend place
+export-legend-orientation = Colour bar
+export-legend-vertical = Upright
+export-legend-horizontal = Lying
+export-axes-at = Triad place
+export-time-at = Time place
+export-overlay-scale = Overlay size
+export-at-top-left = Top left
+export-at-top = Top
+export-at-top-right = Top right
+export-at-left = Left
+export-at-right = Right
+export-at-bottom-left = Bottom left
+export-at-bottom = Bottom
+export-at-bottom-right = Bottom right
 export-caption-time = t = { $time } s · step { $step }
 export-caption-step = Step { $step }
 export-transparent = Transparent background
@@ -1287,6 +1324,19 @@ default-export-axes = Axis triad
 default-export-time = Time and step
 default-export-dpi = Resolution
 default-export-line_width = Line width
+default-export-title = Title
+default-export-title_at = Title place
+default-export-title_size = Title size
+default-export-texts = Your texts
+default-export-timestamp = Timestamp
+default-export-timestamp_format = Timestamp format
+default-export-timestamp_pattern = Timestamp pattern
+default-export-timestamp_at = Timestamp place
+default-export-legend_at = Legend place
+default-export-legend_orientation = Colour bar direction
+default-export-axes_at = Triad place
+default-export-time_at = Time place
+default-export-overlay_scale = Overlay size
 
 ## Regions of interest (large-mesh post-processing, stage 1)
 tool-region-set = Region of interest

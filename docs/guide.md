@@ -265,6 +265,7 @@ files open as an overview without a conversion.
 | What | Window | Tool |
 |---|---|---|
 | a picture, up to 8192 px, legend and axes optional, dpi; background the theme's gradient, transparent, a solid colour or your own gradient | File ▸ Export image… (Ctrl + Shift + E) | `export.image` `background` |
+| a title, texts with fields ({file}, {field}, {step}, {sim_time}, {date}), the export's date and time; legend, triad and time at any of eight places, the colour bar lying, overlays larger or smaller | Export image or Export movie, Texts and layout | `export.image` `title`, `texts`, `timestamp`, `legend_at`, `legend_orientation`, `axes_at`, `time_at`, `overlay_scale` |
 | keep an export look: your default, named presets | right-click a value in Export image or Export movie: Save as default; Preset, Save preset | `settings.set_default` kind `export`, `export.preset_save`, `export.preset_list`, `export.preset_delete`, `export.image` `preset` |
 | a quick screenshot of a file | | `view.screenshot` (`mesh`, `view`, `path`) |
 | a movie: orbit, clip sweep, flight through saved views, the time series | File ▸ Export movie… (Ctrl + Shift + M) | `export.movie` `motion` |

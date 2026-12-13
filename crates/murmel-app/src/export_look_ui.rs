@@ -7,7 +7,9 @@
 
 use egui::{Response, Role, Ui, WidgetInfo};
 use murmel_engine::defaults::Kind;
-use murmel_engine::export_look::Background;
+use murmel_engine::export_look::{
+    self, Anchor, Background, ExportLook, Orientation, StampFormat, TextItem, WORD_KEYS,
+};
 use murmel_engine::{Rgb, Theme};
 use serde_json::{Map, Value, json};
 
@@ -29,6 +31,9 @@ pub struct LookEdit {
     /// Values of a preset or default the window has no control for
     /// (the line width), sent on as they are.
     pub other: Map<String, Value>,
+    /// The title, your texts, the timestamp and where the overlays sit
+    /// (the `WORD_KEYS` of this look; the rest is not read).
+    pub words: ExportLook,
 }
 
 /// What the preset row asks for.
@@ -74,6 +79,13 @@ impl LookEdit {
         for (k, x) in &self.other {
             v[k.as_str()] = x.clone();
         }
+        if let Ok(Value::Object(all)) = serde_json::to_value(&self.words) {
+            for k in WORD_KEYS {
+                if let Some(x) = all.get(k) {
+                    v[k] = x.clone();
+                }
+            }
+        }
     }
 
     /// Take the values `m` sets (a preset or your defaults); values it
@@ -106,6 +118,16 @@ impl LookEdit {
         }
         if let Some(w) = m.get("line_width") {
             self.other.insert("line_width".into(), w.clone());
+        }
+        let words: Map<String, Value> = m
+            .iter()
+            .filter(|(k, _)| WORD_KEYS.contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        if !words.is_empty()
+            && let Ok(w) = export_look::layered(&[&export_look::values(&self.words), &words])
+        {
+            self.words = w;
         }
     }
 }
@@ -221,6 +243,273 @@ impl MurmelApp {
             .labelled_by(label.id);
         out.push(r);
         ui.end_row();
+        out
+    }
+
+    fn anchor_name(&self, a: Anchor) -> String {
+        self.i18n
+            .tr(&format!("export-at-{}", a.key().replace('_', "-")))
+    }
+
+    /// A pulldown of the eight places, labelled by `label`.
+    fn anchor_box(&self, ui: &mut Ui, salt: &str, a: &mut Anchor, label: egui::Id) -> Response {
+        egui::ComboBox::from_id_salt(salt)
+            .selected_text(self.anchor_name(*a))
+            .width(120.0)
+            .show_ui(ui, |ui| {
+                for x in Anchor::ALL {
+                    ui.selectable_value(a, x, self.anchor_name(x));
+                }
+            })
+            .response
+            .labelled_by(label)
+    }
+
+    /// A row: a label named `key` and the place pulldown.
+    fn anchor_row(&self, ui: &mut Ui, key: &str, a: &mut Anchor) -> Response {
+        let label = ui.label(self.i18n.tr(key));
+        let r = self.anchor_box(ui, key, a, label.id);
+        ui.end_row();
+        r
+    }
+
+    /// The section "Texts and layout": the title, your texts with their
+    /// fields, the timestamp, where the legend, triad and time sit, the
+    /// legend's direction and the overlays' size (the maintainer's cards
+    /// of 2026-12-13); the responses for "Save as default".
+    pub(crate) fn words_rows(&self, ui: &mut Ui, e: &mut LookEdit, dark: bool) -> Vec<Response> {
+        let mut out = Vec::new();
+        let w = &mut e.words;
+        let secondary = crate::style::color(self.session.tokens.palette(dark).text_secondary);
+        egui::CollapsingHeader::new(self.i18n.tr("export-words"))
+            .id_salt("export-words")
+            .show(ui, |ui| {
+                egui::Grid::new("export-words-grid")
+                    .num_columns(2)
+                    .spacing([10.0, 6.0])
+                    .show(ui, |ui| {
+                        let label = ui.label(self.i18n.tr("export-title-text"));
+                        out.push(
+                            ui.add(egui::TextEdit::singleline(&mut w.title).desired_width(190.0))
+                                .labelled_by(label.id),
+                        );
+                        ui.end_row();
+                        let label = ui.label(self.i18n.tr("export-title-at"));
+                        ui.horizontal(|ui| {
+                            out.push(self.anchor_box(
+                                ui,
+                                "export-title-at",
+                                &mut w.title_at,
+                                label.id,
+                            ));
+                            out.push(
+                                ui.add(
+                                    egui::DragValue::new(&mut w.title_size)
+                                        .range(
+                                            export_look::TEXT_SIZES.0..=export_look::TEXT_SIZES.1,
+                                        )
+                                        .suffix(" pt"),
+                                )
+                                .labelled_by(label.id),
+                            );
+                        });
+                        ui.end_row();
+                        let mut remove = None;
+                        for (k, t) in w.texts.iter_mut().enumerate() {
+                            let name = self
+                                .i18n
+                                .tr_args("export-text-n", &[("n", (k as i64 + 1).into())]);
+                            let label = ui.label(&name);
+                            out.push(
+                                ui.add(
+                                    egui::TextEdit::multiline(&mut t.text)
+                                        .desired_rows(2)
+                                        .desired_width(190.0),
+                                )
+                                .labelled_by(label.id),
+                            );
+                            ui.end_row();
+                            ui.label("");
+                            ui.horizontal(|ui| {
+                                out.push(self.anchor_box(
+                                    ui,
+                                    &format!("export-text-at-{k}"),
+                                    &mut t.at,
+                                    label.id,
+                                ));
+                                out.push(
+                                    ui.add(
+                                        egui::DragValue::new(&mut t.size)
+                                            .range(
+                                                export_look::TEXT_SIZES.0
+                                                    ..=export_look::TEXT_SIZES.1,
+                                            )
+                                            .suffix(" pt"),
+                                    )
+                                    .labelled_by(label.id),
+                                );
+                            });
+                            ui.end_row();
+                            ui.label("");
+                            ui.horizontal(|ui| {
+                                let fallback = self.session.tokens.palette(dark).text_primary;
+                                let mut rgb = t.color.unwrap_or(fallback).0;
+                                let cname = self.i18n.tr("export-text-color");
+                                let r = egui::color_picker::color_edit_button_srgb(ui, &mut rgb);
+                                r.widget_info(|| {
+                                    WidgetInfo::labeled(Role::ColorWell, true, cname.clone())
+                                });
+                                if rgb != t.color.unwrap_or(fallback).0 {
+                                    t.color = Some(Rgb(rgb));
+                                }
+                                let oname = self.i18n.tr("export-text-opacity");
+                                let mut pct = (t.opacity * 100.0).round();
+                                let r = ui.add(
+                                    egui::DragValue::new(&mut pct)
+                                        .range(0.0..=100.0)
+                                        .suffix(" %"),
+                                );
+                                r.widget_info(|| {
+                                    WidgetInfo::labeled(Role::SpinButton, true, oname.clone())
+                                });
+                                t.opacity = pct / 100.0;
+                                out.push(r);
+                                out.push(
+                                    ui.checkbox(&mut t.panel, self.i18n.tr("export-text-panel")),
+                                );
+                                if ui.button(self.i18n.tr("export-text-remove")).clicked() {
+                                    remove = Some(k);
+                                }
+                            });
+                            ui.end_row();
+                        }
+                        if let Some(k) = remove {
+                            w.texts.remove(k);
+                        }
+                        ui.label("");
+                        if ui
+                            .add_enabled(
+                                w.texts.len() < export_look::MAX_TEXTS,
+                                egui::Button::new(self.i18n.tr("export-text-add")),
+                            )
+                            .clicked()
+                        {
+                            w.texts.push(TextItem {
+                                text: String::new(),
+                                at: Anchor::TopLeft,
+                                size: export_look::TEXT_PT,
+                                color: None,
+                                opacity: 1.0,
+                                panel: true,
+                            });
+                        }
+                        ui.end_row();
+                        ui.label("");
+                        ui.label(
+                            egui::RichText::new(self.i18n.tr_args(
+                                "export-fields",
+                                &[(
+                                    "fields",
+                                    murmel_tools::picture_text::PLACEHOLDERS.join(" ").into(),
+                                )],
+                            ))
+                            .small()
+                            .color(secondary),
+                        );
+                        ui.end_row();
+
+                        ui.label("");
+                        out.push(ui.checkbox(&mut w.timestamp, self.i18n.tr("export-timestamp")));
+                        ui.end_row();
+                        if w.timestamp {
+                            let label = ui.label(self.i18n.tr("export-timestamp-format"));
+                            let fname =
+                                |f: StampFormat| self.i18n.tr(&format!("export-stamp-{}", f.key()));
+                            out.push(
+                                egui::ComboBox::from_id_salt("export-timestamp-format")
+                                    .selected_text(fname(w.timestamp_format))
+                                    .width(190.0)
+                                    .show_ui(ui, |ui| {
+                                        for f in StampFormat::ALL {
+                                            ui.selectable_value(
+                                                &mut w.timestamp_format,
+                                                f,
+                                                fname(f),
+                                            );
+                                        }
+                                    })
+                                    .response
+                                    .labelled_by(label.id),
+                            );
+                            ui.end_row();
+                            if w.timestamp_format == StampFormat::Custom {
+                                let label = ui.label(self.i18n.tr("export-timestamp-pattern"));
+                                out.push(
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut w.timestamp_pattern)
+                                            .desired_width(190.0),
+                                    )
+                                    .labelled_by(label.id),
+                                );
+                                ui.end_row();
+                            }
+                            ui.label("");
+                            let pattern = w.timestamp_format.pattern(&w.timestamp_pattern);
+                            let preview = match murmel_tools::picture_text::stamp_now(&pattern) {
+                                Ok(t) => t,
+                                Err(d) => d.message,
+                            };
+                            ui.label(egui::RichText::new(preview).small().color(secondary));
+                            ui.end_row();
+                            out.push(self.anchor_row(
+                                ui,
+                                "export-timestamp-at",
+                                &mut w.timestamp_at,
+                            ));
+                        }
+
+                        out.push(self.anchor_row(ui, "export-legend-at", &mut w.legend_at));
+                        let label = ui.label(self.i18n.tr("export-legend-orientation"));
+                        let oname = |o: Orientation| {
+                            self.i18n.tr(match o {
+                                Orientation::Vertical => "export-legend-vertical",
+                                Orientation::Horizontal => "export-legend-horizontal",
+                            })
+                        };
+                        out.push(
+                            egui::ComboBox::from_id_salt("export-legend-orientation")
+                                .selected_text(oname(w.legend_orientation))
+                                .width(120.0)
+                                .show_ui(ui, |ui| {
+                                    for o in [Orientation::Vertical, Orientation::Horizontal] {
+                                        ui.selectable_value(&mut w.legend_orientation, o, oname(o));
+                                    }
+                                })
+                                .response
+                                .labelled_by(label.id),
+                        );
+                        ui.end_row();
+                        out.push(self.anchor_row(ui, "export-axes-at", &mut w.axes_at));
+                        if self.session.series.is_some() {
+                            out.push(self.anchor_row(ui, "export-time-at", &mut w.time_at));
+                        }
+                        let label = ui.label(self.i18n.tr("export-overlay-scale"));
+                        let mut pct = (w.overlay_scale * 100.0).round();
+                        out.push(
+                            ui.add(
+                                egui::Slider::new(
+                                    &mut pct,
+                                    export_look::OVERLAY_SCALE.0 * 100.0
+                                        ..=export_look::OVERLAY_SCALE.1 * 100.0,
+                                )
+                                .suffix(" %"),
+                            )
+                            .labelled_by(label.id),
+                        );
+                        w.overlay_scale = pct / 100.0;
+                        ui.end_row();
+                    });
+            });
         out
     }
 

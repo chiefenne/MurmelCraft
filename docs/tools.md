@@ -708,6 +708,20 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "Draw the axis triad (bottom left)",
       "type": "boolean"
     },
+    "axes_at": {
+      "default": "bottom_left",
+      "description": "Where the axis triad sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
     "background": {
       "default": "theme",
       "description": "theme: the theme's viewport gradient; transparent: alpha 0; solid: one colour (color); gradient: your own (top, bottom, angle)",
@@ -745,10 +759,39 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "Draw the colour legend (top left)",
       "type": "boolean"
     },
+    "legend_at": {
+      "default": "top_left",
+      "description": "Where the colour legend sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "legend_orientation": {
+      "default": "vertical",
+      "description": "How the colour bars run; horizontal stacks them lying",
+      "enum": [
+        "vertical",
+        "horizontal"
+      ]
+    },
     "line_width": {
       "description": "Edge width in pixels (default: the scale)",
       "maximum": 32,
       "minimum": 1,
+      "type": "number"
+    },
+    "overlay_scale": {
+      "default": 1,
+      "description": "The size of legend, triad and texts, times the scale",
+      "maximum": 3.0,
+      "minimum": 0.5,
       "type": "number"
     },
     "path": {
@@ -765,6 +808,61 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "minimum": 0.25,
       "type": "number"
     },
+    "texts": {
+      "description": "Texts of your own, each one or more lines with the same placeholders as the title",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "default": "top_left",
+            "description": "Where the text sits",
+            "enum": [
+              "top_left",
+              "top",
+              "top_right",
+              "left",
+              "right",
+              "bottom_left",
+              "bottom",
+              "bottom_right"
+            ]
+          },
+          "color": {
+            "description": "Default: the theme's text colour",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "type": "string"
+          },
+          "opacity": {
+            "default": 1,
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "panel": {
+            "default": true,
+            "description": "On a panel like the legend's; false: bare text",
+            "type": "boolean"
+          },
+          "size": {
+            "default": 12.0,
+            "description": "Points (times the scale)",
+            "maximum": 96.0,
+            "minimum": 6.0,
+            "type": "number"
+          },
+          "text": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "maxItems": 16,
+      "type": "array"
+    },
     "theme": {
       "description": "The picture's theme (default: the window's)",
       "enum": [
@@ -777,6 +875,80 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "default": false,
       "description": "Draw the time and step of the open time series (bottom right); nothing without a series",
       "type": "boolean"
+    },
+    "time_at": {
+      "default": "bottom_right",
+      "description": "Where the series' time sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "timestamp": {
+      "default": false,
+      "description": "Draw the date and time of the export (the computer's time zone)",
+      "type": "boolean"
+    },
+    "timestamp_at": {
+      "default": "bottom_right",
+      "description": "Where the timestamp sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "timestamp_format": {
+      "default": "iso",
+      "description": "iso: 2026-12-13 14:05; long: 13 December 2026, 14:05; date: 2026-12-13; custom: timestamp_pattern",
+      "enum": [
+        "iso",
+        "long",
+        "date",
+        "custom"
+      ]
+    },
+    "timestamp_pattern": {
+      "description": "timestamp_format custom: a strftime pattern such as %d.%m.%Y %H:%M",
+      "maxLength": 200,
+      "type": "string"
+    },
+    "title": {
+      "description": "A title over the picture (empty: none); placeholders {date} {time} {datetime} {file} {field} {step} {sim_time} are filled in",
+      "maxLength": 2000,
+      "type": "string"
+    },
+    "title_at": {
+      "default": "top",
+      "description": "Where the title sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "title_size": {
+      "default": 18.0,
+      "description": "The title's size in points (times the scale)",
+      "maximum": 96.0,
+      "minimum": 6.0,
+      "type": "number"
     },
     "top": {
       "description": "background gradient: the first colour (default: the theme's viewport top)",
@@ -829,6 +1001,20 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
           "description": "Draw the axis triad (bottom left)",
           "type": "boolean"
         },
+        "axes_at": {
+          "default": "bottom_left",
+          "description": "Where the axis triad sits",
+          "enum": [
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
         "background": {
           "default": "theme",
           "description": "theme: the theme's viewport gradient; transparent: alpha 0; solid: one colour (color); gradient: your own (top, bottom, angle)",
@@ -866,10 +1052,39 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
           "description": "Draw the colour legend (top left)",
           "type": "boolean"
         },
+        "legend_at": {
+          "default": "top_left",
+          "description": "Where the colour legend sits",
+          "enum": [
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "legend_orientation": {
+          "default": "vertical",
+          "description": "How the colour bars run; horizontal stacks them lying",
+          "enum": [
+            "vertical",
+            "horizontal"
+          ]
+        },
         "line_width": {
           "description": "Edge width in pixels (default: the scale)",
           "maximum": 32,
           "minimum": 1,
+          "type": "number"
+        },
+        "overlay_scale": {
+          "default": 1,
+          "description": "The size of legend, triad and texts, times the scale",
+          "maximum": 3.0,
+          "minimum": 0.5,
           "type": "number"
         },
         "scale": {
@@ -877,6 +1092,61 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
           "maximum": 8.0,
           "minimum": 0.25,
           "type": "number"
+        },
+        "texts": {
+          "description": "Texts of your own, each one or more lines with the same placeholders as the title",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "default": "top_left",
+                "description": "Where the text sits",
+                "enum": [
+                  "top_left",
+                  "top",
+                  "top_right",
+                  "left",
+                  "right",
+                  "bottom_left",
+                  "bottom",
+                  "bottom_right"
+                ]
+              },
+              "color": {
+                "description": "Default: the theme's text colour",
+                "pattern": "^#[0-9A-Fa-f]{6}$",
+                "type": "string"
+              },
+              "opacity": {
+                "default": 1,
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "panel": {
+                "default": true,
+                "description": "On a panel like the legend's; false: bare text",
+                "type": "boolean"
+              },
+              "size": {
+                "default": 12.0,
+                "description": "Points (times the scale)",
+                "maximum": 96.0,
+                "minimum": 6.0,
+                "type": "number"
+              },
+              "text": {
+                "maxLength": 2000,
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
         },
         "theme": {
           "description": "The picture's theme (default: the window's)",
@@ -890,6 +1160,80 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
           "default": false,
           "description": "Draw the time and step of the open time series (bottom right); nothing without a series",
           "type": "boolean"
+        },
+        "time_at": {
+          "default": "bottom_right",
+          "description": "Where the series' time sits",
+          "enum": [
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "timestamp": {
+          "default": false,
+          "description": "Draw the date and time of the export (the computer's time zone)",
+          "type": "boolean"
+        },
+        "timestamp_at": {
+          "default": "bottom_right",
+          "description": "Where the timestamp sits",
+          "enum": [
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "timestamp_format": {
+          "default": "iso",
+          "description": "iso: 2026-12-13 14:05; long: 13 December 2026, 14:05; date: 2026-12-13; custom: timestamp_pattern",
+          "enum": [
+            "iso",
+            "long",
+            "date",
+            "custom"
+          ]
+        },
+        "timestamp_pattern": {
+          "description": "timestamp_format custom: a strftime pattern such as %d.%m.%Y %H:%M",
+          "maxLength": 200,
+          "type": "string"
+        },
+        "title": {
+          "description": "A title over the picture (empty: none); placeholders {date} {time} {datetime} {file} {field} {step} {sim_time} are filled in",
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "title_at": {
+          "default": "top",
+          "description": "Where the title sits",
+          "enum": [
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "title_size": {
+          "default": 18.0,
+          "description": "The title's size in points (times the scale)",
+          "maximum": 96.0,
+          "minimum": 6.0,
+          "type": "number"
         },
         "top": {
           "description": "background gradient: the first colour (default: the theme's viewport top)",
@@ -1028,6 +1372,20 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "Draw the axis triad (bottom left)",
       "type": "boolean"
     },
+    "axes_at": {
+      "default": "bottom_left",
+      "description": "Where the axis triad sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
     "background": {
       "default": "theme",
       "description": "theme: the theme's viewport gradient; transparent: alpha 0; solid: one colour (color); gradient: your own (top, bottom, angle)",
@@ -1098,6 +1456,28 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "Draw the colour legend (top left)",
       "type": "boolean"
     },
+    "legend_at": {
+      "default": "top_left",
+      "description": "Where the colour legend sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "legend_orientation": {
+      "default": "vertical",
+      "description": "How the colour bars run; horizontal stacks them lying",
+      "enum": [
+        "vertical",
+        "horizontal"
+      ]
+    },
     "line_width": {
       "description": "Edge width in pixels (default: the scale)",
       "maximum": 32,
@@ -1112,6 +1492,13 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "views",
         "series"
       ]
+    },
+    "overlay_scale": {
+      "default": 1,
+      "description": "The size of legend, triad and texts, times the scale",
+      "maximum": 3.0,
+      "minimum": 0.5,
+      "type": "number"
     },
     "path": {
       "description": "The movie to write: a .mp4 or .gif file, or a folder for PNG frames (frame-00001.png, …)",
@@ -1139,6 +1526,61 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "maximum": 1200.0,
       "type": "number"
     },
+    "texts": {
+      "description": "Texts of your own, each one or more lines with the same placeholders as the title",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "default": "top_left",
+            "description": "Where the text sits",
+            "enum": [
+              "top_left",
+              "top",
+              "top_right",
+              "left",
+              "right",
+              "bottom_left",
+              "bottom",
+              "bottom_right"
+            ]
+          },
+          "color": {
+            "description": "Default: the theme's text colour",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "type": "string"
+          },
+          "opacity": {
+            "default": 1,
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "panel": {
+            "default": true,
+            "description": "On a panel like the legend's; false: bare text",
+            "type": "boolean"
+          },
+          "size": {
+            "default": 12.0,
+            "description": "Points (times the scale)",
+            "maximum": 96.0,
+            "minimum": 6.0,
+            "type": "number"
+          },
+          "text": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "maxItems": 16,
+      "type": "array"
+    },
     "theme": {
       "description": "The picture's theme (default: the window's)",
       "enum": [
@@ -1150,6 +1592,80 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     "time": {
       "description": "Draw the time and step of the series' step shown, bottom right (default: on for motion series, else off; nothing without a series)",
       "type": "boolean"
+    },
+    "time_at": {
+      "default": "bottom_right",
+      "description": "Where the series' time sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "timestamp": {
+      "default": false,
+      "description": "Draw the date and time of the export (the computer's time zone)",
+      "type": "boolean"
+    },
+    "timestamp_at": {
+      "default": "bottom_right",
+      "description": "Where the timestamp sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "timestamp_format": {
+      "default": "iso",
+      "description": "iso: 2026-12-13 14:05; long: 13 December 2026, 14:05; date: 2026-12-13; custom: timestamp_pattern",
+      "enum": [
+        "iso",
+        "long",
+        "date",
+        "custom"
+      ]
+    },
+    "timestamp_pattern": {
+      "description": "timestamp_format custom: a strftime pattern such as %d.%m.%Y %H:%M",
+      "maxLength": 200,
+      "type": "string"
+    },
+    "title": {
+      "description": "A title over the picture (empty: none); placeholders {date} {time} {datetime} {file} {field} {step} {sim_time} are filled in",
+      "maxLength": 2000,
+      "type": "string"
+    },
+    "title_at": {
+      "default": "top",
+      "description": "Where the title sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "title_size": {
+      "default": 18.0,
+      "description": "The title's size in points (times the scale)",
+      "maximum": 96.0,
+      "minimum": 6.0,
+      "type": "number"
     },
     "to": {
       "description": "clip: the last offset (default: the end where the plane cuts everything); series: the last step (default: the series' last; before from plays backwards)",

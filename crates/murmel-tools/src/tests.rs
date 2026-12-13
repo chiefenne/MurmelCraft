@@ -7322,3 +7322,80 @@ fn slice_arrows_streams_and_csv() {
     assert!(!e.ok());
     assert!(u.display.slices[0].no_arrows, "unchanged");
 }
+
+/// Invariant (export.image texts and anchors; the maintainer's cards of
+/// 2026-12-13, "Title + text with fields", "Export time, formats" and
+/// "Anchors, legend turn, size"): a text of your own lands in the quarter
+/// its anchor names and nowhere else, a larger overlay_scale draws it
+/// larger, a timestamp adds ink, and a custom timestamp pattern jiff
+/// cannot write says EXPORT001 before anything renders. Breaks if the
+/// tool dropped `texts`, ignored an anchor or overlay_scale, or wrote a
+/// picture with a broken pattern; the render test checks the layout's
+/// pixels, picture_text's own tests the placeholders.
+#[test]
+fn export_texts_land_at_their_anchor() {
+    let dir = std::env::temp_dir().join(format!("murmel-export-texts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    s.viewport = [320.0, 200.0];
+    // Ink: pixels darker than the mesh's shading can be, in a quarter
+    // of the picture (0 top left, 1 top right, 2 bottom left, 3 bottom
+    // right), on a white background with the mesh hidden.
+    let e = call(
+        "display.visibility",
+        json!({"action": "hide", "items": ["mesh"]}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let mut ink = |name: &str, extra: serde_json::Value| {
+        let path = dir.join(format!("{name}.png"));
+        let mut v = json!({"legend": false, "axes": false, "background": "solid", "path": path});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k.as_str()] = x.clone();
+        }
+        let e = call("export.image", v, &mut s);
+        assert!(e.ok(), "{:?}", e.diagnostics);
+        let (w, h, img) = murmel_render::read_png(&path).unwrap();
+        let mut q = [0usize; 4];
+        for y in 0..h {
+            for x in 0..w {
+                let i = 4 * (y * w + x) as usize;
+                if img[i] < 128 {
+                    q[(x >= w / 2) as usize + 2 * (y >= h / 2) as usize] += 1;
+                }
+            }
+        }
+        q
+    };
+    let text = |at: &str| json!({"texts": [{"text": "Re 167 {file}", "at": at, "color": "#000000", "panel": false}]});
+    let br = ink("br", text("bottom_right"));
+    assert!(br[3] > 50 && br[0] + br[1] + br[2] == 0, "{br:?}");
+    let tl = ink("tl", text("top_left"));
+    assert!(tl[0] > 50 && tl[1] + tl[2] + tl[3] == 0, "{tl:?}");
+    // The same text: the same ink, give or take antialiasing at another
+    // subpixel position.
+    assert!(tl[0].abs_diff(br[3]) * 10 < br[3], "{tl:?} {br:?}");
+    let mut big = text("top_left");
+    big["overlay_scale"] = json!(2);
+    let b = ink("big", big);
+    assert!(
+        b.iter().sum::<usize>() > 3 * tl[0] && b[2] + b[3] == 0,
+        "{b:?} vs {tl:?}"
+    );
+    let none = ink("none", json!({}));
+    assert_eq!(none, [0, 0, 0, 0]);
+    let stamped = ink("stamp", json!({"timestamp": true, "theme": "light"}));
+    assert!(stamped[3] > 50, "{stamped:?}");
+
+    let e = call(
+        "export.image",
+        json!({"timestamp": true, "timestamp_format": "custom", "timestamp_pattern": "%Y-%", "path": dir.join("bad.png")}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "EXPORT001");
+    assert!(!dir.join("bad.png").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
