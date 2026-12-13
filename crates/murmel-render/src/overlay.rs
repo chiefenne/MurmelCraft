@@ -6,17 +6,21 @@
 //! same sizes in points, times `scale` pixels per point, Inter for text
 //! (SIL OFL, assets/fonts).
 
-use murmel_engine::export_look::{Anchor, Orientation};
+use std::sync::Arc;
+
+use murmel_engine::export_look::{Anchor, Orientation, WatermarkMode};
 use murmel_engine::i18n::I18n;
 use murmel_engine::legend::{Body, Entry, Legend, Ramp};
 use murmel_engine::{Camera, Rgb, Tokens};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
+use vello_cpu::color::PremulRgba8;
 use vello_cpu::color::{AlphaColor, Srgb};
 use vello_cpu::kurbo::{Affine, BezPath, Cap, Line, Rect, RoundedRect, Shape, Stroke};
-use vello_cpu::peniko::{Blob, FontData};
+use vello_cpu::peniko::{Blob, Extend, FontData, ImageQuality, ImageSampler};
 use vello_cpu::{
-    CompositeMode, Glyph, PixmapMut, RasterizerSettings, RenderContext, RenderMode, Resources,
+    CompositeMode, Glyph, Image, ImageSource, Pixmap, PixmapMut, RasterizerSettings, RenderContext,
+    RenderMode, Resources,
 };
 
 use crate::RenderError;
@@ -80,6 +84,44 @@ pub struct TextBlock {
     pub panel: bool,
 }
 
+/// A raster picture to draw over the picture (a logo), at its size in
+/// pixels: `width` × `height` RGBA8 rows, sRGB, straight alpha.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Picture {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The logo at an anchor (the maintainer's card of 2026-12-13, "PNG and
+/// SVG").
+pub struct Logo<'a> {
+    pub picture: &'a Picture,
+    pub at: Anchor,
+    pub opacity: f32,
+}
+
+/// What a watermark shows.
+pub enum Mark<'a> {
+    /// One line of text at `pt` points, in a colour (default: the
+    /// theme's text).
+    Text {
+        text: &'a str,
+        pt: f32,
+        color: Option<Rgb>,
+    },
+    Picture(&'a Picture),
+}
+
+/// A faint mark over the picture: repeated across it, turned 30
+/// degrees, or once at an anchor (card "Corner, diagonal choice").
+pub struct Watermark<'a> {
+    pub mark: Mark<'a>,
+    pub mode: WatermarkMode,
+    pub at: Anchor,
+    pub opacity: f32,
+}
+
 /// What to draw over a picture.
 pub struct Overlays<'a> {
     pub legend: Option<&'a Legend>,
@@ -95,6 +137,8 @@ pub struct Overlays<'a> {
     /// Titles, your texts and the timestamp, in the order they stack.
     pub texts: &'a [TextBlock],
     pub place: Placement,
+    pub logo: Option<Logo<'a>>,
+    pub watermark: Option<Watermark<'a>>,
     pub i18n: &'a I18n,
     pub tokens: &'a Tokens,
     pub dark: bool,
@@ -109,6 +153,8 @@ impl Overlays<'_> {
             && self.triad.is_none()
             && self.caption.is_none()
             && self.texts.is_empty()
+            && self.logo.is_none()
+            && self.watermark.is_none()
     }
 }
 
@@ -147,6 +193,13 @@ pub fn draw(rgba: &mut [u8], width: u32, height: u32, o: &Overlays<'_>) -> Resul
     // stays in its corner), 16 points in from the edges (the triad's box
     // holds its own margin).
     let mut blocks: Vec<Block> = Vec::new();
+    if let Some(l) = &o.logo {
+        blocks.push(Block {
+            what: What::Logo,
+            at: l.at,
+            size: (0.0, 0.0),
+        });
+    }
     for (k, t) in o.texts.iter().enumerate() {
         blocks.push(Block {
             what: What::Text(k),
@@ -171,6 +224,17 @@ pub fn draw(rgba: &mut [u8], width: u32, height: u32, o: &Overlays<'_>) -> Resul
             size: (0.0, 0.0),
         });
     }
+    if let Some(w) = o
+        .watermark
+        .as_ref()
+        .filter(|w| w.mode == WatermarkMode::Corner)
+    {
+        blocks.push(Block {
+            what: What::Watermark,
+            at: w.at,
+            size: (0.0, 0.0),
+        });
+    }
     if o.triad.is_some() {
         blocks.push(Block {
             what: What::Triad,
@@ -185,6 +249,14 @@ pub fn draw(rgba: &mut [u8], width: u32, height: u32, o: &Overlays<'_>) -> Resul
         }
     }
     p.dry = false;
+    // A diagonal watermark lies under every other overlay.
+    if let Some(w) = o
+        .watermark
+        .as_ref()
+        .filter(|w| w.mode == WatermarkMode::Diagonal)
+    {
+        p.diagonal(w, palette, (wp, hp));
+    }
     for (b, at) in blocks.iter().zip(place(&blocks, wp, hp)) {
         p.block(b.what, at, o, palette);
     }
@@ -218,6 +290,8 @@ struct Painter<'f> {
 /// What a block of the overlay layout holds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum What {
+    Logo,
+    Watermark,
     Legend,
     Caption,
     Triad,
@@ -908,6 +982,105 @@ impl Painter<'_> {
         (width, height)
     }
 
+    /// `pic` with its top left corner at `at` (snapped to whole pixels,
+    /// so a logo at its own size stays sharp), `opacity` times its own
+    /// alpha; its size in points.
+    fn picture(&mut self, pic: &Picture, at: (f64, f64), opacity: f32) -> (f64, f64) {
+        let size = (
+            pic.width as f64 / self.scale,
+            pic.height as f64 / self.scale,
+        );
+        if !self.dry
+            && let Some(pm) = pixmap(pic, opacity)
+        {
+            let s = self.scale;
+            self.image(&pm, ((at.0 * s).round(), (at.1 * s).round()));
+        }
+        size
+    }
+
+    /// Draw `pm` at pixel (`x`, `y`) (vello_cpu 0.2 takes no opacity
+    /// for images: [`pixmap`] holds it).
+    fn image(&mut self, pm: &Arc<Pixmap>, (x, y): (f64, f64)) {
+        let (w, h) = (pm.width() as f64, pm.height() as f64);
+        self.ctx.set_paint(Image {
+            image: ImageSource::Pixmap(pm.clone()),
+            sampler: ImageSampler {
+                x_extend: Extend::Pad,
+                y_extend: Extend::Pad,
+                quality: ImageQuality::Low,
+                alpha: 1.0,
+            },
+        });
+        self.ctx.set_paint_transform(Affine::translate((x, y)));
+        self.ctx.fill_rect(&Rect::new(x, y, x + w, y + h));
+        self.ctx.reset_paint_transform();
+    }
+
+    /// A watermark repeated over the whole `wp` × `hp` point picture:
+    /// text in rows turned 30 degrees about the middle, every other row
+    /// shifted by half a step; a picture upright on a staggered grid.
+    fn diagonal(
+        &mut self,
+        w: &Watermark<'_>,
+        palette: &murmel_engine::theme::Palette,
+        (wp, hp): (f64, f64),
+    ) {
+        let s = self.scale;
+        let reach = (wp * wp + hp * hp).sqrt() / 2.0;
+        match &w.mark {
+            Mark::Text { text, pt, color } => {
+                let text = text.replace('\n', " ");
+                if text.trim().is_empty() {
+                    return;
+                }
+                let ink = paint(color.unwrap_or(palette.text_primary), w.opacity);
+                let tw = self.text_width(&text, *pt);
+                let (_, cap) = self.ascent_cap(*pt);
+                let (sx, sy) = (tw + 2.0 * *pt as f64, 3.0 * *pt as f64);
+                let turn = Affine::translate((wp / 2.0 * s, hp / 2.0 * s))
+                    * Affine::rotate(-30f64.to_radians());
+                let (glyphs, _) = self.layout(&text, *pt);
+                let rows = (reach / sy).ceil() as i64 + 1;
+                let cols = (reach / sx).ceil() as i64 + 1;
+                self.ctx.set_paint(ink);
+                for r in -rows..=rows {
+                    let shift = if r.rem_euclid(2) == 1 { sx / 2.0 } else { 0.0 };
+                    for c in -cols..=cols {
+                        let x = c as f64 * sx + shift - tw / 2.0;
+                        let y = r as f64 * sy + cap / 2.0;
+                        self.ctx
+                            .set_transform(turn * Affine::translate((x * s, y * s)));
+                        self.ctx
+                            .glyph_run(&mut self.res, &self.data)
+                            .font_size(*pt * s as f32)
+                            .fill_glyphs(glyphs.iter().copied());
+                    }
+                }
+                self.ctx.reset_transform();
+            }
+            Mark::Picture(pic) => {
+                let Some(pm) = pixmap(pic, w.opacity) else {
+                    return;
+                };
+                let (pw, ph) = (pic.width as f64, pic.height as f64);
+                let (sx, sy) = (1.8 * pw, 1.8 * ph);
+                let (w_px, h_px) = (wp * s, hp * s);
+                let mut row = 0;
+                let mut y = -ph / 2.0;
+                while y < h_px {
+                    let mut x = if row % 2 == 1 { sx / 2.0 } else { 0.0 } - pw / 2.0;
+                    while x < w_px {
+                        self.image(&pm, (x.round(), y.round()));
+                        x += sx;
+                    }
+                    y += sy;
+                    row += 1;
+                }
+            }
+        }
+    }
+
     /// Draw (or, dry, measure) one block of the layout with its top left
     /// corner at `at`; its size in points.
     fn block(
@@ -918,6 +1091,20 @@ impl Painter<'_> {
         palette: &murmel_engine::theme::Palette,
     ) -> (f64, f64) {
         match what {
+            What::Logo => match &o.logo {
+                Some(l) => self.picture(l.picture, at, l.opacity),
+                None => (0.0, 0.0),
+            },
+            What::Watermark => match &o.watermark {
+                Some(w) => match &w.mark {
+                    Mark::Picture(pic) => self.picture(pic, at, w.opacity),
+                    Mark::Text { text, pt, color } => {
+                        let ink = paint(color.unwrap_or(palette.text_primary), w.opacity);
+                        self.lines(text, *pt, ink, None, w.at.grid().0, at)
+                    }
+                },
+                None => (0.0, 0.0),
+            },
             What::Triad => {
                 if let Some(cam) = o.triad {
                     self.triad(cam, o.tokens, at);
@@ -1004,6 +1191,35 @@ impl Painter<'_> {
         self.ctx.set_paint(color);
         self.ctx.stroke_path(&path);
     }
+}
+
+/// `pic` as vello_cpu's premultiplied pixmap, its alpha times
+/// `opacity`; `None` when its size does not fit (a picture is at most
+/// `MAX_SIDE` a side, so never).
+fn pixmap(pic: &Picture, opacity: f32) -> Option<Arc<Pixmap>> {
+    let w = u16::try_from(pic.width).ok()?;
+    let h = u16::try_from(pic.height).ok()?;
+    if pic.rgba.len() != 4 * pic.width as usize * pic.height as usize || w == 0 || h == 0 {
+        return None;
+    }
+    let k = (opacity.clamp(0.0, 1.0) * 255.0).round() as u32;
+    let pre = |c: u8, a: u32| ((c as u32 * a + 127) / 255) as u8;
+    let data = pic
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| {
+            let a = (c[3] as u32 * k + 127) / 255;
+            PremulRgba8 {
+                r: pre(c[0], a),
+                g: pre(c[1], a),
+                b: pre(c[2], a),
+                a: a as u8,
+            }
+        })
+        .collect();
+    Some(Arc::new(Pixmap::from_parts(data, w, h)))
 }
 
 /// Straight to premultiplied alpha, in sRGB (vello_cpu's pixel format).

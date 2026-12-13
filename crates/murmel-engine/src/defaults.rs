@@ -684,7 +684,9 @@ mod tests {
                                       "angle": 45.0, "theme": "light", "dpi": 300.0,
                                       "line_width": 2.0, "title": "{file}",
                                       "texts": [{"text": "Re 167", "at": "right"}],
-                                      "timestamp_pattern": "%d.%m.%Y", "overlay_scale": 1.5}),
+                                      "timestamp_pattern": "%d.%m.%Y", "overlay_scale": 1.5,
+                                      "logo": "logo.svg", "watermark": "DRAFT",
+                                      "watermark_color": "#FF0000"}),
                 _ => sample.clone(),
             };
             for key in kind.keys() {

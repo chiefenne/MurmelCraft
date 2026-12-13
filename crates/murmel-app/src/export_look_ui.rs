@@ -9,6 +9,7 @@ use egui::{Response, Role, Ui, WidgetInfo};
 use murmel_engine::defaults::Kind;
 use murmel_engine::export_look::{
     self, Anchor, Background, ExportLook, Orientation, StampFormat, TextItem, WORD_KEYS,
+    WatermarkMode,
 };
 use murmel_engine::{Rgb, Theme};
 use serde_json::{Map, Value, json};
@@ -508,6 +509,148 @@ impl MurmelApp {
                         );
                         w.overlay_scale = pct / 100.0;
                         ui.end_row();
+                    });
+            });
+        out
+    }
+
+    /// The section "Logo and watermark": a PNG or SVG logo with its
+    /// place, width and opacity; a watermark of text or the logo,
+    /// diagonal or in a corner (the maintainer's cards of 2026-12-13);
+    /// the responses for "Save as default".
+    pub(crate) fn mark_rows(&self, ui: &mut Ui, e: &mut LookEdit, dark: bool) -> Vec<Response> {
+        let mut out = Vec::new();
+        let w = &mut e.words;
+        let pct = |ui: &mut Ui, v: &mut f64, label: egui::Id| {
+            let mut p = (*v * 100.0).round();
+            let r = ui
+                .add(egui::DragValue::new(&mut p).range(0.0..=100.0).suffix(" %"))
+                .labelled_by(label);
+            *v = p / 100.0;
+            r
+        };
+        egui::CollapsingHeader::new(self.i18n.tr("export-marks"))
+            .id_salt("export-marks")
+            .show(ui, |ui| {
+                egui::Grid::new("export-marks-grid")
+                    .num_columns(2)
+                    .spacing([10.0, 6.0])
+                    .show(ui, |ui| {
+                        let label = ui.label(self.i18n.tr("export-logo"));
+                        ui.horizontal(|ui| {
+                            out.push(
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut w.logo).desired_width(140.0),
+                                )
+                                .labelled_by(label.id),
+                            );
+                            if ui.button(self.i18n.tr("export-logo-choose")).clicked()
+                                && let Some(p) = rfd::FileDialog::new()
+                                    .add_filter("PNG, SVG", &["png", "svg"])
+                                    .pick_file()
+                            {
+                                w.logo = p.display().to_string();
+                            }
+                        });
+                        ui.end_row();
+                        let has_logo = !w.logo.trim().is_empty();
+                        if has_logo && !w.watermark_logo {
+                            out.push(self.anchor_row(ui, "export-logo-at", &mut w.logo_at));
+                            let label = ui.label(self.i18n.tr("export-logo-size"));
+                            out.push(
+                                ui.add(
+                                    egui::Slider::new(
+                                        &mut w.logo_size,
+                                        export_look::LOGO_SIZE.0..=export_look::LOGO_SIZE.1,
+                                    )
+                                    .suffix(" %"),
+                                )
+                                .labelled_by(label.id),
+                            );
+                            ui.end_row();
+                            let label = ui.label(self.i18n.tr("export-logo-opacity"));
+                            out.push(pct(ui, &mut w.logo_opacity, label.id));
+                            ui.end_row();
+                        }
+                        let label = ui.label(self.i18n.tr("export-watermark"));
+                        out.push(
+                            ui.add_enabled(
+                                !w.watermark_logo,
+                                egui::TextEdit::singleline(&mut w.watermark).desired_width(190.0),
+                            )
+                            .labelled_by(label.id),
+                        );
+                        ui.end_row();
+                        ui.label("");
+                        out.push(ui.add_enabled(
+                            has_logo || w.watermark_logo,
+                            egui::Checkbox::new(
+                                &mut w.watermark_logo,
+                                self.i18n.tr("export-watermark-logo"),
+                            ),
+                        ));
+                        ui.end_row();
+                        if !w.watermark.trim().is_empty() || w.watermark_logo {
+                            let label = ui.label(self.i18n.tr("export-watermark-mode"));
+                            let mname = |m: WatermarkMode| {
+                                self.i18n.tr(&format!("export-watermark-{}", m.key()))
+                            };
+                            out.push(
+                                egui::ComboBox::from_id_salt("export-watermark-mode")
+                                    .selected_text(mname(w.watermark_mode))
+                                    .width(120.0)
+                                    .show_ui(ui, |ui| {
+                                        for m in [WatermarkMode::Diagonal, WatermarkMode::Corner] {
+                                            ui.selectable_value(&mut w.watermark_mode, m, mname(m));
+                                        }
+                                    })
+                                    .response
+                                    .labelled_by(label.id),
+                            );
+                            ui.end_row();
+                            if w.watermark_mode == WatermarkMode::Corner {
+                                out.push(self.anchor_row(
+                                    ui,
+                                    "export-watermark-at",
+                                    &mut w.watermark_at,
+                                ));
+                            }
+                            if w.watermark_logo {
+                                let label = ui.label(self.i18n.tr("export-logo-size"));
+                                out.push(
+                                    ui.add(
+                                        egui::Slider::new(
+                                            &mut w.logo_size,
+                                            export_look::LOGO_SIZE.0..=export_look::LOGO_SIZE.1,
+                                        )
+                                        .suffix(" %"),
+                                    )
+                                    .labelled_by(label.id),
+                                );
+                                ui.end_row();
+                            } else {
+                                let label = ui.label(self.i18n.tr("export-watermark-size"));
+                                out.push(
+                                    ui.add(
+                                        egui::DragValue::new(&mut w.watermark_size)
+                                            .range(
+                                                export_look::WATERMARK_SIZES.0
+                                                    ..=export_look::WATERMARK_SIZES.1,
+                                            )
+                                            .suffix(" pt"),
+                                    )
+                                    .labelled_by(label.id),
+                                );
+                                ui.end_row();
+                                let fallback = self.session.tokens.palette(dark).text_primary;
+                                let mut c = w.watermark_color.map(|c| c.0);
+                                self.color_row(ui, "export-watermark-color", &mut c, fallback);
+                                w.watermark_color = c.map(Rgb);
+                            }
+                            let label = ui.label(self.i18n.tr("export-watermark-opacity"));
+                            out.push(pct(ui, &mut w.watermark_opacity, label.id));
+                            ui.end_row();
+                        }
                     });
             });
         out

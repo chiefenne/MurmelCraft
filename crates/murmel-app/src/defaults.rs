@@ -169,6 +169,7 @@ impl MurmelApp {
                     (Kind::Export, "theme") => Some("export-theme"),
                     (Kind::Export, "legend_orientation") => Some("export-legend"),
                     (Kind::Export, "timestamp_format") => Some("export-stamp"),
+                    (Kind::Export, "watermark_mode") => Some("export-watermark"),
                     (Kind::Export, k) if k.ends_with("_at") => Some("export-at"),
                     _ => None,
                 };

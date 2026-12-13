@@ -228,6 +228,13 @@ impl Server {
                 "field.foehn_derive needs output (the file foehn writes, inside a write root) or file over MCP",
             ));
         }
+        // A logo is a file the export reads: one a default or preset
+        // names is a path in settings.toml the server cannot check, so
+        // over MCP the logo comes from the call alone.
+        if t.reads.contains(&"logo") && !args.contains_key("logo") {
+            args.insert("logo".into(), json!(""));
+            args.entry("watermark_logo").or_insert(json!(false));
+        }
         for (fields, write) in [(t.reads, false), (t.outputs, true)] {
             for f in fields {
                 let Some(v) = args.get(*f) else { continue };
@@ -235,6 +242,9 @@ impl Server {
                     // the tool's own parsing reports the wrong type
                     continue;
                 };
+                if p.is_empty() && *f == "logo" {
+                    continue;
+                }
                 let p = Path::new(p);
                 let real = if write {
                     self.roots.write(p)?

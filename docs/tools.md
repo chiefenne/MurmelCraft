@@ -787,6 +787,37 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "minimum": 1,
       "type": "number"
     },
+    "logo": {
+      "description": "A PNG or SVG file drawn as a logo (empty: none); text in an SVG is not drawn (convert it to paths)",
+      "type": "string"
+    },
+    "logo_at": {
+      "default": "top_right",
+      "description": "Where the logo sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "logo_opacity": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "logo_size": {
+      "default": 12.0,
+      "description": "The logo's width, percent of the picture's width",
+      "maximum": 50.0,
+      "minimum": 1.0,
+      "type": "number"
+    },
     "overlay_scale": {
       "default": 1,
       "description": "The size of legend, triad and texts, times the scale",
@@ -959,6 +990,56 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "true: background transparent (older spelling); false: not transparent even if a default or preset says so",
       "type": "boolean"
     },
+    "watermark": {
+      "description": "A watermark's text (empty: none), with the title's placeholders",
+      "maxLength": 2000,
+      "type": "string"
+    },
+    "watermark_at": {
+      "default": "bottom_right",
+      "description": "watermark_mode corner: where the watermark sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "watermark_color": {
+      "description": "Default: the theme's text colour",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "watermark_logo": {
+      "default": false,
+      "description": "The logo is the watermark, not drawn at logo_at",
+      "type": "boolean"
+    },
+    "watermark_mode": {
+      "default": "diagonal",
+      "description": "diagonal: repeated across the picture, turned 30 degrees; corner: once at watermark_at",
+      "enum": [
+        "diagonal",
+        "corner"
+      ]
+    },
+    "watermark_opacity": {
+      "default": 0.15,
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "watermark_size": {
+      "default": 48.0,
+      "description": "The watermark text's size in points (times the scale)",
+      "maximum": 200.0,
+      "minimum": 6.0,
+      "type": "number"
+    },
     "width": {
       "description": "Pixels; without it the viewport's width times the scale (or the height's aspect)",
       "maximum": 8192,
@@ -1078,6 +1159,37 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
           "description": "Edge width in pixels (default: the scale)",
           "maximum": 32,
           "minimum": 1,
+          "type": "number"
+        },
+        "logo": {
+          "description": "A PNG or SVG file drawn as a logo (empty: none); text in an SVG is not drawn (convert it to paths)",
+          "type": "string"
+        },
+        "logo_at": {
+          "default": "top_right",
+          "description": "Where the logo sits",
+          "enum": [
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "logo_opacity": {
+          "default": 1,
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "logo_size": {
+          "default": 12.0,
+          "description": "The logo's width, percent of the picture's width",
+          "maximum": 50.0,
+          "minimum": 1.0,
           "type": "number"
         },
         "overlay_scale": {
@@ -1239,6 +1351,56 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
           "description": "background gradient: the first colour (default: the theme's viewport top)",
           "pattern": "^#[0-9A-Fa-f]{6}$",
           "type": "string"
+        },
+        "watermark": {
+          "description": "A watermark's text (empty: none), with the title's placeholders",
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "watermark_at": {
+          "default": "bottom_right",
+          "description": "watermark_mode corner: where the watermark sits",
+          "enum": [
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "watermark_color": {
+          "description": "Default: the theme's text colour",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "type": "string"
+        },
+        "watermark_logo": {
+          "default": false,
+          "description": "The logo is the watermark, not drawn at logo_at",
+          "type": "boolean"
+        },
+        "watermark_mode": {
+          "default": "diagonal",
+          "description": "diagonal: repeated across the picture, turned 30 degrees; corner: once at watermark_at",
+          "enum": [
+            "diagonal",
+            "corner"
+          ]
+        },
+        "watermark_opacity": {
+          "default": 0.15,
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "watermark_size": {
+          "default": 48.0,
+          "description": "The watermark text's size in points (times the scale)",
+          "maximum": 200.0,
+          "minimum": 6.0,
+          "type": "number"
         },
         "width": {
           "description": "Pixels; without it the viewport's width times the scale (or the height's aspect)",
@@ -1484,6 +1646,37 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "minimum": 1,
       "type": "number"
     },
+    "logo": {
+      "description": "A PNG or SVG file drawn as a logo (empty: none); text in an SVG is not drawn (convert it to paths)",
+      "type": "string"
+    },
+    "logo_at": {
+      "default": "top_right",
+      "description": "Where the logo sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "logo_opacity": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "logo_size": {
+      "default": 12.0,
+      "description": "The logo's width, percent of the picture's width",
+      "maximum": 50.0,
+      "minimum": 1.0,
+      "type": "number"
+    },
     "motion": {
       "description": "orbit: the camera turns about the vertical axis through its target; clip: a clip plane sweeps through the mesh; views: the camera flies through saved views, easing into each; series: the steps of the open time series (series.open) one after the other, the camera still",
       "enum": [
@@ -1694,6 +1887,56 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       },
       "minItems": 2,
       "type": "array"
+    },
+    "watermark": {
+      "description": "A watermark's text (empty: none), with the title's placeholders",
+      "maxLength": 2000,
+      "type": "string"
+    },
+    "watermark_at": {
+      "default": "bottom_right",
+      "description": "watermark_mode corner: where the watermark sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "watermark_color": {
+      "description": "Default: the theme's text colour",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "watermark_logo": {
+      "default": false,
+      "description": "The logo is the watermark, not drawn at logo_at",
+      "type": "boolean"
+    },
+    "watermark_mode": {
+      "default": "diagonal",
+      "description": "diagonal: repeated across the picture, turned 30 degrees; corner: once at watermark_at",
+      "enum": [
+        "diagonal",
+        "corner"
+      ]
+    },
+    "watermark_opacity": {
+      "default": 0.15,
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "watermark_size": {
+      "default": 48.0,
+      "description": "The watermark text's size in points (times the scale)",
+      "maximum": 200.0,
+      "minimum": 6.0,
+      "type": "number"
     },
     "width": {
       "description": "Pixels; without it the viewport's width times the scale (or the height's aspect)",
@@ -7559,6 +7802,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `EXPORT006` | error | The movie was cancelled; a half-written MP4 or GIF is removed, PNG frames written stay. |  |
 | `EXPORT007` | error | The window is making a movie already; it makes one at a time. | Wait for the movie, or cancel it in the Export movie window. |
 | `EXPORT009` | error | No export preset has this name. | export.preset_list names your presets; export.preset_save keeps one. |
+| `EXPORT010` | error | The logo file could not be read (missing, larger than 64 MB, not a PNG or SVG). | Name a PNG or SVG file in logo; text in an SVG must be converted to paths. |
 | `MEAS001` | error | Nothing of the mesh lies under the screen point, so there is no point to measure from. | Point at a face of the mesh, or give typed coordinates (point), a node, a face or a cell. |
 | `MEAS002` | error | The open mesh has no node, face or cell with this number. | mesh.info gives the counts; numbers start at 0. |
 | `MEAS003` | error | The name of a measurement or probe is empty, longer than 64 characters or holds control characters. |  |

@@ -45,6 +45,12 @@ series opened with `series.open`, the camera still.
 | `timestamp_at` | `bottom_right` | Where the timestamp sits. |
 | `legend_at`, `axes_at`, `time_at` | `top_left`, `bottom_left`, `bottom_right` | Where the legend, the axis triad and the series' time sit. |
 | `legend_orientation` | `vertical` | `horizontal` lays the colour bars down, 200 points long with the ticks under them, and stacks the legends; categories go in one row. |
+| `logo` | none | A PNG or SVG file drawn as a logo. SVG text is not drawn (convert it to paths); pictures an SVG names by path are not read. Up to 64 MB; `EXPORT010` when it cannot be read. |
+| `logo_at`, `logo_size`, `logo_opacity` | `top_right`, 12, 1 | Where the logo sits, its width in percent of the picture's width (1 to 50; the height keeps its aspect), its opacity. |
+| `watermark` | none | A watermark's text, with the placeholders below. |
+| `watermark_logo` | false | The logo is the watermark (and is not drawn at `logo_at`). |
+| `watermark_mode` | `diagonal` | `diagonal`: repeated across the picture, turned 30 degrees, under every other overlay; `corner`: once at `watermark_at`, stacked like the other overlays. |
+| `watermark_at`, `watermark_size`, `watermark_opacity`, `watermark_color` | `bottom_right`, 48, 0.15, the theme's text | The corner watermark's place; the text's size in points; the opacity; the text's colour. |
 | `overlay_scale` | 1 | The size of the legend, the triad and every text, times the scale: 0.5 to 3. |
 
 The view, the colouring, the clip planes and the hidden items are the
@@ -63,7 +69,15 @@ corner). A stack in the middle of the top or bottom edge moves clear of
 the corner stacks it would cover. Without any of these values a picture
 looks as before: legend top left, triad bottom left, time bottom right.
 
-A title or text takes these placeholders, filled in for each picture (each
+A logo is read once per picture or movie: a PNG of any colour type is
+resampled to its width with a box filter in premultiplied alpha (so no
+dark fringe), an SVG is drawn at that width by resvg (Apache-2.0 OR MIT,
+tiny-skia BSD-3-Clause). Over MCP (`murmel mcp`) the logo comes from the
+call's own `logo` only, checked against the read roots: a logo your
+defaults or a preset name is a path in settings.toml the server cannot
+check, so it is left out.
+
+A title, text or watermark takes these placeholders, filled in for each picture (each
 frame of a movie):
 
 | Placeholder | What |
@@ -83,7 +97,7 @@ layout" holds all of these, with a preview of the timestamp.
 
 Decided by the maintainer on cards (2026-12-13): every value of the look
 above (size, background and its colours, theme, legend, axes, time, dpi,
-line width, texts, timestamp, places and overlay size) can be your default, and named presets keep whole looks. A
+line width, texts, timestamp, places, overlay size, logo and watermark) can be your default, and named presets keep whole looks. A
 picture's look is laid together from four layers, each replacing what the
 one below says: the built-in values, your defaults (`[defaults.export]`,
 `settings.set_default {"kind": "export", "values": {…}}`, or right-click
