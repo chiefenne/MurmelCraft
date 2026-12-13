@@ -117,6 +117,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Hide the selection `H` → `display.visibility`
 - Isolate the selection `I` → `display.visibility`
 - Show all `Alt + H` → `display.visibility`
+- Show or hide plane handles `Shift + H` → `display.handles`
 - **Region of interest** ▸
   - Region: show or hide (adds a box if there is none) `Alt + R` → `region.set`
   - Region: cut flat along its border, or whole cells `Alt + Shift + R` → `region.set`

@@ -517,33 +517,134 @@ impl MurmelApp {
     /// clip plane. A slice series moves by its middle plane.
     pub(crate) fn handle_target(&self) -> Option<(Target, Clip)> {
         let d = &self.session.display;
-        let clip = |k: usize| {
-            d.clips
-                .get(k)
-                .filter(|c| c.enabled)
-                .map(|c| (Target::Clip(k), *c))
-        };
-        let slice = |k: usize| {
-            d.slices
-                .get(k)
-                .filter(|c| c.enabled)
-                .map(|c| (Target::Slice(k), c.plane()))
-        };
         // Streamline seeds selected after any plane take the handles.
-        let seeds = self.stream_handle_target().is_some();
-        let picked = d.selection.iter().rev().find_map(|&i| match i {
-            murmel_engine::Item::Clip(k) => Some(clip(k as usize)),
-            murmel_engine::Item::Slice(k) => Some(slice(k as usize)),
-            murmel_engine::Item::Stream(_) if seeds => Some(None),
-            _ => None,
+        let last = d.selection.iter().rev().find(|i| {
+            matches!(
+                i,
+                murmel_engine::Item::Clip(_)
+                    | murmel_engine::Item::Slice(_)
+                    | murmel_engine::Item::Stream(_)
+            )
         });
-        match picked {
-            Some(t) => t,
-            None => d
-                .current_slice()
-                .and_then(slice)
-                .or_else(|| d.current_clip().and_then(clip)),
+        if matches!(last, Some(murmel_engine::Item::Stream(_)))
+            && self.stream_handle_target().is_some()
+        {
+            return None;
         }
+        match d.handle_plane()? {
+            murmel_engine::Item::Clip(k) => d
+                .clips
+                .get(k as usize)
+                .map(|c| (Target::Clip(k as usize), *c)),
+            murmel_engine::Item::Slice(k) => d
+                .slices
+                .get(k as usize)
+                .map(|c| (Target::Slice(k as usize), c.plane())),
+            _ => None,
+        }
+    }
+
+    /// The tree item of the plane that carries the handles while they
+    /// show: its handle icon is lit.
+    pub(crate) fn handles_on(&self) -> Option<murmel_engine::Item> {
+        if self.session.display.hide_handles {
+            return None;
+        }
+        self.handle_target().map(|(t, _)| match t {
+            Target::Clip(k) => murmel_engine::Item::Clip(k as u32),
+            Target::Slice(k) => murmel_engine::Item::Slice(k as u32),
+        })
+    }
+
+    /// The handle icon of a slice or clip plane row: lit on the plane
+    /// that carries the handles while they show. A click on the lit icon
+    /// hides them; on another plane's it moves them there and shows them
+    /// (the maintainer's card of 2026-12-13). A plane switched off cannot
+    /// carry them, so its icon is greyed. Returns the call to make.
+    pub(crate) fn handle_icon(
+        &self,
+        ui: &mut Ui,
+        item: murmel_engine::Item,
+        enabled: bool,
+        label: &str,
+        p: &murmel_engine::theme::Palette,
+    ) -> Option<(&'static str, serde_json::Value)> {
+        let lit = self.handles_on() == Some(item);
+        let tint = if lit {
+            color(p.accent)
+        } else {
+            color(p.text_secondary).gamma_multiply(0.7)
+        };
+        let name = self.i18n.tr_args(
+            if lit {
+                "tree-handles-hide"
+            } else {
+                "tree-handles-move"
+            },
+            &[("item", label.to_string().into())],
+        );
+        let b = ui.add_enabled(
+            enabled,
+            egui::Button::new(
+                egui::RichText::new(crate::style::icon::MOVE)
+                    .size(13.0)
+                    .color(tint),
+            )
+            .frame(false)
+            .min_size(egui::vec2(20.0, 20.0)),
+        );
+        let b = self.tip_as(b, "display.handles:toggle", Some(name.clone()), None);
+        b.widget_info(|| WidgetInfo::selected(Role::Button, enabled, lit, name.clone()));
+        if !b.clicked() {
+            return None;
+        }
+        self.handles_call(item, lit)
+    }
+
+    /// The menu entries of a slice or clip plane for its handles: the
+    /// one switch (outline and handles together) and keeping it as your
+    /// default.
+    pub(crate) fn handles_entries(
+        &self,
+        ui: &mut Ui,
+        item: murmel_engine::Item,
+        enabled: bool,
+    ) -> Option<(&'static str, serde_json::Value)> {
+        let lit = self.handles_on() == Some(item);
+        let mut on = lit;
+        let mut picked = None;
+        let r = ui.add_enabled(
+            enabled,
+            egui::Checkbox::new(&mut on, self.i18n.tr("menu-show-handles")),
+        );
+        let r = self.tip(r, "display.handles:toggle");
+        if r.clicked() {
+            picked = self.handles_call(item, lit);
+            ui.close();
+        }
+        if let Some(a) = self.view_default_entries(ui, "hide_handles") {
+            picked = Some(a);
+            ui.close();
+        }
+        picked
+    }
+
+    /// `display.handles` that hides the handles when `item` carries them,
+    /// and otherwise moves them to it.
+    fn handles_call(
+        &self,
+        item: murmel_engine::Item,
+        lit: bool,
+    ) -> Option<(&'static str, serde_json::Value)> {
+        let m = self.session.mesh.as_ref()?;
+        Some(if lit {
+            ("display.handles", json!({"show": false}))
+        } else {
+            (
+                "display.handles",
+                json!({"show": true, "plane": item.id(&m.mesh)}),
+            )
+        })
     }
 
     /// The outline inside the mesh's box of the clip plane or slice that
@@ -551,6 +652,12 @@ impl MurmelApp {
     pub(crate) fn clip_handles(&mut self, ui: &Ui, rect: Rect, cam: &Camera, dark: bool) {
         self.clip_spots.clear();
         self.rotation_plane = None;
+        self.handle_outline.clear();
+        // Hidden (Shift + H, the tree's handle icon): no outline either.
+        if self.session.display.hide_handles {
+            self.clip_drag = None;
+            return;
+        }
         // The calls name the plane, so the drag stays on it.
         let Some((current, c)) = self.handle_target() else {
             self.clip_drag = None;
@@ -601,6 +708,8 @@ impl MurmelApp {
             accent.gamma_multiply(0.10),
             egui::Stroke::NONE,
         ));
+        // Kept for the viewport's right-click (inside it: the plane's menu).
+        self.handle_outline = pts.clone();
         let mut ring = pts.clone();
         ring.push(pts[0]);
         painter.add(egui::Shape::dashed_line(

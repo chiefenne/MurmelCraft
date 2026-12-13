@@ -372,6 +372,8 @@ pub(crate) fn same_display(a: &Display, b: &Display) -> bool {
         parcel_data: None,
         device_data: None,
         block_cuts: None,
+        // The plane handles are painted by the window over the picture.
+        hide_handles: false,
         ..d.clone()
     };
     same(&a.quality, &b.quality)

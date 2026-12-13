@@ -118,6 +118,7 @@ murmel call view.screenshot --input '{"mesh": "foehncraft.vtu", "view": "iso", "
 | move, tilt, flip | drag the arrow or the arcs; Alt + arrows; Shift + C | `clip.set` `offset`, `clip.rotate`, `clip.set` `flip` |
 | whole cells or cut cells | toolbar, Clip mode | `clip.set` `mode` `crinkle` / `flat` |
 | what a plane cuts (all, geometry, results, items) | right-click its row, Cuts | `clip.set` `targets` |
+| hide or show a plane's dashed outline and drag handles | Shift + H; the handle icon on its tree row (lit on the plane that has them; click another to move them); right-click the row or inside the outline, Show handles | `display.handles` |
 
 Quality metrics: non-orthogonality (as OpenFOAM's checkMesh), skewness,
 volume ratio, face count. Field colouring: flat (the solver's cell
@@ -517,6 +518,7 @@ murmel info                               # version and platform
 | Ctrl + Shift + E | export image | Ctrl + Shift + M | export movie |
 | Ctrl + S | save session | Ctrl + Z, Ctrl + Shift + Z | undo, redo |
 | W | zoom to box | Ctrl + / | all shortcuts |
+| Shift + H | plane handles on or off | H, Alt + H | hide selection, show all |
 
 On macOS, Cmd takes the place of Ctrl. Every key can be changed in the
 Shortcuts window ([keys.md](keys.md)).

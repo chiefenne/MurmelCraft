@@ -4163,3 +4163,90 @@ fn tree_groups_fold_and_rows_follow_the_setting() {
 fn results_band<'a>(h: &'a Harness<'static, MurmelApp>) -> egui_kittest::Node<'a> {
     h.get_by(|n| n.role() == Role::DisclosureTriangle && n.label().as_deref() == Some("Results"))
 }
+
+fn right_click(h: &mut Harness<'_, MurmelApp>, at: egui::Pos2) {
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.run_steps(2);
+    h.input_mut().events.push(button(true));
+    h.run();
+    h.input_mut().events.push(button(false));
+    h.run_steps(3);
+}
+
+/// Invariant (the maintainer's cards of 2026-12-13): the plane handles
+/// and their dashed outline go and come back together, by the lit
+/// handle icon on the plane's tree row, by Shift + H, and by "Show
+/// handles" in the plane's right-click menu, which opens anywhere on
+/// its row (not only on the name) and inside its outline in the
+/// viewport; another plane's icon moves the handles to it. Breaks if
+/// the outline stays while the handles hide, the icon lights the wrong
+/// plane, or the right-click beside the name opens nothing again (what
+/// the maintainer found); the tool test does not draw or click.
+#[test]
+fn plane_handles_switch_in_tree_keys_and_menus() {
+    use crate::clip_handle::Target;
+    use murmel_engine::Item;
+    let mut h = harness();
+    h.state_mut()
+        .call("clip.set", serde_json::json!({"axis": "x"}));
+    h.state_mut()
+        .call("slice.set", serde_json::json!({"axis": "z"}));
+    h.run_steps(3);
+    assert_eq!(h.state().handles_on(), Some(Item::Slice(0)));
+    assert_eq!(h.state().clip_spots.len(), 3);
+    assert!(!h.state().handle_outline.is_empty(), "the outline shows");
+    assert_eq!(problems(&h), Vec::<String>::new(), "handle icons");
+
+    // The lit icon hides both.
+    h.get_by_label("Hide the handles of Slice 1: Z").click();
+    h.run_steps(3);
+    assert!(h.state().session.display.hide_handles);
+    assert!(h.state().clip_spots.is_empty(), "no handles");
+    assert!(h.state().handle_outline.is_empty(), "no outline");
+    assert_eq!(h.state().handles_on(), None);
+
+    // Shift + H brings them back.
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::H);
+    h.run_steps(3);
+    assert!(!h.state().session.display.hide_handles);
+    assert_eq!(h.state().clip_spots.len(), 3);
+
+    // The clip plane's icon moves them there.
+    h.get_by_label("Move the handles to Clip 1: X · Crinkle")
+        .click();
+    h.run_steps(3);
+    assert_eq!(h.state().handles_on(), Some(Item::Clip(0)));
+    assert!(matches!(
+        h.state().handle_target(),
+        Some((Target::Clip(0), _))
+    ));
+
+    // A right-click beside the slice's name opens its menu.
+    let row = h.get_by_label("Slice 1: Z").rect();
+    right_click(&mut h, egui::pos2(row.right() + 30.0, row.center().y));
+    assert!(named(&h, "Show handles"), "the slice's menu");
+    assert!(named(&h, "Remove this slice"), "the slice's menu");
+    h.get_by_label("Show handles").click();
+    h.run_steps(3);
+    assert_eq!(h.state().handles_on(), Some(Item::Slice(0)), "moved back");
+
+    // Inside the outline in the viewport: the slice's menu first.
+    let ring = h.state().handle_outline.clone();
+    let mid = ring.iter().fold(egui::Vec2::ZERO, |a, p| a + p.to_vec2()) / ring.len() as f32;
+    right_click(&mut h, mid.to_pos2());
+    assert_eq!(h.state().menu_plane, Some(Target::Slice(0)));
+    assert!(named(&h, "Show handles"), "the plane's entries");
+    let own = h.root().children_recursive().any(|n| {
+        n.accesskit_node()
+            .label()
+            .is_some_and(|l| l.starts_with("Show or hide plane handles"))
+    });
+    assert!(own, "the viewport's own");
+    assert_eq!(problems(&h), Vec::<String>::new(), "the menus");
+}

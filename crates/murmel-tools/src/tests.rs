@@ -6958,3 +6958,84 @@ fn opened_lines_draw_at_once() {
     assert!(!sf.thick_positions.is_empty(), "the kept lines");
     assert!(!sf.stream_positions.is_empty(), "the relaxed line");
 }
+
+/// Invariant (the maintainer's cards of 2026-12-13): display.handles is
+/// one switch for the dashed outline and the drag handles of every plane:
+/// it names the plane that carries them (the clip plane or slice
+/// selected last, else the slice added last); `plane` moves them to that
+/// plane by selecting it, and is refused for an item that is no plane or
+/// with show false (TOOL002); the switch is one undo step, a session
+/// file keeps it (1.30) and the view's default keeps it. Breaks if the
+/// Shift + H key or the tree's handle icon stop hiding the handles, the
+/// icon moves them to the wrong plane, or a reload brings them back; the
+/// window tests only look at the window's side.
+#[test]
+fn plane_handles_hide_show_and_move() {
+    let dir = scratch("handles");
+    let mesh = channel_case(&dir.join("case"));
+    let mut s = session();
+    s.config_dir = Some(dir.join("config"));
+    assert!(call("mesh.open", json!({"path": mesh}), &mut s).ok());
+    assert!(call("clip.set", json!({"axis": "x"}), &mut s).ok());
+    assert!(call("slice.set", json!({"axis": "z"}), &mut s).ok());
+    // the slice added last carries them
+    let e = call("display.handles", json!({"show": false}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["shown"], json!(false));
+    assert_eq!(e.result["plane"], json!("slice:1"));
+    assert!(s.display.hide_handles);
+    let e = call("journal.undo", json!({}), &mut s);
+    assert_eq!(e.result["undone"], "display.handles");
+    assert!(!s.display.hide_handles);
+
+    // moved to the clip plane: it is selected, and they show
+    assert!(call("display.handles", json!({"show": false}), &mut s).ok());
+    let e = call(
+        "display.handles",
+        json!({"show": true, "plane": "clip:1"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["shown"], json!(true));
+    assert_eq!(e.result["plane"], json!("clip:1"));
+    assert_eq!(s.display.selection, vec![murmel_engine::Item::Clip(0)]);
+
+    for bad in [
+        json!({"show": true, "plane": "mesh"}),
+        json!({"show": false, "plane": "slice:1"}),
+    ] {
+        let e = call("display.handles", bad.clone(), &mut s);
+        assert_eq!(e.diagnostics[0].code, "TOOL002", "{bad}");
+    }
+    let e = call(
+        "display.handles",
+        json!({"show": true, "plane": "slice:9"}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "VIEW002");
+
+    // a session file keeps them hidden
+    assert!(call("display.handles", json!({"show": false}), &mut s).ok());
+    let file = dir.join("case/handles.murmel");
+    assert!(call("session.save", json!({"path": file}), &mut s).ok());
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(saved["display"]["hide_handles"], json!(true));
+    let mut t = session();
+    let e = call("session.load", json!({"path": file}), &mut t);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(t.display.hide_handles);
+
+    // and the view's default
+    let e = call("settings.set_default", json!({"kind": "view"}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(
+        e.result["saved"]["hide_handles"],
+        json!(true),
+        "{}",
+        e.result
+    );
+    assert!(call("display.handles", json!({"show": true}), &mut s).ok());
+    murmel_engine::defaults::start_view(&mut s);
+    assert!(s.display.hide_handles);
+}

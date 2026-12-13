@@ -182,6 +182,9 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   schlieren image holds `projection_before`, the view's projection to go
   back to, while the image along the line of sight keeps the view
   orthographic.
+- **Plane handles** (format 1.30): `display.hide_handles` is `true`
+  while the dashed outline and the drag handles of the clip planes and
+  slices are hidden (`display.handles`); left out when they show.
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the

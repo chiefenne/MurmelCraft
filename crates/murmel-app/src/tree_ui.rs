@@ -338,6 +338,43 @@ pub(crate) fn row_with<R>(
     r.inner
 }
 
+/// [`row_with`] whose right-click menu opens anywhere on the row (the
+/// eye, the icon, the name or the empty room after it; the maintainer
+/// found nothing on a right-click beside a slice's name, 2026-12-13).
+/// `menu` fills the menu and returns what was picked, if anything; `id`
+/// tells the row's menu from the others' and must stay the same from
+/// frame to frame.
+pub(crate) fn menu_row<R, M>(
+    ui: &mut Ui,
+    look: &Look,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    add: impl FnOnce(&mut Ui, &mut bool) -> R,
+    menu: impl FnOnce(&mut Ui) -> Option<M>,
+) -> (R, Option<M>) {
+    let mut selected = false;
+    let bg = ui.painter().add(Shape::Noop);
+    let w = ui.available_width();
+    let r = ui.allocate_ui_with_layout(
+        vec2(w, look.row),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.set_min_size(vec2(w, look.row));
+            add(ui, &mut selected)
+        },
+    );
+    let rect = r.response.rect;
+    tint(ui, look, bg, rect, selected);
+    let open =
+        ui.rect_contains_pointer(full(ui, rect)) && ui.input(|i| i.pointer.secondary_clicked());
+    let mut picked = None;
+    egui::Popup::menu(&r.response)
+        .id(ui.scope_id().with(("row-menu", id)))
+        .open_memory(open.then_some(egui::SetOpenCommand::Bool(true)))
+        .at_pointer_fixed()
+        .show(|ui| picked = menu(ui));
+    (r.inner, picked)
+}
+
 fn tint(ui: &Ui, look: &Look, bg: egui::layers::ShapeIdx, rect: Rect, selected: bool) {
     let whole = full(ui, rect);
     if selected {
