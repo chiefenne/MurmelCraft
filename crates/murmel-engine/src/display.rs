@@ -481,6 +481,11 @@ pub struct Display {
     /// `blocks` in the model tree); kept from mesh to mesh, as the
     /// render mode is.
     pub show_blocks: bool,
+    /// Whether the dashed outline and the drag handles of the clip plane
+    /// or slice that carries them are hidden (`display.handles`, Shift +
+    /// H, the lit handle icon in the model tree; the maintainer's cards
+    /// of 2026-12-13: one switch for both); kept from mesh to mesh.
+    pub hide_handles: bool,
     /// The boxes of the open overview's blocks and which of them the
     /// regions read ([`crate::block_boxes`], `Session::redraw`); `None`
     /// unless the open mesh is an overview.
@@ -1244,6 +1249,37 @@ impl Display {
                 _ => None,
             })
             .or_else(|| self.slices.len().checked_sub(1))
+    }
+
+    /// The plane that carries the drag handles and the dashed outline in
+    /// the window (when they are not hidden, [`Display::hide_handles`]):
+    /// the clip plane or slice selected last, else the slice added last,
+    /// else the current clip plane; `None` when that plane is switched
+    /// off. The window gives them to streamline seeds selected after any
+    /// plane instead.
+    pub fn handle_plane(&self) -> Option<Item> {
+        let on = |i: Item| match i {
+            Item::Clip(k) => self.clips.get(k as usize).is_some_and(|c| c.enabled),
+            Item::Slice(k) => self.slices.get(k as usize).is_some_and(|c| c.enabled),
+            _ => false,
+        };
+        match self
+            .selection
+            .iter()
+            .rev()
+            .find(|i| matches!(i, Item::Clip(_) | Item::Slice(_)))
+        {
+            Some(&i) => on(i).then_some(i),
+            None => self
+                .current_slice()
+                .map(|k| Item::Slice(k as u32))
+                .filter(|&i| on(i))
+                .or_else(|| {
+                    self.current_clip()
+                        .map(|k| Item::Clip(k as u32))
+                        .filter(|&i| on(i))
+                }),
+        }
     }
 
     /// The iso-surface tools act on: the one selected last, else the one

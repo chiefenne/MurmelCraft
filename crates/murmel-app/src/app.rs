@@ -126,6 +126,13 @@ pub struct MurmelApp {
     pub(crate) clip_drag: Option<crate::clip_handle::ClipDrag>,
     /// Where the clip plane's handles were drawn last frame.
     pub(crate) clip_spots: Vec<crate::clip_handle::Spot>,
+    /// The dashed outline of the plane that carries the handles, on
+    /// screen as last drawn (empty while hidden): a right-click inside it
+    /// opens that plane's menu.
+    pub(crate) handle_outline: Vec<egui::Pos2>,
+    /// The plane whose menu the viewport's right-click menu starts with
+    /// (the click was inside its outline).
+    pub(crate) menu_plane: Option<crate::clip_handle::Target>,
     /// The tilt arc whose rotation plane is drawn this frame (hovered or
     /// dragged), for the window tests.
     #[cfg_attr(not(test), allow(dead_code))]
@@ -340,6 +347,8 @@ impl MurmelApp {
             puck: crate::puck::Puck::default(),
             clip_drag: None,
             clip_spots: Vec::new(),
+            handle_outline: Vec::new(),
+            menu_plane: None,
             rotation_plane: None,
             stream_drag: None,
             stream_spots: Vec::new(),

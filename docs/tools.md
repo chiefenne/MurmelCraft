@@ -85,6 +85,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `region.list` | 1 | read | The regions of interest: each with its shape, whether it is enabled, and what it takes (cells, halo cells, points and the size of that part of the mesh model in MiB); shown is what the enabled regions take together (null while none is enabled and the whole mesh shows). |
 | `blocks.make` | 1 | write-files | Write a mesh and its fields as a blocked VTKHDF file (docs/blocked-vtkhdf.md, layout 1), the layout from which MurmelCraft reads a region of a large mesh without reading it all: the cells sorted along a 3-D Hilbert curve and cut into blocks of block_cells owned cells (default 65536, 16384 to 1048576), each block a partition with its own points and one layer of ghost cells (the point neighbours), global point and cell ids, the bounds and field ranges of every block, and the boundary patches as PolyData with their owner cells. mesh: the mesh to convert (a .vtu, an OpenFOAM case or polyMesh folder, or a VTKHDF file; it is read, not opened); left out, the open mesh and its fields. The file is an ordinary VTKHDF 2.4 file that VTK 9.6 and later open (9.4 and 9.5, as in ParaView 6.0 and earlier, crash on its polyhedra); it opens whole with mesh.open. The result counts the blocks, ghost cells, linear cells and polyhedra written. |
 | `display.mesh_look` | 2 | read | The look the case's geometry takes the first time results (slices, iso-surfaces, streamlines, parcels, devices, block boxes) show: see_through (the default: its faces at the geometry's opacity, 25 % unless changed, with its feature edges, blended without sorting), outline (its feature edges only, faint; a click then picks the results) or faces (as the render mode says). It switches the geometry once; after that only geometry.set changes it, also when the results go away. While results show, the geometry takes this look at once too. A view default (settings.set_default kind view). |
+| `display.handles` | 1 | read | Show or hide the dashed outline and the drag handles (slide arrow, tilt arcs) of the clip plane or slice that carries them: the one selected last, else the slice added last, else the current clip plane. plane (a slice or clip plane id, with show true) selects that plane first, so the handles move to it. One switch for all planes; the window's Shift + H and the lit handle icon in the model tree call it. Nothing in the picture changes (exports never show them). Returns whether they show and the plane (null when none is on). A view default (settings.set_default kind view, key hide_handles). |
 | `geometry.set` | 1 | read | Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's) or one added beside it (geometry:1 on, geometry.add). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: see_through (its faces at its opacity with its feature edges, so the results inside show), faces (as the render mode says) or outline (its feature edges, faint). opacity: how opaque its faces are while see-through, 0.05 to 1 (0.25 unless changed). A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye, look and opacity. |
 | `geometry.list` | 1 | read | List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces; then each geometry added beside it (geometry:1 on) with its name, file, eye, look, opacity, cells, boundary faces, triangles, feature edges and box. |
 | `geometry.add` | 1 | read | Add a geometry beside the case's, for display only: any mesh MurmelCraft reads (an STL, a surface .vtkhdf, a .vtu or .vtkhdf volume mesh, an OpenFOAM case), drawn by its boundary faces, lit, in its own colour (field colour geometry unless display.set_color gives it one), with its feature edges (faces meeting at more than 35 degrees, and open borders) while it is see-through or an outline or the render mode draws edges. A mesh must be open; up to 8 geometries. look: faces (the default), see_through or outline; opacity: while see-through, 0.05 to 1 (0.25 unless given). It gives no results and no cells, but clicks and measurements land on it, and the clip planes cut it as they cut the case. Its id is geometry:<n> in the order added; the result's added lists it. Saved in session files (1.25) and read again on loading. |
@@ -3175,6 +3176,26 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   },
   "required": [
     "look"
+  ],
+  "type": "object"
+}
+```
+
+### `display.handles`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "plane": {
+      "type": "string"
+    },
+    "show": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "show"
   ],
   "type": "object"
 }

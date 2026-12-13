@@ -73,6 +73,7 @@ pages!(
     "explode",
     "quality",
     "visibility",
+    "handles",
     "selection",
     "clip",
     "field-style",

@@ -137,7 +137,39 @@ impl MurmelApp {
         resp.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, desc.clone()));
         let sel = !self.session.display.selection.is_empty();
         let has_mesh = self.session.mesh.is_some();
+        // A right-click inside the dashed outline opens that plane's menu
+        // first (the maintainer's card of 2026-12-13).
+        if resp.secondary_clicked() {
+            self.menu_plane = resp
+                .interact_pointer_pos()
+                .filter(|&at| inside(&self.handle_outline, at))
+                .and_then(|_| self.handle_target())
+                .map(|(t, _)| t);
+        }
         resp.context_menu(|ui| {
+            let plane = match self.menu_plane {
+                Some(crate::clip_handle::Target::Slice(k)) => {
+                    ui.label(RichText::new(self.slice_label(k)).strong());
+                    Some(self.slice_menu(ui, k))
+                }
+                Some(crate::clip_handle::Target::Clip(k)) => {
+                    ui.label(
+                        RichText::new(
+                            self.i18n
+                                .tr_args("viewport-menu-clip", &[("n", (k + 1).into())]),
+                        )
+                        .strong(),
+                    );
+                    Some(self.clip_menu(ui, k))
+                }
+                None => None,
+            };
+            if let Some(picked) = plane {
+                if let Some((tool, input)) = picked {
+                    self.call(tool, input);
+                }
+                ui.separator();
+            }
             if self.patching.is_some() {
                 self.patch_tool_menu(ui);
                 ui.separator();
@@ -161,6 +193,18 @@ impl MurmelApp {
             if has_mesh && ui.button(self.i18n.tr("menu-show-all")).clicked() {
                 self.call("display.visibility", json!({"action": "show_all"}));
                 ui.close();
+            }
+            if has_mesh {
+                let cmd = "display.handles:toggle";
+                let b = egui::Button::new(self.i18n.tr("cmd-handles-toggle"))
+                    .shortcut_text(self.key_of(cmd));
+                if ui.add(b).clicked() {
+                    if let Some(c) = self.commands.iter().find(|c| c.id == cmd).cloned() {
+                        let ctx = ui.ctx().clone();
+                        self.run_command(&ctx, &c);
+                    }
+                    ui.close();
+                }
             }
             ui.menu_button(self.i18n.tr("menu-view-cube"), |ui| {
                 self.cube_menu(ui, true)
@@ -789,4 +833,19 @@ pub(crate) fn ndc(p: Pos2, rect: Rect) -> [f64; 2] {
     let x = (p.x - rect.left()) / rect.width().max(1.0) * 2.0 - 1.0;
     let y = 1.0 - (p.y - rect.top()) / rect.height().max(1.0) * 2.0;
     [x as f64, y as f64]
+}
+
+/// Whether `at` lies inside the polygon `ring` on screen (even-odd rule;
+/// Shimrat, "Algorithm 112: position of point relative to polygon",
+/// CACM 1962).
+fn inside(ring: &[egui::Pos2], at: egui::Pos2) -> bool {
+    let mut odd = false;
+    let n = ring.len();
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + n - 1) % n]);
+        if (a.y > at.y) != (b.y > at.y) && at.x < (b.x - a.x) * (at.y - a.y) / (b.y - a.y) + a.x {
+            odd = !odd;
+        }
+    }
+    odd
 }

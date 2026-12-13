@@ -505,6 +505,18 @@ pub fn commands() -> Vec<Command> {
             Tool("view.set_camera", json!({ "projection": p })),
         ));
     }
+    // The plane handles and their dashed outline, one switch (the
+    // maintainer's cards of 2026-12-13: Shift + H, beside H hide and
+    // Alt + H show all).
+    v.push(cmd(
+        "display.handles:toggle",
+        "cmd-handles-toggle",
+        "view",
+        &["Shift+H"],
+        Dynamic("display.handles", |s| {
+            Some(json!({"show": s.display.hide_handles}))
+        }),
+    ));
     // Mouse orbit style (the maintainer's card of 2026-12-05: free by
     // default, turntable as a switch); the toolbar button toggles.
     v.push(cmd(

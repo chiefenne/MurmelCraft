@@ -36,6 +36,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Alt + 7` | Top | `view.standard` `{"view":"top"}` |
 | `Ctrl + Alt + 7` | Bottom | `view.standard` `{"view":"bottom"}` |
 | `5` | Next projection mode | `view.set_camera` (input from the session) |
+| `Shift + H` | Show or hide plane handles | `display.handles` (input from the session) |
 | `Left` | Orbit left 15° | `view.orbit` `{"pitch_deg":0.0,"yaw_deg":15.0}` |
 | `Right` | Orbit right 15° | `view.orbit` `{"pitch_deg":0.0,"yaw_deg":-15.0}` |
 | `Up` | Orbit up 15° | `view.orbit` `{"pitch_deg":-15.0,"yaw_deg":0.0}` |
