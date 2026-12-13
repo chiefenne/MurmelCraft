@@ -1335,6 +1335,9 @@ pub struct Session {
     pub defaults: crate::defaults::Defaults,
     /// Your formulas (`settings.keep_formula`, settings.toml).
     pub formulas: Vec<crate::calc::Formula>,
+    /// Your named export looks (`export.preset_save`,
+    /// `[export_presets.<name>]` in settings.toml).
+    pub export_presets: crate::export_look::Presets,
     /// Your keyboard shortcuts (`settings.set_keys`, `[keys]` in
     /// settings.toml): the keys of the commands you changed.
     pub keys: crate::keys::KeyMap,
@@ -1493,6 +1496,7 @@ impl Session {
             config_dir: crate::settings::config_dir(),
             defaults: crate::defaults::Defaults::default(),
             formulas: Vec::new(),
+            export_presets: Default::default(),
             keys: crate::keys::KeyMap::new(),
             help: crate::settings::Help::default(),
             tree: crate::settings::Tree::default(),

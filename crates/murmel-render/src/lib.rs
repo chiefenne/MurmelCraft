@@ -252,6 +252,9 @@ pub struct View<'a> {
     /// Linear colours of the viewport gradient.
     pub bg_top: [f32; 3],
     pub bg_bottom: [f32; 3],
+    /// The gradient's direction in degrees, clockwise from top to bottom
+    /// (0 in the window; an export's own gradient may turn it).
+    pub bg_angle: f32,
     /// Draw the shaded faces (render modes 1 and 2).
     pub faces: bool,
     /// Draw the edge lines (render modes 1, 3 and 4).
@@ -1766,8 +1769,15 @@ impl MeshRenderer {
                 size[0] as f32,
                 size[1] as f32,
             ],
-            bg_top: f32x3(view.bg_top),
-            bg_bottom: f32x3(view.bg_bottom),
+            // w: the sine and cosine of the gradient's angle.
+            bg_top: {
+                let [r, g, b] = view.bg_top;
+                [r, g, b, view.bg_angle.to_radians().sin()]
+            },
+            bg_bottom: {
+                let [r, g, b] = view.bg_bottom;
+                [r, g, b, view.bg_angle.to_radians().cos()]
+            },
             field: f.map_or([0.0, 1.0, 1.0, 0.0], |p| {
                 [p.lo, p.hi, p.bands as f32, p.lines as f32]
             }),
@@ -2208,6 +2218,10 @@ pub struct Shoot {
     pub transparent: bool,
     /// Width of edge lines in pixels (1 as in the window).
     pub line_width: f32,
+    /// The background in place of the theme's viewport gradient (an
+    /// export's solid colour or own gradient); `None`: the theme's.
+    /// Ignored when `transparent`.
+    pub backdrop: Option<murmel_engine::export_look::Backdrop>,
 }
 
 impl Shoot {
@@ -2217,6 +2231,7 @@ impl Shoot {
             height,
             transparent: false,
             line_width: 1.0,
+            backdrop: None,
         }
     }
 }
@@ -2296,8 +2311,11 @@ impl Offscreen<'_> {
                 revision,
                 camera: &session.camera,
                 size: [width, height],
-                bg_top: p.viewport_top.linear(),
-                bg_bottom: p.viewport_bottom.linear(),
+                bg_top: shoot.backdrop.map_or(p.viewport_top.linear(), |b| b.top),
+                bg_bottom: shoot
+                    .backdrop
+                    .map_or(p.viewport_bottom.linear(), |b| b.bottom),
+                bg_angle: shoot.backdrop.map_or(0.0, |b| b.angle),
                 faces: session.display.draw_faces(),
                 edges: session.display.draw_edges(),
                 line_width: shoot.line_width,

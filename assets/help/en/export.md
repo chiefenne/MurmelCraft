@@ -9,7 +9,9 @@ Turn the view into a picture or a movie. **Export image…** writes a PNG at any
 
 ## Pictures and movies
 
-- **Export image…**: size in pixels, legend and axes each on or off, a transparent background. Lines and text scale with the picture, so a large export does not look thin.
+- **Export image…**: size in pixels, legend and axes each on or off. Lines and text scale with the picture, so a large export does not look thin.
+- **Background**: the theme's gradient, transparent, a solid colour (white for papers) or your own gradient with an angle. **Theme** picks dark or light for this picture only.
+- **Presets**: pick a preset to fill the window with its look, or type a name and **Save preset** to keep the window's look. Right-click any value and choose **Save as default** so new exports start from it.
 - **Export movie…**: an orbit, a flight between saved views, or the steps of a time series. GIF is built in. MP4 needs `ffmpeg` on your system.
 - **Save a screenshot…** writes the view as it is, at the window's size.
 - **Copy the view as an image** renders the view at the viewport's size in pixels and puts it on the clipboard, ready to paste into a report.

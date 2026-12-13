@@ -17,11 +17,13 @@ use egui::{Key, Modifiers, RichText};
 use murmel_engine::animation;
 use murmel_tools::movie::{Format, Motion, Progress};
 use murmel_tools::{Diagnostic, Envelope};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::app::MurmelApp;
 use crate::export_dialog::SizeChoice;
+use crate::export_look_ui::{LookEdit, PresetAction, size_of};
 use crate::style::color;
+use murmel_engine::defaults::Kind;
 
 /// Frame rates the window offers.
 const RATES: [u32; 3] = [24, 30, 60];
@@ -50,7 +52,14 @@ pub struct MovieDialog {
     pub axes: bool,
     /// The time and step of the open series, bottom right.
     pub time: bool,
-    pub transparent: bool,
+    /// The background and theme (no transparent MP4).
+    pub look: LookEdit,
+    /// The preset last picked or saved, and the name typed for a new one.
+    pub preset: Option<String>,
+    pub preset_name: String,
+    /// Whether the window has taken your defaults (once, when it first
+    /// opens).
+    pub started: bool,
     /// What the last movie did, shown in the window.
     pub last: Option<String>,
     /// Write here instead of asking with the file dialog (window tests).
@@ -75,7 +84,10 @@ impl Default for MovieDialog {
             legend: true,
             axes: true,
             time: true,
-            transparent: false,
+            look: LookEdit::default(),
+            preset: None,
+            preset_name: String::new(),
+            started: false,
             last: None,
             path: None,
         }
@@ -110,11 +122,31 @@ impl MovieDialog {
                 v["hold"] = json!(self.step_hold);
             }
         }
-        if self.transparent && self.format != Format::Mp4 {
-            v["transparent"] = json!(true);
-        }
+        self.look.put(&mut v, self.format != Format::Mp4);
         self.size.put(&mut v, self.custom);
         v
+    }
+
+    /// Take the values `m` sets (a preset or your defaults): size,
+    /// overlays and look; values it leaves out stay.
+    pub fn apply(&mut self, m: &Map<String, Value>) {
+        if let Some(c) = size_of(m) {
+            self.size = c;
+            if c == SizeChoice::Custom
+                && let (Some(w), Some(h)) = (
+                    m.get("width").and_then(Value::as_u64),
+                    m.get("height").and_then(Value::as_u64),
+                )
+            {
+                self.custom = [w as u32, h as u32];
+            }
+        }
+        for (key, flag) in [("legend", &mut self.legend), ("axes", &mut self.axes)] {
+            if let Some(b) = m.get(key).and_then(Value::as_bool) {
+                *flag = b;
+            }
+        }
+        self.look.apply(m);
     }
 
     /// Frames of the movie with `views` saved views and `steps` steps of
@@ -239,9 +271,19 @@ impl MurmelApp {
             return;
         }
         let p = self.palette(ctx).clone();
+        let dark = self.dark(ctx);
+        if !self.movie.started {
+            self.movie.started = true;
+            if let Some(d) = self.session.defaults.of(Kind::Export) {
+                let d = d.clone();
+                self.movie.apply(&d);
+            }
+        }
         let mut md = self.movie.clone();
         let mut open = true;
         let mut go = false;
+        let mut action = None;
+        let mut calls: Vec<(&'static str, Value)> = Vec::new();
         let mut cancel = false;
         let clips = self.session.display.clips.len() as u32;
         let views = self.session.display.views.len();
@@ -261,6 +303,7 @@ impl MurmelApp {
             .resizable(false)
             .default_width(340.0)
             .show(ctx, |ui| {
+                let mut responses = Vec::new();
                 egui::Grid::new("movie-grid")
                     .num_columns(2)
                     .spacing([10.0, 8.0])
@@ -448,17 +491,27 @@ impl MurmelApp {
                         };
                         ui.label(RichText::new(note).small().color(color(p.text_secondary)));
                         ui.end_row();
+                        let mp4 = md.format == Format::Mp4;
+                        responses.extend(self.look_rows(ui, &mut md.look, !mp4, dark));
+                        action = self.preset_rows(ui, &mut md.preset, &mut md.preset_name);
                     });
                 ui.add_space(4.0);
-                ui.checkbox(&mut md.legend, self.i18n.tr("export-legend"));
-                ui.checkbox(&mut md.axes, self.i18n.tr("export-axes"));
+                responses.push(ui.checkbox(&mut md.legend, self.i18n.tr("export-legend")));
+                responses.push(ui.checkbox(&mut md.axes, self.i18n.tr("export-axes")));
                 if self.session.series.is_some() {
                     ui.checkbox(&mut md.time, self.i18n.tr("export-time"));
                 }
-                ui.add_enabled(
-                    md.format != Format::Mp4,
-                    egui::Checkbox::new(&mut md.transparent, self.i18n.tr("export-transparent")),
-                );
+                // Right-click a look value: keep the window's look as your
+                // default for pictures and movies (the card of 2026-12-13).
+                let mut values = md.input();
+                if let Some(o) = values.as_object_mut() {
+                    o.retain(|k, _| murmel_engine::export_look::KEYS.contains(&k.as_str()));
+                }
+                for r in &responses {
+                    if let Some(c) = self.export_default_menu(r, &values) {
+                        calls.push(c);
+                    }
+                }
                 ui.add_space(8.0);
                 match running {
                     Some((done, total)) => {
@@ -497,6 +550,27 @@ impl MurmelApp {
         let esc = !ctx.text_edit_focused()
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         md.open = open && !esc;
+        match action {
+            Some(PresetAction::Apply(n)) => {
+                if let Some(m) = self.session.export_presets.get(&n).cloned() {
+                    md.apply(&m);
+                }
+            }
+            Some(PresetAction::Save(n)) => {
+                let mut values = md.input();
+                if let Some(o) = values.as_object_mut() {
+                    o.retain(|k, _| murmel_engine::export_look::KEYS.contains(&k.as_str()));
+                }
+                calls.push(("export.preset_save", json!({"name": n, "values": values})));
+            }
+            Some(PresetAction::Delete(n)) => {
+                calls.push(("export.preset_delete", json!({"name": n})));
+            }
+            None => {}
+        }
+        for (tool, input) in calls {
+            self.call(tool, input);
+        }
         // Closing the window leaves a movie running; its result shows when
         // the window opens again.
         self.movie = md;
@@ -555,12 +629,12 @@ mod tests {
         assert!(v.get("hold").is_none() && v.get("plane").is_none());
         assert_eq!(d.frames(0, 0), 180);
         d.motion = Motion::Views;
-        d.transparent = true;
+        d.look.background = murmel_engine::export_look::Background::Transparent;
         let v = d.input();
         assert!(v.get("seconds").is_none() && v.get("degrees").is_none());
-        assert!(v.get("transparent").is_none(), "no transparent MP4");
+        assert_eq!(v["background"], "theme", "no transparent MP4");
         d.format = Format::Gif;
-        assert_eq!(d.input()["transparent"], true);
+        assert_eq!(d.input()["background"], "transparent");
         assert_eq!(d.frames(3, 0), 3 * 15 + 2 * 59);
         d.motion = Motion::Clip;
         assert_eq!(d.input()["plane"], 1);

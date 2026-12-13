@@ -498,6 +498,56 @@ fn export_window_writes_a_picture() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// Invariant (export look, the maintainer's cards of 2026-12-13): the
+/// export window names its Background, Theme and preset controls; a solid
+/// background picked in the window reaches the picture's corners; Save
+/// preset keeps the window's look under the typed name through
+/// export.preset_save, and picking it again fills the window. Breaks if
+/// the window stopped sending the background or the preset row lost its
+/// call; the tool tests do not click.
+#[test]
+fn export_window_background_and_presets() {
+    let mut h = harness();
+    let out = std::env::temp_dir().join(format!("murmel-export-bg-{}.png", std::process::id()));
+    let _ = std::fs::remove_file(&out);
+    h.state_mut().export.path = Some(out.clone());
+    h.state_mut().export.open = true;
+    h.run_steps(3);
+    for name in ["Background", "Theme", "Preset", "New preset"] {
+        assert!(named(&h, name), "{name}");
+    }
+    {
+        let e = &mut h.state_mut().export;
+        e.size = crate::export_dialog::SizeChoice::Scale(1);
+        e.legend = false;
+        e.axes = false;
+        e.look.background = murmel_engine::export_look::Background::Solid;
+        e.look.color = Some([0, 0, 255]);
+    }
+    h.run_steps(2);
+    assert!(named(&h, "Colour"), "the solid colour's well");
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+    h.get_by_label("Export…").click();
+    h.run_steps(3);
+    let (_, _, img) = murmel_render::read_png(&out).unwrap();
+    assert_eq!(&img[..4], &[0, 0, 255, 255]);
+    h.state_mut().export.preset_name = "Blue".into();
+    h.run_steps(2);
+    h.get_by_label("Save preset").click();
+    h.run_steps(3);
+    let kept = h.state().session.export_presets.get("Blue").cloned();
+    let kept = kept.expect("the preset is kept for the session");
+    assert_eq!(kept["color"], "#0000FF");
+    h.state_mut().export.look.background = murmel_engine::export_look::Background::Theme;
+    h.state_mut().export.apply(&kept);
+    assert_eq!(
+        h.state().export.look.background,
+        murmel_engine::export_look::Background::Solid
+    );
+    let _ = std::fs::remove_file(&out);
+}
+
 /// Invariant: Ctrl + Shift + M opens the movie window with every control
 /// named; "Export…" makes the movie on its own thread while the window
 /// stays live, shows the result when it is done, and leaves the view as

@@ -28,6 +28,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `views.list` | 1 | read | The saved views of the open mesh, in the order they were saved, with their cameras. |
 | `view.screenshot` | 1 | write-files | Render the current view offscreen (wgpu) to a PNG at path; mesh and view set up the session first for one-shot use. |
 | `export.image` | 1 | write-files | Export the view as a PNG at path for reports and posters: the viewport's size times scale (or width and height in pixels), lines, legend and text grown with the scale so the picture looks like the window, the colour legend (top left) and the axis triad (bottom left) each optional, the background transparent if asked, the resolution (dpi) stored for print. |
+| `export.preset_save` | 1 | write-files | Keep a named export look (name, values: export.image's size, background, colours, overlays, theme, dpi, line width) in settings.toml as [export_presets.<name>]; export.image and export.movie take it with preset, laid over your defaults and under the call's own values. A preset of the same name is replaced; at most 64. |
+| `export.preset_list` | 1 | read | List your export presets with the values each sets. |
+| `export.preset_delete` | 1 | write-files | Delete one of your export presets, by name (EXPORT009 when there is none). Writes settings.toml. |
 | `export.pdf` | 1 | write-files | Export the view as a one-page PDF at path for reports and for print: the view rendered to fill the page inside its margins (with the legend and axes of export.image, and the time of an open series), and above it a title (the mesh's file name unless given) and a line naming MurmelCraft, the date and the file. paper, orientation, margin_mm, header, dpi and theme come from [page] in settings.toml (settings.set_page: A4 landscape, 12 mm, header, 200 dpi, light) unless given. A page that would need more than the renderer's largest picture gets a lower resolution (dpi in the result). The text is Helvetica; characters outside Latin-1 print as ?. |
 | `export.movie` | 1 | write-files | Export a movie at path (.mp4, .gif, or a folder of PNG frames) with the look of export.image (size, scale, legend, axes, lines): the camera turning about its target (orbit; a whole turn loops), a clip plane sweeping through the mesh (clip), or a flight through saved views that eases into each and holds there (views). MP4 is H.264 made by the ffmpeg installed on the machine (EXPORT002 without one); GIF and PNG are written by MurmelCraft. The view stays as it was. |
 | `display.render_mode` | 1 | read | Draw the mesh shaded with edges (the default), shaded, as a wireframe of every edge, or as feature edges only (creases over 30 degrees, patch borders, open borders). |
@@ -693,13 +696,40 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 {
   "additionalProperties": false,
   "properties": {
+    "angle": {
+      "default": 0,
+      "description": "background gradient: its direction in degrees, clockwise from top to bottom (90: left to right)",
+      "maximum": 360,
+      "minimum": -360,
+      "type": "number"
+    },
     "axes": {
       "default": true,
       "description": "Draw the axis triad (bottom left)",
       "type": "boolean"
     },
+    "background": {
+      "default": "theme",
+      "description": "theme: the theme's viewport gradient; transparent: alpha 0; solid: one colour (color); gradient: your own (top, bottom, angle)",
+      "enum": [
+        "theme",
+        "transparent",
+        "solid",
+        "gradient"
+      ]
+    },
+    "bottom": {
+      "description": "background gradient: the last colour (default: the theme's viewport bottom)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "color": {
+      "description": "background solid: its colour (default white)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
     "dpi": {
-      "description": "Resolution stored in the PNG (pHYs), for print",
+      "description": "Resolution stored in the file (pHYs), for print",
       "maximum": 10000,
       "minimum": 1,
       "type": "number"
@@ -725,6 +755,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "The PNG file to write",
       "type": "string"
     },
+    "preset": {
+      "description": "A saved export preset (export.preset_list) laid under this call's own values and over your defaults",
+      "type": "string"
+    },
     "scale": {
       "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)",
       "maximum": 8.0,
@@ -732,6 +766,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "type": "number"
     },
     "theme": {
+      "description": "The picture's theme (default: the window's)",
       "enum": [
         "dark",
         "light",
@@ -743,9 +778,13 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "Draw the time and step of the open time series (bottom right); nothing without a series",
       "type": "boolean"
     },
+    "top": {
+      "description": "background gradient: the first colour (default: the theme's viewport top)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
     "transparent": {
-      "default": false,
-      "description": "Leave the background out (alpha 0)",
+      "description": "true: background transparent (older spelling); false: not transparent even if a default or preset says so",
       "type": "boolean"
     },
     "width": {
@@ -757,6 +796,146 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   },
   "required": [
     "path"
+  ],
+  "type": "object"
+}
+```
+
+### `export.preset_save`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "description": "The preset's name, such as Paper 300 dpi; a preset of this name is replaced",
+      "maxLength": 64,
+      "minLength": 1,
+      "type": "string"
+    },
+    "values": {
+      "additionalProperties": false,
+      "description": "The look the preset sets (export.image's size, background, overlay and print values); values left out stay as your defaults or the call say",
+      "properties": {
+        "angle": {
+          "default": 0,
+          "description": "background gradient: its direction in degrees, clockwise from top to bottom (90: left to right)",
+          "maximum": 360,
+          "minimum": -360,
+          "type": "number"
+        },
+        "axes": {
+          "default": true,
+          "description": "Draw the axis triad (bottom left)",
+          "type": "boolean"
+        },
+        "background": {
+          "default": "theme",
+          "description": "theme: the theme's viewport gradient; transparent: alpha 0; solid: one colour (color); gradient: your own (top, bottom, angle)",
+          "enum": [
+            "theme",
+            "transparent",
+            "solid",
+            "gradient"
+          ]
+        },
+        "bottom": {
+          "description": "background gradient: the last colour (default: the theme's viewport bottom)",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "type": "string"
+        },
+        "color": {
+          "description": "background solid: its colour (default white)",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "type": "string"
+        },
+        "dpi": {
+          "description": "Resolution stored in the file (pHYs), for print",
+          "maximum": 10000,
+          "minimum": 1,
+          "type": "number"
+        },
+        "height": {
+          "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)",
+          "maximum": 8192,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "legend": {
+          "default": true,
+          "description": "Draw the colour legend (top left)",
+          "type": "boolean"
+        },
+        "line_width": {
+          "description": "Edge width in pixels (default: the scale)",
+          "maximum": 32,
+          "minimum": 1,
+          "type": "number"
+        },
+        "scale": {
+          "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)",
+          "maximum": 8.0,
+          "minimum": 0.25,
+          "type": "number"
+        },
+        "theme": {
+          "description": "The picture's theme (default: the window's)",
+          "enum": [
+            "dark",
+            "light",
+            "system"
+          ]
+        },
+        "time": {
+          "default": false,
+          "description": "Draw the time and step of the open time series (bottom right); nothing without a series",
+          "type": "boolean"
+        },
+        "top": {
+          "description": "background gradient: the first colour (default: the theme's viewport top)",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "type": "string"
+        },
+        "width": {
+          "description": "Pixels; without it the viewport's width times the scale (or the height's aspect)",
+          "maximum": 8192,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "type": "object"
+}
+```
+
+### `export.preset_list`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `export.preset_delete`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name"
   ],
   "type": "object"
 }
@@ -837,16 +1016,49 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 {
   "additionalProperties": false,
   "properties": {
+    "angle": {
+      "default": 0,
+      "description": "background gradient: its direction in degrees, clockwise from top to bottom (90: left to right)",
+      "maximum": 360,
+      "minimum": -360,
+      "type": "number"
+    },
     "axes": {
       "default": true,
       "description": "Draw the axis triad (bottom left)",
       "type": "boolean"
+    },
+    "background": {
+      "default": "theme",
+      "description": "theme: the theme's viewport gradient; transparent: alpha 0; solid: one colour (color); gradient: your own (top, bottom, angle)",
+      "enum": [
+        "theme",
+        "transparent",
+        "solid",
+        "gradient"
+      ]
+    },
+    "bottom": {
+      "description": "background gradient: the last colour (default: the theme's viewport bottom)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "color": {
+      "description": "background solid: its colour (default white)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
     },
     "degrees": {
       "default": 360,
       "description": "orbit: the angle to turn; a whole turn loops without a stutter",
       "maximum": 3600,
       "minimum": -3600,
+      "type": "number"
+    },
+    "dpi": {
+      "description": "Resolution stored in the file (pHYs), for print",
+      "maximum": 10000,
+      "minimum": 1,
       "type": "number"
     },
     "format": {
@@ -869,7 +1081,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "type": "number"
     },
     "height": {
-      "description": "Pixels, as in export.image",
+      "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)",
       "maximum": 8192,
       "minimum": 1,
       "type": "integer"
@@ -910,8 +1122,12 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "minimum": 1,
       "type": "integer"
     },
+    "preset": {
+      "description": "A saved export preset (export.preset_list) laid under this call's own values and over your defaults",
+      "type": "string"
+    },
     "scale": {
-      "description": "Pixels per point of the window, as in export.image",
+      "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)",
       "maximum": 8.0,
       "minimum": 0.25,
       "type": "number"
@@ -924,6 +1140,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "type": "number"
     },
     "theme": {
+      "description": "The picture's theme (default: the window's)",
       "enum": [
         "dark",
         "light",
@@ -938,9 +1155,13 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "clip: the last offset (default: the end where the plane cuts everything); series: the last step (default: the series' last; before from plays backwards)",
       "type": "number"
     },
+    "top": {
+      "description": "background gradient: the first colour (default: the theme's viewport top)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
     "transparent": {
-      "default": false,
-      "description": "Leave the background out (GIF and PNG frames only)",
+      "description": "true: background transparent (GIF and PNG frames only; older spelling); false: not transparent even if a default or preset says so",
       "type": "boolean"
     },
     "travel": {
@@ -959,7 +1180,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "type": "array"
     },
     "width": {
-      "description": "Pixels, as in export.image (an MP4 makes odd sides even)",
+      "description": "Pixels; without it the viewport's width times the scale (or the height's aspect)",
       "maximum": 8192,
       "minimum": 1,
       "type": "integer"
@@ -4286,7 +4507,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "patches",
         "prepare",
         "monitor",
-        "schlieren"
+        "schlieren",
+        "export"
       ]
     },
     "values": {
@@ -4325,7 +4547,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "patches",
         "prepare",
         "monitor",
-        "schlieren"
+        "schlieren",
+        "export"
       ]
     }
   },
@@ -6819,6 +7042,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `EXPORT005` | error | The movie has nothing to move: no clip plane to sweep, fewer than two saved views, or a view name that is not saved. | Add a clip plane (clip.set) or save views (views.save); views.list names them. |
 | `EXPORT006` | error | The movie was cancelled; a half-written MP4 or GIF is removed, PNG frames written stay. |  |
 | `EXPORT007` | error | The window is making a movie already; it makes one at a time. | Wait for the movie, or cancel it in the Export movie window. |
+| `EXPORT009` | error | No export preset has this name. | export.preset_list names your presets; export.preset_save keeps one. |
 | `MEAS001` | error | Nothing of the mesh lies under the screen point, so there is no point to measure from. | Point at a face of the mesh, or give typed coordinates (point), a node, a face or a cell. |
 | `MEAS002` | error | The open mesh has no node, face or cell with this number. | mesh.info gives the counts; numbers start at 0. |
 | `MEAS003` | error | The name of a measurement or probe is empty, longer than 64 characters or holds control characters. |  |

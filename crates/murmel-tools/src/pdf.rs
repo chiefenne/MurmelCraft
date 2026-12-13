@@ -105,6 +105,7 @@ pub fn export_pdf(input: Value, s: &mut Session) -> Run {
         // prints at the size it has on screen.
         scale: dpi / 72.0,
         transparent: false,
+        backdrop: None,
         legend: i.legend,
         axes: i.axes,
         time: s.series.is_some(),
