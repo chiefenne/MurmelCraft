@@ -51,6 +51,16 @@ jiff = "1"
 # SVG logos in exported pictures: resvg and usvg Apache-2.0 OR MIT,
 # tiny-skia BSD-3-Clause; no text or raster-image features (no fonts read).
 resvg = { version = "0.51", default-features = false }
+# JPEG pictures (export.image by the file's extension): image MIT OR
+# Apache-2.0, its own JPEG encoder; zune-jpeg (MIT OR Apache-2.0 OR Zlib)
+# comes with its jpeg feature.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# Lossless WebP pictures with the recipe in XMP: MIT OR Apache-2.0.
+image-webp = "0.2"
+# TIFF pictures written strip by strip, each strip compressed with
+# flate2 (MIT; tiff's encoder compresses whole images only); its deflate
+# feature (flate2 again) reads them back in tests.
+tiff = { version = "0.11", default-features = false, features = ["deflate"] }
 miniz_oxide = "0.8"
 base64 = "0.23"
 flate2 = "1.1"

@@ -80,6 +80,7 @@ pub fn menus() -> Vec<Menu> {
                         C("window.export_pdf"),
                         C("window.export_movie"),
                         C("window.screenshot"),
+                        C("window.restore_view"),
                         S,
                         C("window.charts_export"),
                         C("window.runs_export"),

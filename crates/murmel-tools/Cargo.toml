@@ -16,6 +16,10 @@ serde_json.workspace = true
 jiff.workspace = true
 png.workspace = true
 resvg.workspace = true
+image.workspace = true
+image-webp.workspace = true
+tiff.workspace = true
+flate2.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 nix.workspace = true

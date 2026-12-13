@@ -31,6 +31,9 @@ pub const MAX_PICTURE_SIDE: u32 = 32_768;
 /// Supersampling: each pixel the mean of k × k rendered ones (card
 /// "1x, 2x, 3x choice").
 pub const SUPERSAMPLE: (u8, u8) = (1, 3);
+/// The JPEG quality a picture takes, and the built-in one.
+pub const JPEG_QUALITY: (u8, u8) = (1, 100);
+pub const JPEG_QUALITY_DEFAULT: u8 = 90;
 /// Print sizes a picture takes, millimetres.
 pub const PRINT_MM: (f64, f64) = (1.0, 2000.0);
 /// The resolution of a print size without a dpi.
@@ -58,6 +61,78 @@ impl PrintUnit {
         match self {
             PrintUnit::Mm => 1.0,
             PrintUnit::In => 25.4,
+        }
+    }
+}
+
+/// The file types of a picture (card "PNG, JPEG, TIFF, WebP"). The
+/// file's extension picks the type; this one is the export window's
+/// choice and the type of a path without a picture extension.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileFormat {
+    #[default]
+    Png,
+    Jpeg,
+    Tiff,
+    Webp,
+}
+
+impl FileFormat {
+    pub const ALL: [FileFormat; 4] = [
+        FileFormat::Png,
+        FileFormat::Jpeg,
+        FileFormat::Tiff,
+        FileFormat::Webp,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            FileFormat::Png => "png",
+            FileFormat::Jpeg => "jpeg",
+            FileFormat::Tiff => "tiff",
+            FileFormat::Webp => "webp",
+        }
+    }
+
+    /// The type an extension names, any case.
+    pub fn of_ext(ext: &str) -> Option<FileFormat> {
+        Some(match ext.to_ascii_lowercase().as_str() {
+            "png" => FileFormat::Png,
+            "jpg" | "jpeg" => FileFormat::Jpeg,
+            "tif" | "tiff" => FileFormat::Tiff,
+            "webp" => FileFormat::Webp,
+            _ => return None,
+        })
+    }
+
+    /// The type's usual extension.
+    pub fn ext(self) -> &'static str {
+        match self {
+            FileFormat::Png => "png",
+            FileFormat::Jpeg => "jpg",
+            FileFormat::Tiff => "tif",
+            FileFormat::Webp => "webp",
+        }
+    }
+
+    /// The extensions a file chooser offers for the type.
+    pub fn exts(self) -> &'static [&'static str] {
+        match self {
+            FileFormat::Png => &["png"],
+            FileFormat::Jpeg => &["jpg", "jpeg"],
+            FileFormat::Tiff => &["tif", "tiff"],
+            FileFormat::Webp => &["webp"],
+        }
+    }
+
+    /// The type's name for people (the same in every language).
+    pub fn name(self) -> &'static str {
+        match self {
+            FileFormat::Png => "PNG",
+            FileFormat::Jpeg => "JPEG",
+            FileFormat::Tiff => "TIFF",
+            FileFormat::Webp => "WebP",
         }
     }
 }
@@ -239,6 +314,14 @@ impl Anchor {
 fn one_u8() -> u8 {
     1
 }
+fn jpeg_quality() -> u8 {
+    JPEG_QUALITY_DEFAULT
+}
+
+fn is_jpeg_quality(x: &u8) -> bool {
+    *x == JPEG_QUALITY_DEFAULT
+}
+
 fn is_one_u8(x: &u8) -> bool {
     *x == 1
 }
@@ -515,6 +598,17 @@ pub struct ExportLook {
     /// The paper turned (wider than high).
     #[serde(default)]
     pub landscape: bool,
+    /// The file type of a path without a picture extension, and the
+    /// export window's choice.
+    #[serde(default)]
+    pub format: FileFormat,
+    /// The quality of a JPEG picture, 1 to 100.
+    #[serde(default = "jpeg_quality", skip_serializing_if = "is_jpeg_quality")]
+    pub jpeg_quality: u8,
+    /// Keep the recipe (the look, the view and the mesh's name) in the
+    /// picture file, so the view can be restored from it.
+    #[serde(default = "yes")]
+    pub recipe: bool,
 }
 
 impl Default for ExportLook {
@@ -564,12 +658,15 @@ impl Default for ExportLook {
             print_unit: PrintUnit::Mm,
             paper: None,
             landscape: false,
+            format: FileFormat::Png,
+            jpeg_quality: JPEG_QUALITY_DEFAULT,
+            recipe: true,
         }
     }
 }
 
 /// The names of the values of a look, as defaults and presets keep them.
-pub const KEYS: [&str; 44] = [
+pub const KEYS: [&str; 47] = [
     "width",
     "height",
     "scale",
@@ -614,12 +711,15 @@ pub const KEYS: [&str; 44] = [
     "print_unit",
     "paper",
     "landscape",
+    "format",
+    "jpeg_quality",
+    "recipe",
 ];
 
 /// The values the export windows edit in their own sections (texts,
 /// layout, logo, watermark, print size and supersampling), carried
 /// together by the windows (KEYS from the title on).
-pub const WORD_KEYS: [&str; 30] = [
+pub const WORD_KEYS: [&str; 33] = [
     "title",
     "title_at",
     "title_size",
@@ -650,6 +750,9 @@ pub const WORD_KEYS: [&str; 30] = [
     "print_unit",
     "paper",
     "landscape",
+    "format",
+    "jpeg_quality",
+    "recipe",
 ];
 
 /// A background as the renderer takes it: linear colours from top to
@@ -715,6 +818,12 @@ impl ExportLook {
         within("dpi", self.dpi, DPI)?;
         if !(SUPERSAMPLE.0..=SUPERSAMPLE.1).contains(&self.supersample) {
             return Err(format!("supersample {} is not 1, 2 or 3", self.supersample));
+        }
+        if !(JPEG_QUALITY.0..=JPEG_QUALITY.1).contains(&self.jpeg_quality) {
+            return Err(format!(
+                "jpeg_quality {} is outside 1 to 100",
+                self.jpeg_quality
+            ));
         }
         let mm = self.print_unit.mm();
         within(
@@ -962,6 +1071,7 @@ mod tests {
             print_width: Some(85.0),
             print_height: Some(60.0),
             paper: Some(Paper::A4),
+            jpeg_quality: 75,
             ..ExportLook::default()
         };
         let v = serde_json::to_value(&full).unwrap();

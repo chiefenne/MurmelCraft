@@ -8,8 +8,8 @@
 use egui::{Response, Role, Ui, WidgetInfo};
 use murmel_engine::defaults::Kind;
 use murmel_engine::export_look::{
-    self, Anchor, Background, ExportLook, Orientation, Paper, StampFormat, TextItem, WORD_KEYS,
-    WatermarkMode,
+    self, Anchor, Background, ExportLook, FileFormat, JPEG_QUALITY, Orientation, Paper,
+    StampFormat, TextItem, WORD_KEYS, WatermarkMode,
 };
 use murmel_engine::{Rgb, Theme};
 use serde_json::{Map, Value, json};
@@ -708,6 +708,44 @@ impl MurmelApp {
                 .response
                 .labelled_by(label.id),
         );
+        ui.end_row();
+        out
+    }
+
+    /// The file type, JPEG quality and recipe rows inside the image
+    /// window's grid (the maintainer's cards of 2026-12-13, "PNG, JPEG,
+    /// TIFF, WebP" and "Recipe + restore view"). The responses for "Save
+    /// as default".
+    pub(crate) fn file_rows(&self, ui: &mut Ui, e: &mut LookEdit) -> Vec<Response> {
+        let mut out = Vec::new();
+        let w = &mut e.words;
+        let label = ui.label(self.i18n.tr("export-format"));
+        out.push(
+            egui::ComboBox::from_id_salt("export-format")
+                .selected_text(w.format.name())
+                .width(150.0)
+                .show_ui(ui, |ui| {
+                    for f in FileFormat::ALL {
+                        ui.selectable_value(&mut w.format, f, f.name());
+                    }
+                })
+                .response
+                .labelled_by(label.id),
+        );
+        ui.end_row();
+        if w.format == FileFormat::Jpeg {
+            let label = ui.label(self.i18n.tr("export-jpeg-quality"));
+            out.push(
+                ui.add(egui::Slider::new(
+                    &mut w.jpeg_quality,
+                    JPEG_QUALITY.0..=JPEG_QUALITY.1,
+                ))
+                .labelled_by(label.id),
+            );
+            ui.end_row();
+        }
+        ui.label("");
+        out.push(ui.checkbox(&mut w.recipe, self.i18n.tr("export-recipe")));
         ui.end_row();
         out
     }

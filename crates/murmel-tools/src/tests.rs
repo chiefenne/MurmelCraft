@@ -7550,9 +7550,9 @@ fn export_big_sharp_and_print() {
     let l = look(json!({}), &s);
     let one = dir.join("one.png");
     let parts = dir.join("parts.png");
-    let made = crate::big::write_png_in(&s, &l, &i18n, &one, 8192, 8192).unwrap();
+    let made = crate::picture_file::write_in(&s, &l, &i18n, &one, 8192, 8192).unwrap();
     assert_eq!(made.tiles, 1);
-    let made = crate::big::write_png_in(&s, &l, &i18n, &parts, 64, 80).unwrap();
+    let made = crate::picture_file::write_in(&s, &l, &i18n, &parts, 64, 80).unwrap();
     assert_eq!(made.tiles, 5 * 3);
     let (_, _, a) = murmel_render::read_png(&one).unwrap();
     let (_, _, b) = murmel_render::read_png(&parts).unwrap();
@@ -7569,7 +7569,7 @@ fn export_big_sharp_and_print() {
     };
     let l3 = look(json!({"supersample": 3}), &s);
     let sharp = dir.join("sharp.png");
-    crate::big::write_png(&s, &l3, &i18n, &sharp).unwrap();
+    crate::picture_file::write(&s, &l3, &i18n, &sharp).unwrap();
     let (w, h, _) = murmel_render::read_png(&sharp).unwrap();
     assert_eq!((w, h), (300, 200));
     assert!(
@@ -7601,4 +7601,203 @@ fn export_big_sharp_and_print() {
     );
     assert_eq!(e.diagnostics[0].code, "EXPORT001");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant (file types and the recipe; the maintainer's cards of
+/// 2026-12-13, "PNG, JPEG, TIFF, WebP" and "Recipe + restore view"):
+/// the extension picks the type and each file holds the same picture
+/// (TIFF and WebP exactly, JPEG within its loss); a path without a
+/// picture extension gets `format`'s added; a transparent JPEG and a JPEG
+/// past 16383 px are refused before anything is drawn; every type keeps
+/// the recipe with the look and the camera and no folder of the logo;
+/// export.restore_view brings the camera back from each and says
+/// EXPORT011 for a picture without a recipe. Breaks if a writer swapped
+/// channels, dropped alpha of a transparent TIFF, lost the recipe or
+/// kept a path; the unit test checks only the carriers.
+#[test]
+fn export_formats_and_recipe() {
+    let dir = std::env::temp_dir().join(format!("murmel-export-formats-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let logo = dir.join("brand").join("logo.svg");
+    std::fs::create_dir_all(logo.parent().unwrap()).unwrap();
+    std::fs::write(
+        &logo,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#0a0"/></svg>"##,
+    )
+    .unwrap();
+    let mut s = session();
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    s.viewport = [160.0, 100.0];
+    let set = json!({"yaw_deg": 33.0, "pitch_deg": 21.0, "roll_deg": 4.0, "distance": 7.5});
+    assert!(call("view.set_camera", set, &mut s).ok());
+    let base = json!({"scale": 1, "title": "Ä {file}", "logo": logo, "timestamp": false});
+    let export = |name: &str, extra: serde_json::Value, s: &mut Session| {
+        let mut v = base.clone();
+        for (k, x) in extra.as_object().unwrap() {
+            v[k.as_str()] = x.clone();
+        }
+        v["path"] = json!(dir.join(name));
+        call("export.image", v, s)
+    };
+    let e = export("a.png", json!({}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["format"], "png");
+    let (w, h, png) = murmel_render::read_png(&dir.join("a.png")).unwrap();
+    assert_eq!((w, h), (160, 100));
+
+    let e = export("a.webp", json!({}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let webp = image_webp_rgba(&dir.join("a.webp"));
+    same_pixels(&webp, &png, "a.webp");
+
+    let e = export("a.tif", json!({}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let (tw, th, tif) = tiff_rgba(&dir.join("a.tif"));
+    assert_eq!((tw, th), (160, 100));
+    // An opaque TIFF is RGB: the few pixels the overlays leave at alpha
+    // 254 in the PNG read back as 255.
+    let opaque: Vec<u8> = png
+        .chunks(4)
+        .flat_map(|p| [p[0], p[1], p[2], 255])
+        .collect();
+    same_pixels(&tif, &opaque, "a.tif");
+
+    let e = export(
+        "clear",
+        json!({"background": "transparent", "format": "tiff", "dpi": 300}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["files"][0], json!(dir.join("clear.tif")));
+    let clear_png = export("clear.png", json!({"background": "transparent"}), &mut s);
+    assert!(clear_png.ok());
+    let (_, _, want) = murmel_render::read_png(&dir.join("clear.png")).unwrap();
+    let (_, _, got) = tiff_rgba(&dir.join("clear.tif"));
+    same_pixels(&got, &want, "clear.tif");
+    assert!(got.chunks(4).any(|p| p[3] == 0));
+
+    let e = export("a.JPG", json!({"jpeg_quality": 95}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let jpg = image::load_from_memory(&std::fs::read(dir.join("a.JPG")).unwrap())
+        .unwrap()
+        .to_rgb8();
+    assert_eq!(jpg.dimensions(), (160, 100));
+    let mean: f64 = jpg
+        .as_raw()
+        .iter()
+        .zip(png.chunks(4).flat_map(|p| [p[0], p[1], p[2]]))
+        .map(|(a, b)| (*a as f64 - b as f64).abs())
+        .sum::<f64>()
+        / jpg.as_raw().len() as f64;
+    assert!(mean < 4.0, "mean error {mean}");
+    let low = export("low.jpg", json!({"jpeg_quality": 5}), &mut s);
+    assert!(low.ok());
+    assert!(
+        std::fs::metadata(dir.join("low.jpg")).unwrap().len()
+            < std::fs::metadata(dir.join("a.JPG")).unwrap().len()
+    );
+
+    for (name, extra) in [
+        ("t.jpg", json!({"background": "transparent"})),
+        ("big.jpg", json!({"width": 16384, "height": 16})),
+        ("big.webp", json!({"width": 16, "height": 16384})),
+    ] {
+        let e = export(name, extra, &mut s);
+        assert_eq!(e.diagnostics[0].code, "EXPORT001", "{name}");
+        assert!(!dir.join(name).exists(), "{name}");
+    }
+    // Another extension is kept and the type's added.
+    let e = export("a.v2", json!({"format": "webp"}), &mut s);
+    assert_eq!(e.result["files"][0], json!(dir.join("a.v2.webp")));
+
+    // Every type keeps the recipe; the logo by its file name only.
+    let shown = s.camera.clone();
+    for name in ["a.png", "a.webp", "a.tif", "clear.tif", "a.JPG"] {
+        let r = crate::picture_file::read_recipe(&dir.join(name)).unwrap();
+        assert_eq!(r["camera"]["yaw_deg"], 33.0, "{name}");
+        assert_eq!(r["look"]["title"], "Ä {file}", "{name}");
+        assert_eq!(r["look"]["logo"], "logo.svg", "{name}");
+        assert_eq!(r["mesh"], "foehncraft.vtu", "{name}");
+        let text = r.to_string();
+        assert!(!text.contains("brand"), "{name}: {text}");
+        assert!(!text.contains(&*dir.to_string_lossy()), "{name}");
+        assert!(
+            call(
+                "view.set_camera",
+                json!({"yaw_deg": 0.0, "roll_deg": 0.0, "distance": 2.0}),
+                &mut s
+            )
+            .ok()
+        );
+        let e = call(
+            "export.restore_view",
+            json!({"path": dir.join(name)}),
+            &mut s,
+        );
+        assert!(e.ok(), "{name}: {:?}", e.diagnostics);
+        assert_eq!(s.camera, shown, "{name}");
+        assert_eq!(e.result["logo"], "logo.svg");
+        assert_eq!(e.result["same_mesh"], true);
+        assert!(e.result["look"].get("logo").is_none());
+        assert_eq!(e.result["look"]["title"], "Ä {file}");
+    }
+    let e = export("plain.png", json!({"recipe": false}), &mut s);
+    assert!(e.ok());
+    let e = call(
+        "export.restore_view",
+        json!({"path": dir.join("plain.png")}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "EXPORT011");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Assert two pictures are the same, naming the first pixel that is not
+/// (tests; the whole pictures would flood the output).
+fn same_pixels(a: &[u8], b: &[u8], what: &str) {
+    assert_eq!(a.len(), b.len(), "{what}: sizes");
+    if let Some(i) = a.iter().zip(b).position(|(x, y)| x != y) {
+        let p = i / 4 * 4;
+        let n = a.iter().zip(b).filter(|(x, y)| x != y).count();
+        panic!(
+            "{what}: {n} bytes differ, first at pixel {}: {:?} != {:?}",
+            i / 4,
+            &a[p..p + 4],
+            &b[p..p + 4]
+        );
+    }
+}
+
+/// The pixels of a WebP (tests).
+fn image_webp_rgba(path: &Path) -> Vec<u8> {
+    let f = std::io::BufReader::new(std::fs::File::open(path).unwrap());
+    let mut d = image_webp::WebPDecoder::new(f).unwrap();
+    let mut buf = vec![0; d.output_buffer_size().unwrap()];
+    d.read_image(&mut buf).unwrap();
+    if d.has_alpha() {
+        buf
+    } else {
+        buf.chunks(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect()
+    }
+}
+
+/// The size and RGBA pixels of a TIFF (tests).
+fn tiff_rgba(path: &Path) -> (u32, u32, Vec<u8>) {
+    let f = std::io::BufReader::new(std::fs::File::open(path).unwrap());
+    let mut d = tiff::decoder::Decoder::new(f).unwrap();
+    let (w, h) = d.dimensions().unwrap();
+    let alpha = matches!(d.colortype().unwrap(), tiff::ColorType::RGBA(8));
+    let tiff::decoder::DecodingResult::U8(px) = d.read_image().unwrap() else {
+        panic!("not 8 bits");
+    };
+    let px = if alpha {
+        px
+    } else {
+        px.chunks(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect()
+    };
+    (w, h, px)
 }
