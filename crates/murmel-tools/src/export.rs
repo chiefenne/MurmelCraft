@@ -137,6 +137,28 @@ pub fn check_pattern(look: &ExportLook) -> Result<(), Diagnostic> {
     Ok(())
 }
 
+/// The pixels, scale and stored resolution of the picture `look` asks
+/// for with the window's `viewport`: a print size sets the pixels at its
+/// dpi (300 without one), and then a point prints a point.
+pub fn look_size(
+    look: &ExportLook,
+    viewport: [f64; 2],
+) -> Result<(u32, u32, f64, Option<f64>), Diagnostic> {
+    let print = look.print_pixels();
+    let dpi = look.dpi.or(print.map(|_| export_look::PRINT_DPI));
+    let ((w, h), sc) = match print {
+        Some(px) => (
+            px,
+            look.scale
+                .or(dpi.map(|d| (d / 72.0).clamp(SCALE.0, SCALE.1))),
+        ),
+        None => ((look.width, look.height), look.scale),
+    };
+    let (width, height, scale) =
+        picture_size_max(viewport, w, h, sc, export_look::MAX_PICTURE_SIDE)?;
+    Ok((width, height, scale, dpi))
+}
+
 /// The size of a picture and its scale (pixels per point): the viewport
 /// times `scale` (1 by default); a width or height given sets the size
 /// (the other side keeps the viewport's aspect when missing) and, without
@@ -147,6 +169,18 @@ pub fn picture_size(
     width: Option<u32>,
     height: Option<u32>,
     scale: Option<f64>,
+) -> Result<(u32, u32, f64), Diagnostic> {
+    picture_size_max(viewport, width, height, scale, MAX_SIDE)
+}
+
+/// [`picture_size`] with sides up to `max` pixels (a picture drawn in
+/// tiles may pass one render's [`MAX_SIDE`]).
+pub fn picture_size_max(
+    viewport: [f64; 2],
+    width: Option<u32>,
+    height: Option<u32>,
+    scale: Option<f64>,
+    max: u32,
 ) -> Result<(u32, u32, f64), Diagnostic> {
     let [vw, vh] = [viewport[0].max(1.0), viewport[1].max(1.0)];
     if let Some(sc) = scale
@@ -167,10 +201,10 @@ pub fn picture_size(
             (round(vw * sc), round(vh * sc))
         }
     };
-    if !(1..=MAX_SIDE).contains(&w) || !(1..=MAX_SIDE).contains(&h) {
+    if !(1..=max).contains(&w) || !(1..=max).contains(&h) {
         return Err(Diagnostic::new(
             "RENDER003",
-            format!("{w} x {h} is outside 1..{MAX_SIDE}"),
+            format!("{w} x {h} is outside 1..{max}"),
         ));
     }
     let sc = scale.unwrap_or(h as f64 / vh).clamp(SCALE.0, SCALE.1);
@@ -216,6 +250,11 @@ pub struct Look {
     pub now: jiff::ZonedDateTime,
     /// The logo read at its size in this picture.
     pub logo: Option<Picture>,
+    /// Each pixel the mean of k × k rendered ones.
+    pub supersample: u32,
+    /// The resolution stored in the file: the look's, else 300 for a
+    /// print size.
+    pub dpi: Option<f64>,
 }
 
 impl Look {
@@ -223,7 +262,7 @@ impl Look {
     /// picture's): its size from the viewport, its background from the
     /// session's tokens.
     pub fn of(look: &ExportLook, s: &Session) -> Result<Look, Diagnostic> {
-        let (width, height, scale) = picture_size(s.viewport, look.width, look.height, look.scale)?;
+        let (width, height, scale, dpi) = look_size(look, s.viewport)?;
         let line_width = line_width(look.line_width, scale)?;
         let logo = match look.logo.trim() {
             "" => None,
@@ -251,6 +290,8 @@ impl Look {
             words: look.clone(),
             now: jiff::ZonedDateTime::now(),
             logo,
+            supersample: look.supersample.clamp(1, 3) as u32,
+            dpi,
         })
     }
 
@@ -261,6 +302,7 @@ impl Look {
             transparent: self.transparent,
             line_width: self.line_width as f32,
             backdrop: self.backdrop,
+            tile: None,
         }
     }
 }
@@ -271,6 +313,20 @@ pub fn draw_overlays(
     look: &Look,
     i18n: &I18n,
     rgba: &mut [u8],
+) -> Result<(), Diagnostic> {
+    draw_overlays_tile(s, look, i18n, rgba, look.width, look.height, None)
+}
+
+/// The overlays of `look` over `rgba`, `width` × `height` pixels: the
+/// part `tile` of the picture, or all of it.
+pub fn draw_overlays_tile(
+    s: &Session,
+    look: &Look,
+    i18n: &I18n,
+    rgba: &mut [u8],
+    width: u32,
+    height: u32,
+    tile: Option<murmel_render::Tile>,
 ) -> Result<(), Diagnostic> {
     let legend = look.legend.then(|| Legend::of(s)).flatten();
     let own: Vec<Legend> = if look.legend {
@@ -320,7 +376,8 @@ pub fn draw_overlays(
         dark: s.theme.is_dark(None),
         scale: (look.scale * look.overlay_scale) as f32,
     };
-    overlay::draw(rgba, look.width, look.height, &o).map_err(|e| Diagnostic::new(e.code, e.message))
+    overlay::draw_tile(rgba, width, height, tile, &o)
+        .map_err(|e| Diagnostic::new(e.code, e.message))
 }
 
 /// Where `look` puts the legend, the triad and the time.
@@ -348,20 +405,18 @@ pub fn export_image(input: Value, s: &mut Session) -> Run {
     if let Some(t) = x.theme {
         s.theme = t;
     }
-    let shot = Look::of(&x, s).and_then(|look| {
-        let mut shot = murmel_render::render_session_with(s, &look.shoot())
-            .map_err(|e| Diagnostic::new(e.code, e.message))?;
-        draw_overlays(s, &look, &i18n, &mut shot.rgba)?;
-        Ok((shot, look))
+    let made = Look::of(&x, s).and_then(|look| {
+        let made = crate::big::write_png(s, &look, &i18n, &i.path)?;
+        Ok((made, look))
     });
     s.theme = keep;
-    let (shot, look) = shot?;
-    murmel_render::write_png_with(&i.path, shot.width, shot.height, &shot.rgba, x.dpi)
-        .map_err(|e| Diagnostic::new(e.code, e.message))?;
+    let (made, look) = made?;
     Ok(json!({
         "files": [i.path],
-        "width": shot.width,
-        "height": shot.height,
+        "width": look.width,
+        "height": look.height,
+        "supersample": look.supersample,
+        "tiles": made.tiles,
         "scale": look.scale,
         "line_width": look.line_width,
         "transparent": look.transparent,
@@ -370,8 +425,8 @@ pub fn export_image(input: Value, s: &mut Session) -> Run {
         "legend": x.legend,
         "axes": x.axes,
         "time": x.time && s.series.is_some(),
-        "dpi": x.dpi,
-        "adapter": shot.adapter,
+        "dpi": look.dpi,
+        "adapter": made.adapter,
         "camera": camera_json(s),
     }))
 }
@@ -380,8 +435,8 @@ pub fn export_image(input: Value, s: &mut Session) -> Run {
 /// `export.movie` and `export.preset_save`.
 pub fn look_schema() -> Map<String, Value> {
     let v = json!({
-        "width": {"type": "integer", "minimum": 1, "maximum": MAX_SIDE, "description": "Pixels; without it the viewport's width times the scale (or the height's aspect)"},
-        "height": {"type": "integer", "minimum": 1, "maximum": MAX_SIDE, "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)"},
+        "width": {"type": "integer", "minimum": 1, "maximum": export_look::MAX_PICTURE_SIDE, "description": "Pixels; without it the viewport's width times the scale (or the height's aspect). Past 8192 the picture is drawn in tiles (export.image; a movie's frames stay within 8192)"},
+        "height": {"type": "integer", "minimum": 1, "maximum": export_look::MAX_PICTURE_SIDE, "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)"},
         "scale": {"type": "number", "minimum": SCALE.0, "maximum": SCALE.1, "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)"},
         "background": {"enum": ["theme", "transparent", "solid", "gradient"], "default": "theme", "description": "theme: the theme's viewport gradient; transparent: alpha 0; solid: one colour (color); gradient: your own (top, bottom, angle)"},
         "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "background solid: its colour (default white)"},
@@ -418,7 +473,17 @@ pub fn look_schema() -> Map<String, Value> {
         "legend_orientation": {"enum": ["vertical", "horizontal"], "default": "vertical", "description": "How the colour bars run; horizontal stacks them lying"},
         "axes_at": anchor("Where the axis triad sits", "bottom_left"),
         "time_at": anchor("Where the series' time sits", "bottom_right"),
-        "overlay_scale": {"type": "number", "minimum": export_look::OVERLAY_SCALE.0, "maximum": export_look::OVERLAY_SCALE.1, "default": 1, "description": "The size of legend, triad and texts, times the scale"},
+        "overlay_scale": {"type": "number", "minimum": export_look::OVERLAY_SCALE.0, "maximum": export_look::OVERLAY_SCALE.1, "default": 1, "description": "The size of legend, triad and texts, times the scale"}
+    });
+    let more = json!({
+        "supersample": {"type": "integer", "minimum": 1, "maximum": 3, "default": 1, "description": "Each pixel the mean of k x k rendered ones, in linear light: smoother edges and thin lines"},
+        "print_width": {"type": "number", "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height"},
+        "print_height": {"type": "number", "description": "The picture's height on paper in print_unit; without it the view's aspect"},
+        "print_unit": {"enum": ["mm", "in"], "default": "mm"},
+        "paper": {"enum": ["a5", "a4", "a3", "a2", "letter", "tabloid", "column", "two_columns"], "description": "A named print size in place of print_width and print_height: paper pages, or one (85 mm) or two (178 mm) journal columns wide with the view's aspect"},
+        "landscape": {"type": "boolean", "default": false, "description": "paper turned, wider than high"}
+    });
+    let marks = json!({
         "logo": {"type": "string", "description": "A PNG or SVG file drawn as a logo (empty: none); text in an SVG is not drawn (convert it to paths)"},
         "logo_at": anchor("Where the logo sits", "top_right"),
         "logo_size": {"type": "number", "minimum": export_look::LOGO_SIZE.0, "maximum": export_look::LOGO_SIZE.1, "default": export_look::LOGO_PCT, "description": "The logo's width, percent of the picture's width"},
@@ -431,10 +496,16 @@ pub fn look_schema() -> Map<String, Value> {
         "watermark_opacity": {"type": "number", "minimum": 0, "maximum": 1, "default": export_look::WATERMARK_OPACITY},
         "watermark_color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Default: the theme's text colour"}
     });
-    match v {
+    let mut out = match v {
         Value::Object(o) => o,
         _ => Map::new(),
+    };
+    for extra in [more, marks] {
+        if let Value::Object(o) = extra {
+            out.extend(o);
+        }
     }
+    out
 }
 
 /// The schema of an anchor field.

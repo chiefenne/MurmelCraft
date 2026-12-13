@@ -606,7 +606,7 @@ fn export_image_options() {
     assert_eq!(bad.diagnostics[0].code, "EXPORT001");
     let bad = call(
         "export.image",
-        json!({"path": out("x"), "width": 9000}),
+        json!({"path": out("x"), "width": 40000}),
         &mut s,
     );
     assert_eq!(bad.diagnostics[0].code, "RENDER003");
@@ -7505,5 +7505,100 @@ fn export_logo_and_watermark() {
         &mut s,
     );
     assert_eq!(e.diagnostics[0].code, "EXPORT010");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant (big, sharp and print pictures; the maintainer's cards of
+/// 2026-12-13, "Tiles up to 32768 px", "1x, 2x, 3x choice" and "Print
+/// size plus presets"): a picture past one render (9000 px wide) is
+/// written whole from tiles; a picture made in small tiles and bands is
+/// the picture made in one piece; supersampling keeps the size and
+/// smooths edges (more in-between pixels); a print size sets the pixels
+/// at its dpi (A5 at 50 dpi) and stores the dpi; a movie's frames past
+/// one render are refused. Breaks if tiles framed their own view, a band
+/// lost its overlays, or print sizes ignored the dpi; the render test
+/// checks tiles drawn by hand.
+#[test]
+fn export_big_sharp_and_print() {
+    let dir = std::env::temp_dir().join(format!("murmel-export-big-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    s.viewport = [300.0, 200.0];
+    let e = call(
+        "export.image",
+        json!({"width": 9000, "height": 120, "legend": false, "path": dir.join("wide.png")}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["tiles"], 2);
+    let (w, h, _) = murmel_render::read_png(&dir.join("wide.png")).unwrap();
+    assert_eq!((w, h), (9000, 120));
+
+    // The same picture whole and in 7 x 3 tiles of at most 64 x 80.
+    let look = |extra: serde_json::Value, s: &Session| {
+        let mut v = json!({"title": "Tiles {file}", "timestamp": false, "watermark": "DRAFT"});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k.as_str()] = x.clone();
+        }
+        let x = murmel_engine::export_look::layered(&[v.as_object().unwrap()]).unwrap();
+        crate::export::Look::of(&x, s).unwrap()
+    };
+    let i18n = crate::export::i18n().unwrap();
+    let l = look(json!({}), &s);
+    let one = dir.join("one.png");
+    let parts = dir.join("parts.png");
+    let made = crate::big::write_png_in(&s, &l, &i18n, &one, 8192, 8192).unwrap();
+    assert_eq!(made.tiles, 1);
+    let made = crate::big::write_png_in(&s, &l, &i18n, &parts, 64, 80).unwrap();
+    assert_eq!(made.tiles, 5 * 3);
+    let (_, _, a) = murmel_render::read_png(&one).unwrap();
+    let (_, _, b) = murmel_render::read_png(&parts).unwrap();
+    assert!(murmel_render::diff_share(&a, &b, 24) < 0.001);
+
+    // Supersampled: the same size, more in-between shades on edges.
+    let shades = |path: &Path| {
+        let (_, _, img) = murmel_render::read_png(path).unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for p in img.as_chunks::<4>().0 {
+            seen.insert([p[0], p[1], p[2]]);
+        }
+        seen.len()
+    };
+    let l3 = look(json!({"supersample": 3}), &s);
+    let sharp = dir.join("sharp.png");
+    crate::big::write_png(&s, &l3, &i18n, &sharp).unwrap();
+    let (w, h, _) = murmel_render::read_png(&sharp).unwrap();
+    assert_eq!((w, h), (300, 200));
+    assert!(
+        shades(&sharp) > shades(&one),
+        "{} vs {}",
+        shades(&sharp),
+        shades(&one)
+    );
+
+    let e = call(
+        "export.image",
+        json!({"paper": "a5", "dpi": 50, "path": dir.join("a5.png")}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(
+        (e.result["width"].as_u64(), e.result["height"].as_u64()),
+        (Some(291), Some(413))
+    );
+    let bytes = std::fs::read(dir.join("a5.png")).unwrap();
+    let phys = bytes.windows(4).position(|w| w == b"pHYs").unwrap();
+    let ppm = u32::from_be_bytes(bytes[phys + 4..phys + 8].try_into().unwrap());
+    assert_eq!(ppm, (50.0f64 / 0.0254).round() as u32);
+
+    let e = call(
+        "export.movie",
+        json!({"motion": "orbit", "width": 4000, "height": 100, "supersample": 3, "seconds": 0.1, "fps": 10, "format": "png", "path": dir.join("frames")}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "EXPORT001");
     let _ = std::fs::remove_dir_all(&dir);
 }

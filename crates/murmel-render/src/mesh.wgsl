@@ -42,6 +42,9 @@ struct Globals {
     // with the half sizes along them in w. cutout_count.x in use.
     cutouts: array<vec4<f32>, 32>,
     cutout_count: vec4<f32>,
+    // The tile of a larger picture: xy its scale, zw its centre in the
+    // whole picture's device coordinates; (1, 1, 0, 0) for all of it.
+    tile: vec4<f32>,
 };
 
 // The kind of what is drawn, as the planes' and cutouts' kinds count
@@ -606,7 +609,10 @@ fn vs_bg(@builtin(vertex_index) i: u32) -> BgOut {
     let c = g.bg_bottom.w;
     var o: BgOut;
     o.clip = vec4<f32>(x, y, 1.0, 1.0);
-    o.t = 0.5 + 0.5 * (x * s - y * c) / max(abs(s) + abs(c), 1e-6);
+    // The gradient runs over the whole picture, not the tile.
+    let xf = x / g.tile.x + g.tile.z;
+    let yf = y / g.tile.y + g.tile.w;
+    o.t = 0.5 + 0.5 * (xf * s - yf * c) / max(abs(s) + abs(c), 1e-6);
     return o;
 }
 

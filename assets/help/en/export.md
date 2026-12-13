@@ -10,6 +10,7 @@ Turn the view into a picture or a movie. **Export image…** writes a PNG at any
 ## Pictures and movies
 
 - **Export image…**: size in pixels, legend and axes each on or off. Lines and text scale with the picture, so a large export does not look thin.
+- **Print size and Supersampling**: pick a page (A5 to A2, Letter, Tabloid) or a journal column width and the picture gets the pixels for it at the chosen resolution (300 dpi unless set). Pictures up to 32768 pixels a side are drawn in tiles. Supersampling 2× or 3× smooths edges and thin lines.
 - **Background**: the theme's gradient, transparent, a solid colour (white for papers) or your own gradient with an angle. **Theme** picks dark or light for this picture only.
 - **Texts and layout**: a title, texts of your own and the date and time of the export (four formats, or your own pattern). Texts take fields such as `{file}`, `{field}`, `{step}`, `{sim_time}` and `{date}`. Put the legend, the axis triad, the time and each text at any of eight places, lay the colour bar down, and make all overlays larger or smaller.
 - **Logo and watermark**: a PNG or SVG logo at any place, its width a share of the picture's. A watermark is a text or the logo, faint and repeated across the picture or once at a place.

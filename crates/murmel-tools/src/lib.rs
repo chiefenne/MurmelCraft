@@ -14,6 +14,7 @@
 //! paths the call reads, so the MCP server can confine both.
 
 pub mod bench;
+mod big;
 mod blocks;
 pub mod charts;
 pub mod commands;

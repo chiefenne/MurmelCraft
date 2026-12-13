@@ -28,7 +28,7 @@ use murmel_engine::animation::{self, Frame, MAX_FRAMES};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::export::{self, Look, draw_overlays};
+use crate::export::{self, Look};
 use crate::tools::{camera_json, finite, need_mesh, object, parse, plane_index};
 use crate::{Diagnostic, Run};
 
@@ -783,7 +783,6 @@ fn render(
         .as_ref()
         .map(|m| m.mesh.bounds())
         .unwrap_or_else(murmel_mesh::Bounds::empty);
-    let shoot = look.shoot();
     murmel_render::with_offscreen(|o| {
         let mut adapter = String::new();
         for (k, f) in frames.iter().enumerate() {
@@ -806,10 +805,7 @@ fn render(
                 c.enabled = true;
                 s.redraw();
             }
-            let mut shot = o
-                .shoot(s, &shoot)
-                .map_err(|e| Diagnostic::new(e.code, e.message))?;
-            draw_overlays(s, look, &i18n, &mut shot.rgba)?;
+            let shot = crate::big::frame(o, s, look, &i18n)?;
             sink.frame(&shot.rgba)?;
             adapter = shot.adapter;
             p.done.store(k + 1, Ordering::Relaxed);
@@ -837,6 +833,17 @@ pub fn export_movie(input: Value, s: &mut Session) -> Run {
     s.theme = keep.2;
     let mut look = look?;
     let (mut width, mut height) = (look.width, look.height);
+    // A movie's frames are drawn whole: no tiles.
+    let k = look.supersample;
+    if width * k > murmel_render::MAX_SIDE || height * k > murmel_render::MAX_SIDE {
+        return Err(Diagnostic::new(
+            "EXPORT001",
+            format!(
+                "movie frames of {width} x {height} at {k}x supersampling pass one render ({} pixels a side); make them smaller or sample less",
+                murmel_render::MAX_SIDE
+            ),
+        ));
+    }
     if format == Format::Mp4 {
         if look.transparent {
             return Err(Diagnostic::new(

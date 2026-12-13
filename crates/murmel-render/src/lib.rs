@@ -190,6 +190,51 @@ struct Globals {
     cutouts: [[f32; 4]; 4 * MAX_CUTOUTS],
     /// x: the cutouts in use.
     cutout_count: [f32; 4],
+    /// The tile of a larger picture this frame draws ([`Tile::ndc`]):
+    /// x, y its scale and z, w its centre in the whole picture's
+    /// coordinates; (1, 1, 0, 0) for a whole picture.
+    tile: [f32; 4],
+}
+
+/// A part of a picture larger than one render (an export past
+/// [`MAX_SIDE`], the maintainer's card of 2026-12-13, "Tiles up to 32768
+/// px"): the whole picture's size and this tile's top left corner, in
+/// pixels. The camera frames the whole picture; the tile sees its part
+/// through an off-axis projection, so tiles laid side by side give the
+/// picture one render would.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tile {
+    pub full: [u32; 2],
+    pub origin: [u32; 2],
+}
+
+impl Tile {
+    /// The tile `size` pixels large as the clip space sees it: (sx, sy,
+    /// cx, cy), its scale and its centre in the whole picture's
+    /// normalized device coordinates (y up).
+    pub fn ndc(&self, size: [u32; 2]) -> [f32; 4] {
+        let (fw, fh) = (self.full[0].max(1) as f64, self.full[1].max(1) as f64);
+        let (w, h) = (size[0].max(1) as f64, size[1].max(1) as f64);
+        let (ox, oy) = (self.origin[0] as f64, self.origin[1] as f64);
+        [
+            (fw / w) as f32,
+            (fh / h) as f32,
+            ((2.0 * ox + w) / fw - 1.0) as f32,
+            (1.0 - (2.0 * oy + h) / fh) as f32,
+        ]
+    }
+
+    /// The matrix that maps the whole picture's clip space onto this
+    /// tile's: x' = sx (x - cx w), y' = sy (y - cy w).
+    pub fn matrix(&self, size: [u32; 2]) -> glam::Mat4 {
+        let [sx, sy, cx, cy] = self.ndc(size);
+        glam::Mat4::from_cols(
+            glam::Vec4::new(sx, 0.0, 0.0, 0.0),
+            glam::Vec4::new(0.0, sy, 0.0, 0.0),
+            glam::Vec4::new(0.0, 0.0, 1.0, 0.0),
+            glam::Vec4::new(-sx * cx, -sy * cy, 0.0, 1.0),
+        )
+    }
 }
 
 /// Cutouts a frame cuts with on the GPU (as the display holds at most).
@@ -295,6 +340,8 @@ pub struct View<'a> {
     /// ([`murmel_engine::Session::sight_drawn`]): drawn over the
     /// background in place of the faces, edges and lines.
     pub sight: Option<&'a murmel_engine::sight::SightDraw>,
+    /// The part of a larger picture this frame draws; `None`: all of it.
+    pub tile: Option<Tile>,
 }
 
 /// The iso preview's uniform (`IsoGrid` in the shader).
@@ -1750,9 +1797,13 @@ impl MeshRenderer {
         let (origin, radius) = view
             .surface
             .map_or(([0.0; 3], 1.0), |s| (s.origin, s.radius));
-        let frame = view
-            .camera
-            .frame(origin, radius, size[0] as f64 / size[1] as f64);
+        let frame = view.camera.frame(
+            origin,
+            radius,
+            view.tile.map_or(size[0] as f64 / size[1] as f64, |t| {
+                t.full[0].max(1) as f64 / t.full[1].max(1) as f64
+            }),
+        );
         let f = view.field;
         if let Some(p) = f
             && self.lut_key != Some((p.map, p.reverse))
@@ -1760,7 +1811,10 @@ impl MeshRenderer {
             self.write_lut(queue, p.map, p.reverse);
         }
         let g = Globals {
-            view_proj: frame.view_proj.to_cols_array_2d(),
+            view_proj: match view.tile {
+                Some(t) => (t.matrix(size) * frame.view_proj).to_cols_array_2d(),
+                None => frame.view_proj.to_cols_array_2d(),
+            },
             eye: f32x3(frame.eye),
             to_eye: f32x3(frame.light),
             params: [
@@ -1820,6 +1874,7 @@ impl MeshRenderer {
                 u
             },
             cutout_count: [view.cutouts.len().min(MAX_CUTOUTS) as f32, 0.0, 0.0, 0.0],
+            tile: view.tile.map_or([1.0, 1.0, 0.0, 0.0], |t| t.ndc(size)),
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
         let [planes, iso_box] = self.prepare_previews(device, queue, view, frame.to_eye);
@@ -2222,6 +2277,9 @@ pub struct Shoot {
     /// export's solid colour or own gradient); `None`: the theme's.
     /// Ignored when `transparent`.
     pub backdrop: Option<murmel_engine::export_look::Backdrop>,
+    /// The part of a larger picture to draw (`width` × `height` of it);
+    /// `None`: the whole picture.
+    pub tile: Option<Tile>,
 }
 
 impl Shoot {
@@ -2232,6 +2290,7 @@ impl Shoot {
             transparent: false,
             line_width: 1.0,
             backdrop: None,
+            tile: None,
         }
     }
 }
@@ -2331,6 +2390,7 @@ impl Offscreen<'_> {
                 iso: iso.as_ref(),
                 geometry_alpha: session.display.geometry_alpha(),
                 sight,
+                tile: shoot.tile,
             },
         );
         let mut rgba = self.renderer.read_rgba(&self.gpu.device, &self.gpu.queue)?;

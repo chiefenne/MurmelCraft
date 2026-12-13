@@ -1067,6 +1067,22 @@ export-legend-horizontal = Lying
 export-axes-at = Triad place
 export-time-at = Time place
 export-overlay-scale = Overlay size
+export-paper = Print size
+export-paper-none = Pixels above
+export-paper-a5 = A5 page
+export-paper-a4 = A4 page
+export-paper-a3 = A3 page
+export-paper-a2 = A2 page
+export-paper-letter = Letter page
+export-paper-tabloid = Tabloid page
+export-paper-column = One column, 85 mm
+export-paper-two-columns = Two columns, 178 mm
+export-landscape = Landscape
+export-supersample = Supersampling
+export-supersample-n = { $n ->
+    [1] Off (1×)
+   *[other] { $n }× sharper edges
+}
 export-marks = Logo and watermark
 export-logo = Logo (PNG or SVG)
 export-logo-choose = Choose…
@@ -1363,6 +1379,12 @@ default-export-watermark_at = Watermark place
 default-export-watermark_size = Watermark size
 default-export-watermark_opacity = Watermark opacity
 default-export-watermark_color = Watermark colour
+default-export-supersample = Supersampling
+default-export-print_width = Print width
+default-export-print_height = Print height
+default-export-print_unit = Print unit
+default-export-paper = Print size
+default-export-landscape = Landscape
 
 ## Regions of interest (large-mesh post-processing, stage 1)
 tool-region-set = Region of interest

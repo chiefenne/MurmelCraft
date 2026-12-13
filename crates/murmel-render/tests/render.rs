@@ -566,6 +566,126 @@ fn export_logo_and_watermarks() {
     }
 }
 
+/// Tiles (the maintainer's card of 2026-12-13, "Tiles up to 32768 px"):
+/// a picture drawn as four uneven tiles through off-axis projections,
+/// each with its part of the overlays (legend, triad, title, logo, a
+/// diagonal watermark) and of a turned gradient, laid side by side, is
+/// the picture drawn whole. A seam, a tile framing its own view, a
+/// gradient restarting in each tile or an overlay laid out per tile
+/// shows here; nothing else draws tiles.
+#[test]
+fn tiles_make_the_whole_picture() {
+    use murmel_engine::export_look::{Anchor, Backdrop, WatermarkMode};
+    use murmel_render::Tile;
+    use murmel_render::overlay::{Logo, Mark, Picture, TextBlock, Watermark};
+    let mut s = field_session("velocity", murmel_mesh::Component::Magnitude);
+    s.redraw();
+    let legend = murmel_engine::Legend::of(&s).unwrap();
+    let i18n = murmel_engine::i18n::I18n::english().unwrap();
+    let pic = Picture {
+        rgba: [230u8, 0, 126, 255].repeat(40 * 20),
+        width: 40,
+        height: 20,
+    };
+    let texts = [TextBlock {
+        text: "Channel".into(),
+        at: Anchor::Top,
+        pt: 18.0,
+        color: None,
+        opacity: 1.0,
+        panel: false,
+    }];
+    let backdrop = Backdrop {
+        top: [0.8, 0.1, 0.1],
+        bottom: [0.1, 0.1, 0.8],
+        angle: 30.0,
+    };
+    let (w, h) = (480u32, 320u32);
+    let draw = |shot: &mut murmel_render::Shot, tile: Option<Tile>| {
+        overlay::draw_tile(
+            &mut shot.rgba,
+            shot.width,
+            shot.height,
+            tile,
+            &Overlays {
+                legend: Some(&legend),
+                own_bars: &[],
+                triad: Some(&s.camera),
+                caption: None,
+                texts: &texts,
+                place: Placement::default(),
+                logo: Some(Logo {
+                    picture: &pic,
+                    at: Anchor::TopRight,
+                    opacity: 0.8,
+                }),
+                watermark: Some(Watermark {
+                    mark: Mark::Text {
+                        text: "DRAFT",
+                        pt: 36.0,
+                        color: None,
+                    },
+                    mode: WatermarkMode::Diagonal,
+                    at: Anchor::BottomRight,
+                    opacity: 0.3,
+                }),
+                i18n: &i18n,
+                tokens: &s.tokens,
+                dark: true,
+                scale: 1.0,
+            },
+        )
+        .unwrap();
+    };
+    let whole_shoot = Shoot {
+        backdrop: Some(backdrop),
+        line_width: 2.0,
+        ..Shoot::new(w, h)
+    };
+    let mut whole = render_session_with(&s, &whole_shoot).unwrap();
+    draw(&mut whole, None);
+    let mut stitched = vec![0u8; whole.rgba.len()];
+    let (xs, ys) = ([0u32, 200, w], [0u32, 130, h]);
+    for j in 0..2 {
+        for i in 0..2 {
+            let (x0, y0) = (xs[i], ys[j]);
+            let (tw, th) = (xs[i + 1] - x0, ys[j + 1] - y0);
+            let tile = Tile {
+                full: [w, h],
+                origin: [x0, y0],
+            };
+            let mut part = render_session_with(
+                &s,
+                &Shoot {
+                    tile: Some(tile),
+                    ..Shoot {
+                        width: tw,
+                        height: th,
+                        ..whole_shoot
+                    }
+                },
+            )
+            .unwrap();
+            draw(&mut part, Some(tile));
+            for y in 0..th {
+                let from = (4 * y * tw) as usize;
+                let to = (4 * ((y0 + y) * w + x0)) as usize;
+                stitched[to..to + 4 * tw as usize]
+                    .copy_from_slice(&part.rgba[from..from + 4 * tw as usize]);
+            }
+        }
+    }
+    let out = root().join("target/render-test/tiles-stitched.png");
+    write_png(&out, w, h, &stitched).unwrap();
+    let share = diff_share(&stitched, &whole.rgba, 24);
+    assert!(
+        share < 0.001,
+        "{:.3} % of pixels differ; stitched in {}",
+        100.0 * share,
+        out.display()
+    );
+}
+
 /// Stage 2 slices (decided 2026-11-24: placed like clip planes, the mesh
 /// a faint outline, the mesh's field style, a series with count and
 /// spacing): three cross-sections of the channel's speed spread along
@@ -1109,6 +1229,7 @@ fn export_scaled_with_legend_and_triad() {
             transparent: false,
             line_width: 1.5,
             backdrop: None,
+            tile: None,
         },
     )
     .unwrap();
@@ -1155,6 +1276,7 @@ fn transparent_background() {
             transparent: true,
             line_width: 1.0,
             backdrop: None,
+            tile: None,
         },
     )
     .unwrap();
@@ -1216,6 +1338,7 @@ fn wide_lines_are_wider() {
                 transparent: true,
                 line_width: w,
                 backdrop: None,
+                tile: None,
             },
         )
         .unwrap()
