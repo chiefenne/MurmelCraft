@@ -539,6 +539,12 @@ const OWN: &[Code] = &[
         fix: Some("export.preset_list names your presets; export.preset_save keeps one."),
     },
     Code {
+        code: "EXPORT010",
+        severity: Severity::Error,
+        meaning: "The logo file could not be read (missing, larger than 64 MB, not a PNG or SVG).",
+        fix: Some("Name a PNG or SVG file in logo; text in an SVG must be converted to paths."),
+    },
+    Code {
         code: "MEAS001",
         severity: Severity::Error,
         meaning: "Nothing of the mesh lies under the screen point, so there is no point to measure from.",

@@ -271,6 +271,7 @@ impl MurmelApp {
                     });
                 ui.add_space(4.0);
                 responses.extend(self.words_rows(ui, &mut ed.look, dark));
+                responses.extend(self.mark_rows(ui, &mut ed.look, dark));
                 responses.push(ui.checkbox(&mut ed.legend, self.i18n.tr("export-legend")));
                 responses.push(ui.checkbox(&mut ed.axes, self.i18n.tr("export-axes")));
                 if self.session.series.is_some() {

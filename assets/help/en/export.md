@@ -12,6 +12,7 @@ Turn the view into a picture or a movie. **Export image…** writes a PNG at any
 - **Export image…**: size in pixels, legend and axes each on or off. Lines and text scale with the picture, so a large export does not look thin.
 - **Background**: the theme's gradient, transparent, a solid colour (white for papers) or your own gradient with an angle. **Theme** picks dark or light for this picture only.
 - **Texts and layout**: a title, texts of your own and the date and time of the export (four formats, or your own pattern). Texts take fields such as `{file}`, `{field}`, `{step}`, `{sim_time}` and `{date}`. Put the legend, the axis triad, the time and each text at any of eight places, lay the colour bar down, and make all overlays larger or smaller.
+- **Logo and watermark**: a PNG or SVG logo at any place, its width a share of the picture's. A watermark is a text or the logo, faint and repeated across the picture or once at a place.
 - **Presets**: pick a preset to fill the window with its look, or type a name and **Save preset** to keep the window's look. Right-click any value and choose **Save as default** so new exports start from it.
 - **Export movie…**: an orbit, a flight between saved views, or the steps of a time series. GIF is built in. MP4 needs `ffmpeg` on your system.
 - **Save a screenshot…** writes the view as it is, at the window's size.

@@ -605,6 +605,56 @@ fn export_window_texts_and_layout() {
     assert_eq!(w.texts.len(), 1, "values the preset leaves out stay");
 }
 
+/// Invariant (logo and watermark, the maintainer's cards of 2026-12-13):
+/// the export window's "Logo and watermark" section names its controls;
+/// with a logo file and a watermark text it shows the logo's place,
+/// width and opacity and the watermark's kind, size, colour and opacity;
+/// the values reach export.image's input. Breaks if a control lost its
+/// name or the section stopped sending a value; the tool tests do not
+/// click.
+#[test]
+fn export_window_logo_and_watermark() {
+    let mut h = harness();
+    h.state_mut().export.open = true;
+    h.run_steps(3);
+    h.get_by_label("Logo and watermark").click();
+    h.run_steps(3);
+    for name in [
+        "Logo (PNG or SVG)",
+        "Choose…",
+        "Watermark text",
+        "Logo as watermark",
+    ] {
+        assert!(named(&h, name), "{name}");
+    }
+    {
+        let w = &mut h.state_mut().export.look.words;
+        w.logo = "logo.svg".into();
+        w.watermark = "DRAFT {date}".into();
+        w.watermark_mode = murmel_engine::export_look::WatermarkMode::Corner;
+    }
+    h.run_steps(3);
+    for name in [
+        "Logo place",
+        "Logo width",
+        "Logo opacity",
+        "Watermark",
+        "Watermark place",
+        "Watermark size",
+        "Watermark colour",
+        "Watermark opacity",
+    ] {
+        assert!(named(&h, name), "{name}");
+    }
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+    let v = h.state().export.input();
+    assert_eq!(v["logo"], "logo.svg");
+    assert_eq!(v["watermark"], "DRAFT {date}");
+    assert_eq!(v["watermark_mode"], "corner");
+    assert_eq!(v["logo_at"], "top_right");
+}
+
 /// Invariant: Ctrl + Shift + M opens the movie window with every control
 /// named; "Export…" makes the movie on its own thread while the window
 /// stays live, shows the result when it is done, and leaves the view as

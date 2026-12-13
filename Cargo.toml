@@ -45,6 +45,12 @@ vello_cpu = { version = "0.2", default-features = false, features = ["std", "tex
 skrifa = "0.44"
 # GIF movies (export.movie): MIT OR Apache-2.0, with color_quant (MIT).
 gif = "0.14"
+# The local time and strftime of export timestamps: Unlicense OR MIT
+# (jiff-tzdb and jiff-tzdb-platform the same).
+jiff = "1"
+# SVG logos in exported pictures: resvg and usvg Apache-2.0 OR MIT,
+# tiny-skia BSD-3-Clause; no text or raster-image features (no fonts read).
+resvg = { version = "0.51", default-features = false }
 miniz_oxide = "0.8"
 base64 = "0.23"
 flate2 = "1.1"

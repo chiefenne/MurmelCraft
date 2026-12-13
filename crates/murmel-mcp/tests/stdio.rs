@@ -233,7 +233,9 @@ fn drives_one_session_and_returns_screenshots() {
 /// (MCP001, nothing written or opened; field.foehn_derive needs an
 /// output or a file to check), a failing tool is an MCP tool
 /// error with the registry's diagnostic, settings are not saved, and bad
-/// frames get JSON-RPC errors without ending the session. Breaks when the
+/// frames get JSON-RPC errors without ending the session. A logo outside
+/// the roots is refused, and one a preset names is not read (it is a
+/// path in the settings the server cannot check). Breaks when the
 /// server passes paths through unchecked or writes the person's settings.
 #[test]
 fn refuses_paths_outside_the_roots() {
@@ -271,6 +273,34 @@ fn refuses_paths_outside_the_roots() {
         json!({"fields": ["y-plus"], "output": outside.join("derived.vtkhdf")}),
     );
     assert_eq!(envelope(&r)["diagnostics"][0]["code"], "MCP001", "{r}");
+
+    // A logo is a file the export reads; not a PNG, so reading it would
+    // fail with EXPORT010.
+    std::fs::write(outside.join("logo.png"), b"not a png").unwrap();
+    std::fs::copy(
+        root().join("test-fixtures/box/foehncraft.vtu"),
+        w.join("box.vtu"),
+    )
+    .unwrap();
+    let r = c.call("mesh.open", json!({"path": w.join("box.vtu")}));
+    assert_eq!(r["isError"], false, "{r}");
+    let r = c.call(
+        "export.image",
+        json!({"path": w.join("logo.png"), "width": 32, "height": 32, "logo": outside.join("logo.png")}),
+    );
+    assert_eq!(envelope(&r)["diagnostics"][0]["code"], "MCP001", "{r}");
+    let r = c.call(
+        "export.preset_save",
+        json!({"name": "Logo", "values": {"logo": outside.join("logo.png"), "watermark_logo": true}}),
+    );
+    // kept for the session; agents never save settings
+    assert_eq!(envelope(&r)["diagnostics"][0]["code"], "SET001", "{r}");
+    let r = c.call(
+        "export.image",
+        json!({"path": w.join("preset.png"), "width": 32, "height": 32, "preset": "Logo"}),
+    );
+    assert_eq!(r["isError"], false, "the preset's logo is left out: {r}");
+    assert!(w.join("preset.png").is_file());
 
     let r = c.call("settings.set_theme", json!({"theme": "light"}));
     assert_eq!(envelope(&r)["diagnostics"][0]["code"], "SET001", "{r}");

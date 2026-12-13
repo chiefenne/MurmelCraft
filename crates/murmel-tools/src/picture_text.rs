@@ -113,6 +113,15 @@ pub fn stamp(pattern: &str, now: &ZonedDateTime) -> Result<String, Diagnostic> {
         .map_err(|e| Diagnostic::new("EXPORT001", format!("timestamp_pattern {pattern:?}: {e}")))
 }
 
+/// The watermark's text of `look` with its placeholders filled in;
+/// empty for none.
+pub fn watermark(look: &ExportLook, s: &Session, i18n: &I18n, now: &ZonedDateTime) -> String {
+    if look.watermark.trim().is_empty() {
+        return String::new();
+    }
+    fill(&look.watermark, &Fields::of(s, i18n, now))
+}
+
 /// The time now written with `pattern` (the export window's preview).
 pub fn stamp_now(pattern: &str) -> Result<String, Diagnostic> {
     stamp(pattern, &ZonedDateTime::now())
