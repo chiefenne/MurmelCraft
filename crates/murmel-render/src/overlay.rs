@@ -161,6 +161,20 @@ impl Overlays<'_> {
 /// Draw `o` over `rgba` (`width` × `height` RGBA8 rows, sRGB, straight
 /// alpha) in place.
 pub fn draw(rgba: &mut [u8], width: u32, height: u32, o: &Overlays<'_>) -> Result<(), RenderError> {
+    draw_tile(rgba, width, height, None, o)
+}
+
+/// Draw the part of `o` that falls in `tile` of a larger picture over
+/// `rgba` (`width` × `height`, that part of the picture): the overlays
+/// are laid out for the whole picture, so tiles laid side by side show
+/// them as one picture would. `None`: `rgba` is the whole picture.
+pub fn draw_tile(
+    rgba: &mut [u8],
+    width: u32,
+    height: u32,
+    tile: Option<crate::Tile>,
+    o: &Overlays<'_>,
+) -> Result<(), RenderError> {
     if o.is_empty() {
         return Ok(());
     }
@@ -184,9 +198,14 @@ pub fn draw(rgba: &mut [u8], width: u32, height: u32, o: &Overlays<'_>) -> Resul
         font,
         scale: o.scale.max(0.05) as f64,
         dry: false,
+        base: tile.map_or(Affine::IDENTITY, |t| {
+            Affine::translate((-(t.origin[0] as f64), -(t.origin[1] as f64)))
+        }),
     };
+    p.ctx.set_transform(p.base);
     let palette = o.tokens.palette(o.dark);
-    let (wp, hp) = (width as f64 / p.scale, height as f64 / p.scale);
+    let full = tile.map_or([width, height], |t| t.full);
+    let (wp, hp) = (full[0] as f64 / p.scale, full[1] as f64 / p.scale);
     // Each overlay is measured first (a dry run), then placed: overlays
     // at one anchor stack away from its edge in this order from the top
     // (bottom anchors from the bottom in the reverse order, so the triad
@@ -285,6 +304,9 @@ struct Painter<'f> {
     scale: f64,
     /// Measure only: the drawing calls draw nothing.
     dry: bool,
+    /// Pixels of the whole picture to those of the part drawn (a tile
+    /// of a larger picture); identity for a whole picture.
+    base: Affine,
 }
 
 /// What a block of the overlay layout holds.
@@ -458,13 +480,14 @@ impl Painter<'_> {
         }
         let (glyphs, _) = self.layout(text, pt);
         let s = self.scale;
-        self.ctx.set_transform(Affine::translate((x * s, y * s)));
+        self.ctx
+            .set_transform(self.base * Affine::translate((x * s, y * s)));
         self.ctx.set_paint(color);
         self.ctx
             .glyph_run(&mut self.res, &self.data)
             .font_size(pt * s as f32)
             .fill_glyphs(glyphs.into_iter());
-        self.ctx.reset_transform();
+        self.ctx.set_transform(self.base);
     }
 
     /// Text placed with its top at `top` like an egui label of `pt`.
@@ -873,6 +896,7 @@ pub fn prims_picture(
         font,
         scale: scale.max(0.05) as f64,
         dry: false,
+        base: Affine::IDENTITY,
     };
     let (wp, hp) = (width as f64 / p.scale, height as f64 / p.scale);
     let prims = {
@@ -1050,14 +1074,14 @@ impl Painter<'_> {
                         let x = c as f64 * sx + shift - tw / 2.0;
                         let y = r as f64 * sy + cap / 2.0;
                         self.ctx
-                            .set_transform(turn * Affine::translate((x * s, y * s)));
+                            .set_transform(self.base * turn * Affine::translate((x * s, y * s)));
                         self.ctx
                             .glyph_run(&mut self.res, &self.data)
                             .font_size(*pt * s as f32)
                             .fill_glyphs(glyphs.iter().copied());
                     }
                 }
-                self.ctx.reset_transform();
+                self.ctx.set_transform(self.base);
             }
             Mark::Picture(pic) => {
                 let Some(pm) = pixmap(pic, w.opacity) else {

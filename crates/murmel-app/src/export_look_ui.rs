@@ -8,7 +8,7 @@
 use egui::{Response, Role, Ui, WidgetInfo};
 use murmel_engine::defaults::Kind;
 use murmel_engine::export_look::{
-    self, Anchor, Background, ExportLook, Orientation, StampFormat, TextItem, WORD_KEYS,
+    self, Anchor, Background, ExportLook, Orientation, Paper, StampFormat, TextItem, WORD_KEYS,
     WatermarkMode,
 };
 use murmel_engine::{Rgb, Theme};
@@ -653,6 +653,62 @@ impl MurmelApp {
                         }
                     });
             });
+        out
+    }
+
+    /// The print size and supersampling rows inside the window's grid
+    /// (the maintainer's cards of 2026-12-13, "Print size plus presets"
+    /// and "1x, 2x, 3x choice"); `print` false leaves the paper out (a
+    /// movie's window). The responses for "Save as default".
+    pub(crate) fn print_rows(&self, ui: &mut Ui, e: &mut LookEdit, print: bool) -> Vec<Response> {
+        let mut out = Vec::new();
+        let w = &mut e.words;
+        if print {
+            let label = ui.label(self.i18n.tr("export-paper"));
+            let pname = |p: Option<Paper>| match p {
+                None => self.i18n.tr("export-paper-none"),
+                Some(p) => self
+                    .i18n
+                    .tr(&format!("export-paper-{}", p.key().replace('_', "-"))),
+            };
+            ui.horizontal(|ui| {
+                out.push(
+                    egui::ComboBox::from_id_salt("export-paper")
+                        .selected_text(pname(w.paper))
+                        .width(150.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut w.paper, None, pname(None));
+                            for p in Paper::ALL {
+                                ui.selectable_value(&mut w.paper, Some(p), pname(Some(p)));
+                            }
+                        })
+                        .response
+                        .labelled_by(label.id),
+                );
+                if w.paper.is_some_and(|p| p.mm().1.is_some()) {
+                    out.push(ui.checkbox(&mut w.landscape, self.i18n.tr("export-landscape")));
+                }
+            });
+            ui.end_row();
+        }
+        let label = ui.label(self.i18n.tr("export-supersample"));
+        let sname = |k: u8| {
+            self.i18n
+                .tr_args("export-supersample-n", &[("n", (k as i64).into())])
+        };
+        out.push(
+            egui::ComboBox::from_id_salt("export-supersample")
+                .selected_text(sname(w.supersample))
+                .width(150.0)
+                .show_ui(ui, |ui| {
+                    for k in 1..=3u8 {
+                        ui.selectable_value(&mut w.supersample, k, sname(k));
+                    }
+                })
+                .response
+                .labelled_by(label.id),
+        );
+        ui.end_row();
         out
     }
 

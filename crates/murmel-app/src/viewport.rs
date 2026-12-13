@@ -708,6 +708,7 @@ impl MurmelApp {
                     iso: iso.as_ref(),
                     geometry_alpha: self.session.display.geometry_alpha(),
                     sight: sight.as_ref(),
+                    tile: None,
                 },
             );
             if let Some(view) = g.renderer.egui_view() {

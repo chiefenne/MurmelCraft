@@ -655,6 +655,37 @@ fn export_window_logo_and_watermark() {
     assert_eq!(v["logo_at"], "top_right");
 }
 
+/// Invariant (print size and supersampling, the maintainer's cards of
+/// 2026-12-13): the export window names its Print size and
+/// Supersampling pulldowns, offers Landscape for a page, sends both
+/// values to export.image, and its pixel note follows the paper (A5 at
+/// 300 dpi is 1748 x 2480). Breaks if the window stopped sending them
+/// or showed the viewport's pixels for a print size; the tool tests do
+/// not click.
+#[test]
+fn export_window_print_and_supersampling() {
+    let mut h = harness();
+    h.state_mut().export.open = true;
+    h.run_steps(3);
+    for name in ["Print size", "Supersampling"] {
+        assert!(named(&h, name), "{name}");
+    }
+    {
+        let w = &mut h.state_mut().export.look.words;
+        w.paper = Some(murmel_engine::export_look::Paper::A5);
+        w.supersample = 2;
+    }
+    h.run_steps(3);
+    assert!(named(&h, "Landscape"));
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+    let v = h.state().export.input();
+    assert_eq!(v["paper"], "a5");
+    assert_eq!(v["supersample"], 2);
+    let px = crate::export_dialog::SizeChoice::pixels(&v, h.state().session.viewport).unwrap();
+    assert_eq!((px.0, px.1), (1748, 2480));
+}
+
 /// Invariant: Ctrl + Shift + M opens the movie window with every control
 /// named; "Export…" makes the movie on its own thread while the window
 /// stays live, shows the result when it is done, and leaves the view as

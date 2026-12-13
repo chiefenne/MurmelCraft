@@ -750,9 +750,14 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     },
     "height": {
       "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)",
-      "maximum": 8192,
+      "maximum": 32768,
       "minimum": 1,
       "type": "integer"
+    },
+    "landscape": {
+      "default": false,
+      "description": "paper turned, wider than high",
+      "type": "boolean"
     },
     "legend": {
       "default": true,
@@ -825,6 +830,19 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "minimum": 0.5,
       "type": "number"
     },
+    "paper": {
+      "description": "A named print size in place of print_width and print_height: paper pages, or one (85 mm) or two (178 mm) journal columns wide with the view's aspect",
+      "enum": [
+        "a5",
+        "a4",
+        "a3",
+        "a2",
+        "letter",
+        "tabloid",
+        "column",
+        "two_columns"
+      ]
+    },
     "path": {
       "description": "The PNG file to write",
       "type": "string"
@@ -833,11 +851,33 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "A saved export preset (export.preset_list) laid under this call's own values and over your defaults",
       "type": "string"
     },
+    "print_height": {
+      "description": "The picture's height on paper in print_unit; without it the view's aspect",
+      "type": "number"
+    },
+    "print_unit": {
+      "default": "mm",
+      "enum": [
+        "mm",
+        "in"
+      ]
+    },
+    "print_width": {
+      "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
+      "type": "number"
+    },
     "scale": {
       "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)",
       "maximum": 8.0,
       "minimum": 0.25,
       "type": "number"
+    },
+    "supersample": {
+      "default": 1,
+      "description": "Each pixel the mean of k x k rendered ones, in linear light: smoother edges and thin lines",
+      "maximum": 3,
+      "minimum": 1,
+      "type": "integer"
     },
     "texts": {
       "description": "Texts of your own, each one or more lines with the same placeholders as the title",
@@ -1041,8 +1081,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "type": "number"
     },
     "width": {
-      "description": "Pixels; without it the viewport's width times the scale (or the height's aspect)",
-      "maximum": 8192,
+      "description": "Pixels; without it the viewport's width times the scale (or the height's aspect). Past 8192 the picture is drawn in tiles (export.image; a movie's frames stay within 8192)",
+      "maximum": 32768,
       "minimum": 1,
       "type": "integer"
     }
@@ -1124,9 +1164,14 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         },
         "height": {
           "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)",
-          "maximum": 8192,
+          "maximum": 32768,
           "minimum": 1,
           "type": "integer"
+        },
+        "landscape": {
+          "default": false,
+          "description": "paper turned, wider than high",
+          "type": "boolean"
         },
         "legend": {
           "default": true,
@@ -1199,11 +1244,46 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
           "minimum": 0.5,
           "type": "number"
         },
+        "paper": {
+          "description": "A named print size in place of print_width and print_height: paper pages, or one (85 mm) or two (178 mm) journal columns wide with the view's aspect",
+          "enum": [
+            "a5",
+            "a4",
+            "a3",
+            "a2",
+            "letter",
+            "tabloid",
+            "column",
+            "two_columns"
+          ]
+        },
+        "print_height": {
+          "description": "The picture's height on paper in print_unit; without it the view's aspect",
+          "type": "number"
+        },
+        "print_unit": {
+          "default": "mm",
+          "enum": [
+            "mm",
+            "in"
+          ]
+        },
+        "print_width": {
+          "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
+          "type": "number"
+        },
         "scale": {
           "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)",
           "maximum": 8.0,
           "minimum": 0.25,
           "type": "number"
+        },
+        "supersample": {
+          "default": 1,
+          "description": "Each pixel the mean of k x k rendered ones, in linear light: smoother edges and thin lines",
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer"
         },
         "texts": {
           "description": "Texts of your own, each one or more lines with the same placeholders as the title",
@@ -1403,8 +1483,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
           "type": "number"
         },
         "width": {
-          "description": "Pixels; without it the viewport's width times the scale (or the height's aspect)",
-          "maximum": 8192,
+          "description": "Pixels; without it the viewport's width times the scale (or the height's aspect). Past 8192 the picture is drawn in tiles (export.image; a movie's frames stay within 8192)",
+          "maximum": 32768,
           "minimum": 1,
           "type": "integer"
         }
@@ -1602,7 +1682,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     },
     "height": {
       "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)",
-      "maximum": 8192,
+      "maximum": 32768,
       "minimum": 1,
       "type": "integer"
     },
@@ -1612,6 +1692,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "maximum": 60.0,
       "minimum": 0,
       "type": "number"
+    },
+    "landscape": {
+      "default": false,
+      "description": "paper turned, wider than high",
+      "type": "boolean"
     },
     "legend": {
       "default": true,
@@ -1693,6 +1778,19 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "minimum": 0.5,
       "type": "number"
     },
+    "paper": {
+      "description": "A named print size in place of print_width and print_height: paper pages, or one (85 mm) or two (178 mm) journal columns wide with the view's aspect",
+      "enum": [
+        "a5",
+        "a4",
+        "a3",
+        "a2",
+        "letter",
+        "tabloid",
+        "column",
+        "two_columns"
+      ]
+    },
     "path": {
       "description": "The movie to write: a .mp4 or .gif file, or a folder for PNG frames (frame-00001.png, …)",
       "type": "string"
@@ -1706,6 +1804,21 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "A saved export preset (export.preset_list) laid under this call's own values and over your defaults",
       "type": "string"
     },
+    "print_height": {
+      "description": "The picture's height on paper in print_unit; without it the view's aspect",
+      "type": "number"
+    },
+    "print_unit": {
+      "default": "mm",
+      "enum": [
+        "mm",
+        "in"
+      ]
+    },
+    "print_width": {
+      "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
+      "type": "number"
+    },
     "scale": {
       "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)",
       "maximum": 8.0,
@@ -1718,6 +1831,13 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "exclusiveMinimum": 0,
       "maximum": 1200.0,
       "type": "number"
+    },
+    "supersample": {
+      "default": 1,
+      "description": "Each pixel the mean of k x k rendered ones, in linear light: smoother edges and thin lines",
+      "maximum": 3,
+      "minimum": 1,
+      "type": "integer"
     },
     "texts": {
       "description": "Texts of your own, each one or more lines with the same placeholders as the title",
@@ -1939,8 +2059,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "type": "number"
     },
     "width": {
-      "description": "Pixels; without it the viewport's width times the scale (or the height's aspect)",
-      "maximum": 8192,
+      "description": "Pixels; without it the viewport's width times the scale (or the height's aspect). Past 8192 the picture is drawn in tiles (export.image; a movie's frames stay within 8192)",
+      "maximum": 32768,
       "minimum": 1,
       "type": "integer"
     }

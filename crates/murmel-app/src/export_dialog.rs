@@ -51,12 +51,17 @@ impl SizeChoice {
         v: &Value,
         viewport: [f64; 2],
     ) -> Result<(u32, u32, f64), murmel_tools::Diagnostic> {
-        murmel_tools::export::picture_size(
-            viewport,
-            v["width"].as_u64().map(|w| w as u32),
-            v["height"].as_u64().map(|h| h as u32),
-            v["scale"].as_f64(),
-        )
+        // Only the look's values: a movie's input holds its motion too.
+        let m: serde_json::Map<String, Value> = v
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(k, _)| murmel_engine::export_look::KEYS.contains(&k.as_str()))
+            .map(|(k, x)| (k.clone(), x.clone()))
+            .collect();
+        let look = murmel_engine::export_look::layered(&[&m])
+            .map_err(|e| murmel_tools::Diagnostic::new("EXPORT001", e))?;
+        murmel_tools::export::look_size(&look, viewport).map(|(w, h, s, _)| (w, h, s))
     }
 
     pub const ALL: [SizeChoice; 6] = [
@@ -235,7 +240,9 @@ impl MurmelApp {
                                 let r = ui
                                     .add(
                                         egui::DragValue::new(&mut ed.custom[k])
-                                            .range(16..=murmel_render::MAX_SIDE)
+                                            .range(
+                                                16..=murmel_engine::export_look::MAX_PICTURE_SIDE,
+                                            )
                                             .suffix(" px"),
                                     )
                                     .labelled_by(label.id);
@@ -267,6 +274,7 @@ impl MurmelApp {
                             .labelled_by(label.id);
                         responses.push(r);
                         ui.end_row();
+                        responses.extend(self.print_rows(ui, &mut ed.look, true));
                         responses.extend(self.look_rows(ui, &mut ed.look, true, dark));
                     });
                 ui.add_space(4.0);

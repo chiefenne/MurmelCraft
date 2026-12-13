@@ -686,7 +686,9 @@ mod tests {
                                       "texts": [{"text": "Re 167", "at": "right"}],
                                       "timestamp_pattern": "%d.%m.%Y", "overlay_scale": 1.5,
                                       "logo": "logo.svg", "watermark": "DRAFT",
-                                      "watermark_color": "#FF0000"}),
+                                      "watermark_color": "#FF0000", "supersample": 2,
+                                      "print_width": 85.0, "print_height": 60.0,
+                                      "paper": "a4"}),
                 _ => sample.clone(),
             };
             for key in kind.keys() {
