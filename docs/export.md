@@ -36,15 +36,54 @@ series opened with `series.open`, the camera still.
 | `line_width` | the scale (at least 1) | Edge width in pixels, 1 to 32. |
 | `dpi` | none | Resolution stored in the PNG (pHYs), so a 3000-pixel picture at 300 dpi prints 10 inches wide. |
 | `theme` | the session's | `dark`, `light` or `system` for this picture only. |
+| `title` | none | A title over the picture, without a panel; the placeholders below are filled in. |
+| `title_at`, `title_size` | `top`, 18 | Where the title sits and its size in points. |
+| `texts` | none | Up to 16 texts of your own: `{"text": "Re 167\nlaminar", "at": "right", "size": 12, "color": "#000000", "opacity": 0.8, "panel": true}`; only `text` is needed. A text may hold several lines. |
+| `timestamp` | false | The date and time of the export, in the computer's time zone, in a panel. |
+| `timestamp_format` | `iso` | `iso` 2026-12-13 14:05, `long` 13 December 2026, 14:05, `date` 2026-12-13, or `custom` with `timestamp_pattern`. |
+| `timestamp_pattern` | none | `timestamp_format: custom`: a strftime pattern such as `%d.%m.%Y %H:%M` (jiff's, see below). A pattern that cannot be written says `EXPORT001` before anything renders. |
+| `timestamp_at` | `bottom_right` | Where the timestamp sits. |
+| `legend_at`, `axes_at`, `time_at` | `top_left`, `bottom_left`, `bottom_right` | Where the legend, the axis triad and the series' time sit. |
+| `legend_orientation` | `vertical` | `horizontal` lays the colour bars down, 200 points long with the ticks under them, and stacks the legends; categories go in one row. |
+| `overlay_scale` | 1 | The size of the legend, the triad and every text, times the scale: 0.5 to 3. |
 
 The view, the colouring, the clip planes and the hidden items are the
 session's; the export changes nothing (it is no undo step).
+
+### Texts, timestamp and places
+
+Decided by the maintainer on cards (2026-12-13, "Title + text with fields",
+"Export time, formats" and "Anchors, legend turn, size"). The eight places
+are `top_left`, `top`, `top_right`, `left`, `right`, `bottom_left`,
+`bottom`, `bottom_right`. Overlays at one place stack away from its edge,
+16 points in from the picture's edges, in this order from the top: the
+title, your texts, the timestamp, the legend, the time, the triad (at a
+bottom place the last of them sits at the edge, so the triad keeps its
+corner). A stack in the middle of the top or bottom edge moves clear of
+the corner stacks it would cover. Without any of these values a picture
+looks as before: legend top left, triad bottom left, time bottom right.
+
+A title or text takes these placeholders, filled in for each picture (each
+frame of a movie):
+
+| Placeholder | What |
+|---|---|
+| `{date}`, `{time}`, `{datetime}` | The export's date, time and both (2026-12-13, 14:05). |
+| `{file}` | The mesh file's name. |
+| `{field}` | The legend's title: the field or measure shown. |
+| `{step}`, `{sim_time}` | The step of the open time series and its simulated time. |
+
+Other braces stay as written. The time zone and the timestamp's patterns
+come from jiff (Unlicense OR MIT): `%Y` year, `%m` month, `%d` day, `%-d`
+day without a leading zero, `%B` month name, `%H:%M` hours and minutes,
+`%Z` the time zone's abbreviation. In the window the section "Texts and
+layout" holds all of these, with a preview of the timestamp.
 
 ### Defaults and presets
 
 Decided by the maintainer on cards (2026-12-13): every value of the look
 above (size, background and its colours, theme, legend, axes, time, dpi,
-line width) can be your default, and named presets keep whole looks. A
+line width, texts, timestamp, places and overlay size) can be your default, and named presets keep whole looks. A
 picture's look is laid together from four layers, each replacing what the
 one below says: the built-in values, your defaults (`[defaults.export]`,
 `settings.set_default {"kind": "export", "values": {…}}`, or right-click
@@ -148,7 +187,7 @@ than one pixel are drawn as screen-aligned quads (`vs_wide` in
 `crates/murmel-render/src/mesh.wgsl`); one-pixel lines keep the line list,
 so the window is unchanged. With a transparent background the GPU's edge
 pixels are premultiplied in linear light; they are divided by alpha before
-the PNG is written. The legend and the triad are drawn on the CPU with
+the PNG is written. The legend, the triad and the texts are drawn on the CPU with
 vello_cpu (Apache-2.0 OR MIT, the renderer egui itself uses) in Inter
 (SIL OFL), from the engine's legend model (`murmel_engine::legend`), which
 the window's legend reads too. A movie renders all its frames on one

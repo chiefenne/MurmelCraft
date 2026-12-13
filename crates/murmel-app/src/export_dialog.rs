@@ -270,6 +270,7 @@ impl MurmelApp {
                         responses.extend(self.look_rows(ui, &mut ed.look, true, dark));
                     });
                 ui.add_space(4.0);
+                responses.extend(self.words_rows(ui, &mut ed.look, dark));
                 responses.push(ui.checkbox(&mut ed.legend, self.i18n.tr("export-legend")));
                 responses.push(ui.checkbox(&mut ed.axes, self.i18n.tr("export-axes")));
                 if self.session.series.is_some() {

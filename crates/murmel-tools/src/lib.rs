@@ -36,6 +36,7 @@ mod parcel;
 mod patch;
 pub mod pdf;
 pub mod phrase;
+pub mod picture_text;
 mod prepare;
 pub mod probe;
 mod region;

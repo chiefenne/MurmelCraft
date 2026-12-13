@@ -17,7 +17,7 @@ use murmel_engine::{
     Clip, ClipMode, ColorBy, Item, RenderMode, ScreenAxis, Session, StandardView, Tokens,
     Visibility,
 };
-use murmel_render::overlay::{self, Overlays};
+use murmel_render::overlay::{self, Overlays, Placement};
 use murmel_render::{Shoot, diff_share, read_png, render_session, render_session_with, write_png};
 
 fn root() -> PathBuf {
@@ -405,6 +405,8 @@ fn field_export_with_legend() {
             own_bars: &[],
             triad: None,
             caption: None,
+            texts: &[],
+            place: Placement::default(),
             i18n: &i18n,
             tokens: &s.tokens,
             dark: true,
@@ -413,6 +415,66 @@ fn field_export_with_legend() {
     )
     .unwrap();
     check_shot("field-export-legend", &shot);
+}
+
+/// Overlays moved and turned (the maintainer's card of 2026-12-13,
+/// "Anchors, legend turn, size"): the legend lying at the bottom, the
+/// triad top right, the time top left under a bare title at the top, a
+/// two-line text in a panel at the right, all 1.25 times the window's
+/// size. A placement that ignores an anchor, stacks blocks over each
+/// other or draws the lying bar upright shows here; the window layout
+/// stays checked by `field_export_with_legend`.
+#[test]
+fn export_overlays_anchored_and_lying() {
+    use murmel_engine::export_look::{Anchor, Orientation};
+    use murmel_render::overlay::TextBlock;
+    let mut s = field_session("velocity", murmel_mesh::Component::Magnitude);
+    s.redraw();
+    let mut shot = render_session_with(&s, &Shoot::new(480, 320)).unwrap();
+    let legend = murmel_engine::Legend::of(&s).unwrap();
+    let i18n = murmel_engine::i18n::I18n::english().unwrap();
+    let texts = [
+        TextBlock {
+            text: "Channel flow".into(),
+            at: Anchor::Top,
+            pt: 18.0,
+            color: None,
+            opacity: 1.0,
+            panel: false,
+        },
+        TextBlock {
+            text: "Re 167\nlaminar".into(),
+            at: Anchor::Right,
+            pt: 12.0,
+            color: None,
+            opacity: 0.8,
+            panel: true,
+        },
+    ];
+    overlay::draw(
+        &mut shot.rgba,
+        480,
+        320,
+        &Overlays {
+            legend: Some(&legend),
+            own_bars: &[],
+            triad: Some(&s.camera),
+            caption: Some("t = 0.25 s · step 50"),
+            texts: &texts,
+            place: Placement {
+                legend: Anchor::Bottom,
+                orientation: Orientation::Horizontal,
+                triad: Anchor::TopRight,
+                caption: Anchor::TopLeft,
+            },
+            i18n: &i18n,
+            tokens: &s.tokens,
+            dark: true,
+            scale: 1.25,
+        },
+    )
+    .unwrap();
+    check_shot("export-overlays-anchored", &shot);
 }
 
 /// Stage 2 slices (decided 2026-11-24: placed like clip planes, the mesh
@@ -745,6 +807,8 @@ fn field_streamlines_lines() {
             own_bars: &streams,
             triad: None,
             caption: None,
+            texts: &[],
+            place: Placement::default(),
             i18n: &i18n,
             tokens: &s.tokens,
             dark: true,
@@ -840,6 +904,8 @@ fn spray_parcels_by_diameter() {
             own_bars: &bars,
             triad: None,
             caption: None,
+            texts: &[],
+            place: Placement::default(),
             i18n: &i18n,
             tokens: &s.tokens,
             dark: true,
@@ -964,6 +1030,8 @@ fn export_scaled_with_legend_and_triad() {
             own_bars: &[],
             triad: Some(&s.camera),
             caption: None,
+            texts: &[],
+            place: Placement::default(),
             i18n: &i18n,
             tokens: &s.tokens,
             dark: true,
@@ -1393,6 +1461,8 @@ fn field_schlieren_colour_with_wheel() {
             own_bars: &[],
             triad: None,
             caption: None,
+            texts: &[],
+            place: Placement::default(),
             i18n: &i18n,
             tokens: &s.tokens,
             dark: true,

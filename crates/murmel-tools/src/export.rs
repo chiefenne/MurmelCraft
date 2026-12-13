@@ -13,7 +13,7 @@ use murmel_engine::defaults::Kind;
 use murmel_engine::export_look::{self, Backdrop, ExportLook};
 use murmel_engine::i18n::I18n;
 use murmel_engine::{Legend, Session};
-use murmel_render::overlay::{self, Overlays};
+use murmel_render::overlay::{self, Overlays, Placement};
 use murmel_render::{MAX_SIDE, Shoot};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -119,12 +119,22 @@ pub fn resolve(input: Value, s: &Session) -> Result<Resolved, Diagnostic> {
     if transparent == Some(false) && look.transparent() && !call.contains_key("background") {
         look.background = export_look::Background::Theme;
     }
+    check_pattern(&look)?;
     Ok(Resolved {
         look,
         rest: Value::Object(all),
         time_given,
         preset,
     })
+}
+
+/// EXPORT001 when `look`'s own timestamp pattern cannot be written, so
+/// a picture fails before it renders and a preset never keeps it.
+pub fn check_pattern(look: &ExportLook) -> Result<(), Diagnostic> {
+    if look.timestamp_format == export_look::StampFormat::Custom {
+        crate::picture_text::stamp(&look.timestamp_pattern, &jiff::ZonedDateTime::now())?;
+    }
+    Ok(())
 }
 
 /// The size of a picture and its scale (pixels per point): the viewport
@@ -195,6 +205,15 @@ pub struct Look {
     /// The time and step of the open series, bottom right.
     pub time: bool,
     pub line_width: f64,
+    /// Where the legend, the triad and the time sit.
+    pub place: Placement,
+    /// The size of the overlays, times the scale.
+    pub overlay_scale: f64,
+    /// The title, your texts and the timestamp ([`picture_text`]); the
+    /// rest of this look is not read.
+    pub words: ExportLook,
+    /// The time of the export, for the timestamp and {date}.
+    pub now: jiff::ZonedDateTime,
 }
 
 impl Look {
@@ -218,6 +237,10 @@ impl Look {
             axes: look.axes,
             time: look.time,
             line_width,
+            place: placement(look),
+            overlay_scale: look.overlay_scale,
+            words: look.clone(),
+            now: jiff::ZonedDateTime::now(),
         })
     }
 
@@ -246,17 +269,30 @@ pub fn draw_overlays(
         Vec::new()
     };
     let caption = look.time.then(|| crate::series::caption(s, i18n)).flatten();
+    let texts = crate::picture_text::blocks(&look.words, s, i18n, &look.now)?;
     let o = Overlays {
         legend: legend.as_ref(),
         own_bars: &own,
         triad: look.axes.then_some(&s.camera),
         caption: caption.as_deref(),
+        texts: &texts,
+        place: look.place,
         i18n,
         tokens: &s.tokens,
         dark: s.theme.is_dark(None),
-        scale: look.scale as f32,
+        scale: (look.scale * look.overlay_scale) as f32,
     };
     overlay::draw(rgba, look.width, look.height, &o).map_err(|e| Diagnostic::new(e.code, e.message))
+}
+
+/// Where `look` puts the legend, the triad and the time.
+pub fn placement(look: &ExportLook) -> Placement {
+    Placement {
+        legend: look.legend_at,
+        orientation: look.legend_orientation,
+        triad: look.axes_at,
+        caption: look.time_at,
+    }
 }
 
 pub fn i18n() -> Result<I18n, Diagnostic> {
@@ -319,12 +355,43 @@ pub fn look_schema() -> Map<String, Value> {
         "axes": {"type": "boolean", "default": true, "description": "Draw the axis triad (bottom left)"},
         "time": {"type": "boolean", "default": false, "description": "Draw the time and step of the open time series (bottom right); nothing without a series"},
         "dpi": {"type": "number", "minimum": 1, "maximum": 10000, "description": "Resolution stored in the file (pHYs), for print"},
-        "line_width": {"type": "number", "minimum": 1, "maximum": 32, "description": "Edge width in pixels (default: the scale)"}
+        "line_width": {"type": "number", "minimum": 1, "maximum": 32, "description": "Edge width in pixels (default: the scale)"},
+        "title": {"type": "string", "maxLength": export_look::MAX_TEXT, "description": "A title over the picture (empty: none); placeholders {date} {time} {datetime} {file} {field} {step} {sim_time} are filled in"},
+        "title_at": anchor("Where the title sits", "top"),
+        "title_size": {"type": "number", "minimum": export_look::TEXT_SIZES.0, "maximum": export_look::TEXT_SIZES.1, "default": export_look::TITLE_PT, "description": "The title's size in points (times the scale)"},
+        "texts": {"type": "array", "maxItems": export_look::MAX_TEXTS, "description": "Texts of your own, each one or more lines with the same placeholders as the title", "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text"],
+            "properties": {
+                "text": {"type": "string", "maxLength": export_look::MAX_TEXT},
+                "at": anchor("Where the text sits", "top_left"),
+                "size": {"type": "number", "minimum": export_look::TEXT_SIZES.0, "maximum": export_look::TEXT_SIZES.1, "default": export_look::TEXT_PT, "description": "Points (times the scale)"},
+                "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Default: the theme's text colour"},
+                "opacity": {"type": "number", "minimum": 0, "maximum": 1, "default": 1},
+                "panel": {"type": "boolean", "default": true, "description": "On a panel like the legend's; false: bare text"}
+            }
+        }},
+        "timestamp": {"type": "boolean", "default": false, "description": "Draw the date and time of the export (the computer's time zone)"},
+        "timestamp_format": {"enum": ["iso", "long", "date", "custom"], "default": "iso", "description": "iso: 2026-12-13 14:05; long: 13 December 2026, 14:05; date: 2026-12-13; custom: timestamp_pattern"},
+        "timestamp_pattern": {"type": "string", "maxLength": 200, "description": "timestamp_format custom: a strftime pattern such as %d.%m.%Y %H:%M"},
+        "timestamp_at": anchor("Where the timestamp sits", "bottom_right"),
+        "legend_at": anchor("Where the colour legend sits", "top_left"),
+        "legend_orientation": {"enum": ["vertical", "horizontal"], "default": "vertical", "description": "How the colour bars run; horizontal stacks them lying"},
+        "axes_at": anchor("Where the axis triad sits", "bottom_left"),
+        "time_at": anchor("Where the series' time sits", "bottom_right"),
+        "overlay_scale": {"type": "number", "minimum": export_look::OVERLAY_SCALE.0, "maximum": export_look::OVERLAY_SCALE.1, "default": 1, "description": "The size of legend, triad and texts, times the scale"}
     });
     match v {
         Value::Object(o) => o,
         _ => Map::new(),
     }
+}
+
+/// The schema of an anchor field.
+fn anchor(what: &str, default: &str) -> Value {
+    let keys: Vec<&str> = export_look::Anchor::ALL.iter().map(|a| a.key()).collect();
+    json!({"enum": keys, "default": default, "description": what})
 }
 
 /// The fields every exporting tool takes beside the look: a preset and
@@ -376,6 +443,7 @@ pub fn export_preset_save(input: Value, s: &mut Session) -> Run {
     // Checked as a look on its own, so a preset never holds a value a
     // picture would refuse.
     let look = export_look::layered(&[&i.values]).map_err(|e| Diagnostic::new("EXPORT001", e))?;
+    check_pattern(&look)?;
     let values = i
         .values
         .into_iter()
