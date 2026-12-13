@@ -492,6 +492,7 @@ impl MurmelApp {
                         ui.label(RichText::new(note).small().color(color(p.text_secondary)));
                         ui.end_row();
                         let mp4 = md.format == Format::Mp4;
+                        responses.extend(self.print_rows(ui, &mut md.look, false));
                         responses.extend(self.look_rows(ui, &mut md.look, !mp4, dark));
                         action = self.preset_rows(ui, &mut md.preset, &mut md.preset_name);
                     });

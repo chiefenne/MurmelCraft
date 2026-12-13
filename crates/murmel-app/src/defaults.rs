@@ -170,6 +170,7 @@ impl MurmelApp {
                     (Kind::Export, "legend_orientation") => Some("export-legend"),
                     (Kind::Export, "timestamp_format") => Some("export-stamp"),
                     (Kind::Export, "watermark_mode") => Some("export-watermark"),
+                    (Kind::Export, "paper") => Some("export-at-paper"),
                     (Kind::Export, k) if k.ends_with("_at") => Some("export-at"),
                     _ => None,
                 };
@@ -177,6 +178,7 @@ impl MurmelApp {
                     .map(|f| match f {
                         // The places' keys are spelled with hyphens.
                         "export-at" => format!("{f}-{}", s.replace('_', "-")),
+                        "export-at-paper" => format!("export-paper-{}", s.replace('_', "-")),
                         _ => format!("{f}-{s}"),
                     })
                     .filter(|k| self.i18n.has(k))

@@ -24,6 +24,102 @@ pub const SCALE: (f64, f64) = (0.25, 8.0);
 pub const DPI: (f64, f64) = (1.0, 10_000.0);
 /// The widths of edge lines in exported pictures, pixels.
 pub const LINE_WIDTH: (f64, f64) = (1.0, 32.0);
+/// The largest side of an exported picture, pixels: past one render
+/// (8192) it is drawn in tiles (the maintainer's card of 2026-12-13,
+/// "Tiles up to 32768 px").
+pub const MAX_PICTURE_SIDE: u32 = 32_768;
+/// Supersampling: each pixel the mean of k × k rendered ones (card
+/// "1x, 2x, 3x choice").
+pub const SUPERSAMPLE: (u8, u8) = (1, 3);
+/// Print sizes a picture takes, millimetres.
+pub const PRINT_MM: (f64, f64) = (1.0, 2000.0);
+/// The resolution of a print size without a dpi.
+pub const PRINT_DPI: f64 = 300.0;
+
+/// The unit of a print size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrintUnit {
+    #[default]
+    Mm,
+    In,
+}
+
+impl PrintUnit {
+    pub fn key(self) -> &'static str {
+        match self {
+            PrintUnit::Mm => "mm",
+            PrintUnit::In => "in",
+        }
+    }
+
+    /// Millimetres in one of this unit.
+    pub fn mm(self) -> f64 {
+        match self {
+            PrintUnit::Mm => 1.0,
+            PrintUnit::In => 25.4,
+        }
+    }
+}
+
+/// Print sizes by name (card "Print size plus presets"): paper pages and
+/// the column widths journals print figures at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Paper {
+    A5,
+    A4,
+    A3,
+    A2,
+    Letter,
+    Tabloid,
+    /// One journal column, 85 mm wide (the height keeps the view's
+    /// aspect).
+    Column,
+    /// Two journal columns, 178 mm wide.
+    TwoColumns,
+}
+
+impl Paper {
+    pub const ALL: [Paper; 8] = [
+        Paper::A5,
+        Paper::A4,
+        Paper::A3,
+        Paper::A2,
+        Paper::Letter,
+        Paper::Tabloid,
+        Paper::Column,
+        Paper::TwoColumns,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Paper::A5 => "a5",
+            Paper::A4 => "a4",
+            Paper::A3 => "a3",
+            Paper::A2 => "a2",
+            Paper::Letter => "letter",
+            Paper::Tabloid => "tabloid",
+            Paper::Column => "column",
+            Paper::TwoColumns => "two_columns",
+        }
+    }
+
+    /// Width and height in millimetres, portrait; a column has no
+    /// height of its own.
+    pub fn mm(self) -> (f64, Option<f64>) {
+        match self {
+            Paper::A5 => (148.0, Some(210.0)),
+            Paper::A4 => (210.0, Some(297.0)),
+            Paper::A3 => (297.0, Some(420.0)),
+            Paper::A2 => (420.0, Some(594.0)),
+            Paper::Letter => (215.9, Some(279.4)),
+            Paper::Tabloid => (279.4, Some(431.8)),
+            Paper::Column => (85.0, None),
+            Paper::TwoColumns => (178.0, None),
+        }
+    }
+}
 /// The longest name of a preset, characters.
 pub const MAX_PRESET_NAME: usize = 64;
 /// The most presets settings.toml keeps.
@@ -140,6 +236,12 @@ impl Anchor {
     }
 }
 
+fn one_u8() -> u8 {
+    1
+}
+fn is_one_u8(x: &u8) -> bool {
+    *x == 1
+}
 fn top_right() -> Anchor {
     Anchor::TopRight
 }
@@ -396,6 +498,23 @@ pub struct ExportLook {
     /// Default: the theme's text colour.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watermark_color: Option<Rgb>,
+    /// Each pixel the mean of k × k rendered ones (1, 2 or 3).
+    #[serde(default = "one_u8", skip_serializing_if = "is_one_u8")]
+    pub supersample: u8,
+    /// The picture's size on paper, in `print_unit`; it sets the pixels
+    /// with the dpi (300 without one) in place of width and height.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub print_width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub print_height: Option<f64>,
+    #[serde(default)]
+    pub print_unit: PrintUnit,
+    /// A named print size, in place of print_width and print_height.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper: Option<Paper>,
+    /// The paper turned (wider than high).
+    #[serde(default)]
+    pub landscape: bool,
 }
 
 impl Default for ExportLook {
@@ -439,12 +558,18 @@ impl Default for ExportLook {
             watermark_size: WATERMARK_PT,
             watermark_opacity: WATERMARK_OPACITY,
             watermark_color: None,
+            supersample: 1,
+            print_width: None,
+            print_height: None,
+            print_unit: PrintUnit::Mm,
+            paper: None,
+            landscape: false,
         }
     }
 }
 
 /// The names of the values of a look, as defaults and presets keep them.
-pub const KEYS: [&str; 38] = [
+pub const KEYS: [&str; 44] = [
     "width",
     "height",
     "scale",
@@ -483,11 +608,18 @@ pub const KEYS: [&str; 38] = [
     "watermark_size",
     "watermark_opacity",
     "watermark_color",
+    "supersample",
+    "print_width",
+    "print_height",
+    "print_unit",
+    "paper",
+    "landscape",
 ];
 
-/// The values of the texts and the overlay layout (KEYS from the
-/// title on), which the export windows edit in one section.
-pub const WORD_KEYS: [&str; 24] = [
+/// The values the export windows edit in their own sections (texts,
+/// layout, logo, watermark, print size and supersampling), carried
+/// together by the windows (KEYS from the title on).
+pub const WORD_KEYS: [&str; 30] = [
     "title",
     "title_at",
     "title_size",
@@ -512,6 +644,12 @@ pub const WORD_KEYS: [&str; 24] = [
     "watermark_size",
     "watermark_opacity",
     "watermark_color",
+    "supersample",
+    "print_width",
+    "print_height",
+    "print_unit",
+    "paper",
+    "landscape",
 ];
 
 /// A background as the renderer takes it: linear colours from top to
@@ -525,6 +663,41 @@ pub struct Backdrop {
 }
 
 impl ExportLook {
+    /// The picture's size on paper in millimetres, from `paper` or
+    /// `print_width` and `print_height` (turned when `landscape`); a
+    /// missing side keeps the view's aspect. `None`: no print size.
+    pub fn print_mm(&self) -> Option<(Option<f64>, Option<f64>)> {
+        let (w, h) = match self.paper {
+            Some(p) => {
+                let (w, h) = p.mm();
+                (Some(w), h)
+            }
+            None => {
+                let mm = self.print_unit.mm();
+                (
+                    self.print_width.map(|v| v * mm),
+                    self.print_height.map(|v| v * mm),
+                )
+            }
+        };
+        if w.is_none() && h.is_none() {
+            return None;
+        }
+        Some(match (self.landscape, w, h) {
+            (true, Some(w), Some(h)) if h > w => (Some(h), Some(w)),
+            _ => (w, h),
+        })
+    }
+
+    /// The pixels of a print size at the picture's dpi (`PRINT_DPI`
+    /// without one); `None` without a print size.
+    pub fn print_pixels(&self) -> Option<(Option<u32>, Option<u32>)> {
+        let (w, h) = self.print_mm()?;
+        let dpi = self.dpi.unwrap_or(PRINT_DPI);
+        let px = |mm: f64| (mm / 25.4 * dpi).round().max(1.0) as u32;
+        Some((w.map(px), h.map(px)))
+    }
+
     /// Whether the picture leaves the background out.
     pub fn transparent(&self) -> bool {
         self.background == Background::Transparent
@@ -540,6 +713,20 @@ impl ExportLook {
         };
         within("scale", self.scale, SCALE)?;
         within("dpi", self.dpi, DPI)?;
+        if !(SUPERSAMPLE.0..=SUPERSAMPLE.1).contains(&self.supersample) {
+            return Err(format!("supersample {} is not 1, 2 or 3", self.supersample));
+        }
+        let mm = self.print_unit.mm();
+        within(
+            "print width (mm)",
+            self.print_width.map(|v| v * mm),
+            PRINT_MM,
+        )?;
+        within(
+            "print height (mm)",
+            self.print_height.map(|v| v * mm),
+            PRINT_MM,
+        )?;
         within("line width", self.line_width, LINE_WIDTH)?;
         within("angle", Some(self.angle), (-360.0, 360.0))?;
         within("title size", Some(self.title_size), TEXT_SIZES)?;
@@ -771,6 +958,10 @@ mod tests {
             logo: "logo.svg".into(),
             watermark: "DRAFT".into(),
             watermark_color: Some(Rgb([255, 0, 0])),
+            supersample: 2,
+            print_width: Some(85.0),
+            print_height: Some(60.0),
+            paper: Some(Paper::A4),
             ..ExportLook::default()
         };
         let v = serde_json::to_value(&full).unwrap();
@@ -841,5 +1032,39 @@ mod tests {
             (d.watermark_mode, d.watermark_opacity, d.logo_at),
             (WatermarkMode::Diagonal, WATERMARK_OPACITY, Anchor::TopRight)
         );
+    }
+
+    /// Invariant: print sizes turn into pixels at the dpi (300 without
+    /// one): A4 at 100 dpi is 827 x 1169, turned when landscape; a
+    /// journal column is 85 mm wide with no height; inches count 25.4
+    /// mm; supersampling is 1 to 3. Breaks if a paper size or the inch
+    /// were wrong or landscape kept portrait; the tool test checks one
+    /// picture's file.
+    #[test]
+    fn print_sizes_and_supersampling() {
+        let look = |m: Value| layered(&[m.as_object().unwrap()]).unwrap();
+        assert_eq!(
+            look(json!({"paper": "a4", "dpi": 100})).print_pixels(),
+            Some((Some(827), Some(1169)))
+        );
+        assert_eq!(
+            look(json!({"paper": "a4", "dpi": 100, "landscape": true})).print_pixels(),
+            Some((Some(1169), Some(827)))
+        );
+        assert_eq!(
+            look(json!({"paper": "column"})).print_pixels(),
+            Some((Some(1004), None))
+        );
+        assert_eq!(
+            look(json!({"print_width": 2, "print_unit": "in", "dpi": 150})).print_pixels(),
+            Some((Some(300), None))
+        );
+        assert_eq!(look(json!({})).print_pixels(), None);
+        let bad = |m: Value| layered(&[m.as_object().unwrap()]).is_err();
+        assert!(bad(json!({"supersample": 4})));
+        assert!(bad(json!({"supersample": 0})));
+        assert!(bad(json!({"print_width": 0.5})));
+        assert!(bad(json!({"print_width": 100, "print_unit": "in"})));
+        assert!(bad(json!({"paper": "b5"})));
     }
 }

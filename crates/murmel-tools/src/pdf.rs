@@ -117,6 +117,8 @@ pub fn export_pdf(input: Value, s: &mut Session) -> Run {
         words: ExportLook::default(),
         now: jiff::ZonedDateTime::now(),
         logo: None,
+        supersample: 1,
+        dpi: Some(dpi),
     };
     let i18n = i18n()?;
     let keep = s.theme;

@@ -23,7 +23,7 @@ series opened with `series.open`, the camera still.
 |---|---|---|
 | `path` | (required) | The PNG to write. |
 | `scale` | 1, or the height over the viewport's height | Pixels per point of the window. Without `width` and `height` the picture is the viewport times the scale. Lines, legend and text are drawn this many times their size in the window. 0.25 to 8. |
-| `width`, `height` | the viewport times the scale | Pixels, up to 8192 a side. One side alone keeps the viewport's aspect. The camera frames the view by its height, so a wider picture shows more at the sides. |
+| `width`, `height` | the viewport times the scale | Pixels, up to 32768 a side (past 8192 drawn in tiles, below; a movie's frames up to 8192). One side alone keeps the viewport's aspect. The camera frames the view by its height, so a wider picture shows more at the sides. |
 | `legend` | true | The colour legend, top left: the swatches of patches, roles, cell types or zones, or the colour bar of quality (later field values) with nice ticks (Heckbert, Graphics Gems 1990). |
 | `axes` | true | The axis triad, bottom left, X red, Y green, Z blue. |
 | `time` | false (`export.movie`: true for motion `series`) | The time and step of the open time series' step shown, bottom right in a panel like the legend's: `t = 0.25 s · step 50`, or `Step 50` when the run gives no time. Nothing without a series. The window's export windows show the box while a series is open, on by default. |
@@ -34,7 +34,11 @@ series opened with `series.open`, the camera still.
 | `transparent` | – | The older spelling: `true` is `background: "transparent"`; `false` turns a transparent default or preset back to the theme's gradient. |
 | `preset` | none | One of your presets (`export.preset_save`), laid over your defaults and under this call's own values. |
 | `line_width` | the scale (at least 1) | Edge width in pixels, 1 to 32. |
-| `dpi` | none | Resolution stored in the PNG (pHYs), so a 3000-pixel picture at 300 dpi prints 10 inches wide. |
+| `dpi` | none (300 with a print size) | Resolution stored in the PNG (pHYs), so a 3000-pixel picture at 300 dpi prints 10 inches wide. |
+| `supersample` | 1 | 2 or 3: each pixel is the mean of 2 × 2 or 3 × 3 rendered pixels, taken in linear light, for smoother edges and thin lines (on top of the renderer's 4x multisampling). The picture keeps its size; it takes 4 or 9 times the rendering. |
+| `paper` | none | A print size by name: `a5`, `a4`, `a3`, `a2`, `letter`, `tabloid` pages, or `column` (85 mm) and `two_columns` (178 mm), the widths journals print figures at, with the view's aspect. |
+| `landscape` | false | `paper` turned, wider than high. |
+| `print_width`, `print_height`, `print_unit` | none, none, `mm` | Your own print size in `mm` or `in` (1 to 2000 mm); a missing side keeps the view's aspect. |
 | `theme` | the session's | `dark`, `light` or `system` for this picture only. |
 | `title` | none | A title over the picture, without a panel; the placeholders below are filled in. |
 | `title_at`, `title_size` | `top`, 18 | Where the title sits and its size in points. |
@@ -55,6 +59,26 @@ series opened with `series.open`, the camera still.
 
 The view, the colouring, the clip planes and the hidden items are the
 session's; the export changes nothing (it is no undo step).
+
+### Print sizes, tiles and supersampling
+
+Decided by the maintainer on cards (2026-12-13, "Print size plus
+presets", "Tiles up to 32768 px", "1x, 2x, 3x choice"). A print size
+(`paper` or `print_width`) sets the pixels in place of `width` and
+`height`: millimetres / 25.4 × dpi, with 300 dpi when no `dpi` is given,
+and the scale becomes dpi / 72 unless given, so a 12-point legend prints
+12 points high. A5 at 300 dpi is 1748 × 2480 pixels.
+
+A picture larger than one render (8192 pixels a side, or 8192 / k when
+supersampled) is drawn in tiles: bands of 512 rows, each in tiles of at
+most one render. Every tile renders the whole view through an off-axis
+projection of its part, the background gradient runs over the whole
+picture, and the overlays are laid out for the whole picture and drawn
+on each band, so the tiles meet without a seam (a render test lays four
+tiles side by side and compares them with the whole picture). The bands
+are streamed into the PNG, so memory stays at one band (32768 × 512
+pixels, 64 MB) whatever the picture's size. The result says how many
+renders it took (`tiles`).
 
 ### Texts, timestamp and places
 
@@ -97,7 +121,8 @@ layout" holds all of these, with a preview of the timestamp.
 
 Decided by the maintainer on cards (2026-12-13): every value of the look
 above (size, background and its colours, theme, legend, axes, time, dpi,
-line width, texts, timestamp, places, overlay size, logo and watermark) can be your default, and named presets keep whole looks. A
+line width, texts, timestamp, places, overlay size, logo, watermark,
+print size and supersampling) can be your default, and named presets keep whole looks. A
 picture's look is laid together from four layers, each replacing what the
 one below says: the built-in values, your defaults (`[defaults.export]`,
 `settings.set_default {"kind": "export", "values": {…}}`, or right-click
