@@ -91,6 +91,43 @@ impl MurmelApp {
             picked = Some(a);
         }
         ui.separator();
+        if let Some(a) = self.slice_numbers(ui, k) {
+            picked = Some(a);
+        }
+        ui.separator();
+        for (key, call) in [
+            (
+                "slice-menu-duplicate",
+                (
+                    "slice.set",
+                    json!({
+                        "new": true,
+                        "normal": c.normal,
+                        "origin": c.origin,
+                        "count": c.count,
+                        "spacing": if c.count > 1 { Some(c.spacing) } else { None },
+                    }),
+                ),
+            ),
+            (
+                "slice-menu-isolate",
+                (
+                    "display.visibility",
+                    json!({"action": "isolate", "items": [id]}),
+                ),
+            ),
+        ] {
+            let room = key != "slice-menu-duplicate"
+                || self.session.display.slices.len() < murmel_engine::extract::MAX_SLICES;
+            if ui
+                .add_enabled(room, egui::Button::new(self.i18n.tr(key)))
+                .clicked()
+            {
+                picked = Some(call);
+                ui.close();
+            }
+        }
+        ui.separator();
         let count = if c.count > 1 {
             (
                 "cmd-slice-single",
@@ -140,6 +177,75 @@ impl MurmelApp {
         if let Some(a) = self.default_entries(ui, item, &[]) {
             picked = Some(a);
         }
+        picked
+    }
+
+    /// Slice `k`'s numbers in its menu (the maintainer's card of
+    /// 2026-12-13): its offset from the mesh's centre along its normal,
+    /// its normal, and for a series the count and spacing of its planes.
+    /// Each edit is a `slice.set`; a drag holds one undo group.
+    fn slice_numbers(&self, ui: &mut Ui, k: usize) -> Option<(&'static str, Value)> {
+        let m = self.session.mesh.as_ref()?;
+        let c = self.session.display.slices.get(k)?;
+        let n = k + 1;
+        let b = m.mesh.bounds();
+        let (off, [lo, hi]) = c.plane().offset(&b);
+        let size = (hi - lo).abs().max(f64::MIN_POSITIVE);
+        let mut picked = None;
+        egui::Grid::new(("slice-numbers", k))
+            .num_columns(2)
+            .show(ui, |ui| {
+                let name = self.i18n.tr("slice-menu-offset");
+                ui.label(&name);
+                if let Some(v) = spin(ui, off, name, |d| {
+                    d.range(lo..=hi).speed(size / 400.0).max_decimals(5)
+                }) {
+                    picked = Some(("slice.set", json!({"slice": n, "offset": v})));
+                }
+                ui.end_row();
+                ui.label(self.i18n.tr("slice-menu-normal"));
+                ui.horizontal(|ui| {
+                    for (j, axis) in ["x", "y", "z"].into_iter().enumerate() {
+                        let name = self
+                            .i18n
+                            .tr_args("slice-menu-normal-part", &[("axis", axis.into())]);
+                        if let Some(v) = spin(ui, c.normal[j], name, |d| {
+                            d.range(-1.0..=1.0)
+                                .speed(0.005)
+                                .max_decimals(4)
+                                .prefix(format!("{axis} "))
+                        }) {
+                            let mut normal = c.normal;
+                            normal[j] = v;
+                            if normal.iter().any(|x| x.abs() > 1e-9) {
+                                picked = Some(("slice.set", json!({"slice": n, "normal": normal})));
+                            }
+                        }
+                    }
+                });
+                ui.end_row();
+                let name = self.i18n.tr("slice-menu-count");
+                ui.label(&name);
+                let most = murmel_engine::extract::MAX_SERIES as f64;
+                if let Some(v) = spin(ui, f64::from(c.count), name, |d| {
+                    d.range(1.0..=most).speed(0.1).max_decimals(0)
+                }) {
+                    picked = Some(("slice.set", json!({"slice": n, "count": v.round() as u32})));
+                }
+                ui.end_row();
+                if c.count > 1 {
+                    let name = self.i18n.tr("slice-menu-spacing");
+                    ui.label(&name);
+                    if let Some(v) = spin(ui, c.spacing, name, |d| {
+                        d.range(size / 1000.0..=size)
+                            .speed(size / 1000.0)
+                            .max_decimals(5)
+                    }) {
+                        picked = Some(("slice.set", json!({"slice": n, "spacing": v})));
+                    }
+                    ui.end_row();
+                }
+            });
         picked
     }
 
@@ -1239,6 +1345,20 @@ fn held_done(ui: &Ui, r: &egui::Response, held: egui::Id, value: f64) -> Option<
     } else {
         None
     }
+}
+
+/// A number field named `name` for screen readers, starting at `now`;
+/// `look` sets its range, speed and digits. The new value once changed.
+fn spin(
+    ui: &mut Ui,
+    now: f64,
+    name: String,
+    look: impl FnOnce(egui::DragValue<'_>) -> egui::DragValue<'_>,
+) -> Option<f64> {
+    let mut v = now;
+    let r = ui.add(look(egui::DragValue::new(&mut v)));
+    r.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, name.clone()));
+    r.changed().then_some(v)
 }
 
 #[cfg(test)]
