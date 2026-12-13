@@ -66,6 +66,182 @@ fn yes() -> bool {
     true
 }
 
+fn one() -> f64 {
+    1.0
+}
+
+fn title_size() -> f64 {
+    TITLE_PT
+}
+
+fn text_size() -> f64 {
+    TEXT_PT
+}
+
+fn is_one(x: &f64) -> bool {
+    *x == 1.0
+}
+
+/// Where an overlay sits in the picture: a corner or the middle of an
+/// edge (the maintainer's card of 2026-12-13, "Anchors, legend turn,
+/// size"). Overlays at one place stack away from the edge, never over
+/// each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Anchor {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+impl Anchor {
+    pub const ALL: [Anchor; 8] = [
+        Anchor::TopLeft,
+        Anchor::Top,
+        Anchor::TopRight,
+        Anchor::Left,
+        Anchor::Right,
+        Anchor::BottomLeft,
+        Anchor::Bottom,
+        Anchor::BottomRight,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Anchor::TopLeft => "top_left",
+            Anchor::Top => "top",
+            Anchor::TopRight => "top_right",
+            Anchor::Left => "left",
+            Anchor::Right => "right",
+            Anchor::BottomLeft => "bottom_left",
+            Anchor::Bottom => "bottom",
+            Anchor::BottomRight => "bottom_right",
+        }
+    }
+
+    /// Where along each axis: 0 the left or top edge, 1 the middle, 2
+    /// the right or bottom edge.
+    pub fn grid(self) -> (u8, u8) {
+        match self {
+            Anchor::TopLeft => (0, 0),
+            Anchor::Top => (1, 0),
+            Anchor::TopRight => (2, 0),
+            Anchor::Left => (0, 1),
+            Anchor::Right => (2, 1),
+            Anchor::BottomLeft => (0, 2),
+            Anchor::Bottom => (1, 2),
+            Anchor::BottomRight => (2, 2),
+        }
+    }
+}
+
+fn top_left() -> Anchor {
+    Anchor::TopLeft
+}
+fn top() -> Anchor {
+    Anchor::Top
+}
+fn bottom_left() -> Anchor {
+    Anchor::BottomLeft
+}
+fn bottom_right() -> Anchor {
+    Anchor::BottomRight
+}
+
+/// How the colour legend's bars run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Orientation {
+    /// Upright, high values on top (as in the window).
+    #[default]
+    Vertical,
+    /// Lying, low values on the left: the usual layout under a figure.
+    Horizontal,
+}
+
+/// How the timestamp writes the export's date and time (the
+/// maintainer's card of 2026-12-13, "Export time, formats").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StampFormat {
+    /// 2026-12-13 10:24 (ISO 8601 order).
+    #[default]
+    Iso,
+    /// 13 December 2026, 10:24.
+    Long,
+    /// 2026-12-13.
+    Date,
+    /// Your own strftime pattern (`timestamp_pattern`).
+    Custom,
+}
+
+impl StampFormat {
+    pub const ALL: [StampFormat; 4] = [
+        StampFormat::Iso,
+        StampFormat::Long,
+        StampFormat::Date,
+        StampFormat::Custom,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            StampFormat::Iso => "iso",
+            StampFormat::Long => "long",
+            StampFormat::Date => "date",
+            StampFormat::Custom => "custom",
+        }
+    }
+
+    /// The strftime pattern of this format; `custom` is `own`.
+    pub fn pattern(self, own: &str) -> String {
+        match self {
+            StampFormat::Iso => "%Y-%m-%d %H:%M".into(),
+            StampFormat::Long => "%-d %B %Y, %H:%M".into(),
+            StampFormat::Date => "%Y-%m-%d".into(),
+            StampFormat::Custom => own.into(),
+        }
+    }
+}
+
+/// A text of your own over the picture: one or more lines (placeholders
+/// such as {file} or {date} filled in when the picture is made), at an
+/// anchor, in a size, colour and opacity, on a panel like the legend's
+/// or bare.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextItem {
+    pub text: String,
+    #[serde(default = "top_left")]
+    pub at: Anchor,
+    /// Points (at scale 1).
+    #[serde(default = "text_size")]
+    pub size: f64,
+    /// Default: the theme's text colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Rgb>,
+    #[serde(default = "one")]
+    pub opacity: f64,
+    #[serde(default = "yes")]
+    pub panel: bool,
+}
+
+/// The size of a title, points.
+pub const TITLE_PT: f64 = 18.0;
+/// The size of text lines, points (the legend's).
+pub const TEXT_PT: f64 = 12.0;
+/// Text sizes a picture takes, points.
+pub const TEXT_SIZES: (f64, f64) = (6.0, 96.0);
+/// Overlay sizes (times the window's), the card's size slider.
+pub const OVERLAY_SCALE: (f64, f64) = (0.5, 3.0);
+/// The most text items a picture takes, and the longest text.
+pub const MAX_TEXTS: usize = 16;
+pub const MAX_TEXT: usize = 2000;
+
 fn is_zero(a: &f64) -> bool {
     *a == 0.0
 }
@@ -118,6 +294,38 @@ pub struct ExportLook {
     /// Edge width in pixels (default: the scale).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_width: Option<f64>,
+    /// A title (empty: none), with placeholders.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    #[serde(default = "top")]
+    pub title_at: Anchor,
+    #[serde(default = "title_size")]
+    pub title_size: f64,
+    /// Lines of text of your own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub texts: Vec<TextItem>,
+    /// The date and time of the export.
+    #[serde(default)]
+    pub timestamp: bool,
+    #[serde(default)]
+    pub timestamp_format: StampFormat,
+    /// The strftime pattern of `timestamp_format: custom`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub timestamp_pattern: String,
+    #[serde(default = "bottom_right")]
+    pub timestamp_at: Anchor,
+    /// Where the legend, the axis triad and the series' time sit.
+    #[serde(default = "top_left")]
+    pub legend_at: Anchor,
+    #[serde(default)]
+    pub legend_orientation: Orientation,
+    #[serde(default = "bottom_left")]
+    pub axes_at: Anchor,
+    #[serde(default = "bottom_right")]
+    pub time_at: Anchor,
+    /// The size of every overlay, times the window's (with the scale).
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub overlay_scale: f64,
 }
 
 impl Default for ExportLook {
@@ -137,12 +345,25 @@ impl Default for ExportLook {
             time: false,
             dpi: None,
             line_width: None,
+            title: String::new(),
+            title_at: Anchor::Top,
+            title_size: TITLE_PT,
+            texts: Vec::new(),
+            timestamp: false,
+            timestamp_format: StampFormat::Iso,
+            timestamp_pattern: String::new(),
+            timestamp_at: Anchor::BottomRight,
+            legend_at: Anchor::TopLeft,
+            legend_orientation: Orientation::Vertical,
+            axes_at: Anchor::BottomLeft,
+            time_at: Anchor::BottomRight,
+            overlay_scale: 1.0,
         }
     }
 }
 
 /// The names of the values of a look, as defaults and presets keep them.
-pub const KEYS: [&str; 14] = [
+pub const KEYS: [&str; 27] = [
     "width",
     "height",
     "scale",
@@ -157,6 +378,37 @@ pub const KEYS: [&str; 14] = [
     "time",
     "dpi",
     "line_width",
+    "title",
+    "title_at",
+    "title_size",
+    "texts",
+    "timestamp",
+    "timestamp_format",
+    "timestamp_pattern",
+    "timestamp_at",
+    "legend_at",
+    "legend_orientation",
+    "axes_at",
+    "time_at",
+    "overlay_scale",
+];
+
+/// The values of the texts and the overlay layout (KEYS from the
+/// title on), which the export windows edit in one section.
+pub const WORD_KEYS: [&str; 13] = [
+    "title",
+    "title_at",
+    "title_size",
+    "texts",
+    "timestamp",
+    "timestamp_format",
+    "timestamp_pattern",
+    "timestamp_at",
+    "legend_at",
+    "legend_orientation",
+    "axes_at",
+    "time_at",
+    "overlay_scale",
 ];
 
 /// A background as the renderer takes it: linear colours from top to
@@ -187,6 +439,28 @@ impl ExportLook {
         within("dpi", self.dpi, DPI)?;
         within("line width", self.line_width, LINE_WIDTH)?;
         within("angle", Some(self.angle), (-360.0, 360.0))?;
+        within("title size", Some(self.title_size), TEXT_SIZES)?;
+        within("overlay scale", Some(self.overlay_scale), OVERLAY_SCALE)?;
+        if self.texts.len() > MAX_TEXTS {
+            return Err(format!("at most {MAX_TEXTS} texts"));
+        }
+        for t in &self.texts {
+            within("text size", Some(t.size), TEXT_SIZES)?;
+            within("text opacity", Some(t.opacity), (0.0, 1.0))?;
+        }
+        if std::iter::once(&self.title)
+            .chain(self.texts.iter().map(|t| &t.text))
+            .chain(std::iter::once(&self.timestamp_pattern))
+            .any(|t| t.chars().count() > MAX_TEXT)
+        {
+            return Err(format!("a text has at most {MAX_TEXT} characters"));
+        }
+        if self.timestamp_format == StampFormat::Custom && self.timestamp_pattern.trim().is_empty()
+        {
+            return Err(
+                "timestamp_format custom needs a timestamp_pattern such as %d.%m.%Y".into(),
+            );
+        }
         Ok(())
     }
 
@@ -366,6 +640,17 @@ mod tests {
             theme: Some(Theme::Light),
             dpi: Some(1.0),
             line_width: Some(1.0),
+            title: "t".into(),
+            texts: vec![TextItem {
+                text: "x".into(),
+                at: Anchor::Top,
+                size: TEXT_PT,
+                color: None,
+                opacity: 1.0,
+                panel: true,
+            }],
+            timestamp_pattern: "%Y".into(),
+            overlay_scale: 2.0,
             ..ExportLook::default()
         };
         let v = serde_json::to_value(&full).unwrap();
@@ -375,6 +660,35 @@ mod tests {
         let mut got = names.clone();
         got.sort_unstable();
         assert_eq!(got, want);
+    }
+
+    /// Invariant: the overlay values are checked as the card bounds
+    /// them: text and title sizes 6 to 96 points, opacity 0 to 1, the
+    /// overlay size 0.5 to 3, a custom timestamp needs its pattern; the
+    /// four stamp formats write the patterns the docs name. Breaks if a
+    /// bad text reached the renderer or a format changed its pattern.
+    #[test]
+    fn overlay_values() {
+        let ok = layered(&[&obj(json!({
+            "title": "{file}", "title_at": "bottom", "legend_at": "right",
+            "legend_orientation": "horizontal", "timestamp": true,
+            "texts": [{"text": "a\nb", "at": "top_right", "size": 20, "opacity": 0.5}]
+        }))])
+        .unwrap();
+        assert_eq!(ok.legend_at, Anchor::Right);
+        assert_eq!(ok.texts[0].at, Anchor::TopRight);
+        assert!(ok.texts[0].panel);
+        for bad in [
+            json!({"title_size": 2}),
+            json!({"overlay_scale": 5}),
+            json!({"texts": [{"text": "x", "opacity": 2}]}),
+            json!({"timestamp_format": "custom"}),
+            json!({"legend_at": "middle"}),
+        ] {
+            assert!(layered(&[&obj(bad.clone())]).is_err(), "{bad}");
+        }
+        assert_eq!(StampFormat::Iso.pattern(""), "%Y-%m-%d %H:%M");
+        assert_eq!(StampFormat::Custom.pattern("%d.%m."), "%d.%m.");
     }
 
     /// Invariant: preset names are 1 to 64 characters without line

@@ -682,7 +682,9 @@ mod tests {
                 Kind::Export => json!({"width": 1920, "height": 1080, "scale": 2.0,
                                       "color": "#FFFFFF", "top": "#000000", "bottom": "#FFFFFF",
                                       "angle": 45.0, "theme": "light", "dpi": 300.0,
-                                      "line_width": 2.0}),
+                                      "line_width": 2.0, "title": "{file}",
+                                      "texts": [{"text": "Re 167", "at": "right"}],
+                                      "timestamp_pattern": "%d.%m.%Y", "overlay_scale": 1.5}),
                 _ => sample.clone(),
             };
             for key in kind.keys() {
