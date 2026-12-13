@@ -27,6 +27,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Save session as… `Ctrl + Shift + S` → `session.save`
 - **Export** ▸
   - Export image… `Ctrl + Shift + E` → `export.image`
+  - Export again `Ctrl + Alt + E` → `export.image`
   - Export PDF page… → `export.pdf`
   - Export movie… `Ctrl + Shift + M` → `export.movie`
   - Save a screenshot… → `view.screenshot`
@@ -43,6 +44,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Redo `Ctrl + Shift + Z` → `journal.redo`
 - Undo history… → `journal.list`
 - Copy the view as an image `Ctrl + Shift + C`
+- Copy the view with the export look `Ctrl + Alt + C` → `export.preview`
 - Filter the model tree `Ctrl + F`
 - Clear the selection `Escape` → `select.clear`
 - Search `S`, `Ctrl + K`

@@ -14,6 +14,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Ctrl + S` | Save session | window, then `session.save` |
 | `Ctrl + Shift + S` | Save session as… | window, then `session.save` |
 | `Ctrl + Shift + E` | Export image… | window, then `export.image` |
+| `Ctrl + Alt + E` | Export again | window, then `export.image` |
 | `Ctrl + Shift + M` | Export movie… | window, then `export.movie` |
 | `Ctrl + Q` | Quit MurmelCraft | window |
 | `S`, `Ctrl + K` | Search | window |
@@ -107,6 +108,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `J` | Go to the next small feature | window, then `feature.go` |
 | `Shift + J` | Go to the previous small feature | window, then `feature.go` |
 | `Ctrl + Shift + C` | Copy the view as an image | window |
+| `Ctrl + Alt + C` | Copy the view with the export look | window, then `export.preview` |
 | `Ctrl + P` | Print… | window |
 | `F1` | Manual | window |
 | palette | OpenFOAM polyMesh… | window, then `mesh.open` |

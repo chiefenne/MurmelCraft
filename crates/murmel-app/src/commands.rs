@@ -118,6 +118,7 @@ impl MurmelApp {
                 "window.slice_export" => self.slice_export_dialog(None),
                 "window.export_image" => self.export.open = true,
                 "window.restore_view" => self.restore_view_dialog(),
+                "window.export_again" => self.export_again(),
                 "window.export_movie" => self.movie.open = true,
                 "window.derived" => self.open_derived(),
                 "window.probe_history" => self.open_probe_history(),
@@ -176,6 +177,7 @@ impl MurmelApp {
                 }
                 "window.undo_history" => self.history_open = !self.history_open,
                 "window.copy_image" => self.copy_image(ctx),
+                "window.copy_export_look" => self.copy_export_look(ctx),
                 "window.about" => self.about_open = true,
                 "window.export_pdf" => self.export_pdf_dialog(),
                 "window.print" => self.print_page(),

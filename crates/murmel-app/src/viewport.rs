@@ -93,6 +93,9 @@ impl MurmelApp {
         let cam = self.shown_camera(ui.ctx());
         self.draw_mesh(ui, frame, rect, dark, &cam);
         self.overlays(ui, rect, dark, &cam);
+        if self.export.open {
+            self.frame_guide(ui, rect);
+        }
         let (hover_pos, alt) = ui.input(|i| (i.pointer.hover_pos(), i.modifiers.alt));
         self.viewport_hover = hover_pos.filter(|_| resp.hovered());
         let pointer = hover_pos
