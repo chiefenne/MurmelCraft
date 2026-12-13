@@ -87,6 +87,12 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "SLICE004",
+        severity: Severity::Error,
+        meaning: "The slice's table could not be written to the file given.",
+        fix: Some("Give a path in a folder that exists and can be written."),
+    },
+    Code {
         code: "SLICE003",
         severity: Severity::Error,
         meaning: "A series has a count outside 1 to 64 or a spacing that is not positive.",

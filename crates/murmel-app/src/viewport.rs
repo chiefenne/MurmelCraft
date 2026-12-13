@@ -166,7 +166,7 @@ impl MurmelApp {
             };
             if let Some(picked) = plane {
                 if let Some((tool, input)) = picked {
-                    self.call(tool, input);
+                    self.picked_call(tool, input);
                 }
                 ui.separator();
             }

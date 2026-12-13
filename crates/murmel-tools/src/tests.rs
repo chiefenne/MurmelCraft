@@ -7090,3 +7090,87 @@ fn slice_menu_duplicate_isolate_and_numbers() {
     let n = s.display.slices[1].normal;
     assert!((n[0] - n[2]).abs() < 1e-12 && (n[0] - 0.5f64.sqrt()).abs() < 1e-12);
 }
+
+/// Invariant (the slice menu's results, the maintainer's card of
+/// 2026-12-13): slice.set arrows false keeps the vector arrows off that
+/// slice only, and arrows true with no arrows shown adds them (a mesh
+/// without vectors refuses before anything changes); a session keeps
+/// the switch (1.30); stream.set seeds a plane on the slice; slice.export
+/// writes a line per cell section with its centroid on the plane, an
+/// area, and the cell fields' columns (vectors as _x, _y, _z); an
+/// unknown field is FIELD002, an unwritable path SLICE004. Breaks if the
+/// arrows ignore the switch, the table's points leave the plane, or the
+/// columns lose a component; no other test reads these.
+#[test]
+fn slice_arrows_streams_and_csv() {
+    let dir = scratch("slice-csv");
+    let mut s = session();
+    let path = root().join("test-fixtures/vtkhdf/channel_fields.vtkhdf");
+    assert!(call("mesh.open", json!({ "path": path }), &mut s).ok());
+    assert!(call("slice.set", json!({"axis": "x"}), &mut s).ok());
+    assert!(call("slice.set", json!({"new": true, "axis": "z"}), &mut s).ok());
+    let e = call("slice.set", json!({"slice": 1, "arrows": true}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(s.display.arrows_shown(), "arrows added");
+    let both = s.mesh.as_ref().unwrap().surface.arrow_faces.len();
+    assert!(both > 0);
+    let e = call("slice.set", json!({"slice": 2, "arrows": false}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(s.display.slices[1].no_arrows && !s.display.slices[0].no_arrows);
+    let one = s.mesh.as_ref().unwrap().surface.arrow_faces.len();
+    assert!(one > 0 && one < both, "{one} of {both}");
+
+    let file = dir.join("arrows.murmel");
+    assert!(call("session.save", json!({"path": file}), &mut s).ok());
+    let mut t = session();
+    assert!(call("session.load", json!({"path": file}), &mut t).ok());
+    assert!(t.display.slices[1].no_arrows);
+
+    let c = s.display.slices[0];
+    let seed = json!({"new": true, "seed": "plane", "origin": c.origin, "normal": c.normal});
+    let e = call("stream.set", seed, &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(s.display.streams.len(), 1);
+
+    let csv = dir.join("slice.csv");
+    let e = call("slice.export", json!({"slice": 1, "path": csv}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let text = std::fs::read_to_string(&csv).unwrap();
+    let mut lines = text.lines();
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    assert_eq!(&head[..6], ["plane", "cell", "x", "y", "z", "area"]);
+    assert!(head.iter().any(|h| h.starts_with("velocity_z")), "{head:?}");
+    let rows: Vec<Vec<f64>> = lines
+        .map(|l| l.split(',').map(|v| v.parse().unwrap()).collect())
+        .collect();
+    assert_eq!(rows.len() as u64, e.result["rows"].as_u64().unwrap());
+    assert!(!rows.is_empty());
+    let plane = c.plane();
+    for r in &rows {
+        assert_eq!(r.len(), head.len());
+        assert!(plane.distance([r[2], r[3], r[4]]).abs() < 1e-9, "{r:?}");
+        assert!(r[5] > 0.0);
+    }
+
+    let e = call(
+        "slice.export",
+        json!({"slice": 1, "path": csv, "fields": ["nope"]}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "FIELD002");
+    let e = call(
+        "slice.export",
+        json!({"slice": 1, "path": dir.join("no/such/dir/x.csv")}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "SLICE004");
+
+    // a mesh without vectors refuses arrows and changes nothing
+    let mut u = session();
+    let mesh = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": mesh}), &mut u).ok());
+    assert!(call("slice.set", json!({"axis": "x", "arrows": false}), &mut u).ok());
+    let e = call("slice.set", json!({"slice": 1, "arrows": true}), &mut u);
+    assert!(!e.ok());
+    assert!(u.display.slices[0].no_arrows, "unchanged");
+}

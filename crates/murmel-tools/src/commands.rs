@@ -342,6 +342,13 @@ pub fn commands() -> Vec<Command> {
             Window(Some("export.image")),
         ),
         cmd(
+            "window.slice_export",
+            "cmd-slice-export",
+            "file",
+            &[],
+            Window(Some("slice.export")),
+        ),
+        cmd(
             "window.export_movie",
             "cmd-export-movie",
             "file",

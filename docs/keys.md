@@ -117,6 +117,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Clear the search history | `search.clear_history` `{}` |
 | palette | Load session… | window, then `session.load` |
 | palette | Save a screenshot… | window, then `view.screenshot` |
+| palette | Export slice values to CSV… | window, then `slice.export` |
 | palette | Settings | window |
 | palette | Edit keyboard and mouse shortcuts… | window, then `settings.set_keys` |
 | palette | SpaceMouse settings… | window, then `settings.set_spacemouse` |

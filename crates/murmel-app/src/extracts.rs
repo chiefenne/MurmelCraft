@@ -128,6 +128,10 @@ impl MurmelApp {
             }
         }
         ui.separator();
+        if let Some(a) = self.slice_results(ui, k) {
+            picked = Some(a);
+        }
+        ui.separator();
         let count = if c.count > 1 {
             (
                 "cmd-slice-single",
@@ -176,6 +180,53 @@ impl MurmelApp {
         ui.separator();
         if let Some(a) = self.default_entries(ui, item, &[]) {
             picked = Some(a);
+        }
+        picked
+    }
+
+    /// What slice `k`'s menu does with results (the maintainer's card of
+    /// 2026-12-13): the vector arrows on it or not, streamlines seeded
+    /// across it, and its values written to a CSV file.
+    fn slice_results(&self, ui: &mut Ui, k: usize) -> Option<(&'static str, Value)> {
+        let m = self.session.mesh.as_ref()?;
+        let d = &self.session.display;
+        let c = d.slices.get(k)?;
+        let n = k + 1;
+        let vector = m
+            .fields
+            .names()
+            .iter()
+            .any(|f| m.fields.get(f).is_some_and(|f| f.is_vector()));
+        let mut picked = None;
+        let lit = d.arrows_shown() && !c.no_arrows;
+        let mut on = lit;
+        if ui
+            .add_enabled(
+                vector,
+                egui::Checkbox::new(&mut on, self.i18n.tr("slice-menu-arrows")),
+            )
+            .clicked()
+        {
+            picked = Some(("slice.set", json!({"slice": n, "arrows": !lit})));
+            ui.close();
+        }
+        let room = d.streams.len() < murmel_engine::stream::MAX_STREAMS;
+        if ui
+            .add_enabled(
+                vector && room,
+                egui::Button::new(self.i18n.tr("slice-menu-streams")),
+            )
+            .clicked()
+        {
+            let seed = json!({
+                "new": true, "seed": "plane", "origin": c.origin, "normal": c.normal,
+            });
+            picked = Some(("stream.set", seed));
+            ui.close();
+        }
+        if ui.button(self.i18n.tr("slice-menu-export")).clicked() {
+            picked = Some(("window.slice_export", json!({ "slice": n })));
+            ui.close();
         }
         picked
     }
