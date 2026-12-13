@@ -7039,3 +7039,54 @@ fn plane_handles_hide_show_and_move() {
     murmel_engine::defaults::start_view(&mut s);
     assert!(s.display.hide_handles);
 }
+
+/// Invariant (the slice menu, the maintainer's card of 2026-12-13): the
+/// calls the menu of a slice makes do what it says. Duplicate adds a
+/// slice on the same plane with the same series; "Show only this slice"
+/// (display.visibility isolate) switches the other results off and
+/// keeps the geometry; the offset and the normal fields move and turn
+/// the slice. Breaks if isolating a result only shows it again (as
+/// before) or a duplicate lands elsewhere; the window test only clicks.
+#[test]
+fn slice_menu_duplicate_isolate_and_numbers() {
+    let mut s = session();
+    let mesh = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": mesh}), &mut s).ok());
+    assert!(call("slice.set", json!({"axis": "x", "count": 3}), &mut s).ok());
+    assert!(call("slice.set", json!({"new": true, "axis": "z"}), &mut s).ok());
+    let first = s.display.slices[0];
+    let dup = json!({
+        "new": true, "normal": first.normal, "origin": first.origin,
+        "count": first.count, "spacing": first.spacing,
+    });
+    let e = call("slice.set", dup, &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let copy = s.display.slices[2];
+    assert_eq!(
+        (copy.normal, copy.origin, copy.count, copy.spacing),
+        (first.normal, first.origin, first.count, first.spacing)
+    );
+
+    let e = call(
+        "display.visibility",
+        json!({"action": "isolate", "items": ["slice:2"]}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let on: Vec<bool> = s.display.slices.iter().map(|x| x.enabled).collect();
+    assert_eq!(on, [false, true, false]);
+    assert!(s.display.geometry.shown, "the geometry stays");
+
+    let b = s.mesh.as_ref().unwrap().mesh.bounds();
+    let e = call("slice.set", json!({"slice": 2, "offset": 0.0}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(s.display.slices[1].plane().offset(&b).0.abs() < 1e-9);
+    let e = call(
+        "slice.set",
+        json!({"slice": 2, "normal": [1.0, 0.0, 1.0]}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let n = s.display.slices[1].normal;
+    assert!((n[0] - n[2]).abs() < 1e-12 && (n[0] - 0.5f64.sqrt()).abs() < 1e-12);
+}
