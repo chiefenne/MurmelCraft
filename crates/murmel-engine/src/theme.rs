@@ -147,6 +147,9 @@ pub struct FieldTokens {
     pub zone_poor: Rgb,
     pub zone_cap: Rgb,
     pub zone_ghost: Rgb,
+    /// The Blocking editor's block edges and corner marks.
+    pub block_edge: Rgb,
+    pub block_corner: Rgb,
 }
 
 /// Colours of the patch roles.

@@ -177,6 +177,48 @@ const OWN: &[Code] = &[
         fix: Some("Give sizes above zero and an axis that is not zero."),
     },
     Code {
+        code: "BLOCKING001",
+        severity: Severity::Error,
+        meaning: "The file cannot be read as a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0).",
+        fix: Some("Open a topo.json that kofl mesh reads; the message says what is wrong with it."),
+    },
+    Code {
+        code: "BLOCKING002",
+        severity: Severity::Error,
+        meaning: "No blocking is open in the Blocking editor.",
+        fix: Some("Open one with block.open."),
+    },
+    Code {
+        code: "BLOCKING003",
+        severity: Severity::Warning,
+        meaning: "A wall surface the blocking names was not read: a missing or unreadable file, a patch it does not have, a patch map or STEP faces (not read by MurmelCraft yet).",
+        fix: Some(
+            "Put the STL or surface file beside the topology under the name it gives; the check lists what it refuses without the wall.",
+        ),
+    },
+    Code {
+        code: "BLOCKING004",
+        severity: Severity::Error,
+        meaning: "No corner, edge, face or block of the open blocking has this id.",
+        fix: Some(
+            "Use corner:<n>, edge:<a>-<b>, face:<a>-<b>-<c>-<d> or block:<n>, numbered as in the file from 0; block.info lists the counts.",
+        ),
+    },
+    Code {
+        code: "BLOCKING005",
+        severity: Severity::Error,
+        meaning: "The blocking cannot be written.",
+        fix: Some("Check the folder and its permissions."),
+    },
+    Code {
+        code: "BLOCKING006",
+        severity: Severity::Error,
+        meaning: "The blocking names no STL wall that exists, and no mesh is open to show it on.",
+        fix: Some(
+            "Open the geometry first (File, Open, or Import, STL surface), then the blocking.",
+        ),
+    },
+    Code {
         code: "DATUM001",
         severity: Severity::Error,
         meaning: "No datum surface has the number given, or there is none.",

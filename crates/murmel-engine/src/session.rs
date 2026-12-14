@@ -1479,6 +1479,9 @@ pub struct Session {
     /// The chats with an assistant and the answer under way (`chat.*`,
     /// crate murmel-chat), kept in the session file (1.31).
     pub chat: murmel_chat::Conversation,
+    /// The open blocking of the Blocking editor (`block.*`), with its
+    /// own path: it stays when another mesh opens or the mesh closes.
+    pub blocking: Option<crate::blocking::Blocking>,
 }
 
 /// The chat of a new session: the offline assistant until the settings
@@ -1490,6 +1493,57 @@ fn new_conversation() -> murmel_chat::Conversation {
 }
 
 impl Session {
+    /// Open the block topology at `path` in the Blocking editor, with
+    /// the look of your defaults. Its first STL or surface file opens as
+    /// the mesh (the wall) unless that file is open already; without one
+    /// a mesh must be open. The wall turns see-through at the look's
+    /// opacity (card 13). Returns what could not be read of the walls.
+    pub fn open_blocking(&mut self, path: &Path) -> Result<Vec<String>, MeshError> {
+        let look = crate::blocking::Look::from_defaults(&self.defaults);
+        let b = crate::blocking::Blocking::open(path, look)?;
+        let wall = b.wall_files().into_iter().find(|w| w.is_file());
+        let open = self
+            .mesh
+            .as_ref()
+            .map(|m| crate::session_file::absolute(&m.path));
+        match &wall {
+            Some(w) if open.as_deref() != Some(crate::session_file::absolute(w).as_path()) => {
+                self.open_as(w, self.budget_fit())?;
+            }
+            Some(_) => {}
+            None if self.mesh.is_none() => {
+                return Err(MeshError::new(
+                    "BLOCKING006",
+                    format!(
+                        "{} names no STL wall that exists, and no mesh is open: open the geometry first (File, Open or Import, STL surface)",
+                        path.display()
+                    ),
+                ));
+            }
+            None => {}
+        }
+        let notes = b.notes.clone();
+        self.blocking = Some(b);
+        self.blocking_wall_look();
+        Ok(notes)
+    }
+
+    /// The wall see-through at the blocking's opacity, so the blocks
+    /// inside show (card 13).
+    pub fn blocking_wall_look(&mut self) {
+        let Some(b) = &self.blocking else { return };
+        let opacity = b.look.wall_opacity;
+        self.display.geometry.look = crate::extract::MeshLook::SeeThrough;
+        self.display.geometry.switched = true;
+        self.display.geometry.opacity = crate::geometry::opacity(opacity);
+        self.redraw();
+    }
+
+    /// What the renderer draws of the open blocking.
+    pub fn block_draw(&self) -> Option<crate::blocking::BlockDraw> {
+        self.blocking.as_ref().map(|b| b.draw(&self.tokens))
+    }
+
     /// The folder the chat's assistant may use (the maintainer's card of
     /// 2026-12-09): the session file's folder, else the open mesh's.
     pub fn chat_roots(&self) -> murmel_chat::Roots {
@@ -1566,6 +1620,7 @@ impl Session {
             probe_blocks: crate::probe_blocks::Cache::default(),
             session_path: None,
             chat: new_conversation(),
+            blocking: None,
         }
     }
 

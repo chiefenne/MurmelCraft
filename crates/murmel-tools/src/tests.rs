@@ -1400,8 +1400,14 @@ fn reads_only_tools_change_nothing() {
         // problem zones, nor a Heal step.
         let no_surface = matches!(t.id, "edge.list" | "zone.list" | "heal.check")
             && e.diagnostics.first().is_some_and(|d| d.code == "PATCH005");
+        // No blocking is open: the block tools say so (their own tests
+        // read one).
+        let no_blocking = matches!(t.id, "block.info" | "block.check")
+            && e.diagnostics
+                .first()
+                .is_some_and(|d| d.code == "BLOCKING002");
         assert!(
-            e.ok() || no_results || no_series || no_surface,
+            e.ok() || no_results || no_series || no_surface || no_blocking,
             "{}: {:?}",
             t.id,
             e.diagnostics

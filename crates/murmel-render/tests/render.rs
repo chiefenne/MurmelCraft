@@ -1814,3 +1814,26 @@ fn surface_problem_zones_with_a_cap_preview() {
     s.fit();
     check_session("surface-problem-zones", &s);
 }
+
+/// Invariant (Blocking editor M1, cards 13 and 14 of the plan): a
+/// blocking draws its edges as wide lines over the see-through wall
+/// (35 %), the edges in front of the wall full, those behind it dimmed
+/// and dashed, with halos in the background's colour and a depth fade;
+/// the corners are marks; the selected block is lit over everything.
+/// The made-up tee of the fixture, from the iso view. Breaks when the
+/// wall's depth no longer splits the edges, the selection hides behind
+/// the wall, or the block pass stops drawing; no other test draws a
+/// blocking.
+#[test]
+fn blocking_tee_in_its_wall() {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    s.open_blocking(&root().join("test-fixtures/blocking/tee/topo.json"))
+        .unwrap();
+    s.camera.set_standard(StandardView::ISO);
+    s.fit();
+    if let Some(b) = s.blocking.as_mut() {
+        b.select(Some(murmel_engine::blocking::Pick::Block(1)), false);
+    }
+    check_session("blocking-tee", &s);
+}

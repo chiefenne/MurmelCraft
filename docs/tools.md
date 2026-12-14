@@ -101,6 +101,15 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `datum.clear` | 1 | read | Remove a datum surface (datum: its number; left out, the one selected last, else added last) or all of them (all); the ones after it move up one. |
 | `schlieren.set` | 1 | read | Make or change the schlieren image of the result and show it on the slices, the walls and a 2-D result (the field schlieren, coloured grey from black 0 to white 1; the colour look colours by hue). look: exponential (exp(-k |g| / g_ref), Quirk and Karni 1996: every density gradient dark), knife_edge (1/2 + 1/2 tanh(k g.d / g_ref), the gradient's component along angle in the image), colour (hue the gradient's direction in the image, brightness 1 - exp(-k |g| / g_ref)) or shadowgraph (1/2 - 1/2 tanh(k lap / s_ref), the Laplacian across the light). g is the gradient of n - 1 across the light (its part along the light left out), g_ref and s_ref the 99th percentile over the cells (at least a thousandth of the largest). n - 1 is K rho by Gladstone-Dale (air's K, or the mixture's from the Y_ species), else from the temperature at 1 atm (rho = p0 / (R T)), else the field named in source as it is. sensitivity: k (0.001 to 1000, a new image's from your defaults, else 3). angle: the knife edge's angle (degrees; 0 the image's right, 90 its up). light: view (the view's direction now; on a 2-D mesh its thin axis from the side the view looks from), an axis (x, -y, +z) or a vector; up: the image's up. Fields left out keep the image's; a new one starts from your defaults and the view. enabled: its eye (colouring by it, or back to the colouring before); left out, a new one shows and a hidden one stays hidden. The field is made again at each step of a series and kept in session files. The result's schlieren lists it and what n was made from. |
 | `schlieren.clear` | 1 | read | Take the schlieren image away: the colouring goes back to what it was before, the field schlieren goes. Refused while an iso-surface, the arrows or a streamline set is made from it. |
+| `block.open` | 1 | read | Open a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0, the topo.json kofl mesh grids) in the Blocking editor: its blocks drawn over the wall with the depth cues of its look (block.look), its check listed. Its first STL or surface file (beside it, under the name it gives) opens as the mesh unless open already, see-through at the look's wall opacity; without one, a mesh must be open (BLOCKING006). Walls named by a patch map or STEP faces are not read yet (warning BLOCKING003). Replaces an open blocking; stays open when another mesh opens. The result lists corners, edges, faces, blocks, patches, the walls read, the check, the selection and the look. |
+| `block.save` | 1 | write-files | Write the open blocking as KoflCraft's topology file (JSON, koflcraft.block-topology 1.0) to path, else to the file it was opened from or saved to last; kofl mesh grids it. The walls keep the names the file gives them, relative to its folder. |
+| `block.close` | 1 | read | Close the open blocking; the mesh stays. |
+| `block.info` | 1 | read | The open blocking: path, corners, edges, faces, blocks, patches, surfaces, the walls read (points, triangles), notes, the check, the selection with each item's details (a corner's place and blocks, an edge's curve, distribution, cells and length, a face's blocks, patch and surface, a block's corners, cells and issues), the click filter and the look. |
+| `block.check` | 1 | read | The live check of the open blocking by the crate MurmelCraft shares with KoflCraft (mesh-blocking): passed, the list the Blocking panel shows (blocks, cells, points, chains, each issue with its kind, message and the blocks it names), and KoflCraft's own block.check answer (counts, chains, faces, the keep-or-relax class of the walls' edges) or why it refuses. The check warns and never takes an edit back. |
+| `block.select` | 1 | read | Select corners, edges, faces and blocks of the open blocking by id: corner:<n>, edge:<a>-<b>, face:<a>-<b>-<c>-<d> (corners in any order: a face two blocks share has one id) or block:<n>, numbered as in the file from 0. add adds (an item already selected is taken out); else the items replace the selection; clear clears it first. The selection is drawn in the selection colour over everything. |
+| `block.pick` | 1 | read | Pick the item of the open blocking under a point of the view (ndc, -1..1 each way, y up), as a click does: corners and edges within 8 pixels of it, faces under it; what is in front wins, and of items at one place corners before edges before faces (block.filter limits it to one kind; blocks are picked through their faces). add adds it (Shift + click); else it replaces the selection, and a click on nothing clears it. The result's picked names it. |
+| `block.filter` | 1 | read | What a click in the view picks in the Blocking editor: any (corners before edges before faces at one place), corners, edges, faces or blocks. |
+| `block.look` | 1 | read | The look of the open blocking (its depth cues, the maintainer's cards 13 and 14): hidden (block edges behind the wall dimmed and dashed, shown, or off), dim (how much background a hidden edge takes on), fade (depth fade of the farthest edges, 0 off), halos (a gap about each edge in front), rock (the window rocks the view while the pointer rests), wall_opacity (the see-through wall), line_px and corner_px. Fields left out keep theirs; a new blocking starts from your defaults (settings.set_default kind blocking). |
 | `datum.list` | 1 | read | List the datum surfaces: id, shape, centre, size and axis (or the geometry it lies on), enabled, opacity and triangles drawn. |
 | `cutout.list` | 1 | read | List the cutouts: id, shape, centre, size, axis, invert, targets and enabled. |
 | `geometry.remove` | 1 | read | Remove an added geometry (geometry: geometry:<n>; left out, the one selected last, else the one added last), or all of them (all). The ones after it move up one, their ids with them. The case's geometry stays with its mesh (hide it with geometry.set). |
@@ -5203,6 +5212,211 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `block.open`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "description": "A block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0, the topo.json that kofl mesh reads)",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `block.save`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "description": "Where to write the topology (.json); left out: the file it was opened from or saved to last",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.close`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.info`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.check`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.select`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "add": {
+      "description": "Add to the selection (an item already in it is taken out); else the items replace it",
+      "type": "boolean"
+    },
+    "clear": {
+      "description": "Clear the selection first",
+      "type": "boolean"
+    },
+    "items": {
+      "description": "Ids: corner:<n>, edge:<a>-<b>, face:<a>-<b>-<c>-<d> (corners in any order) or block:<n>; numbers as in the file, from 0",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.pick`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "add": {
+      "description": "Add to the selection (Shift + click); else the item replaces it, and nothing there clears it",
+      "type": "boolean"
+    },
+    "ndc": {
+      "description": "The point in the view, -1..1 each way, y up",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    }
+  },
+  "required": [
+    "ndc"
+  ],
+  "type": "object"
+}
+```
+
+### `block.filter`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "filter": {
+      "description": "What a click picks: any (corners before edges before faces at one place), corners, edges, faces or blocks (through their faces)",
+      "enum": [
+        "any",
+        "corners",
+        "edges",
+        "faces",
+        "blocks"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "filter"
+  ],
+  "type": "object"
+}
+```
+
+### `block.look`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "corner_px": {
+      "description": "Size of corner marks, pixels",
+      "maximum": 16.0,
+      "minimum": 3.0,
+      "type": "number"
+    },
+    "dim": {
+      "description": "How much of the background a hidden edge takes on",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "fade": {
+      "description": "Depth fade: how much of the background the farthest edges take on (0 off)",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "halos": {
+      "description": "A gap in the background's colour about each edge, so edges in front break those behind",
+      "type": "boolean"
+    },
+    "hidden": {
+      "description": "Block edges behind the wall: dimmed (dimmed and dashed), shown (as those in front) or off",
+      "enum": [
+        "dimmed",
+        "shown",
+        "off"
+      ],
+      "type": "string"
+    },
+    "line_px": {
+      "description": "Width of block edges, pixels",
+      "maximum": 6.0,
+      "minimum": 1.0,
+      "type": "number"
+    },
+    "rock": {
+      "description": "The window rocks the view a few degrees while the pointer rests in it (after 2.5 s)",
+      "type": "boolean"
+    },
+    "wall_opacity": {
+      "description": "The see-through wall's opacity while the blocking is open",
+      "maximum": 1,
+      "minimum": 0.05000000074505806,
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
 ### `datum.list`
 
 ```json
@@ -6153,7 +6367,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "prepare",
         "monitor",
         "schlieren",
-        "export"
+        "export",
+        "blocking"
       ]
     },
     "values": {
@@ -6193,7 +6408,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "prepare",
         "monitor",
         "schlieren",
-        "export"
+        "export",
+        "blocking"
       ]
     }
   },
@@ -8637,6 +8853,12 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `CUT002` | error | As many cutouts as allowed are set already (8). | Remove one with cutout.clear first. |
 | `CUT003` | error | The targets name something that cannot be cut. | Give all, geometry, results or a list of ids: geometry:case, geometry:<n>, slice:<n>, iso:<n>, surface:<n>, stream:<n>, arrows, parcels, devices. |
 | `CUT004` | error | The cutout's size or axis makes no shape. | Give sizes above zero and an axis that is not zero. |
+| `BLOCKING001` | error | The file cannot be read as a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0). | Open a topo.json that kofl mesh reads; the message says what is wrong with it. |
+| `BLOCKING002` | error | No blocking is open in the Blocking editor. | Open one with block.open. |
+| `BLOCKING003` | warning | A wall surface the blocking names was not read: a missing or unreadable file, a patch it does not have, a patch map or STEP faces (not read by MurmelCraft yet). | Put the STL or surface file beside the topology under the name it gives; the check lists what it refuses without the wall. |
+| `BLOCKING004` | error | No corner, edge, face or block of the open blocking has this id. | Use corner:<n>, edge:<a>-<b>, face:<a>-<b>-<c>-<d> or block:<n>, numbered as in the file from 0; block.info lists the counts. |
+| `BLOCKING005` | error | The blocking cannot be written. | Check the folder and its permissions. |
+| `BLOCKING006` | error | The blocking names no STL wall that exists, and no mesh is open to show it on. | Open the geometry first (File, Open, or Import, STL surface), then the blocking. |
 | `DATUM001` | error | No datum surface has the number given, or there is none. | Name one datum.list lists (datum:1 is the first), or add one with datum.set new. |
 | `DATUM002` | error | As many datum surfaces as allowed are set already (8). | Remove one with datum.clear first. |
 | `DATUM003` | error | The geometry named is not one added beside the case. | Name one geometry.list lists as geometry:<n>, or add one with geometry.add. |

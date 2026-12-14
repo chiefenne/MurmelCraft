@@ -97,6 +97,7 @@ pages!(
     "measure",
     "probes",
     "prepare",
+    "blocking",
     "feature-lines",
     "problem-zones",
     "patches",

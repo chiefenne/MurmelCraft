@@ -45,6 +45,13 @@ struct Globals {
     // The tile of a larger picture: xy its scale, zw its centre in the
     // whole picture's device coordinates; (1, 1, 0, 0) for all of it.
     tile: vec4<f32>,
+    // The blocking's depth cues: x the background share of a hidden
+    // edge, y the depth fade, z the dash of hidden edges in pixels (0
+    // solid), w the halo in pixels on each side.
+    blocks: vec4<f32>,
+    // x, y the distances from the eye of the blocking's nearest and
+    // farthest points, z how far a halo lies behind its edge.
+    blocks_depth: vec4<f32>,
 };
 
 // The kind of what is drawn, as the planes' and cutouts' kinds count
@@ -619,4 +626,144 @@ fn vs_bg(@builtin(vertex_index) i: u32) -> BgOut {
 @fragment
 fn fs_bg(f: BgOut) -> @location(0) vec4<f32> {
     return vec4<f32>(mix(g.bg_top.xyz, g.bg_bottom.xyz, clamp(f.t, 0.0, 1.0)), 1.0);
+}
+
+// The background's colour at the pixel `frag` (its gradient as fs_bg
+// draws it), for halos and for edges that fade into it.
+fn bg_at(frag: vec2<f32>) -> vec3<f32> {
+    let x = frag.x / max(g.params.z, 1.0) * 2.0 - 1.0;
+    let y = 1.0 - frag.y / max(g.params.w, 1.0) * 2.0;
+    let s = g.bg_top.w;
+    let c = g.bg_bottom.w;
+    let xf = x / g.tile.x + g.tile.z;
+    let yf = y / g.tile.y + g.tile.w;
+    let t = 0.5 + 0.5 * (xf * s - yf * c) / max(abs(s) + abs(c), 1e-6);
+    return mix(g.bg_top.xyz, g.bg_bottom.xyz, clamp(t, 0.0, 1.0));
+}
+
+// The blocking of the Blocking editor: each segment an instance of six
+// vertices as the wide lines are (c1 carries x the width in pixels, y
+// the flags: 1 selected, 2 a corner mark, drawn as a square).
+struct BlockOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) color: vec3<f32>,
+    @location(1) world: vec3<f32>,
+    @location(2) @interpolate(flat) flags: u32,
+    // The segment's direction on screen (dashes run along it).
+    @location(3) @interpolate(flat) dir: vec2<f32>,
+};
+
+fn block_vertex(v: WideIn, i: u32, extra_px: f32, push: f32) -> BlockOut {
+    var ends = array<f32, 6>(0.0, 1.0, 1.0, 0.0, 1.0, 0.0);
+    var sides = array<f32, 6>(-1.0, -1.0, 1.0, -1.0, 1.0, 1.0);
+    var o: BlockOut;
+    o.flags = u32(v.c1.y + 0.5);
+    o.color = v.c0;
+    var p0 = v.p0;
+    var p1 = v.p1;
+    if (push > 0.0) {
+        // A halo lies a little farther from the eye than its edge.
+        p0 = p0 + normalize(p0 - g.eye.xyz) * push;
+        p1 = p1 + normalize(p1 - g.eye.xyz) * push;
+    }
+    var a = g.view_proj * vec4<f32>(p0, 1.0);
+    var b = g.view_proj * vec4<f32>(p1, 1.0);
+    if (a.z < 0.0 && b.z < 0.0) {
+        o.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
+        return o;
+    }
+    if (a.z < 0.0) {
+        a = mix(a, b, a.z / (a.z - b.z));
+    } else if (b.z < 0.0) {
+        b = mix(b, a, b.z / (b.z - a.z));
+    }
+    let half_size = 0.5 * g.params.zw;
+    let sa = a.xy / a.w * half_size;
+    let sb = b.xy / b.w * half_size;
+    let d0 = sb - sa;
+    let len = length(d0);
+    var d = vec2<f32>(1.0, 0.0);
+    if (len > 1e-6) {
+        d = d0 / len;
+    }
+    // y down on screen, as the fragment's position counts
+    o.dir = vec2<f32>(d.x, -d.y);
+    let n = vec2<f32>(-d.y, d.x);
+    let half_width = 0.5 * (v.c1.x * g.params.y + 2.0 * extra_px);
+    let end = ends[i];
+    var c = a;
+    o.world = v.p0;
+    if (end > 0.5) {
+        c = b;
+        o.world = v.p1;
+    }
+    let off = (n * sides[i] + d * (end * 2.0 - 1.0)) * half_width / half_size;
+    o.clip = vec4<f32>(c.xy + off * c.w, c.z, c.w);
+    return o;
+}
+
+@vertex
+fn vs_block(v: WideIn, @builtin(vertex_index) i: u32) -> BlockOut {
+    return block_vertex(v, i, 0.0, 0.0);
+}
+
+@vertex
+fn vs_block_halo(v: WideIn, @builtin(vertex_index) i: u32) -> BlockOut {
+    return block_vertex(v, i, g.blocks.w, g.blocks_depth.z);
+}
+
+// The colour faded towards the background with the distance from the
+// eye (depth cueing), between the blocking's nearest and farthest points.
+fn block_faded(c: vec3<f32>, f: BlockOut) -> vec3<f32> {
+    let d = length(f.world - g.eye.xyz);
+    let span = max(g.blocks_depth.y - g.blocks_depth.x, 1e-9);
+    let k = clamp((d - g.blocks_depth.x) / span, 0.0, 1.0);
+    return mix(c, bg_at(f.clip.xy), g.blocks.y * k);
+}
+
+// The edges in front of the wall.
+@fragment
+fn fs_block_front(f: BlockOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(block_faded(f.color, f), 1.0);
+}
+
+// The edges behind the wall: dimmed towards the background and dashed;
+// a corner mark is dimmed, not dashed.
+@fragment
+fn fs_block_hidden(f: BlockOut) -> @location(0) vec4<f32> {
+    let dash = g.blocks.z;
+    if (dash > 0.0 && (f.flags & 2u) == 0u) {
+        let t = dot(f.clip.xy, f.dir) / dash;
+        if (fract(0.5 * t) > 0.5) {
+            discard;
+        }
+    }
+    let c = mix(f.color, bg_at(f.clip.xy), g.blocks.x);
+    return vec4<f32>(block_faded(c, f), 1.0);
+}
+
+// The halo: the background's colour about each edge in front, a little
+// behind it, so an edge in front breaks those behind it.
+@fragment
+fn fs_block_halo(f: BlockOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(bg_at(f.clip.xy), 1.0);
+}
+
+// The selection over everything, neither dimmed nor faded.
+@fragment
+fn fs_block_selected(f: BlockOut) -> @location(0) vec4<f32> {
+    if ((f.flags & 1u) == 0u) {
+        discard;
+    }
+    return vec4<f32>(f.color, 1.0);
+}
+
+// The wall's depth alone: what the see-through pass would draw of the
+// geometry, cut as it is cut.
+@fragment
+fn fs_wall_depth(f: FaceOut) -> @location(0) vec4<f32> {
+    if (f.kind == RESULT || (f.uncut == 0u && cut_away(f.world, f.kind)) || cut_out(f.world, f.kind)) {
+        discard;
+    }
+    return vec4<f32>(0.0);
 }

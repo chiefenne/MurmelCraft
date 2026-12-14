@@ -2278,7 +2278,21 @@ fn session_load(input: Value, s: &mut Session) -> Run {
     }
     let series = f.series.clone().zip(f.series_path(&i.path));
     let chats = std::mem::take(&mut f.chats);
+    let blocking_at = f.blocking_path(&i.path);
+    let blocking = f.blocking.take().zip(blocking_at);
     let mut missing = s.restore(f);
+    // The blocking of the Blocking editor, with its look (the wall's look
+    // came back with the display).
+    s.blocking = None;
+    if let Some((r, p)) = blocking {
+        match murmel_engine::blocking::Blocking::open(&p, r.look) {
+            Ok(mut b) => {
+                b.filter = r.filter;
+                s.blocking = Some(b);
+            }
+            Err(_) => missing.push(format!("blocking:{}", p.display())),
+        }
+    }
     s.session_path = Some(absolute(&i.path));
     // The session's chats; one under way keeps going in its own.
     if !s.chat.busy() {
@@ -2308,6 +2322,7 @@ fn session_load(input: Value, s: &mut Session) -> Run {
         "camera": camera_json(s),
         "display": display_json(s),
         "series": crate::series::series_json(s),
+        "blocking": s.blocking.as_ref().map(|b| b.json()),
         "view_cube": s.view_cube,
         "skipped": missing,
         "warnings": warnings,
@@ -3293,6 +3308,18 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
         "edge.show",
         "shows or hides a class of lines while the panel works; not a step of the picture",
     ),
+    ("block.open", BLOCKING),
+    ("block.save", "writes a file; the view stays as it is"),
+    ("block.close", BLOCKING),
+    ("block.info", READS_ONLY),
+    ("block.check", READS_ONLY),
+    ("block.select", "the selection is never undone"),
+    ("block.pick", "the selection is never undone"),
+    (
+        "block.filter",
+        "what a click picks: a setting of the editor, not a step of the picture",
+    ),
+    ("block.look", BLOCKING),
     ("zone.list", READS_ONLY),
     ("zone.set", LINES_EDIT),
     (
@@ -3300,6 +3327,11 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
         "shows or hides the problem zones while the panel works; not a step of the picture",
     ),
 ];
+
+/// The reason in `NOT_JOURNALED` of the Blocking editor's opening and
+/// look: the blocking is a document with its own file (its edits get the
+/// editor's own history with stage M3), not a step of the view.
+const BLOCKING: &str = "the blocking is a document of the Blocking editor, not a step of the view";
 
 /// The reason in `NOT_JOURNALED` of an edit of the feature lines: they
 /// share the Prepare for meshing panel's own history (prepare.undo).
@@ -4655,6 +4687,105 @@ pub static TOOLS: &[Tool] = &[
         reads: &[],
         input_schema: crate::schlieren::schlieren_clear_schema,
         run: crate::schlieren::schlieren_clear,
+    },
+    Tool {
+        id: "block.open",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-open",
+        summary: "Open a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0, the topo.json kofl mesh grids) in the Blocking editor: its blocks drawn over the wall with the depth cues of its look (block.look), its check listed. Its first STL or surface file (beside it, under the name it gives) opens as the mesh unless open already, see-through at the look's wall opacity; without one, a mesh must be open (BLOCKING006). Walls named by a patch map or STEP faces are not read yet (warning BLOCKING003). Replaces an open blocking; stays open when another mesh opens. The result lists corners, edges, faces, blocks, patches, the walls read, the check, the selection and the look.",
+        outputs: &[],
+        reads: &["path"],
+        input_schema: crate::block::open_schema,
+        run: crate::block::block_open,
+    },
+    Tool {
+        id: "block.save",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-block-save",
+        summary: "Write the open blocking as KoflCraft's topology file (JSON, koflcraft.block-topology 1.0) to path, else to the file it was opened from or saved to last; kofl mesh grids it. The walls keep the names the file gives them, relative to its folder.",
+        outputs: &["path"],
+        reads: &[],
+        input_schema: crate::block::save_schema,
+        run: crate::block::block_save,
+    },
+    Tool {
+        id: "block.close",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-close",
+        summary: "Close the open blocking; the mesh stays.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::no_input,
+        run: crate::block::block_close,
+    },
+    Tool {
+        id: "block.info",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-info",
+        summary: "The open blocking: path, corners, edges, faces, blocks, patches, surfaces, the walls read (points, triangles), notes, the check, the selection with each item's details (a corner's place and blocks, an edge's curve, distribution, cells and length, a face's blocks, patch and surface, a block's corners, cells and issues), the click filter and the look.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::no_input,
+        run: crate::block::block_info,
+    },
+    Tool {
+        id: "block.check",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-check",
+        summary: "The live check of the open blocking by the crate MurmelCraft shares with KoflCraft (mesh-blocking): passed, the list the Blocking panel shows (blocks, cells, points, chains, each issue with its kind, message and the blocks it names), and KoflCraft's own block.check answer (counts, chains, faces, the keep-or-relax class of the walls' edges) or why it refuses. The check warns and never takes an edit back.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::no_input,
+        run: crate::block::block_check,
+    },
+    Tool {
+        id: "block.select",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-select",
+        summary: "Select corners, edges, faces and blocks of the open blocking by id: corner:<n>, edge:<a>-<b>, face:<a>-<b>-<c>-<d> (corners in any order: a face two blocks share has one id) or block:<n>, numbered as in the file from 0. add adds (an item already selected is taken out); else the items replace the selection; clear clears it first. The selection is drawn in the selection colour over everything.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::select_schema,
+        run: crate::block::block_select,
+    },
+    Tool {
+        id: "block.pick",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-pick",
+        summary: "Pick the item of the open blocking under a point of the view (ndc, -1..1 each way, y up), as a click does: corners and edges within 8 pixels of it, faces under it; what is in front wins, and of items at one place corners before edges before faces (block.filter limits it to one kind; blocks are picked through their faces). add adds it (Shift + click); else it replaces the selection, and a click on nothing clears it. The result's picked names it.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::pick_schema,
+        run: crate::block::block_pick,
+    },
+    Tool {
+        id: "block.filter",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-filter",
+        summary: "What a click in the view picks in the Blocking editor: any (corners before edges before faces at one place), corners, edges, faces or blocks.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::filter_schema,
+        run: crate::block::block_filter,
+    },
+    Tool {
+        id: "block.look",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-look",
+        summary: "The look of the open blocking (its depth cues, the maintainer's cards 13 and 14): hidden (block edges behind the wall dimmed and dashed, shown, or off), dim (how much background a hidden edge takes on), fade (depth fade of the farthest edges, 0 off), halos (a gap about each edge in front), rock (the window rocks the view while the pointer rests), wall_opacity (the see-through wall), line_px and corner_px. Fields left out keep theirs; a new blocking starts from your defaults (settings.set_default kind blocking).",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::look_schema,
+        run: crate::block::block_look,
     },
     Tool {
         id: "datum.list",

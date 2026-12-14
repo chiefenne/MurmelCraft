@@ -199,6 +199,12 @@ pub struct MurmelApp {
     pub(crate) patching: Option<crate::patching::Patching>,
     /// The Prepare for meshing panel shows (right of the viewport).
     pub(crate) show_prepare: bool,
+    /// The Blocking panel shows (right of the viewport, while a blocking
+    /// is open).
+    pub(crate) show_blocking: bool,
+    /// Since when the pointer rests on the viewport (the rock view of the
+    /// Blocking editor starts 2.5 s after).
+    pub(crate) rest_since: Option<f64>,
     /// The step of the panel that shows.
     pub(crate) prepare_step: murmel_engine::prepare::Step,
     /// The panel's status as last read, and for what.
@@ -412,6 +418,8 @@ impl MurmelApp {
             measure_edit: None,
             patching: None,
             show_prepare: false,
+            show_blocking: false,
+            rest_since: None,
             prepare_step: murmel_engine::prepare::Step::Patches,
             prepare_cache: None,
             lines: Default::default(),
@@ -519,6 +527,7 @@ impl MurmelApp {
             if matches!(id, "mesh.open" | "mesh.close" | "session.load") {
                 self.lines = Default::default();
             }
+            self.after_block_call(id);
             // Undo and Redo of the panel go to the step of the edit.
             if matches!(id, "prepare.undo" | "prepare.redo")
                 && self.show_prepare
@@ -1979,7 +1988,22 @@ impl eframe::App for MurmelApp {
         } else {
             self.chat_rect = None;
         }
-        if self.show_prepare {
+        if self.show_blocking {
+            egui::Panel::right("blocking")
+                .default_size(300.0)
+                .size_range(240.0..=520.0)
+                .resizable(true)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(color(p.bg_panel))
+                        .inner_margin(egui::Margin::symmetric(12, 0))
+                        .stroke(egui::Stroke::new(1.0, color(p.line))),
+                )
+                .show(ui, |ui| {
+                    self.region(ui, Region::Blocking);
+                    self.blocking_panel(ui)
+                });
+        } else if self.show_prepare {
             egui::Panel::right("prepare")
                 .default_size(300.0)
                 .size_range(240.0..=520.0)

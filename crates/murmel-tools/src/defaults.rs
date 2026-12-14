@@ -121,6 +121,10 @@ pub(crate) fn settings_set_default(input: Value, s: &mut Session) -> Run {
                     .as_ref()
                     .and_then(|r| serde_json::to_value(r.playback).ok()),
                 Kind::Monitor => serde_json::to_value(&s.runs.spec).ok(),
+                Kind::Blocking => s
+                    .blocking
+                    .as_ref()
+                    .and_then(|b| serde_json::to_value(b.look).ok()),
                 _ => None,
             };
             (kind, current)

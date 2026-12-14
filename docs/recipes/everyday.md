@@ -19,6 +19,7 @@ when it was written.
 | [Name the patches of an STL for KoflCraft](#name-stl-patches) |
 | [Look into a large result through a region](#large-result) |
 | [Compare two solver runs and keep the numbers](#compare-runs) |
+| [Check a block topology for KoflCraft and see it](#check-blocking) |
 
 ---
 
@@ -120,3 +121,29 @@ A run is an output folder, one of its CSV tables or its `flow.log`; no
 mesh is needed. `runs.plot` chooses the columns, axes and log scales;
 `runs.open`'s result lists every table and column. In the window: File ▸
 Open run… and Shift + L.
+
+<a id="check-blocking"></a>
+## Check a block topology for KoflCraft and see it
+
+A `topo.json` of KoflCraft's block mesher with its STL wall beside it:
+the check of the crate both programs share, one block lit, a picture,
+and the file saved for `kofl mesh`.
+
+```json
+[
+  {"tool": "block.open", "input": {"path": "topo.json"}},
+  {"tool": "block.check", "input": {}},
+  {"tool": "block.select", "input": {"items": ["block:1"]}},
+  {"tool": "view.standard", "input": {"view": "iso"}},
+  {"tool": "export.image", "input": {"path": "blocking.png", "scale": 2}},
+  {"tool": "block.save", "input": {"path": "checked.json"}}
+]
+```
+
+Paths are read from the folder `murmel run` starts in. `block.check`
+answers with the panel's list and KoflCraft's own `block.check` answer
+(cells, chains, boundary faces). The picture shows the block edges over
+the see-through wall: those behind it dimmed and dashed. Then grid it:
+`kofl mesh checked.json out`. In the window the same is Prepare ▸ Open
+blocking… ([help](../../assets/help/en/blocking.md)).
+

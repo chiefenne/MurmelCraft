@@ -15,6 +15,7 @@
 
 pub mod bench;
 mod big;
+mod block;
 mod blocks;
 pub mod charts;
 pub mod chat;

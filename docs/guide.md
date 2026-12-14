@@ -66,6 +66,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | decide which feature lines the mesh keeps, and the small features | Prepare for meshing panel, Edges and Small features steps | `edge.*`, `feature.small` |
 | see what an STL needs healing before KoflCraft can mesh it | Prepare for meshing panel, Heal step (step 1) | `heal.check` |
 | see where KoflCraft will stop or make poor cells, and decide each place | Prepare for meshing panel, Check step, Problem zones | `zone.list`, `zone.set`, `zone.show`, `zone.go` |
+| see and check a block topology of KoflCraft's block mesher | Prepare ▸ Open blocking…, the Blocking panel | `block.open`, `block.check`, `block.select`, `block.pick`, `block.look`, `block.save` |
 | make a large mesh fast to open | the window offers it; or the command | `blocks.make`, `murmel blocks make` |
 | save a picture | Ctrl + Shift + E | `export.image` (`view.screenshot` for a quick one) |
 | save a movie | Ctrl + Shift + M | `export.movie` |
@@ -234,6 +235,33 @@ Tools: `patch.select_plane`, `patch.grow`, `patch.select_normal`,
 takes a seed point (`{"seed": {"point": [x, y, z]}}`): see the
 [recipe](recipes/everyday.md#name-stl-patches). The patch colours stay
 with the names, so the volume mesh KoflCraft makes keeps them.
+
+### 6b. See and check a block topology for KoflCraft ([help](../assets/help/en/blocking.md), [requirements](requirements.md#3-blocking-editor))
+
+The first MurmelCraft stage of the Blocking editor (M1; 18 stages in all): it shows a blocking,
+picks its parts and checks it; building and changing blocks follow.
+
+1. Prepare ▸ Open blocking… (`block.open`) opens a `topo.json`
+   (`koflcraft.block-topology` 1.0). Its STL wall opens as the mesh and
+   turns 35 % see-through; without one, a mesh must be open already
+   (BLOCKING006). A STEP wall or an STL with a patch map is not read yet
+   (BLOCKING003 says which).
+2. The Blocking panel opens on the right. Block edges in front of the
+   wall are drawn in full, those behind it dimmed and dashed, far ones
+   faded, each with a halo; corners are marks. Resting the pointer
+   2.5 s rocks the view a few degrees.
+3. A click picks what is in front (corners before edges before faces);
+   Pick sets one kind; Shift adds. The panel shows what is picked.
+4. Check lists KoflCraft's check of the crate both tools share: counts
+   when it passes, else each issue with its blocks. It warns only.
+5. Look sets the cues and the wall's opacity; right-click keeps a value
+   as your default. Save (Ctrl + S while the panel is open) writes the
+   file; a session file keeps the blocking and its look.
+
+Tools: `block.open`, `block.save`, `block.close`, `block.info`,
+`block.check`, `block.select`, `block.pick`, `block.filter`,
+`block.look`. Ids: `corner:<n>`, `edge:<a>-<b>`, `face:<a>-<b>-<c>-<d>`,
+`block:<n>`, numbered as in the file from 0.
 
 ### 7. Large meshes and blocked VTKHDF ([performance.md](performance.md), [blocked-vtkhdf.md](blocked-vtkhdf.md))
 
@@ -443,6 +471,7 @@ settings (SET001). `--live` has no bridge on Windows yet (LIVE001).
 | spray run | `series.open` folder → `parcels.set` colour by diameter → `charts.show` → `export.movie` series |
 | solver convergence | `runs.open` (two runs) → `runs.plot` → `runs.export` csv |
 | STL to KoflCraft | `mesh.open part.stl` → `patch.select_plane` / `patch.grow` per opening → `prepare.auto` `{"step": "patches"}` → `edge.propose` `{"cell_size": …}` → `edge.set` / `feature.small` where needed → `prepare.save` `{"path": …}` + `patch.export_stl` → `kofl mesh` |
+| check a blocking for KoflCraft | `block.open topo.json` → `block.check` → `block.select` / `block.pick` → `export.image` → `block.save` → `kofl mesh` |
 | a 50 M cell result | `blocks.make` (if not blocked) → `mesh.open` (overview) → `slice.set` → `region.set` box → `field.derive` → `probe.add` |
 | the same picture every run | a `murmel run --script` file of the calls above, run after each FoehnCraft run |
 
@@ -464,6 +493,11 @@ settings (SET001). `--live` has no bridge on Windows yet (LIVE001).
 | a problem zone resolved with a cell size of your own | greyed: `kofl mesh` does not read it from the file yet | Allow smaller cells (the min size), and the same `advanced.thickness.min_size` for `kofl mesh` |
 | a click on a zone in the view | not built | the zone list in the Check step, Go to |
 | STEP files | not built (MurmelCraft will open them itself, through a crate shared with KoflCraft) | export an STL from the CAD tool |
+| building or changing blocks (corners, sections, extrude, connect, split, edges, counts) | not built: stages M2 to M10 of the Blocking editor | edit the `topo.json` by hand or in KoflCraft, then open it again |
+| undo and redo in the Blocking editor | nothing to undo yet: M1 has no edits | |
+| a blocking's STEP wall; the patch map of an STL wall | not read yet (BLOCKING003): waits for KoflCraft's stage K3 | open an STL of the same wall as the mesh first, then the blocking; an STL wall itself opens |
+| hover highlight, box selection and chain by double-click of block items | not built | click, Shift + click, the Blocks list |
+| the rock view while a key is held | not built (comes with the editor's own keys) | rest the pointer 2.5 s |
 | `--live` on Windows | not built (LIVE001) | `murmel mcp` headless |
 | several windows for one `--live` agent | not built (LIVE003) | one window listens |
 | a derived quantity of a calculated field found by name | not found (FIELD005) | name it: `field.derive` `{"velocity": "U2"}` |
@@ -521,6 +555,7 @@ murmel info                               # version and platform
 | Alt + V | arrows | Alt + O | cutout |
 | Alt + L | streamlines | Alt + T, G | see-through, hide geometry |
 | Alt + U | surface values | Shift + B | Prepare for meshing (STL patches) |
+| Ctrl + S (Blocking panel open) | save the blocking | | |
 | Alt + K | schlieren | Shift + L | run monitor |
 | B, L | field colouring, contour lines | Space | play the series |
 | Ctrl + Shift + E | export image | Ctrl + Shift + M | export movie |

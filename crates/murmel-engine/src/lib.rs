@@ -7,6 +7,7 @@
 pub mod animation;
 mod bins;
 pub mod block_boxes;
+pub mod blocking;
 pub mod blocks;
 pub mod calc;
 pub mod camera;
