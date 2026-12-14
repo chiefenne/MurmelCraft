@@ -4897,3 +4897,88 @@ fn slice_menu_results_entries() {
     assert_eq!(d.streams.len(), 1);
     assert_eq!(d.streams[0].seed.key(), "plane");
 }
+
+/// The window with the made-up tee of the blocking fixture open, as
+/// Prepare ▸ Open blocking… opens it (block.open; its STL is the wall).
+fn blocking_harness() -> Harness<'static, MurmelApp> {
+    let topo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/blocking/tee/topo.json");
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1440.0, 900.0))
+        .build_eframe(move |cc| {
+            let mut app = MurmelApp::new(cc, None).unwrap();
+            app.session.config_dir = None;
+            app.bridge_path = None;
+            app.call("block.open", serde_json::json!({"path": topo.clone()}));
+            app
+        });
+    h.run_steps(3);
+    h
+}
+
+/// Invariant (Blocking editor M1, the maintainer's go of 2026-12-14):
+/// opening a blocking opens the Blocking panel (not Prepare for
+/// meshing) as its own F6 region; it names the file, lists the passed
+/// check and the blocks; a block row selects its block, the pick filter
+/// and the look's buttons call block.filter and block.look, a click in
+/// the view picks through block.pick, Close closes the blocking; every
+/// control has a name. Breaks if the panel does not open, a control
+/// changes the blocking behind the tools' back or loses its name, or a
+/// click in the view picks mesh items instead.
+#[test]
+fn blocking_panel_shows_selects_and_closes() {
+    use murmel_engine::blocking::{Filter, Hidden, Pick};
+    let mut h = blocking_harness();
+    assert!(h.state().show_blocking, "block.open opens the panel");
+    assert!(!h.state().show_prepare, "Prepare for meshing stays closed");
+    assert!(named(&h, "Blocking"), "its own region");
+    assert!(shows(&h, "BLOCKING"));
+    assert!(shows(&h, "topo.json · 5 blocks · 24 corners"));
+    assert!(named_from(&h, "Passed: "), "the live check");
+    assert_eq!(problems(&h), Vec::<String>::new(), "panel open");
+    h.get_by_label("Block 1: 6 × 6 × 6 cells").click();
+    h.run_steps(3);
+    let selection = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .blocking
+            .as_ref()
+            .map(|b| b.selection.clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(selection(&h), vec![Pick::Block(1)], "a row selects");
+    assert_eq!(problems(&h), Vec::<String>::new(), "a block selected");
+    h.get_by_role_and_label(Role::Button, "Clear").click();
+    h.run_steps(3);
+    assert!(selection(&h).is_empty(), "Clear");
+    h.get_by_label("Edges").click();
+    h.run_steps(2);
+    assert_eq!(
+        h.state().session.blocking.as_ref().map(|b| b.filter),
+        Some(Filter::Edges)
+    );
+    h.get_by_label("Off").click();
+    h.run_steps(2);
+    assert_eq!(
+        h.state().session.blocking.as_ref().map(|b| b.look.hidden),
+        Some(Hidden::Off)
+    );
+    // A click in the middle of the view picks a face of the tee, which
+    // is filled with blocks.
+    h.state_mut()
+        .call("block.filter", serde_json::json!({"filter": "faces"}));
+    h.state_mut().call("view.fit", serde_json::json!({}));
+    h.run_steps(3);
+    let r = h.state().viewport_rect;
+    click(&mut h, r.center(), egui::Modifiers::NONE);
+    let picked = selection(&h);
+    assert!(
+        !picked.is_empty() && picked.iter().all(|p| matches!(p, Pick::Face(_))),
+        "{picked:?}"
+    );
+    h.get_by_role_and_label(Role::Button, "Close blocking")
+        .click();
+    h.run_steps(3);
+    assert!(h.state().session.blocking.is_none(), "Close");
+    assert!(!h.state().show_blocking);
+}

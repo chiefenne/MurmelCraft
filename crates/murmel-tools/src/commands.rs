@@ -82,6 +82,7 @@ pub const GROUPS: &[&str] = &[
     "slice",
     "region",
     "patch",
+    "blocking",
     "measure",
     "series",
     "runs",
@@ -2420,6 +2421,109 @@ pub fn commands() -> Vec<Command> {
         &[],
         Window(Some("prepare.save")),
     ));
+    // The Blocking editor, stage M1 (plan "Manual mesh blocking
+    // editor"): open, show and save a blocking, what a click picks, its
+    // depth cues. Its own keys arrive with its tools (stage M2 on).
+    v.push(cmd(
+        "window.block_open",
+        "cmd-block-open",
+        "blocking",
+        &[],
+        Window(Some("block.open")),
+    ));
+    v.push(cmd(
+        "window.blocking",
+        "cmd-blocking",
+        "blocking",
+        &[],
+        Window(Some("block.info")),
+    ));
+    v.push(cmd(
+        "window.block_save",
+        "cmd-block-save",
+        "blocking",
+        &[],
+        Window(Some("block.save")),
+    ));
+    v.push(cmd(
+        "block.close",
+        "cmd-block-close",
+        "blocking",
+        &[],
+        Dynamic("block.close", |s| s.blocking.is_some().then(|| json!({}))),
+    ));
+    v.push(cmd(
+        "block.select:clear",
+        "cmd-block-select-clear",
+        "blocking",
+        &[],
+        Dynamic("block.select", |s| {
+            s.blocking
+                .as_ref()
+                .is_some_and(|b| !b.selection.is_empty())
+                .then(|| json!({"clear": true}))
+        }),
+    ));
+    for f in murmel_engine::blocking::Filter::ALL {
+        v.push(cmd(
+            format!("block.filter:{}", f.key()),
+            format!("cmd-block-filter-{}", f.key()),
+            "blocking",
+            &[],
+            match f {
+                murmel_engine::blocking::Filter::Any => Dynamic("block.filter", |s| {
+                    s.blocking.is_some().then(|| json!({"filter": "any"}))
+                }),
+                murmel_engine::blocking::Filter::Corners => Dynamic("block.filter", |s| {
+                    s.blocking.is_some().then(|| json!({"filter": "corners"}))
+                }),
+                murmel_engine::blocking::Filter::Edges => Dynamic("block.filter", |s| {
+                    s.blocking.is_some().then(|| json!({"filter": "edges"}))
+                }),
+                murmel_engine::blocking::Filter::Faces => Dynamic("block.filter", |s| {
+                    s.blocking.is_some().then(|| json!({"filter": "faces"}))
+                }),
+                murmel_engine::blocking::Filter::Blocks => Dynamic("block.filter", |s| {
+                    s.blocking.is_some().then(|| json!({"filter": "blocks"}))
+                }),
+            },
+        ));
+    }
+    v.push(cmd(
+        "block.look:hidden",
+        "cmd-block-look-hidden",
+        "blocking",
+        &[],
+        Dynamic("block.look", |s| {
+            s.blocking.as_ref().map(|b| {
+                use murmel_engine::blocking::Hidden;
+                let next = match b.look.hidden {
+                    Hidden::Dimmed => Hidden::Shown,
+                    Hidden::Shown => Hidden::Off,
+                    Hidden::Off => Hidden::Dimmed,
+                };
+                json!({"hidden": next.key()})
+            })
+        }),
+    ));
+    v.push(cmd(
+        "block.look:halos",
+        "cmd-block-look-halos",
+        "blocking",
+        &[],
+        Dynamic("block.look", |s| {
+            s.blocking.as_ref().map(|b| json!({"halos": !b.look.halos}))
+        }),
+    ));
+    v.push(cmd(
+        "block.look:rock",
+        "cmd-block-look-rock",
+        "blocking",
+        &[],
+        Dynamic("block.look", |s| {
+            s.blocking.as_ref().map(|b| json!({"rock": !b.look.rock}))
+        }),
+    ));
     // The Edges and Small features steps (the feature lines, on the
     // crate shared with KoflCraft): find the lines, propose for the cell
     // size given once, mark the lines selected (K, R, U while lines are
@@ -2778,6 +2882,8 @@ fn cutout_targets(s: &Session, t: &str) -> Option<Value> {
 }
 
 pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
+    ("block.check", "the Blocking panel's check list"),
+    ("block.pick", "a click in the view while a blocking is open"),
     ("chat.select", "the chat panel's list of chats picks one"),
     (
         "chat.answer",
@@ -3400,8 +3506,8 @@ mod tests {
                 }
                 // Undo and redo apply only with a step to walk; the
                 // journal tests run them. The patch, line, zone and
-                // prepare commands need a surface model; their tools'
-                // tests run them.
+                // prepare commands need a surface model, the block
+                // commands an open blocking; their tools' tests run them.
                 None => assert!(
                     matches!(c.run, Run::Window(_))
                         || c.id == "select.clear"
@@ -3409,7 +3515,8 @@ mod tests {
                         || c.id.starts_with("patch.")
                         || c.id.starts_with("edge.")
                         || c.id.starts_with("zone.")
-                        || c.id.starts_with("prepare."),
+                        || c.id.starts_with("prepare.")
+                        || (c.id.starts_with("block.") && s.blocking.is_none()),
                     "{} has no input with a selection",
                     c.id
                 ),

@@ -81,10 +81,13 @@ pub enum Kind {
     /// overlays and print resolution (the maintainer's card of
     /// 2026-12-13, "Defaults + named presets").
     Export,
+    /// The look of the Blocking editor: its depth cues, the wall's
+    /// opacity while it is open, the widths of edges and corner marks.
+    Blocking,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 18] = [
+    pub const ALL: [Kind; 19] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -103,6 +106,7 @@ impl Kind {
         Kind::Monitor,
         Kind::Schlieren,
         Kind::Export,
+        Kind::Blocking,
     ];
 
     pub fn key(self) -> &'static str {
@@ -125,6 +129,7 @@ impl Kind {
             Kind::Monitor => "monitor",
             Kind::Schlieren => "schlieren",
             Kind::Export => "export",
+            Kind::Blocking => "blocking",
         }
     }
 
@@ -170,6 +175,7 @@ impl Kind {
             Kind::Monitor => &["plots", "x", "x_log", "follow"],
             Kind::Schlieren => &["look", "sensitivity", "angle", "line_of_sight"],
             Kind::Export => &crate::export_look::KEYS,
+            Kind::Blocking => &crate::blocking::LOOK_KEYS,
         }
     }
 
@@ -229,6 +235,7 @@ impl Kind {
             Kind::Monitor => serde_json::to_value(crate::monitor::MonitorSpec::default()),
             Kind::Schlieren => serde_json::to_value(crate::schlieren::Image::default()),
             Kind::Export => serde_json::to_value(crate::export_look::ExportLook::default()),
+            Kind::Blocking => serde_json::to_value(crate::blocking::Look::default()),
         };
         v.unwrap_or(Value::Null)
     }
@@ -291,6 +298,10 @@ impl Kind {
                 .and_then(|i| i.check())
                 .map_err(serde::de::Error::custom),
             Kind::Export => serde_json::from_value::<crate::export_look::ExportLook>(item)
+                .map_err(|e| e.to_string())
+                .and_then(|l| l.check())
+                .map_err(serde::de::Error::custom),
+            Kind::Blocking => serde_json::from_value::<crate::blocking::Look>(item)
                 .map_err(|e| e.to_string())
                 .and_then(|l| l.check())
                 .map_err(serde::de::Error::custom),

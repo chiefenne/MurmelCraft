@@ -93,6 +93,13 @@ impl MurmelApp {
         // While Prepare for meshing is open on a surface model, Save
         // writes its surface file (the maintainer's card 8 of
         // 2026-12-10), not the session.
+        // While the Blocking panel is open, Save writes the blocking
+        // (BE-08).
+        if c.id == "window.session_save" && self.show_blocking && self.session.blocking.is_some() {
+            self.block_save();
+            ctx.request_repaint();
+            return;
+        }
         if c.id == "window.session_save" && self.show_prepare && self.patch_surface() {
             self.prepare_save();
             ctx.request_repaint();
@@ -155,6 +162,9 @@ impl MurmelApp {
                     }
                 }
                 "window.prepare_save" => self.prepare_save(),
+                "window.blocking" => self.toggle_blocking(),
+                "window.block_open" => self.block_open_dialog(),
+                "window.block_save" => self.block_save(),
                 "feature.small" => self.open_prepare(murmel_engine::prepare::Step::SmallFeatures),
                 "window.feature_next" => self.feature_step(true),
                 "window.feature_previous" => self.feature_step(false),

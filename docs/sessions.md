@@ -196,6 +196,14 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   "note", "text": "stopped"}` ([chat.md](chat.md)). No key and no
   picture is ever written. Loading brings the chats back and shows the
   last one.
+- **Blocking** (format 1.32) is `blocking`, the block topology open in
+  the Blocking editor ([blocking.md](../assets/help/en/blocking.md)):
+  `{"path": "tee/topo.json", "absolute": "/cases/tee/topo.json",
+  "look": {"hidden": "dimmed", "dim": 0.55, "fade": 0.45, "halos": true,
+  "rock": true, "wall_opacity": 0.35, "line_px": 2.0, "corner_px": 7.0},
+  "filter": "any"}`. The path is kept twice as the mesh's is. Loading
+  opens the topology again with its look and pick filter; the wall's look
+  comes back with the display. The selection inside it is not kept.
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the

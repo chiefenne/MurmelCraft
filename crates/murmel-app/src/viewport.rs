@@ -91,6 +91,7 @@ impl MurmelApp {
         self.navigate(ui, &resp, rect);
         let dark = self.dark(ui.ctx());
         let cam = self.shown_camera(ui.ctx());
+        let cam = self.rock_camera(ui.ctx(), cam, resp.hovered());
         self.draw_mesh(ui, frame, rect, dark, &cam);
         self.overlays(ui, rect, dark, &cam);
         if self.export.open {
@@ -414,6 +415,10 @@ impl MurmelApp {
                 self.patch_click(p, rect);
             } else if self.edges_active() {
                 self.edge_click(p, rect, m.shift, m.ctrl || m.cmd);
+            } else if self.show_blocking && self.session.blocking.is_some() {
+                // the Blocking editor: the front item under the pointer
+                // (BE-61), Shift adds
+                self.call("block.pick", json!({"ndc": ndc(p, rect), "add": m.shift}));
             } else if let Some(item) = self.measure_label_at(p) {
                 let id = self.session.mesh.as_ref().map(|o| item.id(&o.mesh));
                 self.call("select.item", json!({"item": id, "add": m.shift}));
@@ -680,8 +685,12 @@ impl MurmelApp {
         }
         let edges = display.draw_edges() && !moving.hide;
         let cutouts: Vec<_> = display.active_cutouts().copied().collect();
+        let blocks = self.session.block_draw();
+        let blocks_key = blocks
+            .as_ref()
+            .map(|b| (b.revision, format!("{:?}", b.look)));
         let key = format!(
-            "{cam:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{sight_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}",
+            "{cam:?}|{blocks_key:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{sight_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}",
             display.render_mode,
             display.geometry_alpha()
         );
@@ -711,6 +720,7 @@ impl MurmelApp {
                     iso: iso.as_ref(),
                     geometry_alpha: self.session.display.geometry_alpha(),
                     sight: sight.as_ref(),
+                    blocks: blocks.as_ref(),
                     tile: None,
                 },
             );

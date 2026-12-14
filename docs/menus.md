@@ -303,6 +303,10 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Save surface file as… → `patch.save`
 - Load patches… → `patch.load`
 - Export STL with named solids… → `patch.export_stl`
+- Open blocking… → `block.open`
+- Blocking panel → `block.info`
+- Save blocking → `block.save`
+- Close blocking → `block.close`
 
 ## Tools
 

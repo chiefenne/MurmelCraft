@@ -32,7 +32,8 @@
 //! image and the density quantities of derived fields (since 1.28), the
 //! schlieren image along the line of sight (since 1.29), whether the
 //! plane handles and their outline are hidden (since 1.30), the chats
-//! (since 1.31), the user's mesh colours and the view cube
+//! (since 1.31), the open blocking of the Blocking editor with its look
+//! and pick filter (since 1.32), the user's mesh colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
@@ -64,7 +65,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.31";
+pub const SESSION_VERSION: &str = "1.32";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -79,6 +80,17 @@ pub struct SeriesRef {
     pub rate: f64,
     #[serde(rename = "loop")]
     pub looping: bool,
+}
+
+/// The blocking open in the Blocking editor (1.32): its topology file,
+/// kept twice as the mesh is, its look and what a click picks.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlockingRef {
+    pub path: PathBuf,
+    pub absolute: PathBuf,
+    pub look: crate::blocking::Look,
+    pub filter: crate::blocking::Filter,
 }
 
 /// The mesh a session shows.
@@ -267,6 +279,9 @@ pub struct SessionFile {
     /// and each tool call with its result; never a key or a picture.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chats: Vec<murmel_chat::Chat>,
+    /// The blocking open in the Blocking editor (1.32).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocking: Option<BlockingRef>,
 }
 
 /// `path` made absolute from the working folder, without touching the
@@ -495,6 +510,15 @@ impl SessionFile {
                 }
             }),
             chats: s.chat.chats.clone(),
+            blocking: s.blocking.as_ref().map(|b| {
+                let abs = absolute(&b.path);
+                BlockingRef {
+                    path: relative(&dir, &abs).unwrap_or_else(|| abs.clone()),
+                    absolute: abs,
+                    look: b.look,
+                    filter: b.filter,
+                }
+            }),
         }
     }
 
@@ -766,6 +790,19 @@ impl SessionFile {
     /// if that exists, else the absolute path saved.
     pub fn series_path(&self, file: &Path) -> Option<PathBuf> {
         let r = self.series.as_ref()?;
+        let dir = absolute(file).parent().map(Path::to_path_buf)?;
+        let rel = absolute(&dir.join(&r.path));
+        Some(if rel.exists() || !r.absolute.exists() {
+            rel
+        } else {
+            r.absolute.clone()
+        })
+    }
+
+    /// The blocking to open: relative to `file`'s folder if that exists,
+    /// else the absolute path saved.
+    pub fn blocking_path(&self, file: &Path) -> Option<PathBuf> {
+        let r = self.blocking.as_ref()?;
         let dir = absolute(file).parent().map(Path::to_path_buf)?;
         let rel = absolute(&dir.join(&r.path));
         Some(if rel.exists() || !r.absolute.exists() {
@@ -1260,6 +1297,12 @@ mod tests {
                 }],
                 ..Default::default()
             }],
+            blocking: Some(BlockingRef {
+                path: "tee/topo.json".into(),
+                absolute: "/cases/tee/topo.json".into(),
+                look: crate::blocking::Look::default(),
+                filter: crate::blocking::Filter::Edges,
+            }),
         };
         assert!(SessionFile::parse(&ok.to_json()).is_ok());
         let with = |f: &dyn Fn(&mut serde_json::Value)| {

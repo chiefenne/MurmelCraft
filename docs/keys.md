@@ -386,6 +386,19 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Undo the last preparing edit | `prepare.undo` (input from the session) |
 | palette | Redo the last preparing edit | `prepare.redo` (input from the session) |
 | palette | Save surface file | window, then `prepare.save` |
+| palette | Open blocking… | window, then `block.open` |
+| palette | Blocking panel | window, then `block.info` |
+| palette | Save blocking | window, then `block.save` |
+| palette | Close blocking | `block.close` (input from the session) |
+| palette | Blocking: clear the selection | `block.select` (input from the session) |
+| palette | Blocking: pick anything | `block.filter` (input from the session) |
+| palette | Blocking: pick corners | `block.filter` (input from the session) |
+| palette | Blocking: pick edges | `block.filter` (input from the session) |
+| palette | Blocking: pick faces | `block.filter` (input from the session) |
+| palette | Blocking: pick blocks | `block.filter` (input from the session) |
+| palette | Blocking: hidden edges dimmed, shown or off | `block.look` (input from the session) |
+| palette | Blocking: halos on or off | `block.look` (input from the session) |
+| palette | Blocking: rock view on or off | `block.look` (input from the session) |
 | palette | Find feature lines | `edge.detect` (input from the session) |
 | palette | Propose keep or relax for the cell size | `edge.propose` (input from the session) |
 | palette | Prepare: Small features | window, then `feature.small` |

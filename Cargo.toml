@@ -20,6 +20,13 @@ murmel-chat = { path = "crates/murmel-chat" }
 # Pinned to KoflCraft's `integration` commit c5fd430 until KoflCraft tags
 # a release; MIT, no unsafe, depends only on serde.
 mesh-features = { git = "https://github.com/chiefenne/KoflCraft", rev = "d7517e8f73cb1ea79850a70d084838eab73b4602" }
+# The block crate shared with KoflCraft (Blocking editor, BE-02, SW-21):
+# the topology file koflcraft.block-topology, its check, the templates and
+# the edits. Pinned by commit on KoflCraft's `integration` branch, one
+# commit per stage (the maintainer's card of 2026-12-14: no tags for these
+# stages): 91863e3 is stage K1 (PR #181). MIT, no unsafe, no file access;
+# reaches mesh-core and mesh-algorithms, serde and serde_json.
+mesh-blocking = { git = "https://github.com/chiefenne/KoflCraft", rev = "91863e3f7d1b401b9c65c3ba62b334e865f44171" }
 bytemuck = { version = "1.25", features = ["derive"] }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "links", "wgpu", "wayland", "x11", "persistence"] }
 egui = "0.37"
