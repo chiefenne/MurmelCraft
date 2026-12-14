@@ -18,6 +18,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Ctrl + Shift + M` | Export movie… | window, then `export.movie` |
 | `Ctrl + Q` | Quit MurmelCraft | window |
 | `S`, `Ctrl + K` | Search | window |
+| `Shift + S` | Chat | window, then `chat.send` |
 | `Ctrl + Slash` | Keyboard shortcuts | window |
 | `T` | Show or hide the model tree | window |
 | `P` | Show or hide the properties | window |
@@ -121,6 +122,9 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Save a screenshot… | window, then `view.screenshot` |
 | palette | Restore view from picture… | window, then `export.restore_view` |
 | palette | Export slice values to CSV… | window, then `slice.export` |
+| palette | Chat in a window of its own | window, then `chat.send` |
+| palette | New chat | `chat.new` `{}` |
+| palette | Stop the chat's answer | `chat.stop` `{}` |
 | palette | Settings | window |
 | palette | Edit keyboard and mouse shortcuts… | window, then `settings.set_keys` |
 | palette | SpaceMouse settings… | window, then `settings.set_spacemouse` |

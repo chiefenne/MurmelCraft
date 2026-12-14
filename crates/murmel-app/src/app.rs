@@ -207,6 +207,28 @@ pub struct MurmelApp {
     pub(crate) lines: crate::lines_step::LinesUi,
     /// `zone.list` as last read, and for which state ([`crate::zones_ui`]).
     pub(crate) zone_list: Option<(u64, serde_json::Value)>,
+    /// The chat panel is open (Shift + S).
+    pub(crate) show_chat: bool,
+    /// The chat is in a window of its own, not docked.
+    pub(crate) chat_own: bool,
+    /// What the chat panel keeps between frames: the line typed, the
+    /// rows opened.
+    pub(crate) chat_state: murmel_chat::panel::PanelState,
+    /// The chat wakes the window when its assistant sends something.
+    pub(crate) chat_wake: bool,
+    /// The three programs' logos for the chat's rows (loaded when the
+    /// panel first shows).
+    pub(crate) chat_logos: Option<murmel_chat::panel::Logos>,
+    /// The programs as the chat's side panel shows them, and when they
+    /// were looked at.
+    pub(crate) chat_programs: Vec<murmel_chat::panel::Program>,
+    pub(crate) chat_looked: Option<std::time::Instant>,
+    /// Where the chat panel was drawn last frame: files dropped there go
+    /// to the chat, not to File, Open.
+    pub(crate) chat_rect: Option<egui::Rect>,
+    /// Files dropped while the chat shows, and when: they wait for the
+    /// pointer's place (a drag from another program reports none).
+    pub(crate) chat_drop: Option<(Vec<PathBuf>, f64)>,
     /// The role named last in the name popup; the next popup suggests
     /// the next free name of it.
     pub(crate) last_patch_role: murmel_mesh::PatchRole,
@@ -260,6 +282,9 @@ impl MurmelApp {
         // are remembered by name in patch-colors.toml.
         session.display.color_by = murmel_engine::ColorBy::Patch;
         session.remember_colors = true;
+        // The chat's assistant answers on a thread of its own; the window
+        // runs its calls every frame (chat_panel.rs).
+        session.chat.background = true;
         let mut error = None;
         if let Some(dir) = settings::config_dir() {
             let (st, nav, problems) = settings::load(&dir, cfg!(target_os = "macos"));
@@ -275,6 +300,12 @@ impl MurmelApp {
             session.help = st.help;
             session.tree = st.tree;
             session.page = st.page;
+            session.chat.provider = st.chat.provider;
+            session.chat.pictures = st.chat.pictures;
+            session.chat.models = st.chat.models;
+            session.chat.local_url = st.chat.local_url;
+            session.chat.cost_cap_usd = st.chat.cost_cap_usd;
+            session.chat.text_size = st.chat.text_size;
             session.memory_budget = st.memory.budget_gib;
             session.convert_large = st.memory.convert_large;
             murmel_engine::defaults::start_view(&mut session);
@@ -385,6 +416,15 @@ impl MurmelApp {
             prepare_cache: None,
             lines: Default::default(),
             zone_list: None,
+            show_chat: false,
+            chat_own: false,
+            chat_state: Default::default(),
+            chat_wake: false,
+            chat_logos: None,
+            chat_programs: Vec::new(),
+            chat_looked: None,
+            chat_rect: None,
+            chat_drop: None,
             last_patch_role: murmel_mesh::PatchRole::Inlet,
             patch_list: None,
             patch_rename: None,
@@ -1806,15 +1846,21 @@ impl eframe::App for MurmelApp {
         self.puck(&ctx);
         self.group_steps(&ctx);
         self.serve_agents(&ctx);
+        self.pump_chat(&ctx);
         self.rebuild_commands();
         self.keys(&ctx);
-        let dropped: Option<PathBuf> = ctx.input(|i| {
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
                 .dropped_files
                 .iter()
-                .find_map(|f| Some(f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()))
+                .map(|f| f.path().to_path_buf())
+                .filter(|p| !p.as_os_str().is_empty())
+                .collect()
         });
-        if let Some(p) = dropped {
+        // with the chat open, a drop on it goes to the chat
+        if let Some(paths) = self.route_drop(&ctx, dropped)
+            && let Some(p) = paths.into_iter().next()
+        {
             if crate::run_monitor::is_run_path(&p) {
                 self.open_run(p);
             } else {
@@ -1907,6 +1953,31 @@ impl eframe::App for MurmelApp {
                     self.region(ui, Region::Help);
                     self.help_panel(ui)
                 });
+        }
+        if self.show_chat && self.chat_own {
+            self.chat_rect = None;
+            self.chat_window(&ctx);
+        } else if self.show_chat {
+            // no margin: the chat paints its own grounds to the edges;
+            // from 640 points on its side panel shows beside the chat, so
+            // it opens that wide and the side panel shows at once (the
+            // maintainer's Mac test of 2026-12-10)
+            let r = egui::Panel::right("chat")
+                .default_size(murmel_chat::panel::WIDE_FROM + 40.0)
+                .size_range(320.0..=1100.0)
+                .resizable(true)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(color(p.bg_panel))
+                        .stroke(egui::Stroke::new(1.0, color(p.line))),
+                )
+                .show(ui, |ui| {
+                    self.region(ui, Region::Chat);
+                    self.chat_panel(ui)
+                });
+            self.chat_rect = Some(r.response.rect);
+        } else {
+            self.chat_rect = None;
         }
         if self.show_prepare {
             egui::Panel::right("prepare")

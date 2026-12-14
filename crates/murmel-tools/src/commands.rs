@@ -379,6 +379,38 @@ pub fn commands() -> Vec<Command> {
             &["S", "Ctrl+K"],
             Window(None),
         ),
+        // The chat panel (the maintainer's card of 2026-12-01: Shift+S,
+        // beside S for search); its lines end in chat.send.
+        cmd(
+            "window.chat",
+            "cmd-chat",
+            "window",
+            &["Shift+S"],
+            Window(Some("chat.send")),
+        ),
+        // The chat in a window of its own, for a second screen (the
+        // maintainer's card of 2026-12-09); the same again docks it.
+        cmd(
+            "window.chat_window",
+            "cmd-chat-window",
+            "window",
+            &[],
+            Window(Some("chat.send")),
+        ),
+        cmd(
+            "chat.new",
+            "cmd-chat-new",
+            "window",
+            &[],
+            Tool("chat.new", json!({})),
+        ),
+        cmd(
+            "chat.stop",
+            "cmd-chat-stop",
+            "window",
+            &[],
+            Tool("chat.stop", json!({})),
+        ),
         cmd(
             "window.shortcuts",
             "cmd-shortcuts",
@@ -2746,6 +2778,28 @@ fn cutout_targets(s: &Session, t: &str) -> Option<Value> {
 }
 
 pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
+    ("chat.select", "the chat panel's list of chats picks one"),
+    (
+        "chat.answer",
+        "the chat panel's question card answers (Enter, Esc)",
+    ),
+    ("chat.list", "the chat panel shows the chats"),
+    ("chat.show", "the chat panel shows the chat"),
+    ("chat.models", "the chat panel's model list"),
+    (
+        "chat.set_key",
+        "the chat panel's key field (a key typed in the palette would show)",
+    ),
+    ("chat.forget_key", "the chat panel's key field"),
+    (
+        "chat.allow_read",
+        "the chat panel's Add folder and Add file buttons (a path chosen in a dialog)",
+    ),
+    ("chat.forget_read", "the chat panel's Remove buttons"),
+    (
+        "settings.set_chat",
+        "the chat panel chooses the assistant and the pictures switch",
+    ),
     (
         "edge.list",
         "the Edges step lists the lines; agents read them with this tool",

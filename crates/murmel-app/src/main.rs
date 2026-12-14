@@ -17,6 +17,7 @@ mod a11y_tests;
 mod agents;
 mod app;
 mod charts;
+mod chat_panel;
 mod clip_handle;
 mod color_edit;
 mod commands;
@@ -70,6 +71,11 @@ mod zones_ui;
 use std::path::PathBuf;
 
 fn main() -> eframe::Result {
+    // Claude Code starts the chat's relay as this program (docs/chat.md):
+    // it serves MCP on stdin and stdout and never opens a window
+    if let Some(code) = murmel_chat::relay::run_if_asked() {
+        std::process::exit(code);
+    }
     let open = std::env::args_os().nth(1).map(PathBuf::from);
     if open.as_deref() == Some(std::path::Path::new("--spacemouse-probe")) {
         return probe_window();

@@ -330,6 +330,8 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Show or hide the model tree `T`
 - Show or hide the properties `P`
 - Show or hide the Run monitor `Shift + L`
+- Chat `Shift + S` → `chat.send`
+- Chat in a window of its own → `chat.send`
 - Next region (title bar, toolbar, tree, viewport, properties, status) `F6`
 - Previous region `Shift + F6`
 

@@ -1648,6 +1648,14 @@ pub(crate) fn save_session_settings(s: &Session) -> Result<PathBuf, Diagnostic> 
             page: s.page,
             spacemouse: s.spacemouse.clone(),
             tree: s.tree,
+            chat: murmel_engine::settings::ChatSettings {
+                provider: s.chat.provider.clone(),
+                pictures: s.chat.pictures,
+                models: s.chat.models.clone(),
+                local_url: s.chat.local_url.clone(),
+                cost_cap_usd: s.chat.cost_cap_usd,
+                text_size: s.chat.text_size,
+            },
             ..Settings::default()
         },
     )
@@ -2027,6 +2035,76 @@ struct SetTree {
 }
 
 /// `settings.set_tree`: how tall the model tree's rows are.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetChat {
+    provider: Option<String>,
+    pictures: Option<bool>,
+    model: Option<String>,
+    local_url: Option<String>,
+    cost_cap_usd: Option<f64>,
+    text_size: Option<murmel_chat::TextSize>,
+}
+
+fn settings_set_chat(input: Value, s: &mut Session) -> Run {
+    let i: SetChat = parse(input)?;
+    if let Some(p) = &i.provider
+        && let Some(m) = crate::chat::choice_problem(p)
+    {
+        return Err(Diagnostic::new("CHAT001", m));
+    }
+    // Applied live first; see settings.set_bindings.
+    if let Some(p) = i.provider {
+        s.chat.provider = p;
+    }
+    if let Some(p) = i.pictures {
+        s.chat.pictures = p;
+    }
+    // the model of the assistant chosen (after a provider given with it)
+    if let Some(m) = i.model {
+        let p = s.chat.provider.clone();
+        if m.is_empty() {
+            s.chat.models.remove(&p);
+        } else {
+            s.chat.models.insert(p, m);
+        }
+    }
+    if let Some(u) = i.local_url {
+        let u = u.trim().trim_end_matches('/').to_string();
+        if !u.is_empty() && !u.starts_with("http://") && !u.starts_with("https://") {
+            return Err(Diagnostic::new(
+                "TOOL002",
+                format!("local_url {u} is no http:// or https:// address"),
+            ));
+        }
+        s.chat.local_url = u;
+    }
+    if let Some(c) = i.cost_cap_usd {
+        if !c.is_finite() || c < 0.0 {
+            return Err(Diagnostic::new(
+                "TOOL002",
+                format!("cost_cap_usd {c} is no amount of dollars (0 for no cap)"),
+            ));
+        }
+        s.chat.cost_cap_usd = c;
+    }
+    if let Some(t) = i.text_size {
+        s.chat.text_size = t;
+    }
+    let path = save_session_settings(s)?;
+    Ok(json!({
+        "chat": {
+            "provider": s.chat.provider,
+            "pictures": s.chat.pictures,
+            "models": s.chat.models,
+            "local_url": s.chat.local_url,
+            "cost_cap_usd": s.chat.cost_cap_usd,
+            "text_size": s.chat.text_size,
+        },
+        "files": [path],
+    }))
+}
+
 fn settings_set_tree(input: Value, s: &mut Session) -> Run {
     let i: SetTree = parse(input)?;
     // Applied live first; see settings.set_bindings.
@@ -2137,6 +2215,7 @@ fn session_save(input: Value, s: &mut Session) -> Run {
     let f = SessionFile::of(s, &i.path);
     std::fs::write(&i.path, f.to_json())
         .map_err(|e| Diagnostic::new("SESS002", format!("{}: {e}", i.path.display())))?;
+    s.session_path = Some(absolute(&i.path));
     Ok(json!({"files": [i.path], "session": f}))
 }
 
@@ -2198,7 +2277,13 @@ fn session_load(input: Value, s: &mut Session) -> Run {
         g.path = p;
     }
     let series = f.series.clone().zip(f.series_path(&i.path));
+    let chats = std::mem::take(&mut f.chats);
     let mut missing = s.restore(f);
+    s.session_path = Some(absolute(&i.path));
+    // The session's chats; one under way keeps going in its own.
+    if !s.chat.busy() {
+        s.chat.restore(chats);
+    }
     // The series walked, at the step shown (its files are open already).
     if let Some((r, p)) = series {
         match murmel_engine::series::Series::read(&p) {
@@ -3085,6 +3170,37 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
     ("help.get", READS_ONLY),
     ("settings.set_help", "settings are files, not undone"),
     ("settings.set_tree", "settings are files, not undone"),
+    ("settings.set_chat", "settings are files, not undone"),
+    (
+        "chat.send",
+        "a chat is not undone; each call of the assistant is a step of its own",
+    ),
+    ("chat.stop", "a chat is not undone"),
+    ("chat.new", "a chat is not undone"),
+    ("chat.select", "a chat is not undone"),
+    (
+        "chat.answer",
+        "a chat is not undone; the call it allows is a step of its own",
+    ),
+    ("chat.list", READS_ONLY),
+    ("chat.show", READS_ONLY),
+    ("chat.models", READS_ONLY),
+    (
+        "chat.set_key",
+        "keys live in the system's keychain, not undone",
+    ),
+    (
+        "chat.forget_key",
+        "keys live in the system's keychain, not undone",
+    ),
+    (
+        "chat.allow_read",
+        "the list of folders the chat may read is a file, not undone",
+    ),
+    (
+        "chat.forget_read",
+        "the list of folders the chat may read is a file, not undone",
+    ),
     (
         "recent.clear",
         "the list of recent files is a file, not undone",
@@ -4751,6 +4867,198 @@ pub static TOOLS: &[Tool] = &[
             )
         },
         run: settings_set_help,
+    },
+    Tool {
+        id: "chat.send",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-chat-send",
+        summary: "Send a line to the chat's assistant (provider: commands, the offline reader of typed commands, unless settings.set_chat chose another). The assistant answers and calls MurmelCraft's tools; what looks and writes new files in the project's exports/, meshes/ or runs/ runs, what overwrites, closes, takes long or reads a path outside the project folder and its readable list asks first, and what would write outside the project is refused (rules in murmel-agents.toml beside the session). Without a window nobody can answer a question, so those calls are refused. Returns the new entries of the chat.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({
+                    "text": {"type": "string", "minLength": 1},
+                    "provider": {"type": "string", "description": "The assistant for this line (commands, …); left out: the one chosen"}
+                }),
+                &["text"],
+            )
+        },
+        run: crate::chat::chat_send,
+    },
+    Tool {
+        id: "chat.stop",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-stop",
+        summary: "Stop the assistant's answer: a call waiting for your answer is refused and the assistant is told to end; a call already running finishes.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || object(json!({}), &[]),
+        run: crate::chat::chat_stop,
+    },
+    Tool {
+        id: "chat.new",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-new",
+        summary: "Start a new chat (an empty one is reused); the others stay in the session.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || object(json!({}), &[]),
+        run: crate::chat::chat_new,
+    },
+    Tool {
+        id: "chat.select",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-select",
+        summary: "Show the chat with this id (chat.list names them).",
+        outputs: &[],
+        reads: &[],
+        input_schema: || object(json!({"id": {"type": "integer", "minimum": 1}}), &["id"]),
+        run: crate::chat::chat_select,
+    },
+    Tool {
+        id: "chat.answer",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-chat-answer",
+        summary: "Answer the question the assistant asked before a call: once runs it, always runs it and every later call of its kind in this project (written to murmel-agents.toml beside the session), refuse tells the assistant no.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({
+                    "call": {"type": "string", "description": "The id of the call asked about (chat.list, state.waiting)"},
+                    "answer": {"enum": ["once", "always", "refuse"]}
+                }),
+                &["call", "answer"],
+            )
+        },
+        run: crate::chat::chat_answer,
+    },
+    Tool {
+        id: "chat.list",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-list",
+        summary: "The session's chats, the one shown, whether the assistant is answering or waits for your answer, the assistants to choose from, the project folder and the rules of each kind of call.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || object(json!({}), &[]),
+        run: crate::chat::chat_list,
+    },
+    Tool {
+        id: "chat.models",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-models",
+        summary: "The models to choose from for an assistant (the one chosen unless provider names another): Claude Code's model names, or the models of the local servers that answer (Ollama, LM Studio, yours), with the one chosen.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || object(json!({"provider": {"type": "string"}}), &[]),
+        run: crate::chat::chat_models,
+    },
+    Tool {
+        id: "chat.set_key",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-set-key",
+        summary: "Keep the API key of a service that takes one (provider: anthropic or openai) in the system's keychain: Keychain on macOS, Credential Manager on Windows, the Secret Service on Linux. The environment variable (ANTHROPIC_API_KEY, OPENAI_API_KEY) wins when it is set. The key never goes into a settings or session file, a chat or a result: results show its last four characters.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({
+                    "provider": {"type": "string", "enum": ["anthropic", "openai"]},
+                    "key": {"type": "string"}
+                }),
+                &["provider", "key"],
+            )
+        },
+        run: crate::chat::chat_set_key,
+    },
+    Tool {
+        id: "chat.forget_key",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-forget-key",
+        summary: "Take the API key of a service (provider: anthropic or openai) out of the system's keychain. An environment variable stays: unset it yourself.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({"provider": {"type": "string", "enum": ["anthropic", "openai"]}}),
+                &["provider"],
+            )
+        },
+        run: crate::chat::chat_forget_key,
+    },
+    Tool {
+        id: "chat.allow_read",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-allow-read",
+        summary: "Let the programs of the chat (MurmelCraft, KoflCraft, FoehnCraft) read a folder (with all below it) or a single file beside the project folder, read only: the chat sends them only names, never the bytes. The path is kept in the project's murmel-agents.toml ([read]) and counts in MurmelCraft's window and in Ratsch; the programs' servers restart with the new list. Meant for you: an assistant cannot call it from the chat, and over the MCP server the path must lie in the server's own read roots.",
+        outputs: &[],
+        reads: &["path"],
+        input_schema: || object(json!({"path": {"type": "string"}}), &["path"]),
+        run: crate::chat::chat_allow_read,
+    },
+    Tool {
+        id: "chat.forget_read",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-forget-read",
+        summary: "Take a folder or file out of the list of what the programs of the chat may read beside the project folder (path as listed by chat.list).",
+        outputs: &[],
+        reads: &["path"],
+        input_schema: || object(json!({"path": {"type": "string"}}), &["path"]),
+        run: crate::chat::chat_forget_read,
+    },
+    Tool {
+        id: "chat.show",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-show",
+        summary: "The entries of a chat (the one shown unless id names another), from entry from on: your lines, the answers, each call with its state and result, the questions and notes.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({
+                    "id": {"type": "integer", "minimum": 1},
+                    "from": {"type": "integer", "minimum": 0}
+                }),
+                &[],
+            )
+        },
+        run: crate::chat::chat_show,
+    },
+    Tool {
+        id: "settings.set_chat",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-settings-set-chat",
+        summary: "Choose the chat's assistant (provider: commands, claude-code, local, anthropic, openai, codex), the model of that assistant (model; empty for its default; chat.models lists them), a local server of your own (local_url, its base URL up to /v1; empty: Ollama or LM Studio, found by themselves), whether pictures of the view go to it (pictures, on by default), the most one chat may cost with an API key (cost_cap_usd, US dollars at list prices; 0: no cap) and how large the conversation's text is in the window (text_size: small, normal, large). Applied live; writes settings.toml in the config folder.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({
+                    "provider": {"type": "string"},
+                    "pictures": {"type": "boolean"},
+                    "model": {"type": "string"},
+                    "local_url": {"type": "string"},
+                    "cost_cap_usd": {"type": "number", "minimum": 0},
+                    "text_size": {"type": "string", "enum": ["small", "normal", "large"]}
+                }),
+                &[],
+            )
+        },
+        run: settings_set_chat,
     },
     Tool {
         id: "settings.set_tree",

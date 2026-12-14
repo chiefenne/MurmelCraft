@@ -273,6 +273,23 @@ window, `murmel` and the MCP server.
   through saved views, as an MP4 (with the ffmpeg installed on the
   machine), a GIF or PNG frames, made in the background with a progress
   bar and Cancel.
+- A chat in the window (Shift + S, Window ▸ Chat, [chat.md](chat.md)):
+  type what you want done and an assistant does it with these tools,
+  each call one row that opens on a click. Looks and new files in the
+  project's `exports/`, `meshes/` or `runs/` run; overwriting, closing,
+  settings and long jobs ask on a card; outside the project is refused
+  (`murmel-agents.toml`). Assistants: the offline *Typed commands*
+  (the search's short commands), Claude Code and OpenAI Codex on this
+  computer with your own sign-in, local
+  models (Ollama, LM Studio, any compatible server), and the Claude API
+  or the OpenAI API with your key in the system's keychain, with tokens,
+  cost and an optional cost cap. The same chat drives KoflCraft and
+  FoehnCraft through their MCP servers, builds and runs in the
+  background with progress and Stop. Chats are kept in the session.
+- *Ratsch*, the same chat in a small window of its own (`ratsch`,
+  [chat.md](chat.md#ratsch-the-standalone-chat-window)), with the logos of
+  all three programs: it drives the open MurmelCraft window (or
+  MurmelCraft headless), KoflCraft and FoehnCraft, by the same rules.
 - An MCP server for agents (`murmel mcp`, [mcp.md](mcp.md)): every
   tool of the registry on one headless session, paths confined to read and
   write roots, screenshots returned as images; with `--live` the agent

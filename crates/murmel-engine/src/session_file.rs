@@ -31,9 +31,8 @@
 //! cutouts (since 1.26), the datum surfaces (since 1.27), the schlieren
 //! image and the density quantities of derived fields (since 1.28), the
 //! schlieren image along the line of sight (since 1.29), whether the
-//! plane handles and their outline are hidden (since 1.30), the user's
-//! mesh
-//! colours and the view cube
+//! plane handles and their outline are hidden (since 1.30), the chats
+//! (since 1.31), the user's mesh colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
@@ -65,7 +64,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.30";
+pub const SESSION_VERSION: &str = "1.31";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -264,6 +263,10 @@ pub struct SessionFile {
     /// The time series walked (1.13).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub series: Option<SeriesRef>,
+    /// The chats with an assistant (1.31): what you wrote, the answers
+    /// and each tool call with its result; never a key or a picture.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chats: Vec<murmel_chat::Chat>,
 }
 
 /// `path` made absolute from the working folder, without touching the
@@ -491,6 +494,7 @@ impl SessionFile {
                     looping: r.playback.looping,
                 }
             }),
+            chats: s.chat.chats.clone(),
         }
     }
 
@@ -1248,6 +1252,14 @@ mod tests {
                 }),
             ],
             series: None,
+            chats: vec![murmel_chat::Chat {
+                id: 1,
+                title: "fit the view".into(),
+                entries: vec![murmel_chat::Entry::User {
+                    text: "fit the view".into(),
+                }],
+                ..Default::default()
+            }],
         };
         assert!(SessionFile::parse(&ok.to_json()).is_ok());
         let with = |f: &dyn Fn(&mut serde_json::Value)| {

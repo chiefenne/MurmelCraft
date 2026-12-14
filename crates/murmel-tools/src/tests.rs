@@ -782,6 +782,31 @@ fn engine_has_no_window_or_gpu() {
             "murmel-mcp",
             &["egui", "eframe", "wgpu", "murmel-render"][..],
         ),
+        // the chat's core is shared with the standalone chat window: none
+        // of the viewer's crates; egui only behind its `panel` feature
+        (
+            "murmel-chat",
+            &[
+                "eframe",
+                "wgpu",
+                "murmel-mesh",
+                "murmel-engine",
+                "murmel-render",
+                "murmel-tools",
+            ][..],
+        ),
+        // Ratsch, the standalone chat window, drives MurmelCraft through
+        // its MCP server like KoflCraft and FoehnCraft: a window of its
+        // own, none of the viewer's crates
+        (
+            "ratsch",
+            &[
+                "murmel-mesh",
+                "murmel-engine",
+                "murmel-render",
+                "murmel-tools",
+            ][..],
+        ),
         // Kraxn, the installer, stands apart from the viewer: no window
         // in its core, and none of the viewer's crates (it must build
         // and run where MurmelCraft does not)

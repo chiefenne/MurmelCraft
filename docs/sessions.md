@@ -187,6 +187,15 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   slices are hidden (`display.handles`); left out when they show.
   A slice holds `"no_arrows": true` (also 1.30) when the vector arrows
   are kept off it (`slice.set` `arrows`).
+- **Chats** (format 1.31) are `chats`: each chat's `id`, `title`,
+  `provider`, the tokens counted and its `entries` in order: `{"entry":
+  "user", "text": "view top"}`, `{"entry": "assistant", "text": …}`,
+  `{"entry": "call", "id": "c1", "tool": "view.standard", "input": {…},
+  "state": "finished", "kind": "look", "summary": "done", "result": {…},
+  "step": 3}`, `{"entry": "ask", …, "answer": "once"}` and `{"entry":
+  "note", "text": "stopped"}` ([chat.md](chat.md)). No key and no
+  picture is ever written. Loading brings the chats back and shows the
+  last one.
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the

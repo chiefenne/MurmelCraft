@@ -106,6 +106,64 @@ pub struct Settings {
     /// The model tree (`[tree]`): how tall its rows are.
     #[serde(default, skip_serializing_if = "Tree::is_default")]
     pub tree: Tree,
+    /// The chat (`[chat]`): the assistant chosen and whether pictures go
+    /// to it.
+    #[serde(default, skip_serializing_if = "ChatSettings::is_default")]
+    pub chat: ChatSettings,
+}
+
+/// `[chat]` in settings.toml.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatSettings {
+    /// The assistant new lines go to (`commands`, `claude-code`, …).
+    #[serde(default = "commands")]
+    pub provider: String,
+    /// Send pictures of the view to the assistant (on by default, the
+    /// maintainer's card of 2026-12-09).
+    #[serde(default = "yes")]
+    pub pictures: bool,
+    /// The model chosen for each assistant that has several.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub models: std::collections::BTreeMap<String, String>,
+    /// A local server you named (base URL up to `/v1`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub local_url: String,
+    /// The most one chat may cost in US dollars with an API key (the
+    /// maintainer's card of 2026-12-09: an optional cap); 0: no cap.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cost_cap_usd: f64,
+    /// How large the conversation's text is: small, normal or large (the
+    /// maintainer's card of 2026-12-09).
+    #[serde(default, skip_serializing_if = "murmel_chat::TextSize::is_normal")]
+    pub text_size: murmel_chat::TextSize,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+fn commands() -> String {
+    "commands".into()
+}
+
+impl Default for ChatSettings {
+    fn default() -> Self {
+        Self {
+            provider: commands(),
+            pictures: true,
+            models: Default::default(),
+            local_url: String::new(),
+            cost_cap_usd: 0.0,
+            text_size: Default::default(),
+        }
+    }
+}
+
+impl ChatSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// How tall the model tree's rows are (the maintainer's card of
@@ -329,6 +387,7 @@ impl Default for Settings {
             page: PageSetup::default(),
             spacemouse: SpaceMouse::default(),
             tree: Tree::default(),
+            chat: ChatSettings::default(),
         }
     }
 }

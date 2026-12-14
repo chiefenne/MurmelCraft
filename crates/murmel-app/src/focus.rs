@@ -23,11 +23,13 @@ pub enum Region {
     Patches,
     /// The Help panel (the manual), right of the properties while open.
     Help,
+    /// The chat panel (Shift + S), at the right edge while open.
+    Chat,
     Status,
 }
 
 impl Region {
-    pub const ORDER: [Region; 10] = [
+    pub const ORDER: [Region; 11] = [
         Region::Title,
         Region::Toolbar,
         Region::Tree,
@@ -37,6 +39,7 @@ impl Region {
         Region::Patches,
         Region::Properties,
         Region::Help,
+        Region::Chat,
         Region::Status,
     ];
 
@@ -52,6 +55,7 @@ impl Region {
             Region::Properties => "region-properties",
             Region::Patches => "region-patches",
             Region::Help => "region-help",
+            Region::Chat => "region-chat",
             Region::Status => "region-status",
         }
     }
@@ -81,8 +85,8 @@ pub struct Focus {
     /// The viewport canvas, which keeps the arrow keys for orbiting.
     pub viewport: Option<Id>,
     /// The regions as drawn last frame, and as drawn this frame.
-    shown: [Seen; 10],
-    drawing: [Seen; 10],
+    shown: [Seen; Region::ORDER.len()],
+    drawing: [Seen; Region::ORDER.len()],
 }
 
 impl Focus {
@@ -123,6 +127,15 @@ impl Focus {
     /// Offer `resp` as the widget F6 focuses in `region`; the first one
     /// offered in a frame wins, so offer them in the order Tab visits.
     /// A disabled widget cannot take the focus and is passed over.
+    /// Offer the widget `id` drawn by another crate (the chat panel's
+    /// input) as the region's first control.
+    pub fn offer_id(&mut self, region: Region, id: egui::Id) {
+        let seen = &mut self.drawing[region.index()];
+        if seen.first.is_none() {
+            seen.first = Some(id);
+        }
+    }
+
     pub fn offer(&mut self, region: Region, resp: &Response) {
         let seen = &mut self.drawing[region.index()];
         if seen.first.is_none() && resp.enabled() && resp.sense.is_focusable() {
@@ -255,6 +268,7 @@ mod tests {
                 Seen::default(),
                 Seen::default(),
                 seen(r, 5),
+                Seen::default(),
                 Seen::default(),
                 seen(r, 6),
             ],

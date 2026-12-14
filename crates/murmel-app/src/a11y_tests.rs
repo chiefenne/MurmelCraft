@@ -4483,6 +4483,246 @@ fn results_band<'a>(h: &'a Harness<'static, MurmelApp>) -> egui_kittest::Node<'a
     h.get_by(|n| n.role() == Role::DisclosureTriangle && n.label().as_deref() == Some("Results"))
 }
 
+/// Run frames until the chat's assistant is done or waits for an answer.
+fn settle_chat(h: &mut Harness<'_, MurmelApp>) {
+    for _ in 0..200 {
+        h.run_steps(1);
+        let c = &h.state().session.chat;
+        if !c.busy() || c.waiting().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    h.run_steps(2);
+}
+
+/// Invariant (the chat panel, the maintainer's cards of 2026-12-09):
+/// Shift + S opens the Chat pane with its input focused; a typed line
+/// sent with Enter runs through the window as tool calls, each an undo
+/// step; closing the mesh asks with a card that Enter answers; every
+/// control keeps a clean name. Breaks if the key opens nothing, the
+/// panel's actions bypass the chat tools, the window never pumps the
+/// assistant's calls, or the card's keys go to the input; the tool tests
+/// run headless, where every question is refused.
+#[test]
+fn chat_panel_runs_typed_lines() {
+    let mut h = harness();
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::S);
+    h.run_steps(3);
+    assert!(h.state().show_chat);
+    assert_eq!(focused_pane(&h).as_deref(), Some("Chat"));
+    let problems_now = problems(&h);
+    assert!(problems_now.is_empty(), "{problems_now:?}");
+    let steps = h.state().session.journal.undo.len();
+    h.get_by_label("Message").type_text("view top; fit");
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    settle_chat(&mut h);
+    let tools: Vec<String> = h
+        .state()
+        .session
+        .chat
+        .chat()
+        .unwrap()
+        .entries
+        .iter()
+        .filter_map(|e| match e {
+            murmel_chat::Entry::Call { tool, state, .. } => {
+                assert_eq!(*state, murmel_chat::CallState::Finished);
+                Some(tool.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tools, ["view.standard", "view.fit"]);
+    assert!(h.state().session.journal.undo.len() > steps);
+    // closing the mesh asks first; Enter allows it once
+    h.get_by_label("Message").type_text("mesh.close");
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    settle_chat(&mut h);
+    assert!(
+        h.state().session.chat.waiting().is_some(),
+        "{:?} input {:?}",
+        h.state().session.chat.chat().map(|c| &c.entries[2..]),
+        h.state().chat_state.input
+    );
+    assert!(named(&h, "Allow once") && named(&h, "Refuse"));
+    assert!(h.state().session.mesh.is_some());
+    let problems_now = problems(&h);
+    assert!(problems_now.is_empty(), "{problems_now:?}");
+    h.key_press(egui::Key::Enter);
+    settle_chat(&mut h);
+    assert!(h.state().session.mesh.is_none());
+    assert!(!h.state().session.chat.busy());
+}
+
+/// Invariant (the maintainer's card of 2026-12-09): the chat's title row
+/// has a button that moves the chat out of the docked panel into a
+/// window of its own, where the same chat goes on (the message box is
+/// there, a typed line runs), and the button there docks it again; the
+/// command `window.chat_window` does the same. Breaks if the button
+/// loses its name, the chat is drawn twice or not at all while it is in
+/// its own window, or it cannot come back. No other test leaves the
+/// docked panel.
+#[test]
+fn the_chat_moves_into_its_own_window_and_back() {
+    let mut h = harness();
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::S);
+    h.run_steps(3);
+    assert!(h.state().show_chat && !h.state().chat_own);
+    h.get_by_label("Move the chat into a window of its own")
+        .click();
+    h.run_steps(3);
+    assert!(h.state().chat_own);
+    assert!(h.state().chat_rect.is_none(), "no docked panel beside it");
+    let problems_now = problems(&h);
+    assert!(problems_now.is_empty(), "{problems_now:?}");
+    h.get_by_label("Message").type_text("view top");
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    settle_chat(&mut h);
+    assert!(
+        h.state()
+            .session
+            .chat
+            .chat()
+            .is_some_and(|c| c.entries.len() >= 2)
+    );
+    h.get_by_label("Dock the chat in the window again").click();
+    h.run_steps(3);
+    assert!(!h.state().chat_own && h.state().show_chat);
+    assert!(h.state().chat_rect.is_some());
+    // the command opens the chat in its own window from nothing
+    h.state_mut().toggle_chat();
+    h.run_steps(2);
+    assert!(!h.state().show_chat);
+    let c = h
+        .state()
+        .commands
+        .iter()
+        .find(|c| c.id == "window.chat_window")
+        .cloned()
+        .expect("the command is in the table");
+    let ctx = h.ctx.clone();
+    h.state_mut().run_command(&ctx, &c);
+    h.run_steps(3);
+    assert!(h.state().show_chat && h.state().chat_own);
+}
+
+/// Invariant (the maintainer's card of 2026-12-09: keys in the system's
+/// keychain): choosing a service that takes a key shows a hidden *API
+/// key* field even without a key; *Keep in keychain* keeps it through
+/// chat.set_key, the field empties, and Settings in the chat's side panel
+/// then shows only the key's last four characters and *Forget* (the
+/// field above the message box is there only while the key is missing).
+/// Breaks if a keyed service
+/// cannot be chosen without its key, the key bypasses the tool, or the
+/// whole key is shown. Keys stay in memory: tests never touch the real
+/// keychain.
+#[test]
+fn chat_panel_keeps_an_api_key() {
+    murmel_chat::keys::use_memory_store();
+    let _ = murmel_chat::keys::forget("openai");
+    let mut h = harness();
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::S);
+    h.run_steps(3);
+    let e = h.state_mut().call_envelope(
+        "settings.set_chat",
+        serde_json::json!({"provider": "openai"}),
+    );
+    assert!(
+        e.ok() || e.diagnostics.iter().all(|d| d.code == "SET001"),
+        "{e:?}"
+    );
+    if std::env::var("OPENAI_API_KEY").is_ok() {
+        return;
+    }
+    h.state_mut().chat_state.providers.clear();
+    h.run_steps(2);
+    assert!(named(&h, "API key"));
+    h.get_by_role_and_label(Role::TextInput, "API key").click();
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::TextInput, "API key")
+        .type_text("sk-test-0000wxyz");
+    h.run_steps(1);
+    h.get_by_label("Keep in keychain").click();
+    h.run_steps(3);
+    assert_eq!(
+        murmel_chat::keys::get("openai")
+            .unwrap()
+            .map(|(k, _)| k)
+            .as_deref(),
+        Some("sk-test-0000wxyz")
+    );
+    assert!(h.state().chat_state.key_input.is_empty());
+    assert!(!named(&h, "Keep in keychain"));
+    // the docked chat opens wide enough for its side panel (the
+    // maintainer's Mac test of 2026-12-10): no button to show it first
+    assert!(!named(&h, "Show chats, folders and programs"));
+    h.get_by_label("Chat settings").click();
+    h.run_steps(2);
+    assert!(named(&h, "Forget"));
+    assert!(!named_from(&h, "sk-test"));
+    let problems_now = problems(&h);
+    assert!(problems_now.is_empty(), "{problems_now:?}");
+    h.get_by_label("Forget").click();
+    h.run_steps(3);
+    assert!(murmel_chat::keys::get("openai").unwrap().is_none());
+    assert!(named(&h, "Keep in keychain"));
+}
+
+/// Invariant: the chat panel's words in the window are the shared
+/// crate's English (AGENTS.md: every visible string from murmel.ftl).
+/// Breaks when a word is added to murmel_chat::panel::ENGLISH but not to
+/// murmel.ftl, or the two drift apart.
+#[test]
+fn chat_words_are_translated() {
+    let i18n = murmel_engine::i18n::I18n::english().unwrap();
+    for (k, v) in murmel_chat::panel::ENGLISH {
+        assert_eq!(i18n.tr(k), *v, "{k}");
+    }
+}
+
+/// The recipe of the chat's pictures in MurmelCraft's window (not a
+/// check): with `MURMEL_CHAT_PICTURES=<folder>` it draws the window with
+/// the chat docked while a call asks first, drawn with wgpu (needs a GPU
+/// or lavapipe).
+#[test]
+fn chat_pictures() {
+    let Ok(out) = std::env::var("MURMEL_CHAT_PICTURES") else {
+        return;
+    };
+    let out = std::path::PathBuf::from(out);
+    std::fs::create_dir_all(&out).unwrap();
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1440.0, 900.0))
+        .wgpu()
+        .build_eframe(|cc| {
+            let mut app = MurmelApp::new(cc, None).unwrap();
+            app.session.config_dir = None;
+            app.bridge_path = None;
+            app.open_path(channel());
+            app
+        });
+    h.run_steps(3);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::S);
+    h.run_steps(3);
+    h.get_by_label("Message").type_text("view top; fit");
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    settle_chat(&mut h);
+    h.get_by_label("Message").type_text("mesh.close");
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    settle_chat(&mut h);
+    h.run_steps(4);
+    h.render()
+        .unwrap()
+        .save(out.join("murmel-chat-ask.png"))
+        .unwrap();
+}
+
 fn right_click(h: &mut Harness<'_, MurmelApp>, at: egui::Pos2) {
     let button = |pressed| egui::Event::PointerButton {
         pos: at,

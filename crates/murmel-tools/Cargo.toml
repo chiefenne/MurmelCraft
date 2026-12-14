@@ -6,6 +6,7 @@ license.workspace = true
 description = "Tool registry of MurmelCraft: every viewer action as a tool shared by the window, the CLI and the MCP server"
 
 [dependencies]
+murmel-chat.workspace = true
 murmel-engine.workspace = true
 murmel-mesh.workspace = true
 murmel-render.workspace = true

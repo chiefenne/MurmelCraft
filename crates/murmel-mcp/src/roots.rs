@@ -24,6 +24,12 @@ fn canonical_dir(p: &Path, what: &str) -> Result<PathBuf, String> {
     Ok(c)
 }
 
+/// A read root may also be a single file: then only that file is read.
+fn canonical_read(p: &Path) -> Result<PathBuf, String> {
+    p.canonicalize()
+        .map_err(|e| format!("read root {}: {e}", p.display()))
+}
+
 fn refused(path: &Path, kind: &str) -> Diagnostic {
     Diagnostic::new(
         "MCP001",
@@ -39,8 +45,8 @@ fn unresolved(path: &Path, why: impl std::fmt::Display) -> Diagnostic {
 }
 
 impl Roots {
-    /// Both lists must name existing folders; the server refuses to start
-    /// otherwise.
+    /// The write roots must name existing folders, the read roots existing
+    /// folders or single files; the server refuses to start otherwise.
     pub fn new(read: &[PathBuf], write: &[PathBuf]) -> Result<Self, String> {
         if read.is_empty() || write.is_empty() {
             return Err(
@@ -50,7 +56,7 @@ impl Roots {
         Ok(Self {
             read: read
                 .iter()
-                .map(|p| canonical_dir(p, "read root"))
+                .map(|p| canonical_read(p))
                 .collect::<Result<_, _>>()?,
             write: write
                 .iter()
@@ -181,6 +187,20 @@ mod tests {
         assert_eq!(r.write(Path::new("..")).unwrap_err().code, "MCP002");
         assert!(Roots::new(&[], &[d.join("write")]).is_err());
         assert!(Roots::new(&[d.join("read")], &[d.join("gone")]).is_err());
+    }
+
+    /// Invariant: a read root may be one file, and then only that file is
+    /// read, not its neighbours; a write root stays a folder. Breaks when
+    /// a file root is widened to its folder, or refused at the start.
+    #[test]
+    fn a_read_root_may_be_one_file() {
+        let d = scratch("file-root");
+        std::fs::write(d.join("outside/c.vtu"), "x").unwrap();
+        let r = Roots::new(&[d.join("outside/b.vtu")], &[d.join("write")]).unwrap();
+        assert!(r.read(&d.join("outside/b.vtu")).is_ok());
+        assert_eq!(r.read(&d.join("outside/c.vtu")).unwrap_err().code, "MCP001");
+        assert!(Roots::new(&[d.join("read")], &[d.join("outside/b.vtu")]).is_err());
+        assert!(Roots::new(&[d.join("outside/gone.vtu")], &[d.join("write")]).is_err());
     }
 
     /// Invariant: a link inside a root that points out is followed and
