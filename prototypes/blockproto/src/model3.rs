@@ -48,9 +48,14 @@ impl Tie3 {
 #[serde(rename_all = "snake_case")]
 pub enum Route3 {
     Auto,
-    Line { forward: bool },
+    Line {
+        forward: bool,
+    },
     Wall,
     Straight,
+    /// Free in space through its must-pass points (round 4: the inner
+    /// edges of an O-grid).
+    Through,
 }
 
 /// What an edge does, from `a` to `b`.
@@ -59,6 +64,7 @@ pub enum Way3 {
     Straight,
     Line { line: usize, s0: f64, s1: f64, forward: bool },
     Wall,
+    Through,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,12 +73,31 @@ pub enum Pick3 {
     New(V3, Tie3),
 }
 
+#[derive(Clone, Copy)]
 pub struct Ctx3<'a> {
     pub surf: &'a Surf,
     /// Cells on a new edge.
     pub cells: usize,
     /// The default rule for edges (decision card 8) is on.
     pub smart: bool,
+    /// An edit that KoflCraft's check refuses is kept all the same (round
+    /// 4): a step on the way, such as one block per section of a round
+    /// pipe before its O-grid, need not be a blocking that can be meshed.
+    pub lenient: bool,
+}
+
+impl Ctx3<'_> {
+    pub fn lenient(self) -> Self {
+        Self { lenient: true, ..self }
+    }
+}
+
+/// What KoflCraft's check says against a blocking, if anything.
+pub fn refused_by_check(doc: &Doc3) -> Option<String> {
+    if doc.file.blocks.is_empty() {
+        return None;
+    }
+    check(&doc.file).err().map(refusal)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,7 +135,7 @@ fn refusal(e: mesh_engine::EngineError) -> String {
     e.message
 }
 
-fn sorted4(mut f: [usize; 4]) -> [usize; 4] {
+pub(crate) fn sorted4(mut f: [usize; 4]) -> [usize; 4] {
     f.sort_unstable();
     f
 }
@@ -337,6 +362,13 @@ pub fn resolve3(doc: &Doc3, cx: &Ctx3, a: usize, b: usize) -> Way3 {
     };
     let wall = || if on_surface { Way3::Wall } else { Way3::Straight };
     match route {
+        Route3::Through => {
+            if has_via {
+                Way3::Through
+            } else {
+                Way3::Straight
+            }
+        }
         Route3::Line { forward } => line(Some(forward)).or_else(|| line(None)).unwrap_or(Way3::Straight),
         Route3::Wall => wall(),
         _ if has_via => wall(),
@@ -382,6 +414,12 @@ pub fn edge_points3(doc: &Doc3, cx: &Ctx3, a: usize, b: usize) -> Vec<V3> {
             for w in stops.windows(2) {
                 out.extend(cx.surf.wall_path(w[0], w[1]).into_iter().skip(1));
             }
+            out
+        }
+        Way3::Through => {
+            let mut out = vec![doc.p(a)];
+            out.extend(doc.via(a, b));
+            out.push(doc.p(b));
             out
         }
     }
@@ -435,7 +473,7 @@ fn thin(p: &[V3], most: usize) -> Vec<V3> {
 
 /// Drop what no block uses, write edge curves and patches into the file
 /// and check it with KoflCraft's own check.
-fn rebuild(doc: &mut Doc3, cx: &Ctx3) -> Result<(), String> {
+pub(crate) fn rebuild(doc: &mut Doc3, cx: &Ctx3) -> Result<(), String> {
     compact(doc);
     let corners = doc.corners();
     let edges = doc.edges();
@@ -471,7 +509,10 @@ fn rebuild(doc: &mut Doc3, cx: &Ctx3) -> Result<(), String> {
     if doc.file.blocks.is_empty() {
         return Ok(());
     }
-    check(&doc.file).map(|_| ()).map_err(refusal)
+    match check(&doc.file) {
+        Err(e) if !cx.lenient => Err(refusal(e)),
+        _ => Ok(()),
+    }
 }
 
 fn compact(doc: &mut Doc3) {
@@ -513,7 +554,7 @@ fn compact(doc: &mut Doc3) {
 }
 
 /// One cell count per chain: that of its block with the lowest number.
-fn harmonise(doc: &mut Doc3) {
+pub(crate) fn harmonise(doc: &mut Doc3) {
     let chains = doc.chains();
     let mut count: BTreeMap<usize, usize> = BTreeMap::new();
     for i in 0..doc.file.blocks.len() {
@@ -526,7 +567,7 @@ fn harmonise(doc: &mut Doc3) {
     }
 }
 
-fn place(d: &mut Doc3, pick: Pick3) -> Result<usize, String> {
+pub(crate) fn place(d: &mut Doc3, pick: Pick3) -> Result<usize, String> {
     match pick {
         Pick3::Old(v) if d.corners().contains(&v) => Ok(v),
         Pick3::Old(_) => Err("That corner is not part of a block.".into()),
@@ -719,7 +760,9 @@ fn wall_normal(surf: &Surf, p: V3, inside: V3, radius: f64, want: V3) -> V3 {
     let turned = |n: V3| if dot3(n, want) < 0.0 { mul3(n, -1.0) } else { n };
     let reference = turned(surf.normal(surf.closest(inside).1));
     let mut sum = [0.0; 3];
-    for t in 0..surf.tris.len() {
+    // By the tree (round 4): a surface of real size has a million
+    // triangles and a sweep asks this for every corner of every step.
+    surf.near(p, radius, |t| {
         let [a, b, c] = surf.corners(t);
         if dist3(mean3(&[a, b, c]), p) < radius {
             let area = cross3(sub3(b, a), sub3(c, a));
@@ -728,12 +771,12 @@ fn wall_normal(surf: &Surf, p: V3, inside: V3, radius: f64, want: V3) -> V3 {
                 sum = add3(sum, mul3(n, len3(area)));
             }
         }
-    }
+    });
     if len3(sum) > 0.0 { unit3(sum) } else { reference }
 }
 
 /// A corner that arrives near a line corner or a line is put on it.
-fn snap_to_lines(surf: &Surf, q: V3, tie: Tie3, reach: f64) -> (V3, Tie3) {
+pub(crate) fn snap_to_lines(surf: &Surf, q: V3, tie: Tie3, reach: f64) -> (V3, Tie3) {
     let corner = surf
         .line_corners
         .iter()
@@ -1473,10 +1516,15 @@ pub fn save3(doc: &Doc3, cx: &Ctx3, surface: &str, path: &Path) -> Result<(), St
         };
         d.file.edges.retain(|e| !short_way(&key(e.vertices[0], e.vertices[1])));
         for e in &mut d.file.edges {
-            let along_line = matches!(ways.get(&key(e.vertices[0], e.vertices[1])), Some(Way3::Line { .. }));
+            let way = ways.get(&key(e.vertices[0], e.vertices[1]));
             if let CurveFile::Spline { through } = &mut e.curve {
                 for p in through.iter_mut() {
-                    *p = if along_line { kofl.on_crease(*p) } else { kofl.on_wall(*p) };
+                    *p = match way {
+                        Some(Way3::Line { .. }) => kofl.on_crease(*p),
+                        // An edge in space keeps its points.
+                        Some(Way3::Through) => *p,
+                        _ => kofl.on_wall(*p),
+                    };
                 }
             }
         }

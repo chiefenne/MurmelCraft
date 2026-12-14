@@ -6,7 +6,7 @@
 //! corners inside, colour modes and a panel with every switch.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -16,10 +16,11 @@ use murmel_engine::session::Session;
 use murmel_engine::{Camera, Clip, ClipMode, MeshLook};
 use murmel_render::{MeshRenderer, View};
 
+use crate::blocks4::{Cover, Motion, connected, copy_blocks, cover, least_side, ogrid};
 use crate::model3::{
     Ctx3, Doc3, Grow, HEX_EDGES, History3, Joint, Pick3, Route3, Scene3, Tie3, Way3, add_hex_by_corners, add_via, block_on_face, connect,
-    cycle_route3, delete_block3, extrude, face_patch, front_of, grow_kind, key, mean_side, move_corner3, remove_via, resolve3, ring_normal,
-    ring_order, save3, scene3, section_ring, set_count3, split3, sweep_start, tie_at, weld_faces, weld3,
+    cycle_route3, delete_block3, extrude, face_patch, front_of, grow_kind, key, mean_side, move_corner3, refused_by_check, remove_via,
+    resolve3, ring_normal, ring_order, save3, scene3, section_ring, set_count3, split3, sweep_start, tie_at, weld_faces, weld3,
 };
 use crate::surf::{Line3, Surf, V3, add3, at_fraction3, cross3, dist3, dot3, len3, lerp3, mean3, mul3, polyline_len3, sub3, unit3};
 use crate::tokens::Tokens;
@@ -31,16 +32,46 @@ pub enum Tool3 {
     Extrude,
     /// Bridge two faces, fill a corner between two, or weld two (round 3).
     Connect,
+    /// Pick blocks, then put an O-grid into them, mirror or copy them
+    /// (round 4).
+    Blocks,
     Split,
     Move,
 }
 
+/// What the Blocks tool does with the picked blocks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BlocksDo {
+    OGrid,
+    Mirror,
+    Copy,
+}
+
+/// What the Blocks tool last worked out: for which choice, on which
+/// blocking, and what came of it.
+type BlocksMade = (BlocksKey, Doc3, Result<Doc3, String>);
+
+/// What a result of the Blocks tool was made from.
+#[derive(Clone, PartialEq)]
+struct BlocksKey {
+    picked: BTreeSet<usize>,
+    what: BlocksDo,
+    ring_share: f64,
+    ring_cells: usize,
+    copy_by: V3,
+    plane: Option<(V3, V3)>,
+    cells: usize,
+    smart: bool,
+    lenient: bool,
+}
+
 impl Tool3 {
-    pub const ALL: [(Tool3, &'static str, &'static str); 6] = [
+    pub const ALL: [(Tool3, &'static str, &'static str); 7] = [
         (Tool3::Corners, "Corners", "Q"),
         (Tool3::Section, "Section", "X"),
         (Tool3::Extrude, "Extrude", "E"),
         (Tool3::Connect, "Connect", "B"),
+        (Tool3::Blocks, "Blocks", "O"),
         (Tool3::Split, "Split", "S"),
         (Tool3::Move, "Move", "V"),
     ];
@@ -58,6 +89,9 @@ impl Tool3 {
             }
             Tool3::Connect => {
                 "Click an outside face, then a second: a block bridges them, or fills the corner between two that share an edge. Shift + click the second: the first is welded onto it."
+            }
+            Tool3::Blocks => {
+                "Click blocks to pick them (Shift + click: all that hang together). The panel says what is done with them: an O-grid, a mirror image, a copy. It shows at once; Enter applies it."
             }
             Tool3::Split => "Click an edge: its chain of blocks is split there, at the nearest cell border.",
             Tool3::Move => {
@@ -333,6 +367,9 @@ pub struct App3 {
     pub out: PathBuf,
     tokens: Tokens,
     gpu: Option<Gpu3>,
+    /// What the last frame took, in milliseconds: the whole view, and of
+    /// that the geometry's picture when it was drawn anew (round 4).
+    pub frame_ms: [f64; 2],
     pub tool: Tool3,
     pub snap: Snap3Settings,
     pub smart: bool,
@@ -346,6 +383,24 @@ pub struct App3 {
     pub connect_from: Option<[usize; 4]>,
     /// A new corner on the wall is put this far inside it (0: on it).
     pub inset: f64,
+    /// The blocks picked with the Blocks tool, and what is done with them.
+    pub picked: BTreeSet<usize>,
+    pub blocks_do: BlocksDo,
+    /// The depth of an O-grid's ring as a share of the picked blocks'
+    /// shortest side, and the cells through it.
+    pub ring_share: f64,
+    pub ring_cells: usize,
+    pub copy_by: V3,
+    blocks_made: RefCell<Option<BlocksMade>>,
+    /// A step that KoflCraft's check refuses is kept all the same.
+    pub lenient: bool,
+    /// What the check says against the blocking as it is.
+    pub refused: Option<String>,
+    /// The wall's triangles are coloured by the block that covers them.
+    pub cover_on: bool,
+    pub cover: Option<Cover>,
+    /// The surface's patches before the cover coloured them.
+    plain: Option<(Vec<murmel_mesh::Patch>, Vec<u32>)>,
     drag: Option<Drag3>,
     live: Option<Doc3>,
     weld_onto: Option<usize>,
@@ -393,6 +448,7 @@ impl App3 {
             out,
             tokens: Tokens::load(),
             gpu: None,
+            frame_ms: [0.0; 2],
             tool: Tool3::Corners,
             snap: Snap3Settings {
                 line_corners: true,
@@ -423,6 +479,17 @@ impl App3 {
             picks: Vec::new(),
             connect_from: None,
             inset: 0.0,
+            picked: BTreeSet::new(),
+            blocks_do: BlocksDo::OGrid,
+            ring_share: 0.15,
+            ring_cells: 4,
+            copy_by: [0.0; 3],
+            blocks_made: RefCell::new(None),
+            lenient: false,
+            refused: None,
+            cover_on: false,
+            cover: None,
+            plain: None,
             drag: None,
             live: None,
             weld_onto: None,
@@ -450,6 +517,7 @@ impl App3 {
             surf: &self.surf,
             cells: self.cells,
             smart: self.smart,
+            lenient: self.lenient,
         }
     }
 
@@ -474,6 +542,22 @@ impl App3 {
         self.fitted = false;
     }
 
+    /// Looks at `target` from nearer by, for pictures; after the view was
+    /// fitted.
+    #[cfg(test)]
+    pub fn close_up(&mut self, target: V3, factor: f64) {
+        self.session.camera.target = target;
+        self.session.camera.distance *= factor;
+    }
+
+    /// Sets how opaque the geometry is, as the panel's slider does.
+    #[cfg(test)]
+    pub fn set_opacity(&mut self, opacity: f32) {
+        self.cues.opacity = opacity;
+        self.session.display.geometry.opacity = opacity;
+        self.session.redraw();
+    }
+
     fn scene_of(&self, doc: &Doc3) -> Rc<Scene3> {
         if let Some((d, smart, s)) = &*self.scene.borrow()
             && d == doc
@@ -491,6 +575,7 @@ impl App3 {
             Ok(doc) => {
                 self.history.push(doc);
                 self.message = Some((done.to_string(), false));
+                self.after_change();
                 true
             }
             Err(e) => {
@@ -560,7 +645,191 @@ impl App3 {
         self.selection = Selection3::None;
         self.picks.clear();
         self.connect_from = None;
+        self.picked.clear();
         self.message = Some((text.into(), false));
+        self.after_change();
+    }
+
+    /// The blocking changed: what the check says against it when steps it
+    /// refuses are kept, and the cover of the wall when that is shown.
+    fn after_change(&mut self) {
+        self.refused = if self.lenient { refused_by_check(self.history.doc()) } else { None };
+        if let (Some(why), Some((text, problem))) = (&self.refused, &mut self.message) {
+            *text = format!(
+                "{text} Kept, though KoflCraft's check refuses it: {}",
+                why.split(';').next().unwrap_or(why)
+            );
+            *problem = true;
+        }
+        if self.cover_on {
+            self.refresh_cover();
+        }
+    }
+
+    /// Whether steps that the check refuses are kept.
+    pub fn set_lenient(&mut self, on: bool) {
+        self.lenient = on;
+        self.refused = if on { refused_by_check(self.history.doc()) } else { None };
+    }
+
+    /// What the Blocks tool makes of the picked blocks, and how it is
+    /// named.
+    fn blocks_result(&self, base: &Doc3) -> Option<(Result<Doc3, String>, &'static str)> {
+        if self.picked.is_empty() {
+            return None;
+        }
+        let said = match self.blocks_do {
+            BlocksDo::OGrid => "O-grid put into the picked blocks.",
+            BlocksDo::Mirror => "Picked blocks mirrored at the work plane.",
+            BlocksDo::Copy => "Picked blocks copied.",
+        };
+        let key = BlocksKey {
+            picked: self.picked.clone(),
+            what: self.blocks_do,
+            ring_share: self.ring_share,
+            ring_cells: self.ring_cells,
+            copy_by: self.copy_by,
+            plane: self.plane.on.then_some((self.plane.origin, self.plane.normal)),
+            cells: self.cells,
+            smart: self.smart,
+            lenient: self.lenient,
+        };
+        if let Some((k, d, r)) = &*self.blocks_made.borrow()
+            && *k == key
+            && d == base
+        {
+            return Some((r.clone(), said));
+        }
+        let cx = self.cx();
+        let r = match (self.blocks_do, key.plane) {
+            (BlocksDo::OGrid, _) => {
+                let depth = self.ring_share * least_side(base, &self.picked);
+                ogrid(base, &cx, &self.picked, depth, self.ring_cells)
+            }
+            (BlocksDo::Mirror, Some((origin, normal))) => copy_blocks(base, &cx, &self.picked, Motion::Mirror { origin, normal }),
+            (BlocksDo::Mirror, None) => Err("The mirror is the work plane: switch it on with P and put it where the mirror is.".into()),
+            (BlocksDo::Copy, _) => copy_blocks(base, &cx, &self.picked, Motion::Shift { by: self.copy_by }),
+        };
+        *self.blocks_made.borrow_mut() = Some((key, base.clone(), r.clone()));
+        Some((r, said))
+    }
+
+    /// Does what the Blocks tool shows.
+    pub fn apply_blocks(&mut self) {
+        let base = self.history.doc().clone();
+        match self.blocks_result(&base) {
+            Some((r, said)) => {
+                if self.commit(r, said) {
+                    self.picked.clear();
+                }
+            }
+            None => {
+                self.message = Some((
+                    "Pick blocks first: click a block, Shift + click takes all that hang together.".into(),
+                    true,
+                ))
+            }
+        }
+    }
+
+    /// Picks a block or lets it go again; `all`: with every block that
+    /// hangs together with it.
+    pub fn pick_block(&mut self, block: usize, all: bool) {
+        let doc = self.history.doc();
+        let which = if all {
+            connected(doc, block)
+        } else {
+            [block].into_iter().collect()
+        };
+        if self.picked.contains(&block) {
+            self.picked.retain(|b| !which.contains(b));
+        } else {
+            self.picked.extend(which);
+        }
+        self.message = None;
+    }
+
+    /// Colours the wall's triangles by the block that covers them, or
+    /// takes the colours off again.
+    pub fn set_cover(&mut self, on: bool) {
+        self.cover_on = on;
+        self.refresh_cover();
+    }
+
+    fn refresh_cover(&mut self) {
+        let doc = self.history.doc().clone();
+        let found = self.cover_on.then(|| cover(&doc, &self.cx()));
+        if let Err(e) = self.colour_wall(found.as_ref()) {
+            self.message = Some((format!("The cover cannot be shown: {e}"), true));
+        }
+        self.cover = found;
+    }
+
+    /// The cover as patches of the surface in MurmelCraft's own session:
+    /// one patch per block that covers triangles and one for the rest. The
+    /// renderer then draws each triangle in its patch's colour.
+    fn colour_wall(&mut self, cover: Option<&Cover>) -> Result<(), String> {
+        use murmel_engine::Item;
+        let told = |e: murmel_mesh::MeshError| format!("{e:?}");
+        let editor = self.session.patch_editor().map_err(told)?;
+        let before = editor.table.clone();
+        let facets = before.facet_patch.len();
+        let plain = self
+            .plain
+            .get_or_insert_with(|| (before.patches.clone(), (*before.facet_patch).clone()))
+            .clone();
+        let mut colours: Vec<Option<Color32>> = Vec::new();
+        let (patches, facet_patch) = match cover {
+            None => plain,
+            Some(c) => {
+                if self.surf.source.iter().any(|&f| f as usize >= facets) {
+                    return Err("the surface in the view is not the one the blocks lie on".into());
+                }
+                let role = murmel_mesh::PatchRole::Wall;
+                let mut patches = vec![murmel_engine::patches::patch("not-covered", role)];
+                colours.push(None);
+                let mut of_block: HashMap<u32, u32> = HashMap::new();
+                let mut facet_patch = vec![0u32; facets];
+                for (t, b) in c.block.iter().enumerate() {
+                    let Some(b) = *b else { continue };
+                    let k = *of_block.entry(b).or_insert_with(|| {
+                        patches.push(murmel_engine::patches::patch(&format!("block-{b}"), role));
+                        colours.push(Some(self.tokens.nth("block", b as usize)));
+                        patches.len() as u32 - 1
+                    });
+                    facet_patch[self.surf.source[t] as usize] = k;
+                }
+                (patches, facet_patch)
+            }
+        };
+        // The table drops a patch no triangle is in: the colours go by name.
+        let named: HashMap<String, Option<Color32>> = patches.iter().map(|p| p.name.clone()).zip(colours).collect();
+        let editor = self.session.patch_editor().map_err(told)?;
+        if editor.table.patches != patches || *editor.table.facet_patch != facet_patch {
+            editor.load(patches, facet_patch).map_err(told)?;
+            self.session.show_patches(&before);
+        }
+        let Some((table, _)) = self.session.patch_table() else {
+            return Ok(());
+        };
+        let d = &mut self.session.display;
+        d.colors.retain(|item, _| !matches!(item, Item::Patch(_)));
+        d.color_off.retain(|item| !matches!(item, Item::Patch(_)));
+        for (k, patch) in table.patches.iter().enumerate() {
+            let item = Item::Patch(k as u32);
+            match named.get(&patch.name) {
+                Some(Some(c)) => {
+                    d.colors.insert(item, murmel_engine::Rgb([c.r(), c.g(), c.b()]));
+                }
+                // What no block covers, and the surface without a cover,
+                // keep the plain colour of the geometry.
+                _ => {
+                    d.color_off.insert(item);
+                }
+            }
+        }
+        self.session.redraw();
+        Ok(())
     }
 
     pub fn save(&mut self) {
@@ -577,6 +846,7 @@ impl App3 {
         self.tool = tool;
         self.picks.clear();
         self.connect_from = None;
+        self.picked.clear();
         self.message = None;
     }
 
@@ -1180,6 +1450,7 @@ impl App3 {
             (Tool3::Split, Key::S),
             (Tool3::Move, Key::V),
             (Tool3::Connect, Key::B),
+            (Tool3::Blocks, Key::O),
         ] {
             if pressed(k) {
                 self.set_tool(tool);
@@ -1187,6 +1458,9 @@ impl App3 {
         }
         if self.hovered && pressed(Key::Tab) {
             self.tab = true;
+        }
+        if self.tool == Tool3::Blocks && pressed(Key::Enter) {
+            self.apply_blocks();
         }
         if pressed(Key::C) {
             self.colour = self.colour.next();
@@ -1222,6 +1496,7 @@ impl App3 {
         if pressed(Key::Escape) {
             self.picks.clear();
             self.connect_from = None;
+            self.picked.clear();
             self.selection = Selection3::None;
             self.drag = None;
             self.live = None;
@@ -1278,6 +1553,7 @@ impl App3 {
                     (_, Way3::Straight) => "Edge: straight.",
                     (_, Way3::Wall) => "Edge: on the wall.",
                     (_, Way3::Line { .. }) => "Edge: along the line.",
+                    (_, Way3::Through) => "Edge: through its points.",
                 };
                 let text = if passed {
                     format!("{text} (A way that would fold a block was passed over.)")
@@ -1299,7 +1575,7 @@ impl App3 {
                 Way3::Line { .. } => t.c("tie_follow"),
                 Way3::Wall => t.c("tie_wall"),
                 Way3::Straight if doc.tie(e.a).on_surface() && doc.tie(e.b).on_surface() => t.c("tie_straight"),
-                Way3::Straight => t.c("tie_free"),
+                Way3::Straight | Way3::Through => t.c("tie_free"),
             },
             Colour3::PerBlock => t.nth("block", doc.edge_blocks(e.a, e.b).first().map_or(0, |b| b.0)),
             Colour3::ByChain => t.nth("block", chains.get(&key(e.a, e.b)).copied().unwrap_or(0)),
@@ -1360,6 +1636,7 @@ impl App3 {
         let display = &self.session.display;
         let key = format!("{cam:?}|{}|{:?}|{px:?}|{}", drawn.revision, drawn.planes, display.geometry_alpha());
         if g.last.as_deref() != Some(key.as_str()) {
+            let start = std::time::Instant::now();
             g.renderer.render(
                 &rs.device,
                 &rs.queue,
@@ -1402,6 +1679,7 @@ impl App3 {
                 }
             }
             g.last = Some(key);
+            self.frame_ms[1] = 1e3 * start.elapsed().as_secs_f64();
         }
         if let Some((id, _)) = g.texture {
             painter.image(id, rect, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
@@ -1548,7 +1826,7 @@ impl App3 {
                                 .map(|g| Drag3::Grow(Box::new(g)));
                         }
                     }
-                    Tool3::Split | Tool3::Connect => {}
+                    Tool3::Split | Tool3::Connect | Tool3::Blocks => {}
                 }
             }
             let nav_mods = Mods {
@@ -1643,7 +1921,7 @@ impl App3 {
             _ => None,
         };
         let section = match (hover, self.tool, self.drag.is_some()) {
-            (Some(h), Tool3::Section, false) if self.picks.len() != 4 && self.surf.tris.len() < 200_000 => self.section_under(&eye, h),
+            (Some(h), Tool3::Section, false) if self.picks.len() != 4 => self.section_under(&eye, h),
             _ => None,
         };
         let over_corner = hover.and_then(|h| self.corner_under(&eye, &base, h, None));
@@ -1653,8 +1931,24 @@ impl App3 {
         // Connect: what the second click would make, shown while pointing.
         let joined = match (self.tool, self.connect_from, over_face, self.drag.is_some()) {
             (Tool3::Connect, Some(from), Some((to, _)), false) if from != to => Some(self.join(&base, from, to, shift)),
+            // Blocks: what Enter would make of the picked blocks.
+            (Tool3::Blocks, _, _, false) => self.blocks_result(&base),
             _ => None,
         };
+        if self.tool == Tool3::Blocks
+            && let Some((r, _)) = &joined
+        {
+            self.message = Some(match r {
+                Ok(d) => (
+                    match d.file.blocks.len() - base.file.blocks.len() {
+                        1 => "Shown: 1 block more. Enter applies it, Esc drops it.".to_string(),
+                        n => format!("Shown: {n} blocks more. Enter applies it, Esc drops it."),
+                    },
+                    false,
+                ),
+                Err(e) => (format!("Not possible: {e}"), true),
+            });
+        }
         if resp.clicked()
             && let Some(h) = hover
         {
@@ -1691,24 +1985,17 @@ impl App3 {
                         ));
                     }
                 },
-                Tool3::Section => {
-                    let ring = if self.surf.tris.len() < 200_000 {
-                        section
-                    } else {
-                        self.section_under(&eye, h)
-                    };
-                    match ring {
-                        Some(ring) if self.picks.len() != 4 => {
-                            self.picks = ring
-                                .iter()
-                                .map(|&(p, t)| self.corner_at(&base, p, None).map_or(Pick3::New(p, t), Pick3::Old))
-                                .collect();
-                            self.message = Some(("A face across the duct. Drag it along the duct to sweep a block.".into(), false));
-                        }
-                        Some(_) => self.picks.clear(),
-                        None => self.message = Some(("No closed section here.".into(), true)),
+                Tool3::Section => match section {
+                    Some(ring) if self.picks.len() != 4 => {
+                        self.picks = ring
+                            .iter()
+                            .map(|&(p, t)| self.corner_at(&base, p, None).map_or(Pick3::New(p, t), Pick3::Old))
+                            .collect();
+                        self.message = Some(("A face across the duct. Drag it along the duct to sweep a block.".into(), false));
                     }
-                }
+                    Some(_) => self.picks.clear(),
+                    None => self.message = Some(("No closed section here.".into(), true)),
+                },
                 Tool3::Connect => match (self.connect_from, over_face) {
                     (None, Some((ring, _))) => {
                         self.connect_from = Some(ring);
@@ -1728,6 +2015,10 @@ impl App3 {
                         self.message = None;
                     }
                     (None, None) => self.message = Some(("Click an outside face of a block that is not on the wall.".into(), true)),
+                },
+                Tool3::Blocks => match over_face {
+                    Some((_, block)) => self.pick_block(block, shift),
+                    None => self.message = Some(("Click a block to pick it.".into(), true)),
                 },
                 Tool3::Split => match over_edge {
                     Some((a, b, t)) => {
@@ -1923,8 +2214,10 @@ impl App3 {
         // Faces: the tint of the faces on the wall, far ones first.
         let mut faces: Vec<(f64, egui::Mesh)> = Vec::new();
         for f in &scene.faces {
-            let first = self.connect_from == Some(f.ring);
-            let hot = first || over.2.is_some_and(|r| r == f.ring) && matches!(self.tool, Tool3::Extrude | Tool3::Move | Tool3::Connect);
+            let first = self.connect_from == Some(f.ring) || self.tool == Tool3::Blocks && self.picked.contains(&f.block);
+            let hot = first
+                || over.2.is_some_and(|r| r == f.ring)
+                    && matches!(self.tool, Tool3::Extrude | Tool3::Move | Tool3::Connect | Tool3::Blocks);
             let chosen = selected_block == Some(f.block) && !self.cues.focus;
             let show = if f.wall { self.cues.tint } else { self.cues.flat_faces };
             if !(show || hot || chosen) || (ghost(f.block) && !hot) {
@@ -2098,7 +2391,7 @@ impl App3 {
         let t_dim = self.tokens.c("text_dim");
         ui.add_space(6.0);
         ui.heading("Blocking prototype");
-        ui.colored_label(t_dim, "Rounds 2 and 3: 3D. Throwaway, not the product.");
+        ui.colored_label(t_dim, "Rounds 2 to 4: 3D. Throwaway, not the product.");
         ui.colored_label(
             t_dim,
             format!(
@@ -2108,12 +2401,22 @@ impl App3 {
                 self.surf.lines.len()
             ),
         );
+        ui.colored_label(
+            t_dim,
+            format!(
+                "last frame: {:.0} ms, of that {:.0} ms the geometry",
+                self.frame_ms[0], self.frame_ms[1]
+            ),
+        );
         ui.separator();
         ui.strong("Tool");
         for (tool, name, k) in Tool3::ALL {
             if ui.selectable_label(self.tool == tool, format!("{name}   ({k})")).clicked() {
                 self.set_tool(tool);
             }
+        }
+        if self.tool == Tool3::Blocks {
+            self.blocks_panel(ui);
         }
         ui.separator();
         ui.strong("A new corner snaps to");
@@ -2200,6 +2503,7 @@ impl App3 {
                     (_, Way3::Line { .. }) => "set: along the line",
                     (_, Way3::Wall) => "set: on the wall",
                     (_, Way3::Straight) => "set: straight",
+                    (_, Way3::Through) => "through its points, in space",
                 };
                 let n = doc.count_of(a, b).unwrap_or(0);
                 let vias = doc.via(a, b).len();
@@ -2242,6 +2546,25 @@ impl App3 {
         ui.checkbox(&mut self.cues.halo, "halo: a near edge keeps clear of far ones");
         ui.checkbox(&mut self.cues.rock_idle, "rock the view while the pointer rests (hold R: now)");
         ui.checkbox(&mut self.cues.tint, "tint block faces on the wall");
+        let mut covered = self.cover_on;
+        if ui
+            .checkbox(&mut covered, "colour the wall's triangles by the block on them")
+            .changed()
+        {
+            self.set_cover(covered);
+        }
+        if let Some(c) = &self.cover {
+            let bare = c.block.iter().filter(|b| b.is_none()).count();
+            let (colour, text) = if bare == 0 {
+                (self.tokens.c("ok"), "The whole wall is under a block.".to_string())
+            } else {
+                (
+                    self.tokens.c("problem"),
+                    format!("{:.1} % of the wall is under a block; {bare} triangles are not.", 100.0 * c.share()),
+                )
+            };
+            ui.colored_label(colour, text);
+        }
         ui.checkbox(&mut self.cues.flat_faces, "show the other outside faces as panes");
         let mut shrunk = self.cues.shrink > 0.0;
         if ui.checkbox(&mut shrunk, "shrink every block towards its middle (H)").changed() {
@@ -2256,9 +2579,18 @@ impl App3 {
         );
         ui.separator();
         ui.strong("Check (KoflCraft's own, after every edit)");
+        let mut lenient = self.lenient;
+        if ui.checkbox(&mut lenient, "keep a step the check refuses").changed() {
+            self.set_lenient(lenient);
+        }
         let doc = self.history.doc();
         if doc.file.blocks.is_empty() {
             ui.colored_label(t_dim, "No block yet.");
+        } else if let Some(why) = &self.refused {
+            ui.colored_label(
+                self.tokens.c("problem"),
+                format!("Refused: {}", why.split(';').next().unwrap_or(why)),
+            );
         } else {
             let cells: usize = doc.file.blocks.iter().map(|b| b.cells.iter().product::<usize>()).sum();
             let free = doc.corners().into_iter().filter(|v| !doc.tie(*v).on_surface()).count();
@@ -2295,6 +2627,55 @@ impl App3 {
             t_dim,
             format!("Mouse: MurmelCraft's \"{}\" bindings.", self.session.navigation.preset),
         );
+    }
+
+    /// What is done with the picked blocks.
+    fn blocks_panel(&mut self, ui: &mut Ui) {
+        let t_dim = self.tokens.c("text_dim");
+        ui.separator();
+        ui.strong("Picked blocks");
+        let all = self.history.doc().file.blocks.len();
+        ui.horizontal(|ui| {
+            ui.label(format!("{} of {all}", self.picked.len()));
+            if ui.button("All").clicked() {
+                self.picked = (0..all).collect();
+            }
+            if ui.button("None").clicked() {
+                self.picked.clear();
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.blocks_do, BlocksDo::OGrid, "O-grid");
+            ui.selectable_value(&mut self.blocks_do, BlocksDo::Mirror, "Mirror");
+            ui.selectable_value(&mut self.blocks_do, BlocksDo::Copy, "Copy");
+        });
+        match self.blocks_do {
+            BlocksDo::OGrid => {
+                ui.colored_label(t_dim, "Depth of the ring, as a share of the picked blocks' shortest side:");
+                ui.add(egui::Slider::new(&mut self.ring_share, 0.03..=0.45).text("ring depth"));
+                ui.add(egui::Slider::new(&mut self.ring_cells, 1..=12).text("cells through it"));
+                ui.colored_label(t_dim, "A ring block on every face on the wall; open ends stay open.");
+            }
+            BlocksDo::Mirror => {
+                ui.colored_label(t_dim, "At the work plane (P). Corners in the plane are shared.");
+            }
+            BlocksDo::Copy => {
+                ui.horizontal(|ui| {
+                    let label = ui.label("moved by");
+                    for x in &mut self.copy_by {
+                        ui.add(egui::DragValue::new(x).speed(0.002 * self.surf.diag).max_decimals(4))
+                            .labelled_by(label.id);
+                    }
+                });
+                ui.colored_label(t_dim, "The copy's corners settle on the geometry where they land.");
+            }
+        }
+        if ui
+            .add_enabled(!self.picked.is_empty(), egui::Button::new("Apply (Enter)"))
+            .clicked()
+        {
+            self.apply_blocks();
+        }
     }
 
     fn legend(&self, ui: &mut Ui) {
@@ -2378,6 +2759,11 @@ impl eframe::App for App3 {
             .show(ui, |ui| self.status(ui));
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(self.tokens.c("bg")))
-            .show(ui, |ui| self.view(ui, frame));
+            .show(ui, |ui| {
+                let start = std::time::Instant::now();
+                self.frame_ms[1] = 0.0;
+                self.view(ui, frame);
+                self.frame_ms[0] = 1e3 * start.elapsed().as_secs_f64();
+            });
     }
 }

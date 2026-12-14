@@ -1,11 +1,14 @@
 //! `blockproto`: the throwaway prototype of the manual blocking editor,
-//! round 1 (2D) and round 2 (3D). See README.md beside Cargo.toml.
+//! round 1 (2D) and rounds 2 to 4 (3D). See README.md beside Cargo.toml.
 
 mod app;
 mod app3;
+mod bench4;
+mod blocks4;
 mod curves;
 mod demo;
 mod demo3;
+mod demo4;
 mod model;
 mod model3;
 mod shapes3;
@@ -15,6 +18,8 @@ mod tokens;
 mod window_tests;
 #[cfg(test)]
 mod window_tests3;
+#[cfg(test)]
+mod window_tests4;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -33,11 +38,20 @@ blockproto demo airfoil|elbow TOPOLOGY.json
     Build the demo blocking without a window and save it.
 blockproto shapes DIR
     Write the made-up test shapes as files.
-blockproto 3d [FILE.stl] [--shape duct|pipe|tee] [--open TOPOLOGY.json] [--out TOPOLOGY.json]
-    Rounds 2 and 3: the 3D window on an STL, or on the built-in square
+blockproto 3d [FILE.stl] [--shape duct|pipe|tee|finepipe] [--open TOPOLOGY.json] [--out TOPOLOGY.json]
+    Rounds 2 to 4: the 3D window on an STL, or on the built-in square
     duct, round pipe or tee. The STL is copied beside the topology file.
 blockproto demo3 duct|pipe|tee TOPOLOGY.json
-    Build the 3D demo blocking without a window and save it with its STL.";
+    Build the 3D demo blocking without a window and save it with its STL.
+    Round 4: duct-ogrid, pipe-ogrid, tee-ogrid, tee-mirror, finepipe-ogrid.
+blockproto quality REPORT.json [FLOOR]
+    Read a report of `kofl mesh`: fails if cells are tangled, the grid's
+    smoothing did not settle or the least scaled Jacobian is under FLOOR
+    (0.2 unless given).
+blockproto bench3 DIR [--shape finepipe]
+    Round 4: time every step on a surface of about a million triangles
+    (the made-up fine pipe) and save the surface, the blocking and the
+    table of times into DIR.";
 
 /// The curves, their plane, and where they came from.
 pub struct Domain {
@@ -88,14 +102,20 @@ fn run() -> Result<(), String> {
             return Ok(());
         }
         Some("demo3") => {
-            let (shape, out) = (args.get(1).ok_or(USAGE)?, PathBuf::from(args.get(2).ok_or(USAGE)?));
+            let (name, out) = (args.get(1).ok_or(USAGE)?, PathBuf::from(args.get(2).ok_or(USAGE)?));
+            // A round 4 demo is named by its shape and what is done to it.
+            let shape = demo4::shape_of(name);
             let (surf, stl) = demo3::builtin(shape)?;
             let cx = model3::Ctx3 {
                 surf: &surf,
                 cells: 6,
                 smart: true,
+                lenient: false,
             };
-            let doc = demo3::demo3(shape, &cx)?;
+            let doc = match demo4::demo4(name, &cx) {
+                Some(doc) => doc?,
+                None => demo3::demo3(name, &cx)?,
+            };
             demo3::write_builtin(shape, out.parent().unwrap_or(std::path::Path::new(".")))?;
             model3::save3(&doc, &cx, &stl, &out)?;
             println!(
@@ -104,6 +124,29 @@ fn run() -> Result<(), String> {
                 doc.file.blocks.len(),
                 doc.corners().len()
             );
+            return Ok(());
+        }
+        Some("quality") => {
+            let path = args.get(1).ok_or(USAGE)?;
+            let floor: f64 = match args.get(2) {
+                Some(f) => f.parse().map_err(|_| "quality: the floor is not a number")?,
+                None => 0.2,
+            };
+            println!("{}", quality(std::path::Path::new(path), floor)?);
+            return Ok(());
+        }
+        Some("bench3") => {
+            let dir = PathBuf::from(args.get(1).ok_or(USAGE)?);
+            let shape = match args.get(2).map(String::as_str) {
+                Some("--shape") => args.get(3).ok_or("--shape needs a value")?.clone(),
+                Some(other) => return Err(format!("unknown option {other}\n{USAGE}")),
+                None => "finepipe".into(),
+            };
+            std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            for row in bench4::bench(&shape, &dir)? {
+                println!("{:<48} {:>9.3} s   {}", row.name, row.seconds, row.note);
+            }
+            println!("files: {}", dir.display());
             return Ok(());
         }
         Some("3d") => return run3(&args[1..]),
@@ -141,6 +184,31 @@ fn run() -> Result<(), String> {
     }
     let domain = Domain { curves, frame, source };
     window(domain, doc, out)
+}
+
+/// What KoflCraft's report says of a mesh, in one line. An error if cells
+/// are tangled, the grid's smoothing did not settle or the least scaled
+/// Jacobian lies under `floor`: KoflCraft writes such a mesh without an
+/// error, so the cloud check must read the report (round 4 found a mesh
+/// at a thousandth that had "passed").
+fn quality(report: &std::path::Path, floor: f64) -> Result<String, String> {
+    let text = std::fs::read_to_string(report).map_err(|e| format!("{}: {e}", report.display()))?;
+    let r: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", report.display()))?;
+    let cells = r["cells"].as_u64().ok_or("the report has no cells")?;
+    let least = r["min_scaled_jacobian"].as_f64().ok_or("the report has no min_scaled_jacobian")?;
+    let tangled = r["summary"]["tangled_cells"].as_u64().unwrap_or(0);
+    let settled = r["smoothing"]["converged"].as_bool().unwrap_or(true);
+    let line = format!("{cells} cells, least scaled Jacobian {least:.3}");
+    if tangled > 0 {
+        return Err(format!("{line}, {tangled} tangled cells"));
+    }
+    if !settled {
+        return Err(format!("{line}, the grid's smoothing did not settle"));
+    }
+    if least < floor {
+        return Err(format!("{line}, under the floor of {floor}"));
+    }
+    Ok(line)
 }
 
 /// The 3D round: the window on a built-in shape or an STL file. The STL
@@ -191,7 +259,7 @@ fn run3(args: &[String]) -> Result<(), String> {
     let app = app3::App3::new(surf, &stl, doc, out)?;
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Blocking prototype, rounds 2 and 3 (3D)")
+            .with_title("Blocking prototype, rounds 2 to 4 (3D)")
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([960.0, 600.0]),
         renderer: eframe::Renderer::Wgpu,

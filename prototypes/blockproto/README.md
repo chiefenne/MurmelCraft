@@ -1,4 +1,4 @@
-# blockproto: prototype of the manual blocking editor (round 1: 2D, rounds 2 and 3: 3D)
+# blockproto: prototype of the manual blocking editor (round 1: 2D, rounds 2 to 4: 3D)
 
 A throwaway program to try the interaction of the planned Blocking editor
 before anything is built into MurmelCraft (plan: "Manual mesh blocking
@@ -222,12 +222,132 @@ number field by name yet, so only the model call behind them is tested.
 - Every number field needs a name for screen readers; the window tests
   refuse a field without one.
 
+## Round 4 (3D): O-grid, copy and mirror, the wall's colours, real size
+
+```sh
+cd prototypes/blockproto
+cargo run --release -- 3d --shape pipe       # sweep one block, then O (Blocks tool)
+cargo run --release -- 3d --shape tee        # one block, then copy, mirror, bridge, O-grid
+cargo run --release -- demo3 pipe-ogrid out/pipe-ogrid/topo.json   # also duct-ogrid, tee-ogrid, tee-mirror
+cargo run --release -- bench3 out/finepipe   # a made-up pipe of 1 008 000 triangles: every step timed
+cargo run --release -- 3d --shape finepipe   # the window on those million triangles
+```
+
+Round 4 is the same window with one more tool, two more switches and a
+surface of real size.
+
+| Key | What |
+|---|---|
+| O | Blocks: click a block to pick it or to let it go, Shift + click picks every block that hangs together with it. Then one of three things is done with the picked blocks, chosen in the panel. What it would make shows at once; Enter applies it, Esc lets the picked blocks go |
+| Enter (Blocks) | Apply what is shown |
+
+In the panel, with the Blocks tool:
+
+- **O-grid**: every picked block's face on the wall gets a ring block
+  between the wall and a smaller copy of the face; the picked blocks
+  shrink onto the copies. The ring's depth is a share of the picked
+  blocks' shortest side, with the number of cells through it. A face
+  against a block that is not picked gets a ring block too (the blocking
+  stays conforming). Open ends stay open: the ring ends on them.
+- **Mirror**: the picked blocks mirrored at the work plane (P). Corners in
+  the plane are shared, so a mirror at a block's face joins copy and
+  original.
+- **Copy**: the picked blocks moved by a typed vector.
+
+A copied or mirrored corner lands on a block corner that is there, else,
+if its original was tied, on the line corner, the sharp line or the wall
+near where it arrives, else it is free.
+
+Under Display, "colour the wall's triangles by the block on them" paints
+every triangle of the geometry in the colour of the block whose wall face
+lies on it, through MurmelCraft's own patch colours. What stays in the
+plain geometry colour has no block on it yet; the panel says how many
+triangles that are.
+
+Under Check, "keep a step the check refuses" lets an edit stand that
+KoflCraft's check refuses, and shows the refusal in the panel until the
+blocking passes again.
+
+## What round 4 leaves out
+
+Rotated copies and copies in a pattern; an O-grid whose ring ends partway
+along a wall (a C-grid); changing the depth of a ring after it is made;
+patches other than `wall`; STEP. The wall's colours are per triangle: on
+the coarse built-in shapes a triangle is as large as a block face, so the
+border between two blocks' colours follows triangle sides, not the block
+edge. The fine pipe is one smooth surface with two rims; a surface of
+real size with thousands of sharp lines was not tried (nothing made-up
+of that kind is at hand, and real parts are not used here).
+
+## What round 4 found
+
+- **The check must warn while a blocking is built, not refuse.** One
+  block per section of a round pipe is the natural step before an O-grid,
+  and KoflCraft's check refuses it (the block's end faces have corners of
+  180 degrees on the round rim). With "keep a step" the step stands, the
+  O-grid goes in and the result passes the strict check.
+- **One O-grid into a swept pipe beats the hand-built core.** Section,
+  four sweeps, O, click, Enter gives 25 blocks that KoflCraft grids at a
+  least scaled Jacobian of 0.70. Round 2's demo builds the pipe's core
+  and ring block by block (30 blocks) and reaches 0.61.
+- **An inner edge of an O-grid needs its own rule.** It must not copy the
+  wall edge it came from (the core of a pipe would be round and its
+  corners flat) and must not be straight (the ring would be thinner in
+  the middle of a bend). It takes the mean bend of the block's four
+  edges that way, measured over the chord. The file needs an edge recipe
+  for that; here the edge is saved as a spline in space.
+- **An O-grid into some blocks must ring their faces against the others
+  too**, or the neighbour would face two blocks.
+- **An O-grid cannot end in an edge.** At the mouth of the tee's branch,
+  while the branch has no block, the junction block's open face lies in
+  line with the wall faces beside it: the ring there would have no depth.
+  KoflCraft gridded that blocking without an error, at a scaled Jacobian
+  of 0.001. The O-grid now refuses it and says to block the branch first.
+- **A mesh that KoflCraft writes is not yet a good mesh.** The check
+  script only looked at the exit code of `kofl mesh` and passed that
+  mesh. It now reads the report and fails on tangled cells, a grid whose
+  smoothing did not settle or a scaled Jacobian under 0.2. The editor
+  must show these numbers after a grid preview.
+- **The ring's depth is measured from the flat faces of the block.** On a
+  pipe with four blocks round the section the wall bulges away from the
+  face, so the ring is deeper in the middle of a face than at its
+  corners. A depth measured from the wall is the better default.
+- **A copy keeps what the original had wrong.** The section under the
+  pointer stands square to a duct within about half a degree; a copy by
+  a vector keeps that tilt, so two of its corners reach line corners and
+  two stop a hair short. A corner that is drawn onto a line corner takes
+  its neighbours along here; the editor should square a section when it
+  is made.
+- **The wall's colours answer "is everything blocked?" at a glance**: on
+  the tee the bare branch shows in the plain geometry colour while the
+  main duct is coloured. A flood over the triangles from the block
+  face's grid points misses a triangle in a corner that none of its
+  neighbours reached; the triangles the flood stopped at are asked again.
+- **A million triangles are no problem for the block layer.** On the fine
+  pipe (1 008 000 triangles, a 50 MB binary STL) reading and building the
+  surface model takes about 2 s, the section under the pointer 0.02 s, a
+  section with four sweeps 0.2 s, the O-grid 0.02 s, the wall's colours
+  0.3 s to work out and about 1.2 s more to hand to the renderer, saving
+  2 to 3 s (KoflCraft's curved wall is built for the whole surface each
+  time), and `kofl mesh` on the result 11 s. What made it so: the plane
+  cut and the wall's normal go down the triangle tree (both walked all
+  triangles before), and the sharp lines are found by a sort, not a map.
+  The times are from the cloud machine, with software rendering; the
+  picture's own speed on a real graphics card was not measured.
+- **A ray that lies exactly in a seam of the wall was lost** (one in ten
+  thousand on the fine pipe): the box test multiplied zero by infinity.
+  Fixed, with its test. An axis view makes such rays likely.
+
 ## Checks
 
 `./check.sh` runs format, clippy, the tests, the window tests (both
 windows driven by clicks, drags and keys; they need a GPU or Mesa
-lavapipe) and builds the five demo blockings. When `kofl` is found
-(`KOFL=/path/to/kofl`), KoflCraft's block mesher grids them and the three
-3D blockings the window tests build by hand (17 steps in all). `PICTURES=DIR ./check.sh` keeps
-the pictures of the windows there. CI does not run any of this: the
-prototype is outside MurmelCraft's workspace on purpose.
+lavapipe), builds the nine demo blockings and times every step on the
+million-triangle pipe. When `kofl` is found (`KOFL=/path/to/kofl`),
+KoflCraft's block mesher grids the demo blockings, the blocking on the
+million-triangle pipe and the five 3D blockings the window tests build by
+hand, and each mesh's report is read: tangled cells, a grid that did not
+settle or a scaled Jacobian under 0.2 fail the step (29 steps in all).
+`PICTURES=DIR ./check.sh` keeps the pictures of the windows there, and
+the times of the window on the million-triangle pipe. CI does not run any
+of this: the prototype is outside MurmelCraft's workspace on purpose.

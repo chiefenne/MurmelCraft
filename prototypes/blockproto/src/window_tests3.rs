@@ -12,7 +12,7 @@ use crate::model3::{Ctx3, Doc3, Pick3, Route3, Tie3, edge_points3};
 use crate::shapes3::{BEND_R, DUCT_H, PIPE_R, TEE_BRANCH, TEE_H, TEE_HALF};
 use crate::surf::V3;
 
-fn window(shape: &str, doc: impl FnOnce(&Ctx3) -> Doc3) -> Harness<'static, App3> {
+pub(crate) fn window(shape: &str, doc: impl FnOnce(&Ctx3) -> Doc3) -> Harness<'static, App3> {
     let dir = std::env::temp_dir().join(format!("blockproto-window3-{}-{shape}", std::process::id()));
     demo3::write_builtin(shape, &dir).unwrap();
     let stl = dir.join(format!("{shape}.stl"));
@@ -21,6 +21,7 @@ fn window(shape: &str, doc: impl FnOnce(&Ctx3) -> Doc3) -> Harness<'static, App3
         surf: &surf,
         cells: 6,
         smart: true,
+        lenient: false,
     });
     let mut app = App3::new(surf, &stl, doc, dir.join("topo.json")).unwrap();
     app.cues.rock_idle = false;
@@ -38,11 +39,11 @@ fn window(shape: &str, doc: impl FnOnce(&Ctx3) -> Doc3) -> Harness<'static, App3
     h
 }
 
-fn at(h: &Harness<'static, App3>, p: V3) -> egui::Pos2 {
+pub(crate) fn at(h: &Harness<'static, App3>, p: V3) -> egui::Pos2 {
     h.state().screen_of(p).unwrap()
 }
 
-fn click_at(h: &mut Harness<'static, App3>, s: egui::Pos2) {
+pub(crate) fn click_at(h: &mut Harness<'static, App3>, s: egui::Pos2) {
     h.hover_at(s);
     h.run_steps(2);
     h.drag_at(s);
@@ -56,11 +57,11 @@ fn click_at(h: &mut Harness<'static, App3>, s: egui::Pos2) {
     h.run_steps(2);
 }
 
-fn pictures() -> Option<String> {
+pub(crate) fn pictures() -> Option<String> {
     std::env::var("BLOCKPROTO_PICTURES").ok().filter(|d| !d.is_empty())
 }
 
-fn picture(h: &mut Harness<'static, App3>, name: &str) {
+pub(crate) fn picture(h: &mut Harness<'static, App3>, name: &str) {
     let Some(dir) = pictures() else {
         return;
     };
@@ -70,26 +71,26 @@ fn picture(h: &mut Harness<'static, App3>, name: &str) {
     img.save(std::path::Path::new(&dir).join(format!("{name}.png"))).unwrap();
 }
 
-fn look(h: &mut Harness<'static, App3>, yaw: f64, pitch: f64) {
+pub(crate) fn look(h: &mut Harness<'static, App3>, yaw: f64, pitch: f64) {
     h.state_mut().look_from(yaw, pitch);
     h.run_steps(3);
 }
 
-fn click(h: &mut Harness<'static, App3>, p: V3) {
+pub(crate) fn click(h: &mut Harness<'static, App3>, p: V3) {
     let s = at(h, p);
     click_at(h, s);
 }
 
-fn blocks(h: &Harness<'static, App3>) -> usize {
+pub(crate) fn blocks(h: &Harness<'static, App3>) -> usize {
     h.state().history.doc().file.blocks.len()
 }
 
-fn said(h: &Harness<'static, App3>) -> String {
+pub(crate) fn said(h: &Harness<'static, App3>) -> String {
     h.state().message.clone().map(|m| m.0).unwrap_or_default()
 }
 
 /// A drag in steps, with a picture of the preview before the release.
-fn drag(h: &mut Harness<'static, App3>, from: V3, to: V3, shot: Option<&str>) {
+pub(crate) fn drag(h: &mut Harness<'static, App3>, from: V3, to: V3, shot: Option<&str>) {
     let (a, b) = (at(h, from), at(h, to));
     h.hover_at(a);
     h.run_steps(2);
@@ -113,7 +114,7 @@ fn drag(h: &mut Harness<'static, App3>, from: V3, to: V3, shot: Option<&str>) {
 
 /// Saves the blocking with its STL where the check script finds it for
 /// KoflCraft's mesher.
-fn keep_for_kofl(h: &mut Harness<'static, App3>, name: &str) {
+pub(crate) fn keep_for_kofl(h: &mut Harness<'static, App3>, name: &str) {
     h.key_press_modifiers(Modifiers::COMMAND, Key::S);
     h.run_steps(2);
     let out = h.state().out.clone();
@@ -209,6 +210,7 @@ fn the_duct_is_blocked_by_hand() {
             surf: &h.state().surf,
             cells: 6,
             smart: true,
+            lenient: false,
         };
         let (a, b) = doc
             .edges()
@@ -379,7 +381,7 @@ fn the_demo_blockings_show() {
 }
 
 /// A click with Shift held.
-fn shift_click(h: &mut Harness<'static, App3>, p: V3) {
+pub(crate) fn shift_click(h: &mut Harness<'static, App3>, p: V3) {
     h.event(egui::Event::ModifiersChanged(Modifiers::SHIFT));
     h.run_steps(1);
     click(h, p);
