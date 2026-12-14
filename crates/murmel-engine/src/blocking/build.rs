@@ -50,6 +50,19 @@ pub enum Preview {
         at: f64,
         quads: Vec<[[f64; 3]; 4]>,
     },
+    /// What a click on the outside face under the pointer does with the
+    /// Connect tool (stage M4): `face` is that face, `first` the face
+    /// picked first; `quads` the six faces of the block it would build,
+    /// or for a weld the two faces; `refused` the crate's reason when
+    /// the click would build nothing.
+    Connect {
+        face: [usize; 4],
+        first: Option<[usize; 4]>,
+        action: super::connect::Action,
+        quads: Vec<[[f64; 3]; 4]>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        refused: Option<String>,
+    },
 }
 
 /// What a way of building made: the blocks and corners added (numbered
@@ -65,7 +78,7 @@ pub struct Grow {
     pub distance: f64,
 }
 
-fn refused(e: BlockError) -> MeshError {
+pub(super) fn refused(e: BlockError) -> MeshError {
     err("BLOCKING007", e.message)
 }
 
@@ -108,7 +121,7 @@ fn corners_of(file: &TopologyFile, face: &[Corner]) -> Option<Vec<(Vec3, Option<
 impl Blocking {
     /// Take what the crate built as one step of `tool`; the blocks it
     /// added become the selection.
-    fn built(&mut self, tool: &str, b: Built) -> Grow {
+    pub(super) fn built(&mut self, tool: &str, b: Built) -> Grow {
         let grow = Grow {
             blocks: b.blocks.clone(),
             corners: b.corners.clone(),
@@ -408,7 +421,9 @@ impl crate::Session {
 
     /// What the pointer would build or cut with the editor's tool: the
     /// section under it (Section), the outside face or with `front` its
-    /// front (Extrude), the cut through the edge under it (Split).
+    /// front (Extrude), the cut through the edge under it (Split), the
+    /// block a click on the face under it connects or with `front`
+    /// (Shift) the weld onto it (Connect).
     pub fn block_preview(&self, ndc: [f64; 2], front: bool) -> Option<Preview> {
         let b = self.blocking.as_ref()?;
         match b.tool {
@@ -438,6 +453,10 @@ impl crate::Session {
                 let (edge, at) = self.block_edge_under(ndc)?;
                 let quads = kb::split_preview(&b.file, edge, at).ok()?;
                 Some(Preview::Cut { edge, at, quads })
+            }
+            super::Tool::Connect => {
+                let face = self.block_outside_face(ndc)?;
+                Some(b.connect_preview(face, front))
             }
             _ => None,
         }

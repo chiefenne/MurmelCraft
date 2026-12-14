@@ -140,6 +140,20 @@ fn selected_edge(s: &Session) -> Option<[usize; 2]> {
     })
 }
 
+/// How many selected faces of the open blocking are outside faces.
+fn selected_outside_faces(s: &Session) -> Option<usize> {
+    let b = s.blocking.as_ref()?;
+    Some(
+        b.selection
+            .iter()
+            .filter(|p| match p {
+                murmel_engine::blocking::Pick::Face(k) => b.outside_face(*k).is_some(),
+                _ => false,
+            })
+            .count(),
+    )
+}
+
 /// The ids of the selected items (the mesh left out); `None` when there
 /// are none.
 fn selected(s: &Session) -> Option<Vec<String>> {
@@ -2578,6 +2592,7 @@ pub fn commands() -> Vec<Command> {
             Tool::Corners => &["Q"],
             Tool::Section => &["X"],
             Tool::Extrude => &["E"],
+            Tool::Connect => &["B"],
             Tool::Split => &["S"],
             Tool::Move => &["V"],
         };
@@ -2598,6 +2613,9 @@ pub fn commands() -> Vec<Command> {
                 }),
                 Tool::Extrude => Dynamic("block.tool", |s| {
                     s.blocking.is_some().then(|| json!({"tool": "extrude"}))
+                }),
+                Tool::Connect => Dynamic("block.tool", |s| {
+                    s.blocking.is_some().then(|| json!({"tool": "connect"}))
                 }),
                 Tool::Split => Dynamic("block.tool", |s| {
                     s.blocking.is_some().then(|| json!({"tool": "split"}))
@@ -2709,6 +2727,38 @@ pub fn commands() -> Vec<Command> {
         &[],
         Dynamic("block.split_block", |s| {
             selected_edge(s).map(|e| json!({"edge": e, "at": 0.5}))
+        }),
+    ));
+    // Stage M4 "Connect": two selected outside faces connected or the
+    // first welded onto the second, the closed gap behind the selected
+    // face filled.
+    v.push(cmd(
+        "block.connect",
+        "cmd-block-connect",
+        EDITOR,
+        &[],
+        Dynamic("block.connect", |s| {
+            (selected_outside_faces(s)? == 2).then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "block.weld_faces",
+        "cmd-block-weld-faces",
+        EDITOR,
+        &[],
+        Dynamic("block.weld_faces", |s| {
+            (selected_outside_faces(s)? == 2).then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "block.fill_gap",
+        "cmd-block-fill-gap",
+        EDITOR,
+        &[],
+        Dynamic("block.fill_gap", |s| {
+            let b = s.blocking.as_ref()?;
+            let face = b.first_face()?;
+            b.gap_behind(face).map(|_| json!({"face": face}))
         }),
     ));
     v.push(cmd(

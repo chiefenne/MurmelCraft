@@ -69,6 +69,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | see and check a block topology of KoflCraft's block mesher | Prepare ▸ Open blocking…, the Blocking panel | `block.open`, `block.check`, `block.select`, `block.pick`, `block.look`, `block.save` |
 | place, move, weld and tie the corners of a blocking | Prepare ▸ New blocking…, the Blocking panel: Corners (Q), Move (V) | `block.new`, `block.add_vertex`, `block.move_vertex`, `block.weld_vertices`, `block.remove_vertex`, `block.set_tie`, `block.undo`, `block.redo` |
 | build, split and delete blocks, set the cells along a chain | the Blocking panel: Corners (Q, eight clicks or a pull), Section (X), Extrude (E), Split (S), Delete, Cells along the chain | `block.ring`, `block.add_block`, `block.section`, `block.grow`, `block.extrude`, `block.split_block`, `block.remove_block`, `block.delete`, `block.set_count` |
+| connect blocks: a bridge, a corner fill, a closed gap filled, a face welded onto another | the Blocking panel: Connect (B; two clicks, the same face twice, Shift + click) | `block.connect`, `block.fill_gap`, `block.weld_faces` |
 | make a large mesh fast to open | the window offers it; or the command | `blocks.make`, `murmel blocks make` |
 | save a picture | Ctrl + Shift + E | `export.image` (`view.screenshot` for a quick one) |
 | save a movie | Ctrl + Shift + M | `export.movie` |
@@ -314,6 +315,28 @@ Tools: `block.ring`, `block.add_block`, `block.section`, `block.grow`,
 `block.extrude`, `block.split_block`, `block.remove_block`,
 `block.delete`, `block.set_count`; `block.hover` answers a `preview`.
 
+#### Connect (stage M4)
+
+1. Connect (B): click an outside face of a block (the panel names it;
+   Esc forgets it), then a second one. What the second click would
+   build shows under the pointer first.
+2. Faces apart get a bridge between them (least twist, right-handed);
+   faces that share an edge get the block in their corner, its two far
+   corners settled on a corner within reach, else on a sharp line or
+   the wall, tied.
+3. A closed gap (all twelve edges already block edges) behind the first
+   face: the panel says so, and a click on the same face again fills it.
+4. Shift + click on the second face welds the first face onto it in one
+   step: the blocks share the face, the cells keep the second block's
+   counts.
+5. Refusals (faces that share one corner, a weld that would flatten a
+   block) show under the pointer and in the status bar. Every way is
+   the shared crate's (KoflCraft BS-41).
+
+Tools: `block.connect` (two faces, a click, or the two selected faces;
+`weld`), `block.fill_gap`, `block.weld_faces`; `block.hover` answers a
+`preview` with what a click would do.
+
 ### 7. Large meshes and blocked VTKHDF ([performance.md](performance.md), [blocked-vtkhdf.md](blocked-vtkhdf.md))
 
 - Reading, surfaces, edges and cuts run on all threads; files are checked
@@ -545,7 +568,7 @@ settings (SET001). `--live` has no bridge on Windows yet (LIVE001).
 | a problem zone resolved with a cell size of your own | greyed: `kofl mesh` does not read it from the file yet | Allow smaller cells (the min size), and the same `advanced.thickness.min_size` for `kofl mesh` |
 | a click on a zone in the view | not built | the zone list in the Check step, Go to |
 | STEP files | not built (MurmelCraft will open them itself, through a crate shared with KoflCraft) | export an STL from the CAD tool |
-| connecting blocks (bridge, corner fill, gap fill), edge shapes, paths, O-grids, mirror and copy | not built: stages M4 to M10 of the Blocking editor | build block by block (Corners, Section, Extrude), or edit the `topo.json` in KoflCraft and open it again |
+| edge shapes, paths, O-grids, mirror and copy | not built: stages M5 to M10 of the Blocking editor | build and connect block by block (Corners, Section, Extrude, Connect), or edit the `topo.json` in KoflCraft and open it again |
 | naming the patch of new faces off the wall | not built: they go to `open` | KoflCraft's `block.set_faces`, then open the file again |
 | a blocking's STEP wall; the patch map of an STL wall | not read yet (BLOCKING003): waits for KoflCraft's stage K3 | open an STL of the same wall as the mesh first, then the blocking; an STL wall itself opens |
 | hover highlight, box selection and chain by double-click of block items | not built | click, Shift + click, the Blocks list |
@@ -607,8 +630,8 @@ murmel info                               # version and platform
 | Alt + V | arrows | Alt + O | cutout |
 | Alt + L | streamlines | Alt + T, G | see-through, hide geometry |
 | Alt + U | surface values | Shift + B | Prepare for meshing (STL patches) |
-| Ctrl + S (Blocking panel open) | save the blocking | Q, X, E, S, V (Blocking panel open) | Corners, Section, Extrude, Split, Move |
-| Delete (Blocking panel open) | delete the selected blocks or corners | Esc (Blocking panel open) | clear the next block's corners, else Select |
+| Ctrl + S (Blocking panel open) | save the blocking | Q, X, E, B, S, V (Blocking panel open) | Corners, Section, Extrude, Connect, Split, Move |
+| Delete (Blocking panel open) | delete the selected blocks or corners | Esc (Blocking panel open) | clear the next block's corners or the first face, else Select |
 | Alt + K | schlieren | Shift + L | run monitor |
 | B, L | field colouring, contour lines | Space | play the series |
 | Ctrl + Shift + E | export image | Ctrl + Shift + M | export movie |

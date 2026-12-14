@@ -407,8 +407,14 @@ impl MurmelApp {
                 .blocking
                 .as_ref()
                 .is_some_and(|b| !b.ring.is_empty());
+            // then the Connect tool's first face
+            let first = self.session.blocking.as_ref().is_some_and(|b| {
+                b.tool == murmel_engine::blocking::Tool::Connect && b.first_face().is_some()
+            });
             if ring {
                 self.call("block.ring", serde_json::json!({"corners": []}));
+            } else if first {
+                self.call("block.select", serde_json::json!({"clear": true}));
             } else {
                 self.call("block.tool", serde_json::json!({"tool": "select"}));
             }

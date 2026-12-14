@@ -489,12 +489,16 @@ pub struct Blocking {
 type DuctLine = ([f64; 3], Vec<(f64, Vec3)>);
 
 mod build;
+mod connect;
 mod edits;
 pub use build::{Grow, Preview};
+pub use connect::{Action, Connected, Joint};
 pub use edits::{History, MAX_UNDO, SnapMode, Target, Tool};
 /// A corner of a block to be built: one of the file's, or a new one with
 /// its tie (the shared crate's).
 pub use mesh_blocking::build::Corner;
+/// A face's four corners in increasing order: the key a picked face has.
+pub use mesh_blocking::model::face_key;
 /// What a corner is tied to (file format 1.1), as the crate has it; the
 /// crate's point type, for asking its walls.
 pub use mesh_blocking::{FixedPoint, Tie, Vec3 as WallVec};

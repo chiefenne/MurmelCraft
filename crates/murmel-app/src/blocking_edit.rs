@@ -19,6 +19,13 @@
 //! `block.grow` or `block.extrude` at every move with where it started
 //! and where the pointer is; the engine builds again from the gesture's
 //! start each time, so the whole drag is one step.
+//!
+//! Stage M4 "Connect": the Connect tool (B) picks an outside face with a
+//! click and connects it with the face clicked next (a bridge, a block in
+//! their corner); a second click on the first face fills the closed gap
+//! behind it, Shift + click welds the first face onto the second. While
+//! the pointer is over a face the block a click would build is drawn,
+//! with what the click does beside the pointer (or why it would not).
 
 use egui::{Pos2, Rect, Stroke, Ui};
 use murmel_engine::Camera;
@@ -297,6 +304,16 @@ impl MurmelApp {
             Some(Tool::Split) => {
                 self.call("block.split_block", json!({"ndc": at}));
             }
+            Some(Tool::Connect) => {
+                let r = self.call("block.connect", json!({"ndc": at, "weld": shift}));
+                if let Some(n) = r.as_ref().and_then(|r| r["connect"]["welded"].as_u64()) {
+                    self.notice = Some(
+                        self.i18n
+                            .tr_args("blocking-connect-welded", &[("count", n.into())]),
+                    );
+                    self.notice_since = None;
+                }
+            }
             _ => {
                 self.call("block.pick", json!({"ndc": at, "add": shift}));
             }
@@ -386,11 +403,24 @@ impl MurmelApp {
                 }
                 vec![corners.iter().filter_map(|p| screen(*p)).collect()]
             }
-            Preview::Faces { quads, .. } | Preview::Cut { quads, .. } => quads
+            Preview::Faces { quads, .. }
+            | Preview::Cut { quads, .. }
+            | Preview::Connect { quads, .. } => quads
                 .iter()
                 .map(|q| q.iter().filter_map(|p| screen(*p)).collect())
                 .collect(),
         };
+        // the Connect tool's first face, drawn round in the probe colour
+        if let Preview::Connect { first: Some(f), .. } = preview {
+            let q: Vec<Pos2> = f
+                .iter()
+                .filter_map(|v| b.file.vertices.get(*v).and_then(|p| screen(*p)))
+                .collect();
+            if q.len() == 4 {
+                loop_of(&q, Stroke::new(3.0, halo));
+                loop_of(&q, Stroke::new(2.0, probe));
+            }
+        }
         for q in quads.iter().filter(|q| q.len() == 4) {
             painter.add(egui::Shape::convex_polygon(
                 q.clone(),
@@ -413,6 +443,26 @@ impl MurmelApp {
                 Preview::Cut { quads, .. } => self
                     .i18n
                     .tr_args("blocking-preview-cut", &[("count", quads.len().into())]),
+                Preview::Connect {
+                    action, refused, ..
+                } => {
+                    use murmel_engine::blocking::Action;
+                    match action {
+                        Action::Pick if quads.len() > 1 => {
+                            self.i18n.tr("blocking-preview-connect-pick-gap")
+                        }
+                        Action::Pick => self.i18n.tr("blocking-preview-connect-pick"),
+                        Action::Fill => self.i18n.tr("blocking-preview-connect-fill"),
+                        Action::Bridge => self.i18n.tr("blocking-preview-connect-bridge"),
+                        Action::Corner => self.i18n.tr("blocking-preview-connect-corner"),
+                        Action::Gap => self.i18n.tr("blocking-preview-connect-gap"),
+                        Action::Weld => self.i18n.tr("blocking-preview-connect-weld"),
+                        Action::Refused => self.i18n.tr_args(
+                            "blocking-preview-connect-refused",
+                            &[("why", refused.clone().unwrap_or_default().into())],
+                        ),
+                    }
+                }
             };
             let palette = self.session.tokens.palette(dark).clone();
             let style = Style {

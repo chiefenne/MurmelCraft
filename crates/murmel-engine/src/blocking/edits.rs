@@ -42,8 +42,8 @@ use crate::camera::Camera;
 /// The most steps the history keeps (as the patch editor's).
 pub const MAX_UNDO: usize = 200;
 
-/// The tools of the editor's strip that stages M2 and M3 bring (the
-/// Final design has seven; Connect and Blocks come with their stages).
+/// The tools of the editor's strip that stages M2 to M4 bring (the
+/// Final design has eight with Select; Blocks comes with stage M10).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tool {
@@ -61,6 +61,12 @@ pub enum Tool {
     /// A drag grows an outside face into a block: Shift the whole front,
     /// Alt straight.
     Extrude,
+    /// A click picks an outside face, a click on a second face builds
+    /// the block that connects them: a bridge between faces apart, a
+    /// block in the corner between faces that share an edge; a second
+    /// click on the same face fills the closed gap behind it. Shift +
+    /// click welds the first face onto the second (stage M4).
+    Connect,
     /// The cut through an edge's whole chain shows at the nearest cell
     /// border; a click cuts.
     Split,
@@ -70,11 +76,12 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub const ALL: [Tool; 6] = [
+    pub const ALL: [Tool; 7] = [
         Tool::Select,
         Tool::Corners,
         Tool::Section,
         Tool::Extrude,
+        Tool::Connect,
         Tool::Split,
         Tool::Move,
     ];
@@ -85,6 +92,7 @@ impl Tool {
             Tool::Corners => "corners",
             Tool::Section => "section",
             Tool::Extrude => "extrude",
+            Tool::Connect => "connect",
             Tool::Split => "split",
             Tool::Move => "move",
         }

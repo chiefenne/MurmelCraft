@@ -153,6 +153,7 @@ impl MurmelApp {
                 murmel_engine::blocking::Tool::Corners
                     | murmel_engine::blocking::Tool::Section
                     | murmel_engine::blocking::Tool::Split
+                    | murmel_engine::blocking::Tool::Connect
             )
         );
         if (self.zoom_armed || self.band.is_some() || self.patching.is_some() || placing)

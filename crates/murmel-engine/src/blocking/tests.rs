@@ -998,3 +998,294 @@ fn the_pointer_previews_and_pulls() {
     assert!((0.0..=1.0).contains(&t));
     assert_eq!(quads.len(), 1, "one block cut");
 }
+
+// ---- stage M4 "Connect" -----------------------------------------------------
+
+/// The outside face with these corners, wound as its block has it.
+fn outside(b: &Blocking, corners: [usize; 4]) -> [usize; 4] {
+    b.outside_face(model::face_key(corners))
+        .unwrap_or_else(|| panic!("{corners:?} is an outside face"))
+}
+
+/// The corners of block `k`, sorted.
+fn sorted_corners(b: &Blocking, k: usize) -> Vec<usize> {
+    let mut c = b.file.blocks[k].vertices.to_vec();
+    c.sort_unstable();
+    c
+}
+
+/// Invariant (BE-26, Final design M4, KoflCraft BS-41): with the tee's
+/// junction removed, the Connect tool's first click picks the left arm's
+/// end face (the selection carries it), a click on the branch's bottom
+/// face fills the corner between them with a block whose far corners
+/// settle on the right arm's corners (no new corner, and it shares its
+/// faces with all three arms), a click on the right arm's end face
+/// instead bridges the gap, and a weld that would flatten the branch is
+/// refused with nothing changed; each build is one step named after its
+/// tool and passes the check. Breaks when the editor hands the crate the
+/// faces wound wrongly (a twisted or left-handed block fails the check),
+/// the far corners are not settled on corners that are there (the block
+/// stands beside the arm), or a refusal leaves a half edit.
+#[test]
+fn the_tee_junction_is_connected_back() {
+    let mut b = Blocking::open(&tee_path(), Look::default()).expect("opens");
+    b.remove_blocks(&[2]).expect("junction removed");
+    assert!(b.check.passed, "{:?}", b.check.issues);
+    let left = outside(&b, [1, 3, 5, 7]);
+    let right = outside(&b, [9, 11, 13, 15]);
+    let branch = outside(&b, [7, 5, 13, 15]);
+    // corner fill: the left arm's end, then the branch's bottom
+    let c = b.connect_click(left, false).expect("picked");
+    assert_eq!(c.action, Action::Pick);
+    assert_eq!(c.gap, None, "the gap is open below");
+    assert_eq!(b.first_face(), Some(left), "the selection carries it");
+    let Preview::Connect { action, quads, .. } = b.connect_preview(branch, false) else {
+        panic!("a connect preview");
+    };
+    assert_eq!(action, Action::Corner);
+    assert_eq!(quads.len(), 6, "the block's six faces show");
+    let c = b.connect_click(branch, false).expect("corner filled");
+    assert_eq!(c.action, Action::Corner);
+    let g = c.built.expect("built");
+    assert!(g.corners.is_empty(), "the far corners settle on 9 and 11");
+    assert_eq!(b.file.blocks.len(), 5);
+    assert_eq!(
+        sorted_corners(&b, g.blocks[0]),
+        vec![1, 3, 5, 7, 9, 11, 13, 15]
+    );
+    assert!(b.check.passed, "{:?}", b.check.issues);
+    for f in [left, right, branch] {
+        assert!(
+            b.outside_face(model::face_key(f)).is_none(),
+            "{f:?} is shared now"
+        );
+    }
+    assert_eq!(
+        b.history.undo_steps().last().copied(),
+        Some("block.connect")
+    );
+    assert_eq!(b.undo().expect("undo"), "block.connect");
+    // bridge: the left arm's end, then the right arm's
+    b.selection.clear();
+    b.connect_click(left, false).expect("picked");
+    let c = b.connect_click(right, false).expect("bridged");
+    assert_eq!(c.action, Action::Bridge);
+    let g = c.built.expect("built");
+    assert!(g.corners.is_empty());
+    assert_eq!(
+        sorted_corners(&b, g.blocks[0]),
+        vec![1, 3, 5, 7, 9, 11, 13, 15]
+    );
+    assert!(b.check.passed, "{:?}", b.check.issues);
+    b.undo().expect("undo");
+    // the right arm's end welded onto the left's would flatten the branch
+    b.selection.clear();
+    b.connect_click(right, false).expect("picked");
+    let Preview::Connect {
+        action, refused, ..
+    } = b.connect_preview(left, true)
+    else {
+        panic!("a connect preview");
+    };
+    assert_eq!(action, Action::Refused);
+    assert!(refused.is_some());
+    let before = b.file.clone();
+    let e = b.connect_click(left, true).expect_err("refused");
+    assert_eq!(e.code, "BLOCKING007");
+    assert_eq!(b.file.vertices, before.vertices, "nothing changed");
+    assert_eq!(b.file.blocks.len(), before.blocks.len());
+}
+
+/// Invariant (BE-26, Final design M4: "Shift + click welds the first
+/// face onto the second, one WeldVertices edit"): with only the tee's
+/// two arms left, Shift + click welds the right arm's end face onto the
+/// left arm's: four corners go in one step, the arms share a face and
+/// keep the left arm's counts across it, and the check passes; an undo
+/// brings the corners back. Breaks when the weld is several steps (an
+/// undo leaves half a weld), pairs the corners so a block turns
+/// left-handed, or leaves a count clash across the welded face.
+#[test]
+fn a_face_is_welded_onto_another_in_one_step() {
+    let mut b = Blocking::open(&tee_path(), Look::default()).expect("opens");
+    b.remove_blocks(&[2, 3, 4]).expect("only the arms left");
+    let left = outside(&b, [1, 3, 5, 7]);
+    let right = outside(&b, [9, 11, 13, 15]);
+    let steps = b.history.undo_steps().len();
+    b.connect_click(right, false).expect("picked");
+    let Preview::Connect { action, quads, .. } = b.connect_preview(left, true) else {
+        panic!("a connect preview");
+    };
+    assert_eq!(action, Action::Weld);
+    assert_eq!(quads.len(), 2, "both faces show");
+    let c = b.connect_click(left, true).expect("welded");
+    assert_eq!(c.action, Action::Weld);
+    assert_eq!(c.welded, Some(4));
+    assert_eq!(b.file.vertices.len(), 20);
+    assert_eq!(b.history.undo_steps().len(), steps + 1, "one step");
+    assert!(b.check.passed, "{:?}", b.check.issues);
+    assert!(b.selection.is_empty(), "the corners are numbered anew");
+    let shared = block_faces(&b.file.blocks[0])
+        .into_iter()
+        .filter(|f| {
+            block_faces(&b.file.blocks[1])
+                .iter()
+                .any(|g| model::face_key(*g) == model::face_key(*f))
+        })
+        .count();
+    assert_eq!(shared, 1, "the arms share the welded face");
+    assert_eq!(b.undo().expect("undo"), "block.weld_faces");
+    assert_eq!(b.file.vertices.len(), 24);
+}
+
+/// A plate of 3 x 3 unit cubes without the middle one: the gap in the
+/// middle is closed (its twelve edges are edges of the cubes around it).
+fn plate_with_a_hole() -> TopologyFile {
+    let v = |i: usize, j: usize, k: usize| k * 16 + j * 4 + i;
+    let mut vertices = Vec::new();
+    for k in 0..2 {
+        for j in 0..4 {
+            for i in 0..4 {
+                vertices.push([i as f64, j as f64, k as f64]);
+            }
+        }
+    }
+    let mut blocks = Vec::new();
+    for j in 0..3 {
+        for i in 0..3 {
+            if (i, j) == (1, 1) {
+                continue;
+            }
+            blocks.push(BlockFile {
+                vertices: [
+                    v(i, j, 0),
+                    v(i + 1, j, 0),
+                    v(i + 1, j + 1, 0),
+                    v(i, j + 1, 0),
+                    v(i, j, 1),
+                    v(i + 1, j, 1),
+                    v(i + 1, j + 1, 1),
+                    v(i, j + 1, 1),
+                ],
+                cells: [2, 2, 2],
+                domain: "fluid".into(),
+                name: None,
+            });
+        }
+    }
+    let all: Vec<[usize; 4]> = blocks.iter().flat_map(block_faces).collect();
+    let faces = all
+        .iter()
+        .copied()
+        .filter(|f| {
+            all.iter()
+                .filter(|g| model::face_key(**g) == model::face_key(*f))
+                .count()
+                == 1
+        })
+        .collect();
+    let mut f = two_boxes();
+    f.vertices = vertices;
+    f.blocks = blocks;
+    f.patches = vec![PatchFile {
+        name: "open".into(),
+        role: None,
+        faces,
+    }];
+    f
+}
+
+/// Invariant (BE-26, the card of 14 December 2026: "click the face a
+/// second time"): a first click on a face of a closed gap picks it and
+/// says that a gap lies behind it, the preview of a second click on the
+/// same face is the gap's block, and the second click fills the gap with
+/// one block of the corners around it (no new corner, the counts of its
+/// neighbours) in one step; on a face with nothing closed behind it the
+/// second click is refused and nothing changes. Breaks when the gap is
+/// filled on the first click, a second click on an open face builds
+/// something, or the gap's block takes new corners.
+#[test]
+fn a_closed_gap_is_filled_by_a_second_click() {
+    let dir = std::env::temp_dir().join(format!("murmel-connect-gap-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let mut b = Blocking::from_file(
+        &dir.join("plate.json"),
+        plate_with_a_hole(),
+        Look::default(),
+    );
+    assert!(b.check.passed, "{:?}", b.check.issues);
+    // block 3 is the cube at (0, 1); its face at x = 1 looks into the gap
+    let face = outside(&b, [5, 9, 25, 21]);
+    let c = b.connect_click(face, false).expect("picked");
+    assert_eq!(c.action, Action::Pick);
+    let gap = c.gap.expect("a closed gap behind it");
+    let mut far = gap.to_vec();
+    far.sort_unstable();
+    assert_eq!(far, vec![6, 10, 22, 26], "the corners at x = 2");
+    let Preview::Connect { action, quads, .. } = b.connect_preview(face, false) else {
+        panic!("a connect preview");
+    };
+    assert_eq!(action, Action::Fill);
+    assert_eq!(quads.len(), 6);
+    assert_eq!(b.file.blocks.len(), 8, "nothing built on the first click");
+    let c = b.connect_click(face, false).expect("filled");
+    assert_eq!(c.action, Action::Fill);
+    let g = c.built.expect("built");
+    assert_eq!(g.blocks, vec![8]);
+    assert!(g.corners.is_empty());
+    assert_eq!(b.file.blocks[8].cells, [2, 2, 2], "its neighbours' counts");
+    assert_eq!(b.file.vertices.len(), 32);
+    assert!(b.check.passed, "{:?}", b.check.issues);
+    assert_eq!(b.history.undo_steps(), vec!["block.fill_gap"]);
+    // an outer face has nothing closed behind it
+    let outer = outside(&b, [0, 16, 20, 4]);
+    b.selection.clear();
+    b.connect_click(outer, false).expect("picked");
+    let Preview::Connect { action, .. } = b.connect_preview(outer, false) else {
+        panic!("a connect preview");
+    };
+    assert_eq!(action, Action::Refused);
+    let e = b.connect_click(outer, false).expect_err("no gap");
+    assert_eq!(e.code, "BLOCKING007");
+    assert_eq!(b.file.blocks.len(), 9);
+}
+
+/// Invariant (Final design: what a click would build shows under the
+/// pointer first): over the tee with its junction removed, the Connect
+/// tool's preview names the outside face under the pointer, and with a
+/// first face picked it is the connecting block. Breaks when the tool
+/// previews a face that is not under the pointer or the window gets no
+/// preview for the Connect tool.
+#[test]
+fn the_connect_tool_previews_under_the_pointer() {
+    let mut s = tee_session();
+    let (o, r) = scene(&s);
+    let aspect = s.aspect();
+    let b = s.blocking.as_mut().expect("b");
+    b.remove_blocks(&[2]).expect("junction removed");
+    b.tool = Tool::Connect;
+    // the left arm's end face at x = -0.25, seen from the iso corner
+    let at = s
+        .camera
+        .project(o, r, aspect, [-0.25, 0.1, 0.0])
+        .expect("in view");
+    let Some(Preview::Connect {
+        face,
+        first,
+        action,
+        ..
+    }) = s.block_preview(at, false)
+    else {
+        panic!("a connect preview under the pointer");
+    };
+    assert_eq!(model::face_key(face), model::face_key([1, 3, 5, 7]));
+    assert_eq!(first, None);
+    assert_eq!(action, Action::Pick);
+    let b = s.blocking.as_mut().expect("b");
+    let right = outside(b, [9, 11, 13, 15]);
+    b.pick_first(right);
+    let Some(Preview::Connect { action, quads, .. }) = s.block_preview(at, false) else {
+        panic!("a connect preview");
+    };
+    assert_eq!(action, Action::Bridge);
+    assert_eq!(quads.len(), 6);
+}
