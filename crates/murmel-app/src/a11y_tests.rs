@@ -4936,6 +4936,10 @@ fn blocking_panel_shows_selects_and_closes() {
     assert!(shows(&h, "topo.json · 5 blocks · 24 corners"));
     assert!(named_from(&h, "Passed: "), "the live check");
     assert_eq!(problems(&h), Vec::<String>::new(), "panel open");
+    // the list lies below the fold of the panel's scroll area (six
+    // tools since M3): scroll it into view as a keyboard user would
+    h.get_by_label("Block 1: 6 × 6 × 6 cells").scroll_to_me();
+    h.run_steps(3);
     h.get_by_label("Block 1: 6 × 6 × 6 cells").click();
     h.run_steps(3);
     let selection = |h: &Harness<'_, MurmelApp>| {
@@ -4948,15 +4952,22 @@ fn blocking_panel_shows_selects_and_closes() {
     };
     assert_eq!(selection(&h), vec![Pick::Block(1)], "a row selects");
     assert_eq!(problems(&h), Vec::<String>::new(), "a block selected");
+    h.get_by_role_and_label(Role::Button, "Clear")
+        .scroll_to_me();
+    h.run_steps(3);
     h.get_by_role_and_label(Role::Button, "Clear").click();
     h.run_steps(3);
     assert!(selection(&h).is_empty(), "Clear");
+    h.get_by_label("Edges").scroll_to_me();
+    h.run_steps(3);
     h.get_by_label("Edges").click();
     h.run_steps(2);
     assert_eq!(
         h.state().session.blocking.as_ref().map(|b| b.filter),
         Some(Filter::Edges)
     );
+    h.get_by_label("Off").scroll_to_me();
+    h.run_steps(3);
     h.get_by_label("Off").click();
     h.run_steps(2);
     assert_eq!(
@@ -4981,6 +4992,159 @@ fn blocking_panel_shows_selects_and_closes() {
     h.run_steps(3);
     assert!(h.state().session.blocking.is_none(), "Close");
     assert!(!h.state().show_blocking);
+}
+
+/// Invariant (Blocking editor M3 "Build", the Final design's keys and
+/// drags): New blocking opens the panel; X takes the Section tool and a
+/// drag from the duct's wall sweeps its section into a block along the
+/// duct, E takes the Extrude tool and a drag of the block's end face
+/// grows a block on it, S takes the Split tool and a click on an edge
+/// cuts its chain, Delete removes the selected block and Ctrl + Z brings
+/// it back; each drag is one step and none moves the view; a click of
+/// the Corners tool on a corner puts it in the next block's ring, which
+/// Esc clears before it leaves the tool. Every control has a name.
+/// Breaks if a build drag orbits the view or leaves several steps, a
+/// tool key loses to MurmelCraft's own (X clips, S searches), or Esc
+/// forgets the tool before the ring; the tool tests run the tools, not
+/// the pointer and the keys.
+#[test]
+fn blocking_blocks_are_swept_extruded_split_and_deleted() {
+    use murmel_engine::blocking::Tool;
+    let dir = std::env::temp_dir().join(format!("murmel-window-m3-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("folder");
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/blocking/tee/tee.stl");
+    std::fs::copy(from, dir.join("tee.stl")).expect("copy");
+    let (stl, topo) = (dir.join("tee.stl"), dir.join("topo.json"));
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1440.0, 900.0))
+        .build_eframe(move |cc| {
+            let mut app = MurmelApp::new(cc, None).unwrap();
+            app.session.config_dir = None;
+            app.bridge_path = None;
+            app.call("mesh.open", serde_json::json!({"path": stl.clone()}));
+            app.call("block.new", serde_json::json!({"path": topo.clone()}));
+            app
+        });
+    h.run_steps(3);
+    assert!(h.state().show_blocking, "New blocking opens the panel");
+    h.state_mut()
+        .call("view.standard", serde_json::json!({"view": "iso"}));
+    h.state_mut().call("view.fit", serde_json::json!({}));
+    h.run_steps(3);
+    let tool = |h: &Harness<'_, MurmelApp>| h.state().session.blocking.as_ref().map(|b| b.tool);
+    let count = |h: &Harness<'_, MurmelApp>| {
+        h.state().session.blocking.as_ref().map_or((0, 0), |b| {
+            (b.file.blocks.len(), b.history.undo_steps().len())
+        })
+    };
+    let r = h.state().viewport_rect;
+    let screen = |h: &Harness<'_, MurmelApp>, p: [f64; 3]| {
+        let s = &h.state().session;
+        let (o, rad) = s
+            .mesh
+            .as_ref()
+            .map(|m| (m.surface.origin, m.surface.radius))
+            .expect("wall");
+        let n = s
+            .camera
+            .project(o, rad, (r.width() / r.height()) as f64, p)
+            .expect("in view");
+        egui::pos2(
+            r.left() + ((n[0] + 1.0) * 0.5) as f32 * r.width(),
+            r.top() + ((1.0 - n[1]) * 0.5) as f32 * r.height(),
+        )
+    };
+    let journal = h.state().session.journal.undo.len();
+    let cam = h.state().session.camera.clone();
+    // X: the Section tool; a drag along the duct sweeps a block
+    h.key_press(egui::Key::X);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Section), "X, the editor's own");
+    assert!(named(&h, "Section (X)"));
+    let (a, z) = (
+        screen(&h, [-0.6, -0.25, 0.0]),
+        screen(&h, [-0.9, -0.25, 0.0]),
+    );
+    drag(&mut h, a, z - a, 8);
+    assert_eq!(h.state().session.camera, cam, "the view did not move");
+    assert_eq!(count(&h), (1, 1), "a sweep: one block, one step");
+    // E: the Extrude tool; the end face at x = -0.6 grows inwards
+    h.key_press(egui::Key::E);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Extrude), "E");
+    let (a, z) = (screen(&h, [-0.6, 0.0, 0.0]), screen(&h, [-0.4, 0.0, 0.0]));
+    drag(&mut h, a, z - a, 8);
+    assert_eq!(count(&h), (2, 2), "extruded: one more block, one step");
+    // S: the Split tool; a click on an edge along the first block
+    h.key_press(egui::Key::S);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Split), "S, not search");
+    let b = h.state().session.blocking.as_ref().expect("b");
+    let v = &b.file.vertices;
+    let edge = (0..v.len())
+        .flat_map(|a| (0..v.len()).map(move |c| [a, c]))
+        .find(|[a, c]| {
+            let (p, q) = (v[*a], v[*c]);
+            p[0] < q[0] - 0.1
+                && q[0] < -0.55
+                && p[1] > 0.2
+                && p[2] > 0.2
+                && (p[1] - q[1]).abs() < 1e-4
+                && (p[2] - q[2]).abs() < 1e-4
+        })
+        .expect("the first block's top edge along the duct");
+    let mid = [0, 1, 2].map(|k| (v[edge[0]][k] + v[edge[1]][k]) / 2.0);
+    let at = screen(&h, mid);
+    click(&mut h, at, egui::Modifiers::NONE);
+    assert_eq!(count(&h), (3, 3), "a click cuts the chain");
+    // Delete the selected block; Ctrl + Z brings it back
+    h.state_mut()
+        .call("block.select", serde_json::json!({"items": ["block:0"]}));
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    assert_eq!(count(&h), (2, 4), "Delete: the selected block");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(count(&h).0, 3, "Ctrl + Z");
+    // Q: a click on a corner puts it in the ring; Esc clears it first
+    h.key_press(egui::Key::Q);
+    h.run_steps(2);
+    let corner = h
+        .state()
+        .session
+        .blocking
+        .as_ref()
+        .expect("b")
+        .file
+        .vertices[edge[1]];
+    let at = screen(&h, corner);
+    click(&mut h, at, egui::Modifiers::NONE);
+    let ring = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .blocking
+            .as_ref()
+            .map_or(0, |b| b.ring.len())
+    };
+    assert_eq!(ring(&h), 1, "the corner is in the ring");
+    assert!(shows(&h, "Next block: 1 of 8 corners"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "the ring's row");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(
+        (ring(&h), tool(&h)),
+        (0, Some(Tool::Corners)),
+        "Esc: the ring"
+    );
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Select), "Esc again: Select");
+    assert_eq!(
+        h.state().session.journal.undo.len(),
+        journal,
+        "the view's journal is not walked"
+    );
 }
 
 /// Invariant (Blocking editor M2 "Corners", the editor's keys decided
@@ -5128,6 +5292,11 @@ fn blocking_corners_are_placed_dragged_welded_and_undone() {
     h.run_steps(2);
     assert_eq!(corners(&h), before + 2, "Alt + click places a corner");
     assert!(!tied(&h, before + 1), "Alt: free");
+    // M3: the clicked corners are the next block's ring; Esc clears it
+    // first, then goes back to Select
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Corners), "Esc: the ring first");
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert_eq!(tool(&h), Some(Tool::Select), "Esc");

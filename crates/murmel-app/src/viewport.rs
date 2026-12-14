@@ -97,11 +97,12 @@ impl MurmelApp {
         if self.export.open {
             self.frame_guide(ui, rect);
         }
-        let (hover_pos, alt, ctrl) = ui.input(|i| {
+        let (hover_pos, alt, ctrl, shift) = ui.input(|i| {
             (
                 i.pointer.hover_pos(),
                 i.modifiers.alt,
                 i.modifiers.ctrl || i.modifiers.command,
+                i.modifiers.shift,
             )
         });
         self.viewport_hover = hover_pos.filter(|_| resp.hovered());
@@ -117,6 +118,7 @@ impl MurmelApp {
             rect,
             pointer.map(|(p, _)| p),
             crate::blocking_edit::snap(ctrl, alt),
+            shift,
         );
         self.block_overlay(ui, rect, &cam, dark);
         if self.edges_active() {
@@ -145,7 +147,14 @@ impl MurmelApp {
         self.draw_band(ui);
         // The pick mode shows a crosshair, so it is plain whether Shift + B
         // turned it on or off.
-        let placing = self.block_tool() == Some(murmel_engine::blocking::Tool::Corners);
+        let placing = matches!(
+            self.block_tool(),
+            Some(
+                murmel_engine::blocking::Tool::Corners
+                    | murmel_engine::blocking::Tool::Section
+                    | murmel_engine::blocking::Tool::Split
+            )
+        );
         if (self.zoom_armed || self.band.is_some() || self.patching.is_some() || placing)
             && resp.hovered()
         {
@@ -312,6 +321,17 @@ impl MurmelApp {
             {
                 self.block_drag_start(at, rect);
             }
+            // Stage M3: the Corners tool pulls a ring of four, the
+            // Section tool sweeps, the Extrude tool grows a face (Shift
+            // its front, Alt straight).
+            if button == Some(Button::Primary)
+                && !m.ctrl
+                && !m.cmd
+                && self.block_drag.is_none()
+                && let Some(at) = start
+            {
+                self.block_grow_start(at, rect, m.shift, m.alt);
+            }
             // In the Edges step a primary drag draws a box of lines:
             // plain sets the selection, Shift adds and Ctrl (Cmd) takes
             // away, unless that drag is bound to the view.
@@ -352,7 +372,8 @@ impl MurmelApp {
             self.drag = match button {
                 _ if self.patch_drag.is_some()
                     || self.lines.band.is_some()
-                    || self.block_drag.is_some() =>
+                    || self.block_drag.is_some()
+                    || self.block_grow.is_some() =>
                 {
                     None
                 }
@@ -386,6 +407,13 @@ impl MurmelApp {
             && resp.drag_delta() != egui::Vec2::ZERO
         {
             self.block_drag_to(p, rect, m.alt);
+        }
+        if resp.dragged()
+            && self.block_grow.is_some()
+            && let Some(p) = resp.interact_pointer_pos()
+            && resp.drag_delta() != egui::Vec2::ZERO
+        {
+            self.block_grow_to(p, rect);
         }
         if resp.dragged()
             && let (Some((a, _, mode)), Some(p)) = (self.lines.band, resp.interact_pointer_pos())
@@ -434,6 +462,9 @@ impl MurmelApp {
             }
             if self.block_drag.is_some() {
                 self.block_drag_end();
+            }
+            if self.block_grow.is_some() {
+                self.block_grow_end();
             }
             if self.drag == Some(Action::ZoomBox) {
                 self.finish_band(rect, nav.click_slop_px);

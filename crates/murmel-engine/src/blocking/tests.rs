@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use mesh_blocking::{BlockFile, PatchFile, TOPOLOGY_FORMAT, TopologyFile};
 
 use super::*;
+use mesh_blocking::build::{Corner, GrowWay as GrowWayKey};
 
 /// The made-up tee of the prototype's round 3, blocked by hand (5
 /// blocks on `tee.stl`; `test-fixtures/blocking/tee`).
@@ -711,4 +712,289 @@ fn an_inset_puts_corners_inside_and_tied_corners_slide() {
     b.move_corner(k, Some(lifted), None, true).expect("moved");
     assert!(!b.file.ties.contains_key(&k), "Alt lifts it off");
     let _ = (o, aspect);
+}
+
+// ---- stage M3 "Build" -------------------------------------------------------
+
+/// A new, empty blocking on a copy of the tee's wall (surface `wall`),
+/// open in a session of 800 x 600 pixels seen from the iso corner.
+fn new_on_tee(name: &str) -> crate::Session {
+    let from = tee_path().parent().expect("dir").join("tee.stl");
+    let dir = std::env::temp_dir().join(format!("murmel-build-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::copy(&from, dir.join("tee.stl")).expect("copy");
+    let mut s = crate::Session::new(crate::theme::Tokens::builtin().expect("tokens"));
+    s.config_dir = None;
+    s.viewport = [800.0, 600.0];
+    s.open_as(&dir.join("tee.stl"), s.budget_fit())
+        .expect("wall");
+    s.new_blocking(&dir.join("topo.json")).expect("new");
+    s.camera.set_standard(crate::camera::StandardView::ISO);
+    s.fit();
+    s
+}
+
+/// The patches of a blocking with their face counts.
+fn patch_faces(b: &Blocking) -> Vec<(String, usize)> {
+    b.file
+        .patches
+        .iter()
+        .map(|p| (p.name.clone(), p.faces.len()))
+        .collect()
+}
+
+/// Invariant (BE-21, KoflCraft BS-40): eight corners, the four of one
+/// face clicked in any order and then the four across, make one
+/// right-handed block that passes the check, in one step after the
+/// corners; its six faces go to `open`, the ring clears, and an undo
+/// takes the block back alone. Breaks when the editor hands the crate
+/// the corners in the wrong order (a left-handed or twisted block fails
+/// the check), the block is no step of its own, or the ring outlives
+/// it. KoflCraft's tests check the ordering; this one the editor's ring.
+#[test]
+fn eight_clicked_corners_make_a_block() {
+    let dir = std::env::temp_dir().join(format!("murmel-build-ring-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let mut b = Blocking::empty(&dir.join("cube.json"), Look::default(), None).expect("empty");
+    let clicks = [
+        [1.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 1.0, 1.0],
+        [1.0, 0.0, 1.0],
+        [0.0, 0.0, 1.0],
+        [1.0, 1.0, 1.0],
+    ];
+    for p in clicks {
+        let v = b.add_corner(p, None).expect("placed");
+        b.ring_add(v);
+    }
+    assert_eq!(b.ring.len(), 8);
+    let corners: [Corner; 8] = std::array::from_fn(|k| Corner::Old { corner: b.ring[k] });
+    let g = b.add_block(&corners).expect("built");
+    assert_eq!(g.blocks, vec![0]);
+    assert!(b.ring.is_empty());
+    assert!(b.check.passed, "{:?}", b.check.issues);
+    assert_eq!(b.file.blocks[0].cells, [8, 8, 8], "the look's cells");
+    assert_eq!(patch_faces(&b), vec![("open".to_string(), 6)]);
+    assert_eq!(b.selection, vec![Pick::Block(0)]);
+    assert_eq!(b.history.undo_steps().len(), 9);
+    assert_eq!(b.undo().expect("undo"), "block.add_block");
+    assert!(b.file.blocks.is_empty());
+    assert_eq!(b.file.vertices.len(), 8, "the corners stay");
+    // a ring of a corner twice or past the corners is refused
+    assert_eq!(b.ring_set(&[0, 0]).expect_err("twice").code, "BLOCKING007");
+    assert_eq!(b.ring_set(&[9]).expect_err("none").code, "BLOCKING004");
+}
+
+/// Invariant (BE-24, BE-23, BE-25, BE-27, BE-35; Final design M3): on
+/// the tee, the section under a wall point gives four corners tied to
+/// the wall's lines; swept towards the open end it makes a block whose
+/// four wall faces go to the patch `wall` on the surface and whose two
+/// ends go to `open`; a drag is one step however often it builds again;
+/// its end face extruded makes a second block that takes the counts of
+/// the first along their shared edges; a split adds a block with its
+/// corners on the wall; the cells of a chain change for all of it; and
+/// the last block can be removed. Every result passes the check. Breaks
+/// when a gesture builds from its own last result instead of where it
+/// began (the block runs away), wall faces stay on `open`, counts clash
+/// across blocks, or the editor refuses to remove its last block.
+#[test]
+fn the_tee_is_built_the_editors_ways() {
+    let mut s = new_on_tee("ways");
+    let section = s
+        .block_section_at([-0.6, -0.25, 0.0])
+        .expect("a section of the duct at x = -0.6");
+    let corners: Vec<[f64; 3]> = section
+        .iter()
+        .map(|c| match c {
+            Corner::New { at, tie } => {
+                assert!(matches!(tie, Some(Tie::Line { .. })), "{tie:?}");
+                *at
+            }
+            Corner::Old { .. } => panic!("new corners"),
+        })
+        .collect();
+    assert!(
+        corners.iter().all(|p| (p[0] + 0.6).abs() < 1e-4),
+        "{corners:?}"
+    );
+    // the face's normal by its corners' order: towards the open end at
+    // x = -1 the distance is 0.4 in -x
+    let n: f64 = (0..4)
+        .map(|k| {
+            let (p, q) = (corners[k], corners[(k + 1) % 4]);
+            p[1] * q[2] - p[2] * q[1]
+        })
+        .sum();
+    let towards_end = if n < 0.0 { 0.4 } else { -0.4 };
+    let b = s.blocking.as_mut().expect("b");
+    b.history.group(true);
+    for d in [0.1_f64, 0.25, towards_end] {
+        let d = if towards_end < 0.0 { -d.abs() } else { d.abs() };
+        let g = b.grow_face(&section, d, false).expect("swept");
+        assert_eq!(g.blocks, vec![0], "built again from the gesture's start");
+        assert_eq!(g.way, Some(GrowWayKey::Sweep));
+    }
+    b.history.group(false);
+    assert_eq!(b.history.undo_steps(), vec!["block.grow"], "one step");
+    assert_eq!(b.file.blocks.len(), 1);
+    assert_eq!(b.file.vertices.len(), 8);
+    assert!(b.check.passed, "{:?}", b.check.issues);
+    let lo = b
+        .file
+        .vertices
+        .iter()
+        .map(|p| p[0])
+        .fold(f64::INFINITY, f64::min);
+    assert!(
+        (lo + 1.0).abs() < 1e-3,
+        "the far face at the open end: {lo}"
+    );
+    let mut patches = patch_faces(b);
+    patches.sort();
+    assert_eq!(
+        patches,
+        vec![("open".to_string(), 2), ("wall".to_string(), 4)]
+    );
+    let surface = b
+        .file
+        .surfaces
+        .iter()
+        .find(|x| x.name == "wall")
+        .expect("wall");
+    assert_eq!(surface.faces.len(), 4, "the wall faces lie on the wall");
+    // the end face at x = -0.6 extruded by 0.2 towards the junction
+    let face = mesh_blocking::build::boundary_faces(&b.file)
+        .into_iter()
+        .map(|(_, f)| f)
+        .find(|f| {
+            f.iter()
+                .all(|v| (b.file.vertices[*v][0] + 0.6).abs() < 1e-4)
+        })
+        .expect("the end face");
+    let g = b.extrude_faces(&[face], 0.2, false).expect("extruded");
+    assert_eq!(g.blocks, vec![1]);
+    assert_eq!(b.file.blocks[1].cells, [8, 8, 8]);
+    assert!(b.check.passed, "{:?}", b.check.issues);
+    let hi = b
+        .file
+        .vertices
+        .iter()
+        .map(|p| p[0])
+        .fold(f64::NEG_INFINITY, f64::max);
+    assert!((hi + 0.4).abs() < 1e-3, "{hi}");
+    // split the first block across the duct at the middle of an edge along x
+    let along = (0..b.file.vertices.len())
+        .flat_map(|a| (0..b.file.vertices.len()).map(move |c| [a, c]))
+        .find(|[a, c]| {
+            let (p, q) = (b.file.vertices[*a], b.file.vertices[*c]);
+            p[0] < -0.99
+                && (q[0] + 0.6).abs() < 1e-4
+                && (p[1] - q[1]).abs() < 1e-4
+                && (p[2] - q[2]).abs() < 1e-4
+        })
+        .expect("an edge along the duct");
+    let cut = b.split_edge(along, 0.5).expect("split");
+    assert_eq!(b.file.blocks.len(), 3);
+    assert!(b.check.passed, "{:?}", b.check.issues);
+    assert!(
+        cut.corners
+            .iter()
+            .all(|v| matches!(b.file.ties.get(v), Some(Tie::Line { .. }))),
+        "the new corners on the duct's corner lines"
+    );
+    // the cells of the chain across the duct, for every block on it
+    let across = [b.file.blocks[0].vertices[0], b.file.blocks[0].vertices[1]];
+    b.set_count(across, 5).expect("counted");
+    assert_eq!(b.chain_cells(across), Some(5));
+    assert!(b.check.passed, "{:?}", b.check.issues);
+    // remove two blocks, then the last
+    b.remove_blocks(&[0, 1]).expect("removed");
+    assert_eq!(b.file.blocks.len(), 1);
+    assert!(b.check.passed, "{:?}", b.check.issues);
+    b.remove_blocks(&[0]).expect("the last block goes too");
+    assert!(b.file.blocks.is_empty());
+    assert!(
+        b.file.surfaces.iter().any(|x| x.name == "wall"),
+        "the wall stays"
+    );
+    b.undo().expect("undo");
+    assert_eq!(b.file.blocks.len(), 1);
+}
+
+/// Invariant (Final design: "the pointer is read against the normal in
+/// space", "the cut ... shows at the nearest cell border"): over the
+/// tee the Section tool's preview is the squared section with four
+/// corners, a drag read along a face's normal gives the distance the
+/// pointer moved along it whichever way the view looks, the Extrude
+/// tool's preview names the outside face under the pointer and the
+/// Split tool's the cut through the edge under it. Breaks when the
+/// pointer is read in the screen plane (a pull along the view gives
+/// nothing), or a preview names a face or an edge that is not under the
+/// pointer.
+#[test]
+fn the_pointer_previews_and_pulls() {
+    let mut s = new_on_tee("pointer");
+    let (o, r) = scene(&s);
+    let aspect = s.aspect();
+    s.blocking.as_mut().expect("b").tool = Tool::Section;
+    let at = s
+        .camera
+        .project(o, r, aspect, [-0.6, -0.25, 0.0])
+        .expect("in view");
+    let Some(Preview::Section {
+        corners, outline, ..
+    }) = s.block_preview(at, false)
+    else {
+        panic!("a section under the pointer");
+    };
+    assert!(corners.iter().all(|p| (p[0] + 0.6).abs() < 1e-4));
+    assert!(outline.len() >= 4);
+    // a face pulled from the wall point to the duct's far side
+    let face = s.block_section_at([-0.6, -0.25, 0.0]).expect("section");
+    let along = |s: &mut crate::Session, p: [f64; 3], q: [f64; 3]| {
+        let a = s.camera.project(o, r, aspect, p).expect("p");
+        let b = s.camera.project(o, r, aspect, q).expect("q");
+        s.block_grow_distance(&face, true, a, b).expect("read")
+    };
+    let d = along(&mut s, [-0.6, 0.0, 0.0], [-0.9, 0.0, 0.0]);
+    assert!(
+        (d.abs() - 0.3).abs() < 1e-4,
+        "straight: along x by 0.3: {d}"
+    );
+    // build a block, then its outside face and a cut under the pointer
+    let b = s.blocking.as_mut().expect("b");
+    let g = b
+        .grow_face(&face, if d > 0.0 { 0.3 } else { -0.3 }, true)
+        .expect("grown");
+    assert_eq!(g.blocks, vec![0]);
+    b.tool = Tool::Extrude;
+    let end = s
+        .camera
+        .project(o, r, aspect, [-0.6, 0.0, 0.0])
+        .expect("end face");
+    let Some(Preview::Faces { faces, .. }) = s.block_preview(end, false) else {
+        panic!("a face under the pointer");
+    };
+    assert_eq!(faces.len(), 1);
+    s.blocking.as_mut().expect("b").tool = Tool::Split;
+    let b = s.blocking.as_ref().expect("b");
+    let (e, mid) = b
+        .edges()
+        .into_iter()
+        .map(|e| {
+            let (p, q) = (b.file.vertices[e[0]], b.file.vertices[e[1]]);
+            (e, std::array::from_fn::<f64, 3, _>(|k| 0.5 * (p[k] + q[k])))
+        })
+        .find(|(_, m)| s.camera.project(o, r, aspect, *m).is_some())
+        .expect("an edge");
+    let at = s.camera.project(o, r, aspect, mid).expect("mid");
+    let Some(Preview::Cut { edge, at: t, quads }) = s.block_preview(at, false) else {
+        panic!("a cut under the pointer");
+    };
+    assert!(edge == e || !quads.is_empty(), "{edge:?} {e:?}");
+    assert!((0.0..=1.0).contains(&t));
+    assert_eq!(quads.len(), 1, "one block cut");
 }

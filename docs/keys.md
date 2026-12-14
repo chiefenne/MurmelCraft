@@ -106,10 +106,13 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | `Ctrl + Shift + Z` | Redo | `journal.redo` (input from the session) |
 | `Shift + B` | Prepare for meshing | window, then `prepare.status` |
 | `Q` | Blocking: Corners tool | `block.tool` (input from the session) |
+| `X` | Blocking: Section tool | `block.tool` (input from the session) |
+| `E` | Blocking: Extrude tool | `block.tool` (input from the session) |
+| `S` | Blocking: Split tool | `block.tool` (input from the session) |
 | `V` | Blocking: Move tool | `block.tool` (input from the session) |
 | `Ctrl + Z` | Blocking: undo | `block.undo` (input from the session) |
 | `Ctrl + Shift + Z` | Blocking: redo | `block.redo` (input from the session) |
-| `Delete` | Blocking: remove the selected corners | `block.remove_vertex` (input from the session) |
+| `Delete` | Blocking: delete the selected blocks or corners | `block.delete` (input from the session) |
 | `K` | Keep the selected lines | `edge.set` (input from the session) |
 | `R` | Relax the selected lines | `edge.set` (input from the session) |
 | `U` | Selected lines back to automatic | `edge.set` (input from the session) |
@@ -408,6 +411,13 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Blocking: halos on or off | `block.look` (input from the session) |
 | palette | Blocking: rock view on or off | `block.look` (input from the session) |
 | palette | Blocking: Select tool | `block.tool` (input from the session) |
+| palette | Blocking: remove the selected corners | `block.remove_vertex` (input from the session) |
+| palette | Blocking: remove the selected blocks | `block.remove_block` (input from the session) |
+| palette | Blocking: build the block of the eight corners picked | `block.add_block` (input from the session) |
+| palette | Blocking: clear the corners picked for the next block | `block.ring` (input from the session) |
+| palette | Blocking: split the chain of the selected edge in the middle | `block.split_block` (input from the session) |
+| palette | Blocking: one more cell along the selected edge's chain | `block.set_count` (input from the session) |
+| palette | Blocking: one cell fewer along the selected edge's chain | `block.set_count` (input from the session) |
 | palette | Blocking: weld the first selected corner onto the second | `block.weld_vertices` (input from the session) |
 | palette | Blocking: free the selected corner of its tie | `block.set_tie` (input from the session) |
 | palette | Find feature lines | `edge.detect` (input from the session) |

@@ -21,6 +21,7 @@ when it was written.
 | [Compare two solver runs and keep the numbers](#compare-runs) |
 | [Check a block topology for KoflCraft and see it](#check-blocking) |
 | [Start a blocking on an STL: corners tied to the wall](#blocking-corners) |
+| [Block a duct: a section swept along it, a face extruded](#blocking-build) |
 
 ---
 
@@ -174,3 +175,33 @@ on. `"snap": "wall"` ties to the wall only, `"snap": "none"` places a
 free corner; `block.look` with `inset` puts clicked corners inside the
 wall. `block.undo` takes the last edit back.
 
+<a id="blocking-build"></a>
+## Block a duct: a section swept along it, a face extruded
+
+On the STL of a duct: the squared section at a point of its wall (four
+corners tied to the duct's sharp lines), swept along the duct into a
+block, its first face extruded the other way, the cells across set, then
+checked and saved for `kofl mesh`.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "duct.stl"}},
+  {"tool": "block.new", "input": {"path": "topo.json"}},
+  {"tool": "block.section", "input": {"point": [-0.6, -0.25, 0.0]}},
+  {"tool": "block.grow", "input": {"distance": -0.4}},
+  {"tool": "block.extrude", "input": {"faces": [[0, 1, 2, 3]], "distance": 0.2}},
+  {"tool": "block.set_count", "input": {"edge": [0, 1], "cells": 6}},
+  {"tool": "block.check", "input": {}},
+  {"tool": "block.save", "input": {}}
+]
+```
+
+`block.section` places the four corners (numbered 0 to 3 in a new
+blocking) and makes them the next block's face; `block.grow` without a
+face takes them. The face grows along its normal by the order of its
+corners: a negative distance grows it the other way, and a sweep stops
+where the duct ends or branches (`built.stop`). Each call answers what it
+`built`: the new blocks, corners, the way (`pull`, `sweep`, `straight`)
+and the distance. `block.split_block` `{"edge": [a, b], "at": 0.5}` cuts
+the chain through an edge, `block.remove_block` takes blocks away. New
+faces on the wall get the wall's patch, the rest `open`.

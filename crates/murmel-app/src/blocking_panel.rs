@@ -8,8 +8,10 @@
 //! tool; a right-click on a look value keeps it as your default (kind
 //! `blocking`). Stage M2 "Corners" adds the tool strip (Select, Corners,
 //! Move), the list of corners with typed coordinates (BE-10), a typed
-//! new corner, and Undo and Redo in the foot row; the other editing
-//! tools (Section, Extrude, ...) arrive with the later stages.
+//! new corner, and Undo and Redo in the foot row. Stage M3 "Build" adds
+//! Section, Extrude and Split to the strip, the ring of the next block
+//! with its Clear, the cells of a new block, and for the selection the
+//! cells along an edge's chain, a split there and the removal of blocks.
 //!
 //! The rock view (card 14, BE-58): when the pointer has rested on the
 //! viewport for 2.5 s the drawn view turns a few degrees left and right
@@ -106,7 +108,7 @@ impl MurmelApp {
     /// the model: the panel opens with a blocking and closes without.
     pub(crate) fn after_block_call(&mut self, id: &str) {
         match id {
-            "block.open" => {
+            "block.open" | "block.new" => {
                 self.show_blocking = true;
                 self.show_prepare = false;
                 self.patching = None;
@@ -290,6 +292,63 @@ impl MurmelApp {
                 .small()
                 .color(color(p.text_secondary)),
         );
+        // The ring of the next block (the Corners tool): how many of the
+        // eight are picked, and Clear (Esc).
+        let ring = self.session.blocking.as_ref().map_or(0, |b| b.ring.len());
+        if now == Tool::Corners || ring > 0 {
+            ui.horizontal(|ui| {
+                let line = self
+                    .i18n
+                    .tr_args("blocking-ring", &[("count", ring.into())]);
+                let l = ui.label(RichText::new(line).small());
+                self.tip(l, "block.ring");
+                if ring > 0 {
+                    let r = ui.small_button(self.i18n.tr("blocking-ring-clear"));
+                    if self.tip(r, "block.ring").clicked() {
+                        calls.push(("block.ring", json!({"corners": []})));
+                    }
+                }
+            });
+            ui.label(
+                RichText::new(self.i18n.tr("blocking-ring-hint"))
+                    .small()
+                    .color(color(p.text_secondary)),
+            );
+        }
+        // The cells of a new block's edges that no neighbour counts,
+        // while a tool builds; right-click keeps them as your default.
+        let builds = matches!(now, Tool::Corners | Tool::Section | Tool::Extrude);
+        if let Some(cells) = self
+            .session
+            .blocking
+            .as_ref()
+            .filter(|_| builds)
+            .map(|b| b.look.cells)
+        {
+            ui.horizontal(|ui| {
+                let l = ui.label(self.i18n.tr("blocking-cells"));
+                let mut v = cells;
+                let r = ui
+                    .add(egui::DragValue::new(&mut v).range(1..=murmel_engine::blocking::MAX_CELLS))
+                    .labelled_by(l.id);
+                let r = self.tip(r, "block.look");
+                if r.changed() {
+                    calls.push(("block.look", json!({ "cells": v })));
+                }
+                for r in [&r, &l] {
+                    r.context_menu(|ui| {
+                        if let Some(c) = self.kind_default_entries(
+                            ui,
+                            Kind::Blocking,
+                            "cells",
+                            json!({"kind": Kind::Blocking.key(), "keys": ["cells"]}),
+                        ) {
+                            calls.push(c);
+                        }
+                    });
+                }
+            });
+        }
         if now != Tool::Select {
             let plane = match self.session.display.active_clip() {
                 Some(_) => self.i18n.tr("blocking-work-plane-on"),
@@ -531,6 +590,59 @@ impl MurmelApp {
         }
         if b.selection.len() > 12 {
             ui.label(RichText::new(format!("… {}", b.selection.len() - 12)).small());
+        }
+        // Stage M3: the cells along a selected edge's chain, a split of
+        // it in the middle, and the selected blocks removed.
+        let edge = b.selection.iter().find_map(|p| match p {
+            Pick::Edge(e) => Some(*e),
+            _ => None,
+        });
+        if let Some(e) = edge
+            && let Some(n) = b.chain_cells(e)
+        {
+            ui.horizontal(|ui| {
+                let l = ui.label(RichText::new(self.i18n.tr("blocking-chain-cells")).small());
+                let mut v = n;
+                let r = ui
+                    .add(egui::DragValue::new(&mut v).range(1..=murmel_engine::blocking::MAX_CELLS))
+                    .labelled_by(l.id);
+                if self.tip(r, "block.set_count").changed() && v != n {
+                    calls.push(("block.set_count", json!({"edge": e, "cells": v})));
+                }
+                for (key, by) in [("blocking-fewer", -1), ("blocking-more", 1)] {
+                    let label = self.i18n.tr(key);
+                    let glyph = if by < 0 { "−" } else { "+" };
+                    let r = ui.add_enabled(by > 0 || n > 1, egui::Button::new(glyph).small());
+                    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, label.clone()));
+                    if self
+                        .tip_as(r, "block.set_count", Some(label), None)
+                        .clicked()
+                    {
+                        calls.push(("block.set_count", json!({"edge": e, "by": by})));
+                    }
+                }
+            });
+            let r = ui.small_button(self.i18n.tr("blocking-split"));
+            if self.tip(r, "block.split_block").clicked() {
+                calls.push(("block.split_block", json!({"edge": e, "at": 0.5})));
+            }
+        }
+        let blocks: Vec<usize> = b
+            .selection
+            .iter()
+            .filter_map(|p| match p {
+                Pick::Block(k) => Some(*k),
+                _ => None,
+            })
+            .collect();
+        if !blocks.is_empty() {
+            let label = self
+                .i18n
+                .tr_args("blocking-remove-blocks", &[("count", blocks.len().into())]);
+            let r = ui.small_button(label);
+            if self.tip(r, "block.remove_block").clicked() {
+                calls.push(("block.remove_block", json!({ "blocks": blocks })));
+            }
         }
         let r = ui.small_button(self.i18n.tr("blocking-selection-clear"));
         if self.tip(r, "block.select").clicked() {

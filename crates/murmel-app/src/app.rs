@@ -204,6 +204,8 @@ pub struct MurmelApp {
     pub(crate) show_blocking: bool,
     /// The corner the Move tool drags (stage M2).
     pub(crate) block_drag: Option<usize>,
+    /// The drag that grows a block (stage M3: pull, sweep, extrude).
+    pub(crate) block_grow: Option<crate::blocking_edit::Grow>,
     /// What `block.hover` was last asked for, so it is asked once per
     /// pointer place and view.
     pub(crate) block_hover_key: String,
@@ -428,6 +430,7 @@ impl MurmelApp {
             show_prepare: false,
             show_blocking: false,
             block_drag: None,
+            block_grow: None,
             block_hover_key: String::new(),
             block_hover_revision: 0,
             block_typed: [0.0; 3],
@@ -629,7 +632,8 @@ impl MurmelApp {
         let want = held
             || self.now < self.wheel_until
             || self.now < self.puck.until
-            || self.block_drag.is_some();
+            || self.block_drag.is_some()
+            || self.block_grow.is_some();
         if want != self.session.journal.group_open() {
             self.call("journal.group", json!({ "open": want }));
         }

@@ -2471,7 +2471,7 @@ dependencies = [
 [[package]]
 name = "mesh-algorithms"
 version = "0.6.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=6cafdd85a1dc71f6f18cdd03d60531c8693e759f#6cafdd85a1dc71f6f18cdd03d60531c8693e759f"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=820e0f8628101889f1258d3564f2b5a20a9cd546#820e0f8628101889f1258d3564f2b5a20a9cd546"
 dependencies = [
  "mesh-core",
  "mesh-geometry",
@@ -2481,7 +2481,7 @@ dependencies = [
 [[package]]
 name = "mesh-blocking"
 version = "0.6.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=6cafdd85a1dc71f6f18cdd03d60531c8693e759f#6cafdd85a1dc71f6f18cdd03d60531c8693e759f"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=820e0f8628101889f1258d3564f2b5a20a9cd546#820e0f8628101889f1258d3564f2b5a20a9cd546"
 dependencies = [
  "mesh-algorithms",
  "mesh-core",
@@ -2492,7 +2492,7 @@ dependencies = [
 [[package]]
 name = "mesh-core"
 version = "0.6.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=6cafdd85a1dc71f6f18cdd03d60531c8693e759f#6cafdd85a1dc71f6f18cdd03d60531c8693e759f"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=820e0f8628101889f1258d3564f2b5a20a9cd546#820e0f8628101889f1258d3564f2b5a20a9cd546"
 dependencies = [
  "serde",
 ]
@@ -2508,7 +2508,7 @@ dependencies = [
 [[package]]
 name = "mesh-geometry"
 version = "0.6.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=6cafdd85a1dc71f6f18cdd03d60531c8693e759f#6cafdd85a1dc71f6f18cdd03d60531c8693e759f"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=820e0f8628101889f1258d3564f2b5a20a9cd546#820e0f8628101889f1258d3564f2b5a20a9cd546"
 dependencies = [
  "mesh-core",
  "mesh-step",
@@ -2517,7 +2517,7 @@ dependencies = [
 [[package]]
 name = "mesh-step"
 version = "0.6.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=6cafdd85a1dc71f6f18cdd03d60531c8693e759f#6cafdd85a1dc71f6f18cdd03d60531c8693e759f"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=820e0f8628101889f1258d3564f2b5a20a9cd546#820e0f8628101889f1258d3564f2b5a20a9cd546"
 dependencies = [
  "step-io",
 ]
