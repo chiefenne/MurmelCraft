@@ -1,0 +1,31 @@
+# Colours of the blocking prototype. Values that MurmelCraft's
+# assets/tokens.toml has are copied from its dark theme (bg, panel, text,
+# accent, the twelve block hues = its patch hues). The tie, chain and
+# direction colours are new; they move into assets/tokens.toml with the
+# editor. No colour is written in the code.
+bg = "#16181B"
+panel = "#1E2125"
+text = "#E7E9EC"
+text_dim = "#A2A9B2"
+accent = "#DE74B6"
+problem = "#E5584B"
+ok = "#6EC64A"
+# The curves of the domain and their sharp corners.
+curve = "#7C858F"
+curve_corner = "#C9CED6"
+# The quick grid picture inside a block.
+grid = "#3A4350"
+# Block edges: one colour; and by what an edge is tied to.
+edge_one = "#C3CAD4"
+tie_follow = "#E3A93C"
+tie_straight = "#7EABF6"
+tie_free = "#988BDD"
+# The two directions of a block, and what is dimmed beside them.
+dir_i = "#ED8B8B"
+dir_j = "#81BD74"
+dim = "#59616B"
+select = "#FFFFFF"
+block = [
+  "#D38151", "#7EABF6", "#D2A249", "#ED8B8B", "#988BDD", "#CC91DA",
+  "#32B08D", "#CF78A3", "#24C1C9", "#81BD74", "#9D9E3D", "#32A5D4",
+]
