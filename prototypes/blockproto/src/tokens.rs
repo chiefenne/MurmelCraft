@@ -79,6 +79,9 @@ mod tests {
             "dir_j",
             "dim",
             "select",
+            "tie_wall",
+            "plane",
+            "halo",
         ] {
             assert_eq!(t.list(key).len(), 1, "{key}");
         }

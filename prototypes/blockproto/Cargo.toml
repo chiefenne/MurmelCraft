@@ -22,8 +22,14 @@ serde_json = { version = "1.0", features = ["float_roundtrip"] }
 mesh-core = { git = "https://github.com/chiefenne/KoflCraft", rev = "d349cf1621595463583f94b9521d061374c1a655" }
 mesh-io = { git = "https://github.com/chiefenne/KoflCraft", rev = "d349cf1621595463583f94b9521d061374c1a655" }
 mesh-engine = { git = "https://github.com/chiefenne/KoflCraft", rev = "d349cf1621595463583f94b9521d061374c1a655" }
-# MurmelCraft's STL reader.
+# KoflCraft's own picture of an STL wall (facets curved by Phong
+# tessellation, creases as arcs): a saved 3D blocking is put on it.
+mesh-algorithms = { git = "https://github.com/chiefenne/KoflCraft", rev = "d349cf1621595463583f94b9521d061374c1a655" }
+# MurmelCraft's STL reader, and for the 3D round its session, camera,
+# mouse bindings, picking and renderer (decision card 17).
 murmel-mesh = { path = "../../crates/murmel-mesh" }
+murmel-engine = { path = "../../crates/murmel-engine" }
+murmel-render = { path = "../../crates/murmel-render" }
 
 [dev-dependencies]
 egui_kittest = { version = "0.37", features = ["eframe", "wgpu"] }
