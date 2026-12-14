@@ -1,5 +1,5 @@
 //! The 3D window driven like a person would, through egui_kittest, on the
-//! built-in duct and pipe. Needs a GPU or Mesa lavapipe, so the tests are
+//! built-in duct, pipe and tee. Needs a GPU or Mesa lavapipe, so the tests are
 //! ignored in a plain `cargo test`; `check.sh` runs them. With
 //! `BLOCKPROTO_PICTURES=DIR` they also write pictures of the window.
 
@@ -9,7 +9,7 @@ use egui_kittest::Harness;
 use crate::app3::{App3, Colour3, Tool3};
 use crate::demo3;
 use crate::model3::{Ctx3, Doc3, Pick3, Route3, Tie3, edge_points3};
-use crate::shapes3::{BEND_R, DUCT_H, PIPE_R};
+use crate::shapes3::{BEND_R, DUCT_H, PIPE_R, TEE_BRANCH, TEE_H, TEE_HALF};
 use crate::surf::V3;
 
 fn window(shape: &str, doc: impl FnOnce(&Ctx3) -> Doc3) -> Harness<'static, App3> {
@@ -376,4 +376,151 @@ fn the_demo_blockings_show() {
     picture(&mut h, "3d-1-pipe-with-core");
     let mut h = window("duct", |cx| demo3::demo_duct(cx).unwrap());
     picture(&mut h, "3d-2-duct-swept");
+}
+
+/// A click with Shift held.
+fn shift_click(h: &mut Harness<'static, App3>, p: V3) {
+    h.event(egui::Event::ModifiersChanged(Modifiers::SHIFT));
+    h.run_steps(1);
+    click(h, p);
+    h.event(egui::Event::ModifiersChanged(Modifiers::NONE));
+    h.run_steps(1);
+}
+
+/// Invariant: on the tee a person builds a block in each leg apart from
+/// the others, and connects them: a sweep towards the junction stops at
+/// it and lands on its corners, two clicks with the Connect tool bridge
+/// the two blocks of the main duct, a Shift + click welds the face of
+/// the branch's block onto the junction's block, and focus and shrink
+/// show the result. Breaks if a sweep runs into the junction, the bridge
+/// takes the wrong faces or pairs their corners with a twist, or the weld
+/// leaves corners apart. The only test of the Connect tool, of focus and
+/// of shrink as the window offers them.
+#[test]
+#[ignore = "needs a GPU or Mesa lavapipe"]
+fn the_tee_is_connected_by_hand() {
+    let (half, length) = (TEE_H, TEE_HALF);
+    let mut h = window("tee", |_| Doc3::empty());
+    look(&mut h, -115.0, 40.0);
+    // A block in each leg of the main duct: the section under the pointer,
+    // swept towards the junction.
+    for side in [-1.0, 1.0] {
+        h.key_press(Key::X);
+        h.run_steps(1);
+        click(&mut h, [side * 1.0, 0.0, half]);
+        assert_eq!(h.state().picks.len(), 4, "{}", said(&h));
+        drag(&mut h, [side * 1.0, 0.0, 0.0], [side * half, 0.0, 0.0], None);
+        assert!(said(&h).starts_with("Swept"), "{}", said(&h));
+    }
+    {
+        let doc = h.state().history.doc();
+        assert_eq!((doc.file.blocks.len(), doc.corners().len()), (2, 16), "{}", said(&h));
+        let at_junction = doc
+            .corners()
+            .into_iter()
+            .filter(|&v| (doc.p(v)[0].abs() - half).abs() < 1e-9)
+            .count();
+        assert_eq!(at_junction, 8, "both sweeps stop at the junction");
+        let fixed = doc
+            .corners()
+            .into_iter()
+            .filter(|&v| matches!(doc.tie(v), Tie3::Fixed { .. }))
+            .count();
+        assert_eq!(fixed, 4, "on the junction's four corners of lines");
+    }
+    // Connect: the first face, then the second; a block bridges them.
+    h.key_press(Key::B);
+    h.run_steps(1);
+    assert_eq!(h.state().tool, Tool3::Connect);
+    click(&mut h, [-half, 0.0, 0.0]);
+    assert!(h.state().connect_from.is_some(), "{}", said(&h));
+    h.hover_at(at(&h, [half, 0.0, 0.0]));
+    picture(&mut h, "3d-10-a-bridge-between-two-blocks");
+    click(&mut h, [half, 0.0, 0.0]);
+    assert!(said(&h).starts_with("Bridged"), "{}", said(&h));
+    assert_eq!((blocks(&h), h.state().history.doc().corners().len()), (3, 16));
+    // The branch: a block that stops short of the junction.
+    h.key_press(Key::X);
+    h.run_steps(1);
+    click(&mut h, [0.0, 0.9, half]);
+    assert_eq!(h.state().picks.len(), 4, "{}", said(&h));
+    drag(&mut h, [0.0, 0.9, 0.0], [0.0, 0.4, 0.0], None);
+    assert_eq!((blocks(&h), h.state().history.doc().corners().len()), (4, 24), "{}", said(&h));
+    // Its lower face is welded onto the junction block's face: the click
+    // near the upper side of the face, where the junction's face does not
+    // lie in front of it.
+    h.key_press(Key::B);
+    h.run_steps(1);
+    click(&mut h, [0.0, 0.4, 0.2]);
+    let first = h.state().connect_from.expect("the branch block's lower face");
+    {
+        let doc = h.state().history.doc();
+        assert!(
+            first.iter().all(|&v| (doc.p(v)[1] - 0.4).abs() < 0.02),
+            "{:?}",
+            first.map(|v| doc.p(v))
+        );
+    }
+    h.hover_at(at(&h, [0.0, half, 0.0]));
+    picture(&mut h, "3d-11-two-faces-about-to-be-welded");
+    shift_click(&mut h, [0.0, half, 0.0]);
+    assert!(said(&h).starts_with("Faces welded"), "{}", said(&h));
+    assert_eq!((blocks(&h), h.state().history.doc().corners().len()), (4, 20));
+    // The branch's block grows on to the rim.
+    h.key_press(Key::E);
+    h.run_steps(1);
+    drag(&mut h, [0.0, 0.9, 0.0], [0.0, half + TEE_BRANCH + 0.05, 0.0], None);
+    assert_eq!((blocks(&h), h.state().history.doc().corners().len()), (5, 24), "{}", said(&h));
+    {
+        let doc = h.state().history.doc();
+        let rim = doc
+            .corners()
+            .into_iter()
+            .filter(|&v| (doc.p(v)[1] - (half + TEE_BRANCH)).abs() < 1e-9)
+            .count();
+        assert_eq!(rim, 4, "the last block ends on the branch's rim");
+        assert!(doc.corners().into_iter().all(|v| doc.p(v)[0].abs() <= length + 1e-9));
+    }
+    // Focus: the junction's block is selected, all but it and its
+    // neighbours are ghosts. Then every block shrunk, a colour each.
+    h.key_press(Key::V);
+    h.run_steps(1);
+    // A point of the junction block's top face with no edge behind it.
+    click(&mut h, [-0.1, -0.05, half]);
+    assert_eq!(h.state().selection, crate::app3::Selection3::Block(2), "{}", said(&h));
+    h.key_press(Key::G);
+    h.run_steps(2);
+    assert!(h.state().cues.focus);
+    picture(&mut h, "3d-12-focus-on-one-block-the-rest-are-ghosts");
+    h.key_press(Key::G);
+    h.key_press(Key::Escape);
+    h.key_press(Key::H);
+    h.state_mut().colour = Colour3::PerBlock;
+    h.run_steps(2);
+    assert!(h.state().cues.shrink > 0.0);
+    picture(&mut h, "3d-13-every-block-shrunk");
+    keep_for_kofl(&mut h, "tee-by-hand");
+}
+
+/// Invariant: with an inset set, a corner clicked on the wall lands that
+/// far inside it, on the side of the wall where the duct is, and is free.
+/// Breaks if the inset goes outwards or a tied corner is made. The only
+/// test of the inset.
+#[test]
+#[ignore = "needs a GPU or Mesa lavapipe"]
+fn a_corner_lands_inside_the_wall_by_the_inset() {
+    let (big, r) = (BEND_R, PIPE_R);
+    let mut h = window("pipe", |_| Doc3::empty());
+    look(&mut h, -110.0, 60.0);
+    h.state_mut().inset = 0.1;
+    let on_top = [-0.75, -big, r];
+    h.hover_at(at(&h, on_top));
+    picture(&mut h, "3d-14-a-corner-inside-the-wall");
+    click(&mut h, on_top);
+    let picks = h.state().picks.clone();
+    assert_eq!(picks.len(), 1, "{}", said(&h));
+    let Pick3::New(p, tie) = picks[0] else { panic!("{:?}", picks[0]) };
+    assert_eq!(tie, Tie3::Free);
+    let radius = ((p[1] + big).powi(2) + p[2].powi(2)).sqrt();
+    assert!((radius - (r - 0.1)).abs() < 0.01, "{radius}");
 }

@@ -1,6 +1,7 @@
 //! The made-up shapes of the 3D rounds: a square duct and a round pipe,
 //! each a straight leg, a quarter bend and a straight leg, open at both
-//! ends. Nothing here comes from a real part.
+//! ends, and a tee of square ducts, open at its three ends. Nothing here
+//! comes from a real part.
 
 use std::f64::consts::FRAC_PI_2;
 use std::path::Path;
@@ -75,10 +76,54 @@ pub fn pipe(n_round: usize, n_bend: usize) -> Vec<[V3; 3]> {
     tube(&section, 6, n_bend)
 }
 
+/// Half the side of the tee's ducts, half the length of its main duct
+/// and the length of its branch. All are whole steps of `TEE_STEP`, the
+/// side of the squares its walls are cut into.
+pub const TEE_H: f64 = 0.25;
+pub const TEE_HALF: f64 = 1.25;
+pub const TEE_BRANCH: f64 = 1.0;
+const TEE_STEP: f64 = 0.25;
+
+/// A flat wall from `o`, spanned by `u` and `v` (outwards is u x v), cut
+/// into squares so that walls that meet share their points.
+fn wall(o: V3, u: V3, v: V3, tris: &mut Vec<[V3; 3]>) {
+    let count = |w: V3| (crate::surf::len3(w) / TEE_STEP).round().max(1.0) as usize;
+    let (nu, nv) = (count(u), count(v));
+    let at = |i: usize, j: usize| add3(o, add3(mul3(u, i as f64 / nu as f64), mul3(v, j as f64 / nv as f64)));
+    for i in 0..nu {
+        for j in 0..nv {
+            tris.push([at(i, j), at(i + 1, j), at(i + 1, j + 1)]);
+            tris.push([at(i, j), at(i + 1, j + 1), at(i, j + 1)]);
+        }
+    }
+}
+
+/// The tee: the main duct along x, the branch along +y from its middle.
+pub fn tee() -> Vec<[V3; 3]> {
+    let (h, l, b) = (TEE_H, TEE_HALF, TEE_BRANCH);
+    let mut t = Vec::new();
+    // Top and bottom, each a T.
+    wall([-l, -h, h], [2.0 * l, 0.0, 0.0], [0.0, 2.0 * h, 0.0], &mut t);
+    wall([-h, h, h], [2.0 * h, 0.0, 0.0], [0.0, b, 0.0], &mut t);
+    wall([-l, -h, -h], [0.0, 2.0 * h, 0.0], [2.0 * l, 0.0, 0.0], &mut t);
+    wall([-h, h, -h], [0.0, b, 0.0], [2.0 * h, 0.0, 0.0], &mut t);
+    // The main duct's side away from the branch, and the two parts beside it.
+    wall([-l, -h, -h], [2.0 * l, 0.0, 0.0], [0.0, 0.0, 2.0 * h], &mut t);
+    wall([-l, h, -h], [0.0, 0.0, 2.0 * h], [l - h, 0.0, 0.0], &mut t);
+    wall([h, h, -h], [0.0, 0.0, 2.0 * h], [l - h, 0.0, 0.0], &mut t);
+    // The branch's two sides.
+    wall([-h, h, -h], [0.0, 0.0, 2.0 * h], [0.0, b, 0.0], &mut t);
+    wall([h, h, -h], [0.0, b, 0.0], [0.0, 0.0, 2.0 * h], &mut t);
+    t
+}
+
+pub const SHAPES: &str = "duct, pipe or tee";
+
 pub fn builtin(shape: &str) -> Option<Vec<[V3; 3]>> {
     match shape {
         "duct" => Some(duct(16)),
         "pipe" => Some(pipe(48, 32)),
+        "tee" => Some(tee()),
         _ => None,
     }
 }

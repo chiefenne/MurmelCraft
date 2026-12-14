@@ -33,10 +33,10 @@ blockproto demo airfoil|elbow TOPOLOGY.json
     Build the demo blocking without a window and save it.
 blockproto shapes DIR
     Write the made-up test shapes as files.
-blockproto 3d [FILE.stl] [--shape duct|pipe] [--open TOPOLOGY.json] [--out TOPOLOGY.json]
-    Round 2: the 3D window on an STL, or on the built-in square duct or
-    round pipe. The STL is copied beside the topology file.
-blockproto demo3 duct|pipe TOPOLOGY.json
+blockproto 3d [FILE.stl] [--shape duct|pipe|tee] [--open TOPOLOGY.json] [--out TOPOLOGY.json]
+    Rounds 2 and 3: the 3D window on an STL, or on the built-in square
+    duct, round pipe or tee. The STL is copied beside the topology file.
+blockproto demo3 duct|pipe|tee TOPOLOGY.json
     Build the 3D demo blocking without a window and save it with its STL.";
 
 /// The curves, their plane, and where they came from.
@@ -191,7 +191,7 @@ fn run3(args: &[String]) -> Result<(), String> {
     let app = app3::App3::new(surf, &stl, doc, out)?;
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Blocking prototype, round 2 (3D)")
+            .with_title("Blocking prototype, rounds 2 and 3 (3D)")
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([960.0, 600.0]),
         renderer: eframe::Renderer::Wgpu,

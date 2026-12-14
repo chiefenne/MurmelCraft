@@ -612,7 +612,8 @@ impl Surf {
     /// Moves a section plane by `distance` along a duct: in small steps
     /// along its normal, each time put back on the centre of the section
     /// it cuts and turned to the way the centres run. Returns the new
-    /// centre and normal; stops where the duct ends.
+    /// centre and normal; stops where the duct ends or branches (the
+    /// section opens, or its size jumps).
     pub fn march(&self, centre: V3, normal: V3, distance: f64) -> (V3, V3) {
         let Some((loop0, c0)) = self.section(centre, normal, centre) else {
             return (add3(centre, mul3(unit3(normal), distance)), unit3(normal));
@@ -622,11 +623,14 @@ impl Surf {
         let steps = ((distance.abs() / (0.12 * size)).ceil() as usize).clamp(1, 400);
         let h = distance.abs() / steps as f64;
         let (mut c, mut n) = (c0, unit3(normal));
+        let mut last = size;
         for _ in 0..steps {
             let ahead = add3(c, mul3(n, dir * h));
-            let Some((_, c1)) = self.section(ahead, n, ahead).filter(|s| dist3(s.1, ahead) < 2.0 * size) else {
+            let same_duct = |s: &(Line3, V3)| s.0.closed && (s.0.radius(s.1) - last).abs() < 0.2 * last && dist3(s.1, ahead) < 2.0 * size;
+            let Some((loop1, c1)) = self.section(ahead, n, ahead).filter(same_duct) else {
                 break;
             };
+            last = loop1.radius(c1);
             // Turn to the way the centres run, then cut again squarely.
             let turned = unit3(add3(n, mul3(unit3(sub3(c1, c)), dir)));
             let c2 = self.section(c1, turned, c1).filter(|s| dist3(s.1, c1) < size).map_or(c1, |s| s.1);
@@ -909,6 +913,21 @@ mod tests {
         let (c, n) = s.march(start, [1.0, 0.0, 0.0], 0.5 + quarter + 0.4);
         assert!(dist3(c, [big, 0.4, 0.0]) < 0.05, "{c:?}");
         assert!(dot3(n, [0.0, 1.0, 0.0]) > 0.995, "{n:?}");
+    }
+
+    /// Invariant: a section marched along the main duct of the tee stops at
+    /// the junction, however far it is sent: beyond it the section is not
+    /// that of the same duct. Breaks if the march goes on into the junction
+    /// (a swept face then ends skewed inside it). The window test of the
+    /// tee shows the same by hand, but it needs a GPU.
+    #[test]
+    fn a_march_stops_where_the_duct_branches() {
+        let s = Surf::new(&shapes3::tee(), 30.0).unwrap();
+        let (h, l) = (shapes3::TEE_H, shapes3::TEE_HALF);
+        let (c, n) = s.march([-l + 0.03, 0.0, 0.0], [1.0, 0.0, 0.0], 2.0);
+        assert!(c[0] <= -h + 1e-9 && c[0] > -h - 0.1, "{c:?}");
+        assert!(c[1].abs() < 1e-6 && c[2].abs() < 1e-6, "{c:?}");
+        assert!(dot3(n, [1.0, 0.0, 0.0]) > 0.999, "{n:?}");
     }
 
     #[test]
