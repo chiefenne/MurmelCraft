@@ -20,6 +20,7 @@ when it was written.
 | [Look into a large result through a region](#large-result) |
 | [Compare two solver runs and keep the numbers](#compare-runs) |
 | [Check a block topology for KoflCraft and see it](#check-blocking) |
+| [Start a blocking on an STL: corners tied to the wall](#blocking-corners) |
 
 ---
 
@@ -146,4 +147,30 @@ answers with the panel's list and KoflCraft's own `block.check` answer
 the see-through wall: those behind it dimmed and dashed. Then grid it:
 `kofl mesh checked.json out`. In the window the same is Prepare ▸ Open
 blocking… ([help](../../assets/help/en/blocking.md)).
+
+<a id="blocking-corners"></a>
+## Start a blocking on an STL: corners tied to the wall
+
+An empty blocking on the open STL, written at once: one corner snapped
+and tied where a click lands on the wall (the point of the view, -1..1
+each way), one free corner typed, a corner moved, then saved as format
+1.1 for `kofl mesh`.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "duct.stl"}},
+  {"tool": "view.standard", "input": {"view": "iso"}},
+  {"tool": "block.new", "input": {"path": "topo.json"}},
+  {"tool": "block.add_vertex", "input": {"ndc": [0.1, 0.2]}},
+  {"tool": "block.add_vertex", "input": {"point": [0.0, 0.0, 0.0]}},
+  {"tool": "block.move_vertex", "input": {"vertex": 1, "by": [0.0, 0.0, 0.1]}},
+  {"tool": "block.info", "input": {}},
+  {"tool": "block.save", "input": {}}
+]
+```
+
+`block.hover` with the same `ndc` tells first what the click would land
+on. `"snap": "wall"` ties to the wall only, `"snap": "none"` places a
+free corner; `block.look` with `inset` puts clicked corners inside the
+wall. `block.undo` takes the last edit back.
 

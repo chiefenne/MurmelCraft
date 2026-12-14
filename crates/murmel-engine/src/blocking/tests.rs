@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use mesh_blocking::{BlockFile, PatchFile, TOPOLOGY_FORMAT, TOPOLOGY_FORMAT_VERSION, TopologyFile};
+use mesh_blocking::{BlockFile, PatchFile, TOPOLOGY_FORMAT, TopologyFile};
 
 use super::*;
 
@@ -43,11 +43,13 @@ pub(crate) fn two_boxes() -> TopologyFile {
             vertices: b([0, 1, 2, 3]),
             cells: [2, 2, 2],
             domain: "fluid".into(),
+            name: None,
         },
         BlockFile {
             vertices: b([1, 4, 5, 2]),
             cells: [2, 2, 2],
             domain: "fluid".into(),
+            name: None,
         },
     ];
     let mut faces = Vec::new();
@@ -61,8 +63,9 @@ pub(crate) fn two_boxes() -> TopologyFile {
     faces.retain(|q| model::face_key(*q) != shared);
     TopologyFile {
         format: TOPOLOGY_FORMAT.into(),
-        format_version: TOPOLOGY_FORMAT_VERSION.into(),
+        format_version: "1.0".into(),
         vertices,
+        ties: Default::default(),
         edges: Vec::new(),
         blocks,
         patches: vec![PatchFile {
@@ -180,6 +183,8 @@ fn curved_edges_follow_their_curve() {
             through: [0.5, -0.2, 0.0],
         },
         distribution: mesh_blocking::DistributionFile::Uniform,
+        way: None,
+        must_pass: Vec::new(),
     });
     let b = Blocking::from_file(Path::new("/x/t.json"), f, Look::default());
     let pts = b.edge_points([0, 1]);
@@ -303,4 +308,407 @@ fn check_messages_name_their_blocks() {
     assert_eq!(named_blocks("block 3 is inverted", 5), vec![3]);
     assert_eq!(named_blocks("blocks 1 and 4 share a face", 5), vec![1, 4]);
     assert_eq!(named_blocks("block 9 of 12 cells", 5), Vec::<usize>::new());
+}
+
+// ---- stage M2 "Corners" --------------------------------------------------------
+
+/// Invariant (BE-07, BE-40): corners placed in an empty blocking are
+/// edits of the shared crate, each one step; the moves of one gesture
+/// are one step; undo and redo walk the steps and bring back the
+/// selection; the unsaved mark follows the history (back at the saved
+/// state it goes). Breaks when the history records every move of a drag,
+/// an undo loses the wall's triangles, or the mark ignores undo. The
+/// tool tests run the same through the registry.
+#[test]
+fn corners_are_steps_and_a_gesture_is_one() {
+    let dir = std::env::temp_dir().join(format!("murmel-blocking-steps-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let path = dir.join("new.json");
+    let mut b = Blocking::empty(&path, Look::default(), None).expect("empty");
+    assert!(!b.check.passed, "an empty blocking has no blocks: listed");
+    b.save(&path).expect("saved");
+    assert!(!b.unsaved);
+    for (k, p) in [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(b.add_corner(p, None).expect("placed"), k);
+    }
+    assert_eq!(b.history.undo_steps().len(), 3);
+    assert!(b.unsaved);
+    b.history.group(true);
+    for x in [1.1, 1.2, 1.3] {
+        b.move_corner(2, Some([x, 1.0, 0.0]), None, false)
+            .expect("moved");
+    }
+    b.history.group(false);
+    assert_eq!(b.history.undo_steps().len(), 4, "one drag, one step");
+    assert_eq!(b.file.vertices[2], [1.3, 1.0, 0.0]);
+    b.selection = vec![Pick::Corner(2)];
+    assert_eq!(b.undo().expect("undo"), "block.move_vertex");
+    assert_eq!(b.file.vertices[2], [1.0, 1.0, 0.0], "back before the drag");
+    assert_eq!(b.redo().expect("redo"), "block.move_vertex");
+    assert_eq!(b.file.vertices[2], [1.3, 1.0, 0.0]);
+    for _ in 0..4 {
+        b.undo().expect("undo");
+    }
+    assert!(b.file.vertices.is_empty());
+    assert!(!b.unsaved, "back at the saved state");
+    let e = b.undo().expect_err("nothing left");
+    assert_eq!(e.code, "BLOCKING008");
+    b.redo().expect("redo");
+    assert!(b.unsaved);
+    let text = std::fs::read_to_string(&path).expect("written");
+    assert!(text.contains("\"format_version\": \"1.0\""), "{text}");
+}
+
+/// Invariant (BE-40, KoflCraft's Gate::Sound): an edit the whole check
+/// refuses (a block turned left-handed) stands and the live check lists
+/// it; an edit that would break the file (a corner a block uses removed)
+/// is refused with BLOCKING007 and changes nothing. Breaks when the
+/// editor runs the crate's strict gate again, or a refused edit leaves a
+/// half-done file or a history step. KoflCraft's own tests check the
+/// gate; this one checks the editor's use of it.
+#[test]
+fn an_edit_the_check_refuses_stands_and_a_broken_file_is_refused() {
+    let mut b = Blocking::from_file(Path::new("/x/t.json"), two_boxes(), Look::default());
+    assert!(b.check.passed);
+    // corner 6 of block 0 (0, 0, 1) pulled through to z = -1 turns it
+    b.move_corner(6, Some([0.0, 0.0, -1.0]), None, false)
+        .expect("stands");
+    assert!(!b.check.passed, "the check lists it");
+    assert_eq!(b.history.undo_steps().len(), 1);
+    let before = b.file.clone();
+    let e = b.remove_corners(&[0]).expect_err("used by block 0");
+    assert_eq!(e.code, "BLOCKING007");
+    assert_eq!(b.file, before, "nothing changed");
+    assert_eq!(b.history.undo_steps().len(), 1, "no step");
+    b.undo().expect("undo");
+    assert!(b.check.passed);
+}
+
+/// Invariant (BE-26 in part): two loose corners welded become one, the
+/// kept one selected and renumbered; a weld of two corners of one block
+/// is refused. Breaks when the kept corner's number is not moved down
+/// past the removed one, or the crate's refusal is lost.
+#[test]
+fn a_weld_keeps_the_second_corner() {
+    let mut b = Blocking::from_file(Path::new("/x/t.json"), two_boxes(), Look::default());
+    let a = b.add_corner([5.0, 5.0, 5.0], None).expect("placed");
+    let c = b.add_corner([6.0, 5.0, 5.0], None).expect("placed");
+    assert_eq!((a, c), (12, 13));
+    let kept = b.weld_corners(&[[a, c]]).expect("welded");
+    assert_eq!(kept, vec![12], "13 moves down to 12");
+    assert_eq!(b.file.vertices.len(), 13);
+    assert_eq!(
+        b.file.vertices[12],
+        [6.0, 5.0, 5.0],
+        "the second stays where it is"
+    );
+    assert_eq!(b.selection, vec![Pick::Corner(12)]);
+    let e = b.weld_corners(&[[0, 1]]).expect_err("one block's corners");
+    assert_eq!(e.code, "BLOCKING007");
+}
+
+/// Invariant (BE-31, BE-52): every corner is drawn, a corner in no block
+/// hollow, each in the shape of its tie, and a tied corner makes the
+/// file 1.1 while a file without ties stays 1.0; both read back. Breaks
+/// when loose corners are not drawn (a placed corner would not show),
+/// the shape ignores the tie, or the editor writes 1.1 without a recipe
+/// (older KoflCraft builds would refuse it).
+#[test]
+fn marks_show_ties_and_loose_corners_and_ties_make_1_1() {
+    let mut b = Blocking::open(&tee_path(), Look::default()).expect("opens");
+    let n = b.file.vertices.len();
+    let loose = b.add_corner([0.0, 0.0, 0.0], None).expect("placed");
+    b.set_tie(
+        0,
+        Some(Tie::Wall {
+            surface: "wall".into(),
+        }),
+    )
+    .expect("tied");
+    b.set_tie(
+        1,
+        Some(Tie::Line {
+            surface: "wall".into(),
+            line: 0,
+        }),
+    )
+    .expect("tied");
+    let tokens = crate::theme::Tokens::builtin().expect("tokens");
+    let d = b.draw(&tokens);
+    assert_eq!(d.marks.len(), n + 1, "every corner, the loose one too");
+    assert_eq!(d.marks[0].shape, MarkShape::Wall);
+    assert_eq!(d.marks[1].shape, MarkShape::Line);
+    assert_eq!(d.marks[2].shape, MarkShape::Free);
+    assert!(d.marks[loose].loose && !d.marks[0].loose);
+    let dir = std::env::temp_dir().join(format!("murmel-blocking-ties-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::copy(tee_path().with_file_name("tee.stl"), dir.join("tee.stl")).expect("wall");
+    let p = dir.join("tied.json");
+    b.save(&p).expect("saved");
+    let text = std::fs::read_to_string(&p).expect("written");
+    assert!(text.contains("\"format_version\": \"1.1\""), "tied: 1.1");
+    let again = Blocking::open(&p, Look::default()).expect("1.1 opens");
+    assert_eq!(again.file.ties.len(), 2);
+    b.set_tie(0, None).expect("freed");
+    b.set_tie(1, None).expect("freed");
+    b.save(&p).expect("saved");
+    let text = std::fs::read_to_string(&p).expect("written");
+    assert!(text.contains("\"format_version\": \"1.0\""), "no ties: 1.0");
+}
+
+/// Invariant (BE-30, BE-38, BE-62): a click lands on the front corner
+/// within PICK_PX, else on the work plane (the clip plane that cuts),
+/// else on KoflCraft's curved wall where the pointer's ray meets it,
+/// else nowhere; with Ctrl (wall only) and Alt (nothing) the corner is
+/// not taken; a dragged free corner stays in its plane across the view,
+/// or in the work plane when it lies on it. Breaks when the work plane
+/// is ignored (corners could not be placed inside the volume), the wall
+/// hit is not the crate's, or a drag changes the corner's depth. The
+/// tool tests click through the same.
+#[test]
+fn a_click_lands_on_a_corner_the_work_plane_or_the_wall() {
+    let mut s = tee_session();
+    let (o, r) = scene(&s);
+    let aspect = s.aspect();
+    let b = s.blocking.as_ref().expect("blocking");
+    // the front corner at a corner's place; Ctrl and Alt pass it by and
+    // take the wall behind it
+    let at = s
+        .camera
+        .project(o, r, aspect, b.file.vertices[0])
+        .expect("in view");
+    let t = s.block_target(at, None, SnapMode::All).expect("lands");
+    assert_eq!(t.key(), "corner", "{t:?}");
+    for mode in [SnapMode::Wall, SnapMode::None] {
+        let t = s.block_target(at, None, mode);
+        assert!(
+            t.as_ref().is_none_or(|t| t.corner().is_none()),
+            "{mode:?}: {t:?}"
+        );
+    }
+    // over the wall: with Alt the point the crate's ray finds, free, on
+    // the triangle MurmelCraft draws there (the curve lifts it a little)
+    let mut walls = 0;
+    for i in -8..=8 {
+        for j in -8..=8 {
+            let n = [i as f64 / 10.0, j as f64 / 10.0];
+            let Some(Target::Wall { at, tie }) = s.block_target(n, None, SnapMode::None) else {
+                continue;
+            };
+            assert_eq!(tie, None);
+            let (start, dir) = s.camera.ray(n, aspect);
+            let b = s.blocking.as_ref().expect("b");
+            let (_, hit) = b.walls.ray(v3(start.into()), v3(dir.into())).expect("hit");
+            assert_eq!(a3(hit.point), at);
+            let m = s.mesh.as_ref().expect("wall");
+            let flat = crate::pick::pick(&m.surface, &s.camera, n, aspect).expect("drawn");
+            assert!(dist3(flat.point, at) < 0.02 * r, "{:?} {at:?}", flat.point);
+            walls += 1;
+        }
+    }
+    assert!(walls > 10, "{walls} clicks on the wall");
+    assert_eq!(
+        s.block_target([0.99, 0.99], None, SnapMode::All),
+        None,
+        "empty space"
+    );
+    // a clip plane across the view through the middle: the work plane
+    let mid = s
+        .mesh
+        .as_ref()
+        .and_then(|m| m.surface.bounds)
+        .expect("bounds")
+        .center();
+    s.display.clips.push(crate::clip::Clip {
+        origin: mid,
+        normal: [0.0, 1.0, 0.0],
+        mode: crate::clip::ClipMode::default(),
+        enabled: true,
+        targets: Default::default(),
+    });
+    match s.block_target([0.99, 0.99], None, SnapMode::All) {
+        Some(Target::WorkPlane { at }) => assert!((at[1] - mid[1]).abs() < 1e-9, "{at:?}"),
+        t => panic!("the work plane: {t:?}"),
+    }
+    // a corner on the work plane slides in it; off it, across the view
+    let s2 = &mut s;
+    let k = s2
+        .blocking
+        .as_mut()
+        .expect("b")
+        .add_corner(mid, None)
+        .expect("placed");
+    let q = s2.block_drag_point(k, [0.3, -0.2], false).expect("moves");
+    assert!(
+        (q[1] - mid[1]).abs() < 1e-9,
+        "stays in the work plane: {q:?}"
+    );
+    s2.display.clips.clear();
+    let before = s2.blocking.as_ref().expect("b").file.vertices[k];
+    let q = s2.block_drag_point(k, [0.3, -0.2], false).expect("moves");
+    let view = s2.camera.to_eye();
+    let depth = |p: [f64; 3]| glam::DVec3::from(p).dot(view);
+    assert!((depth(q) - depth(before)).abs() < 1e-9, "same depth");
+}
+
+/// The tee (a square duct) open in a session of 800 x 600 pixels, seen
+/// from the iso corner, so its sharp lines show.
+fn tee_session() -> crate::Session {
+    let mut s = crate::Session::new(crate::theme::Tokens::builtin().expect("tokens"));
+    s.config_dir = None;
+    s.viewport = [800.0, 600.0];
+    s.open_blocking(&tee_path()).expect("opens");
+    s.camera.set_standard(crate::camera::StandardView::ISO);
+    s.fit();
+    s
+}
+
+fn scene(s: &crate::Session) -> ([f64; 3], f64) {
+    let m = s.mesh.as_ref().expect("wall");
+    (m.surface.origin, m.surface.radius)
+}
+
+/// Invariant (BE-30, BE-31, card 7): a click on the wall snaps, in this
+/// order, to a corner of sharp lines, a triangle corner, a sharp line
+/// within PICK_PX, else lies on the wall, and the corner placed there is
+/// tied to what it snapped to and lies on it (the tie check finds
+/// nothing); Ctrl ties to the wall only. Breaks when a snapped corner is
+/// left free, gets the wrong kind of tie, or lies off its target (the
+/// grid would pull it away). KoflCraft's own tests check the snap
+/// itself; this one checks the editor's order and ties.
+#[test]
+fn a_click_on_the_wall_snaps_and_ties() {
+    let mut s = tee_session();
+    let (o, r) = scene(&s);
+    let aspect = s.aspect();
+    let walls = s.blocking.as_ref().expect("b").walls.clone();
+    let wall = walls.get("wall").expect("the tee's wall is read");
+    assert!(!wall.lines().is_empty(), "the tee has sharp lines");
+    let mut kinds = std::collections::BTreeMap::new();
+    let mut placed = Vec::new();
+    for i in -12..=12 {
+        for j in -12..=12 {
+            let n = [i as f64 / 15.0, j as f64 / 15.0];
+            let Some(t) = s.block_target(n, None, SnapMode::All) else {
+                continue;
+            };
+            let Target::Wall { at, tie } = &t else {
+                continue;
+            };
+            let tie = tie.clone().expect("a snapped corner is tied");
+            let gap = wall.gap(&tie, v3(*at)).expect("its target");
+            assert!(gap <= wall.tolerance(), "{t:?} lies {gap} off");
+            *kinds.entry(t.key()).or_insert(0) += 1;
+            if placed.len() < 6 {
+                placed.push((*at, tie));
+            }
+            let w = s.block_target(n, None, SnapMode::Wall).expect("Ctrl");
+            assert_eq!(w.key(), "wall", "Ctrl: the wall only");
+        }
+    }
+    assert!(kinds.contains_key("triangle_corner"), "{kinds:?}");
+    // on a sharp line, half way between its triangle corners: the line
+    let mut on_line = 0;
+    let samples = wall.lines().iter().flat_map(|line| {
+        (0..line.curve.segment_count()).map(move |k| line.curve.at(k as f64 + 0.5))
+    });
+    for q in samples {
+        let Some(at) = s.camera.project(o, r, aspect, a3(q)) else {
+            continue;
+        };
+        let (start, dir) = s.camera.ray(at, aspect);
+        let front = walls.ray(v3(start.into()), v3(dir.into()));
+        if front.is_none_or(|(_, h)| (h.point - q).length() > 1e-3 * r) {
+            continue; // hidden behind the front of the wall
+        }
+        let t = s.block_target(at, None, SnapMode::All).expect("lands");
+        if t.key() == "corner" {
+            continue; // a block corner within reach comes first
+        }
+        assert_eq!(t.key(), "line", "on a sharp line: {t:?}");
+        on_line += 1;
+    }
+    assert!(on_line > 0, "a line in front");
+    // the corners placed there keep their ties: no tie warning
+    let b = s.blocking.as_mut().expect("b");
+    for (at, tie) in placed {
+        b.add_corner(at, Some(tie)).expect("placed");
+    }
+    assert!(
+        b.check.ties.iter().all(|i| i.kind != "tie"),
+        "{:?}",
+        b.check.ties
+    );
+}
+
+/// Invariant (BE-38, BE-31 "Alt lifts it off"): with an inset set, a
+/// click on the wall lands that far inside the duct, free; a corner tied
+/// to the wall slides on it when dragged, and Alt frees it. Breaks if
+/// the inset goes outwards, a tied corner leaves its wall in a drag, or
+/// Alt keeps the tie. The only engine test of the inset; the prototype's
+/// round 3 test was the model.
+#[test]
+fn an_inset_puts_corners_inside_and_tied_corners_slide() {
+    let mut s = tee_session();
+    let (o, r) = scene(&s);
+    let aspect = s.aspect();
+    let walls = s.blocking.as_ref().expect("b").walls.clone();
+    let wall = walls.get("wall").expect("wall");
+    // a click on the middle of the wall, tied to it
+    let n = (-8..=8)
+        .flat_map(|i| (-8..=8).map(move |j| [i as f64 / 10.0, j as f64 / 10.0]))
+        .find(|n| {
+            s.block_target(*n, None, SnapMode::Wall)
+                .is_some_and(|t| t.key() == "wall")
+        })
+        .expect("the wall under the pointer");
+    let Some(Target::Wall { at, tie }) = s.block_target(n, None, SnapMode::Wall) else {
+        panic!("the wall");
+    };
+    let by = 0.05 * r;
+    s.blocking.as_mut().expect("b").look.inset = by;
+    match s.block_target(n, None, SnapMode::Wall) {
+        Some(Target::Inside {
+            at: inside,
+            wall: on,
+            by: d,
+        }) => {
+            assert_eq!((on, d), (at, by));
+            assert!((dist3(inside, at) - by).abs() < 1e-9 * r, "by the inset");
+            // inside the duct: the wall's closest point is the clicked one
+            let c = wall.closest(v3(inside)).expect("closest");
+            assert!(c.distance > 0.5 * by, "{}", c.distance);
+            // the ray from the inside point away from the clicked wall
+            // meets the wall again: it is inside the duct
+            let out = v3(inside) - v3(at);
+            assert!(wall.ray(v3(inside), out * -1.0).is_some());
+            assert!(wall.ray(v3(inside), out).is_some(), "between two walls");
+        }
+        t => panic!("inside: {t:?}"),
+    }
+    s.blocking.as_mut().expect("b").look.inset = 0.0;
+    let k = s
+        .blocking
+        .as_mut()
+        .expect("b")
+        .add_corner(at, tie.clone())
+        .expect("placed");
+    // dragged across the wall it stays on it
+    let to = [n[0] + 0.1, n[1] + 0.05];
+    let q = s.block_drag_point(k, to, false).expect("slides");
+    let gap = wall.gap(tie.as_ref().expect("tied"), v3(q)).expect("gap");
+    assert!(gap <= wall.tolerance(), "on the wall: {gap}");
+    assert!(dist3(q, at) > 1e-3 * r, "it moved");
+    // Alt: free, across the view, and the move frees it
+    let lifted = s.block_drag_point(k, to, true).expect("lifted");
+    let view = s.camera.to_eye();
+    let depth = |p: [f64; 3]| glam::DVec3::from(p).dot(view);
+    assert!((depth(lifted) - depth(at)).abs() < 1e-9 * r.max(1.0));
+    let b = s.blocking.as_mut().expect("b");
+    b.move_corner(k, Some(lifted), None, true).expect("moved");
+    assert!(!b.file.ties.contains_key(&k), "Alt lifts it off");
+    let _ = (o, aspect);
 }

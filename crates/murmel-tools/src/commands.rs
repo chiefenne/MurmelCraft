@@ -48,6 +48,12 @@ pub struct Command {
 }
 
 impl Command {
+    /// Whether the command is one of the Blocking editor's own keys
+    /// ([`EDITOR`]): it acts only while the Blocking panel is open.
+    pub fn editor(&self) -> bool {
+        self.group == EDITOR
+    }
+
     /// The tool this command calls in the end, if any.
     pub fn tool(&self) -> Option<&'static str> {
         match &self.run {
@@ -69,6 +75,12 @@ impl Command {
 
 /// The palette groups in the order of the shortcut sheet; every command's
 /// group is one of them (a test checks).
+/// The group of the Blocking editor's own keys (the Final design, keys
+/// decided 2026-12-14): they apply while the Blocking panel is open and
+/// win there over MurmelCraft's other keys, so they may share a key with
+/// one of those; within the group a key is bound once.
+pub const EDITOR: &str = "editor";
+
 pub const GROUPS: &[&str] = &[
     "view",
     "edit",
@@ -83,6 +95,7 @@ pub const GROUPS: &[&str] = &[
     "region",
     "patch",
     "blocking",
+    EDITOR,
     "measure",
     "series",
     "runs",
@@ -103,6 +116,21 @@ const VIEW_KEYS: [(&str, &str); 6] = [
     ("top", "Alt+7"),
     ("bottom", "Ctrl+Alt+7"),
 ];
+
+/// The corners selected in the open blocking, in the order picked;
+/// `None` without a blocking.
+fn selected_corners(s: &Session) -> Option<Vec<usize>> {
+    let b = s.blocking.as_ref()?;
+    Some(
+        b.selection
+            .iter()
+            .filter_map(|p| match p {
+                murmel_engine::blocking::Pick::Corner(v) => Some(*v),
+                _ => None,
+            })
+            .collect(),
+    )
+}
 
 /// The ids of the selected items (the mesh left out); `None` when there
 /// are none.
@@ -2423,7 +2451,15 @@ pub fn commands() -> Vec<Command> {
     ));
     // The Blocking editor, stage M1 (plan "Manual mesh blocking
     // editor"): open, show and save a blocking, what a click picks, its
-    // depth cues. Its own keys arrive with its tools (stage M2 on).
+    // depth cues. Its own keys (group EDITOR) arrive with its tools,
+    // stage M2 on.
+    v.push(cmd(
+        "window.block_new",
+        "cmd-block-new",
+        "blocking",
+        &[],
+        Window(Some("block.new")),
+    ));
     v.push(cmd(
         "window.block_open",
         "cmd-block-open",
@@ -2522,6 +2558,94 @@ pub fn commands() -> Vec<Command> {
         &[],
         Dynamic("block.look", |s| {
             s.blocking.as_ref().map(|b| json!({"rock": !b.look.rock}))
+        }),
+    ));
+    // The editor's own keys (stage M2 "Corners"): they act while the
+    // Blocking panel is open and win there over the other keys (V is the
+    // view's elsewhere, Ctrl + Z the view's undo).
+    for t in murmel_engine::blocking::Tool::ALL {
+        use murmel_engine::blocking::Tool;
+        let keys: &[&'static str] = match t {
+            Tool::Select => &[],
+            Tool::Corners => &["Q"],
+            Tool::Move => &["V"],
+        };
+        v.push(cmd(
+            format!("block.tool:{}", t.key()),
+            format!("cmd-block-tool-{}", t.key()),
+            EDITOR,
+            keys,
+            match t {
+                Tool::Select => Dynamic("block.tool", |s| {
+                    s.blocking.is_some().then(|| json!({"tool": "select"}))
+                }),
+                Tool::Corners => Dynamic("block.tool", |s| {
+                    s.blocking.is_some().then(|| json!({"tool": "corners"}))
+                }),
+                Tool::Move => Dynamic("block.tool", |s| {
+                    s.blocking.is_some().then(|| json!({"tool": "move"}))
+                }),
+            },
+        ));
+    }
+    v.push(cmd(
+        "block.undo",
+        "cmd-block-undo",
+        EDITOR,
+        &["Ctrl+Z"],
+        Dynamic("block.undo", |s| {
+            s.blocking
+                .as_ref()
+                .is_some_and(|b| !b.history.undo_steps().is_empty())
+                .then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "block.redo",
+        "cmd-block-redo",
+        EDITOR,
+        &["Ctrl+Shift+Z"],
+        Dynamic("block.redo", |s| {
+            s.blocking
+                .as_ref()
+                .is_some_and(|b| !b.history.redo_steps().is_empty())
+                .then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "block.remove_vertex",
+        "cmd-block-remove-vertex",
+        EDITOR,
+        &["Delete"],
+        Dynamic("block.remove_vertex", |s| {
+            selected_corners(s)
+                .filter(|v| !v.is_empty())
+                .map(|v| json!({"vertices": v}))
+        }),
+    ));
+    v.push(cmd(
+        "block.weld_vertices",
+        "cmd-block-weld-vertices",
+        EDITOR,
+        &[],
+        Dynamic("block.weld_vertices", |s| {
+            selected_corners(s)
+                .filter(|v| v.len() == 2)
+                .map(|v| json!({"pairs": [[v[0], v[1]]]}))
+        }),
+    ));
+    v.push(cmd(
+        "block.set_tie:free",
+        "cmd-block-set-tie-free",
+        EDITOR,
+        &[],
+        Dynamic("block.set_tie", |s| {
+            let b = s.blocking.as_ref()?;
+            let tied: Vec<usize> = selected_corners(s)?
+                .into_iter()
+                .filter(|v| b.file.ties.contains_key(v))
+                .collect();
+            (tied.len() == 1).then(|| json!({"vertex": tied[0]}))
         }),
     ));
     // The Edges and Small features steps (the feature lines, on the
@@ -2884,6 +3008,18 @@ fn cutout_targets(s: &Session, t: &str) -> Option<Value> {
 pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
     ("block.check", "the Blocking panel's check list"),
     ("block.pick", "a click in the view while a blocking is open"),
+    (
+        "block.add_vertex",
+        "a click of the Corners tool (Q), or the Blocking panel's typed corner",
+    ),
+    (
+        "block.move_vertex",
+        "a drag of the Move tool (V), or the Blocking panel's typed coordinates",
+    ),
+    (
+        "block.hover",
+        "the pointer over the view while a blocking is open",
+    ),
     ("chat.select", "the chat panel's list of chats picks one"),
     (
         "chat.answer",
@@ -3137,10 +3273,15 @@ pub fn with_keys(map: &KeyMap) -> Vec<Command> {
     all
 }
 
-/// The commands other than `except` that `key` (canonical) runs now.
+/// The commands other than `except` that `key` (canonical) runs now, in
+/// `except`'s scope: the Blocking editor's own keys ([`EDITOR`]) clash
+/// only with each other, the others only with the others. An `except`
+/// that is no command looks at every command.
 pub fn holders<'a>(all: &'a [Command], key: &str, except: &str) -> Vec<&'a Command> {
+    let scope = all.iter().find(|c| c.id == except).map(Command::editor);
     all.iter()
         .filter(|c| c.id != except && c.keys.iter().any(|k| k == key))
+        .filter(|c| scope.is_none_or(|e| c.editor() == e))
         .collect()
 }
 
@@ -3148,15 +3289,19 @@ pub fn holders<'a>(all: &'a [Command], key: &str, except: &str) -> Vec<&'a Comma
 /// only a hand-edited settings.toml can make; the window and
 /// `settings.set_keys` refuse one).
 pub fn clashes(all: &[Command]) -> Vec<(String, Vec<String>)> {
-    let mut by: std::collections::BTreeMap<&str, Vec<String>> = Default::default();
+    // A key of the editor's group and the same key elsewhere is no clash:
+    // the editor's wins while its panel is open.
+    let mut by: std::collections::BTreeMap<(bool, &str), Vec<String>> = Default::default();
     for c in all {
         for k in &c.keys {
-            by.entry(k.as_str()).or_default().push(c.id.clone());
+            by.entry((c.editor(), k.as_str()))
+                .or_default()
+                .push(c.id.clone());
         }
     }
     by.into_iter()
         .filter(|(_, ids)| ids.len() > 1)
-        .map(|(k, ids)| (k.to_string(), ids))
+        .map(|((_, k), ids)| (k.to_string(), ids))
         .collect()
 }
 
@@ -3229,7 +3374,9 @@ pub fn keys_markdown() -> String {
          On macOS `Ctrl` is the Command key (⌘ Cmd) and `Alt` the Option key (⌥ Option); the\n\
          window names them so. The views match the digit's place on the keyboard, so\n\
          Option + 7 works on layouts where it types a character. Every command is also in the command palette\n\
-         (Ctrl + K), with the palette-only commands below the keyed ones.\n\n\
+         (Ctrl + K), with the palette-only commands below the keyed ones. The Blocking editor's keys\n\
+         (Blocking: …) act only while the Blocking panel shows a blocking, and there they win over the\n\
+         same keys elsewhere (Ctrl + Z steps the blocking back, not the view).\n\n\
          | Keys | Command | Calls |\n|---|---|---|\n",
     );
     let all = commands();
@@ -3302,20 +3449,30 @@ mod tests {
         }
     }
 
-    /// Invariant: no key runs two commands (modifiers in any order), and
-    /// the spec's keys are where it puts them.
+    /// Invariant: no key runs two commands (modifiers in any order) in
+    /// one scope (the Blocking editor's keys act only while its panel is
+    /// open and win there), and the spec's keys are where it puts them.
     #[test]
     fn keys_are_unique() {
         let all = commands();
         let mut keys: Vec<String> = all
             .iter()
-            .flat_map(|c| c.keys.iter().map(|k| normalise(k)))
+            .flat_map(|c| {
+                c.keys
+                    .iter()
+                    .map(move |k| format!("{}|{}", c.editor(), normalise(k)))
+            })
             .collect();
         keys.sort();
         let n = keys.len();
         keys.dedup();
         assert_eq!(keys.len(), n, "a key is bound twice");
         let key_of = |id: &str| all.iter().find(|c| c.id == id).map(|c| c.keys.clone());
+        // The Blocking editor's own keys (the maintainer's card of
+        // 2026-12-14, "Own keys while the editor is open").
+        assert_eq!(key_of("block.tool:corners"), Some(vec!["Q".to_string()]));
+        assert_eq!(key_of("block.tool:move"), Some(vec!["V".to_string()]));
+        assert_eq!(key_of("block.undo"), Some(vec!["Ctrl+Z".to_string()]));
         assert_eq!(
             key_of("window.palette"),
             Some(vec!["S".to_string(), "Ctrl+K".to_string()])

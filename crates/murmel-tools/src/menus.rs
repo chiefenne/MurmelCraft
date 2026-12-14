@@ -407,6 +407,7 @@ pub fn menus() -> Vec<Menu> {
                 C("window.patch_load"),
                 C("window.patch_export_stl"),
                 S,
+                C("window.block_new"),
                 C("window.block_open"),
                 C("window.blocking"),
                 C("window.block_save"),

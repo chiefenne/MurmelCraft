@@ -772,12 +772,12 @@ fn round(v: f64, digits: i32) -> f64 {
 }
 
 /// Colours of the overlay.
-struct Style {
-    line: Color32,
-    probe: Color32,
-    halo: Color32,
-    text: Color32,
-    bg: Color32,
+pub(crate) struct Style {
+    pub(crate) line: Color32,
+    pub(crate) probe: Color32,
+    pub(crate) halo: Color32,
+    pub(crate) text: Color32,
+    pub(crate) bg: Color32,
 }
 
 /// A line with a halo under it; dashed while the measurement is only
@@ -810,7 +810,13 @@ fn diamond(painter: &egui::Painter, p: Pos2, r: f32, c: Color32, halo: Color32) 
 /// The marker of what the pointer snaps to: a square on a node, a
 /// triangle on an edge's midpoint, a circle on a face centre, a ring with
 /// a dot on a cell centre, a diamond on an edge, a cross on the surface.
-fn snap_marker(painter: &egui::Painter, p: Pos2, kind: SnapKind, c: Color32, halo: Color32) {
+pub(crate) fn snap_marker(
+    painter: &egui::Painter,
+    p: Pos2,
+    kind: SnapKind,
+    c: Color32,
+    halo: Color32,
+) {
     let r = 6.0;
     let halo_s = Stroke::new(4.0, halo);
     let s = Stroke::new(2.0, c);
@@ -862,7 +868,7 @@ fn snap_marker(painter: &egui::Painter, p: Pos2, kind: SnapKind, c: Color32, hal
 
 /// A label with its top left at `at` (its centre when `centred`); its
 /// rectangle.
-fn label(
+pub(crate) fn label(
     painter: &egui::Painter,
     style: &Style,
     border: Color32,
