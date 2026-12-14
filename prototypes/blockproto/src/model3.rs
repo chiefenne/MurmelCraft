@@ -343,13 +343,29 @@ pub fn resolve3(doc: &Doc3, cx: &Ctx3, a: usize, b: usize) -> Way3 {
         _ => line(None).unwrap_or_else(|| {
             let (p, q) = (doc.p(lo), doc.p(hi));
             let chord = dist3(p, q);
-            if on_surface && chord > 0.0 && cx.surf.closest(lerp3(p, q, 0.5)).2 < EDGE_ON_WALL * chord {
+            let near_wall = on_surface && chord > 0.0 && cx.surf.closest(lerp3(p, q, 0.5)).2 < EDGE_ON_WALL * chord;
+            if near_wall && !passes_sharp_line(cx.surf, p, q) {
                 Way3::Wall
             } else {
                 Way3::Straight
             }
         }),
     }
+}
+
+/// Whether the path on the wall from `p` to `q` passes over a sharp line
+/// between its ends: the wall's normal then turns by more than the angle
+/// that makes a line sharp from one point of the path to the next. Such a
+/// path runs round a corner of the wall or across the mouth of a branch,
+/// and the rule leaves the edge straight.
+fn passes_sharp_line(surf: &Surf, p: V3, q: V3) -> bool {
+    let path = surf.wall_path(p, q);
+    if path.len() < 4 {
+        return false;
+    }
+    let normals: Vec<V3> = path[1..path.len() - 1].iter().map(|&x| surf.normal(surf.closest(x).1)).collect();
+    let sharp = crate::demo3::CORNER_DEG.to_radians().cos();
+    normals.windows(2).any(|w| dot3(w[0], w[1]) < sharp)
 }
 
 /// The polyline of the edge from `a` to `b`.
@@ -658,7 +674,13 @@ pub fn sweep_of(cx: &Ctx3, centre: V3, normal: V3, distance: f64) -> Option<Swee
     let n0 = unit3(normal);
     let c0 = sweep_start(cx, centre, n0)?;
     let (c1, n1) = cx.surf.march(c0, n0, distance);
-    let (section, _) = cx.surf.section(c1, n1, c1).filter(|s| s.0.closed)?;
+    // The end may lie in the plane of a wall (a junction): then the section
+    // a hair before it serves.
+    let hair = 1e-5 * cx.surf.diag * distance.signum();
+    let section = [0.0, -hair].into_iter().find_map(|off| {
+        let at = add3(c1, mul3(n1, off));
+        cx.surf.section(at, n1, at).filter(|s| s.0.closed).map(|s| s.0)
+    })?;
     Some(Sweep { c0, n0, c1, n1, section })
 }
 
@@ -790,42 +812,57 @@ pub fn grow_corners(cx: &Ctx3, from: &[(V3, Tie3)], centre: V3, normal: V3, side
         }
         Grow::Sweep(sw) => {
             let reach = 0.12 * side;
-            let mut shift = (0.0, 0usize);
-            let mut out: Vec<(V3, Tie3)> = from
+            // Where a corner is on the section plane through `c1`.
+            let on_plane = |p: V3, tie: Tie3, c1: V3| {
+                let moved = add3(c1, turn_as(sw.n0, sw.n1, sub3(p, sw.c0)));
+                if !tie.on_surface() {
+                    return (moved, Tie3::Free);
+                }
+                // On a sharp line: where that line passes the plane.
+                let on_line = line_params(surf, tie)
+                    .into_iter()
+                    .filter_map(|(l, s0)| line_through_plane(&surf.lines[l], s0, c1, sw.n1).map(|(s, q)| (l, s, q)))
+                    .filter(|t| dist3(t.2, moved) < 0.5 * side)
+                    .min_by(|a, b| dist3(a.2, moved).total_cmp(&dist3(b.2, moved)));
+                match on_line {
+                    Some((line, s, q)) => (q, Tie3::Line { line, s }),
+                    None => (surf.closest(sw.section.closest(moved).1).0, Tie3::Wall),
+                }
+            };
+            let snapped = |(q, t): (V3, Tie3)| {
+                let (q1, t1) = snap_to_lines(surf, q, t, reach);
+                let (q2, fixed) = tie_at(surf, q1, tol);
+                if matches!(fixed, Tie3::Fixed { .. }) {
+                    (q2, fixed)
+                } else {
+                    (q1, t1)
+                }
+            };
+            let first: Vec<(V3, Tie3)> = from.iter().map(|&(p, tie)| on_plane(p, tie, sw.c1)).collect();
+            // A far face whose corners snap to the corners of lines (a
+            // rim, a junction) moves there as a whole: the corners that
+            // found no corner go to the plane the others moved to.
+            let moves: Vec<f64> = first
                 .iter()
-                .map(|&(p, tie)| {
-                    let moved = add3(sw.c1, turn_as(sw.n0, sw.n1, sub3(p, sw.c0)));
-                    if !tie.on_surface() {
-                        return (moved, Tie3::Free);
-                    }
-                    // On a sharp line: where that line passes the new plane.
-                    let on_line = line_params(surf, tie)
-                        .into_iter()
-                        .filter_map(|(l, s0)| line_through_plane(&surf.lines[l], s0, sw.c1, sw.n1).map(|(s, q)| (l, s, q)))
-                        .filter(|t| dist3(t.2, moved) < 0.5 * side)
-                        .min_by(|a, b| dist3(a.2, moved).total_cmp(&dist3(b.2, moved)));
-                    let (q, t) = match on_line {
-                        Some((line, s, q)) => (q, Tie3::Line { line, s }),
-                        None => (sw.section.closest(moved).1, Tie3::Wall),
-                    };
-                    let (q1, t1) = snap_to_lines(surf, q, t, reach);
-                    shift = (shift.0 + dot3(sub3(q1, q), sw.n1), shift.1 + 1);
-                    let (q2, fixed) = tie_at(surf, q1, tol);
-                    if matches!(fixed, Tie3::Fixed { .. }) {
-                        (q2, fixed)
+                .filter(|c| c.1.on_surface())
+                .map(|&c| dot3(sub3(snapped(c).0, c.0), sw.n1))
+                .filter(|d| d.abs() > tol)
+                .collect();
+            if moves.is_empty() {
+                return first.into_iter().map(|c| if c.1.on_surface() { snapped(c) } else { c }).collect();
+            }
+            let by = mul3(sw.n1, moves.iter().sum::<f64>() / moves.len() as f64);
+            from.iter()
+                .zip(&first)
+                .map(|(&(p, tie), &c)| {
+                    let s = snapped(c);
+                    if !c.1.on_surface() || dist3(s.0, c.0) > tol {
+                        s
                     } else {
-                        (q1, t1)
+                        snapped(on_plane(p, tie, add3(sw.c1, by)))
                     }
                 })
-                .collect();
-            // The free corners follow a far face that snapped to a rim.
-            if shift.1 > 0 {
-                let by = mul3(sw.n1, shift.0 / shift.1 as f64);
-                for c in out.iter_mut().filter(|c| c.1 == Tie3::Free) {
-                    c.0 = add3(c.0, by);
-                }
-            }
-            out
+                .collect()
         }
     }
 }
@@ -980,8 +1017,13 @@ pub fn weld3(doc: &Doc3, cx: &Ctx3, from: usize, onto: usize) -> Result<Doc3, St
     if from == onto {
         return Err("A corner cannot be welded to itself.".into());
     }
+    weld_many(doc, cx, &[(from, onto)])
+}
+
+/// Merge each corner `from` into its corner `onto`, all at once.
+fn weld_many(doc: &Doc3, cx: &Ctx3, pairs: &[(usize, usize)]) -> Result<Doc3, String> {
     let mut d = doc.clone();
-    let swap = |v: usize| if v == from { onto } else { v };
+    let swap = |v: usize| pairs.iter().find(|p| p.0 == v).map_or(v, |p| p.1);
     let mut seen = BTreeSet::new();
     for b in &mut d.file.blocks {
         b.vertices = b.vertices.map(swap);
@@ -1014,10 +1056,100 @@ pub fn weld3(doc: &Doc3, cx: &Ctx3, from: usize, onto: usize) -> Result<Doc3, St
             (key(a, b), v)
         })
         .collect();
-    d.ties.remove(&from);
+    for (from, _) in pairs {
+        d.ties.remove(from);
+    }
     harmonise(&mut d);
     rebuild(&mut d, cx)?;
     Ok(d)
+}
+
+/// The corners of face `b` in the order that puts each over a corner of
+/// face `a` with the least way in all: of the four turns and two senses.
+fn over(doc: &Doc3, a: [usize; 4], b: [usize; 4]) -> [usize; 4] {
+    let pairings = (0..4).flat_map(|turn| [false, true].into_iter().map(move |flip| (turn, flip)));
+    let at = |turn: usize, flip: bool, k: usize| b[(turn + if flip { 4 - k } else { k }) % 4];
+    let (turn, flip) = pairings
+        .min_by(|x, y| {
+            let cost = |t: &(usize, bool)| (0..4).map(|k| dist3(doc.p(a[k]), doc.p(at(t.0, t.1, k)))).sum::<f64>();
+            cost(x).total_cmp(&cost(y))
+        })
+        .unwrap_or((0, false));
+    [0, 1, 2, 3].map(|k| at(turn, flip, k))
+}
+
+/// Weld the outside face `from` onto the outside face `onto`: each of its
+/// corners merges into the nearest corner of the other in turn, so the
+/// two blocks share the face.
+pub fn weld_faces(doc: &Doc3, cx: &Ctx3, from: [usize; 4], onto: [usize; 4]) -> Result<Doc3, String> {
+    let to = over(doc, from, onto);
+    let pairs: Vec<(usize, usize)> = (0..4).map(|k| (from[k], to[k])).filter(|p| p.0 != p.1).collect();
+    if pairs.is_empty() {
+        return Err("These two faces are welded already.".into());
+    }
+    weld_many(doc, cx, &pairs)
+}
+
+/// A new corner at `target` as a pick: the block corner there, else on a
+/// line corner, a sharp line or the wall when one is within `reach`, else
+/// free.
+pub fn settle(doc: &Doc3, cx: &Ctx3, target: V3, reach: f64) -> Pick3 {
+    if let Pick3::Old(v) = pick_of(doc, (target, Tie3::Free), reach) {
+        return Pick3::Old(v);
+    }
+    let surf = cx.surf;
+    let (q, _, d) = surf.closest(target);
+    if d >= reach {
+        return Pick3::New(target, Tie3::Free);
+    }
+    let (q, t) = tie_at(surf, q, 1e-6 * surf.diag);
+    let (q, t) = snap_to_lines(surf, q, if t == Tie3::Free { Tie3::Wall } else { t }, reach);
+    Pick3::New(q, t)
+}
+
+/// What `connect` made of two faces.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Joint {
+    /// A block between two faces apart, on their eight corners.
+    Bridge,
+    /// A block in the corner between two faces that share an edge.
+    Corner,
+}
+
+/// A block that connects two outside faces. Faces apart: a bridge on
+/// their eight corners, each corner of the second over one of the first
+/// with the least twist. Faces that share an edge: the gap in the corner
+/// between them is filled; the two missing corners complete the
+/// parallelograms and settle on a block corner, a line or the wall there.
+pub fn connect(doc: &Doc3, cx: &Ctx3, a: [usize; 4], b: [usize; 4]) -> Result<(Doc3, Joint), String> {
+    let shared: Vec<usize> = a.iter().copied().filter(|v| b.contains(v)).collect();
+    match shared.len() {
+        0 => {
+            let to = over(doc, a, b);
+            Ok((add_hex(doc, cx, &a.map(Pick3::Old), &to.map(Pick3::Old))?, Joint::Bridge))
+        }
+        2 => {
+            // Each ring turned so that it starts with the shared edge.
+            let turned = |r: [usize; 4]| {
+                (0..4)
+                    .map(|k| [r[k], r[(k + 1) % 4], r[(k + 2) % 4], r[(k + 3) % 4]])
+                    .find(|t| shared.contains(&t[0]) && shared.contains(&t[1]))
+            };
+            let (Some(ra), Some(rb)) = (turned(a), turned(b)) else {
+                return Err("These two faces touch at two corners, but not along an edge.".into());
+            };
+            let (s0, s1, a1, a0) = (ra[0], ra[1], ra[2], ra[3]);
+            let (b0, b1) = if rb[0] == s0 { (rb[3], rb[2]) } else { (rb[2], rb[3]) };
+            let p = |v: usize| doc.p(v);
+            let reach = 0.12 * mean_side(&ra.map(p));
+            let far = |a: usize, b: usize, s: usize| settle(doc, cx, sub3(add3(p(a), p(b)), p(s)), reach);
+            let lower = [Pick3::Old(s0), Pick3::Old(a0), far(a0, b0, s0), Pick3::Old(b0)];
+            let upper = [Pick3::Old(s1), Pick3::Old(a1), far(a1, b1, s1), Pick3::Old(b1)];
+            Ok((add_hex(doc, cx, &lower, &upper)?, Joint::Corner))
+        }
+        4 => Err("That is the same face twice.".into()),
+        _ => Err("A block fits between two faces apart or two faces that share an edge; these share one corner or three.".into()),
+    }
 }
 
 fn flip(r: Route3) -> Route3 {

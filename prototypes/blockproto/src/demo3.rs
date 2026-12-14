@@ -1,26 +1,29 @@
-//! Two blockings in 3D built without a window, with the calls the window
-//! makes: the square duct by a section and sweeps, the round pipe as a
-//! core with four blocks round it (quads on the wall pulled inwards, the
-//! core corner by corner, then the whole front swept). The cloud check
+//! Three blockings in 3D built without a window, with the calls the
+//! window makes: the square duct by a section and sweeps, the round pipe
+//! as a core with four blocks round it (quads on the wall pulled inwards,
+//! the core corner by corner, then the whole front swept), and the tee as
+//! three blocks built apart and connected by a bridge. The cloud check
 //! saves them and lets KoflCraft's block mesher grid them.
 
 use std::path::Path;
 
-use crate::model3::{Ctx3, Doc3, Pick3, add_hex_by_corners, block_on_face, extrude, front_of, on_wall, ring_normal, section_ring, tie_at};
-use crate::shapes3::{BEND_R, LEG, PIPE_R};
+use crate::model3::{
+    Ctx3, Doc3, Pick3, add_hex_by_corners, block_on_face, connect, extrude, front_of, on_wall, ring_normal, section_ring, tie_at,
+};
+use crate::shapes3::{BEND_R, LEG, PIPE_R, TEE_BRANCH, TEE_H, TEE_HALF};
 use crate::surf::{Surf, V3, dist3, dot3, mean3, sub3};
 
 pub const CORNER_DEG: f64 = 30.0;
 
 /// The surface of a built-in shape and the name of its STL file.
 pub fn builtin(shape: &str) -> Result<(Surf, String), String> {
-    let tris = crate::shapes3::builtin(shape).ok_or("the shape is duct or pipe")?;
+    let tris = crate::shapes3::builtin(shape).ok_or(format!("the shape is {}", crate::shapes3::SHAPES))?;
     Ok((Surf::new(&tris, CORNER_DEG)?, format!("{shape}.stl")))
 }
 
 /// Writes a built-in shape's STL into `dir`, where the topology names it.
 pub fn write_builtin(shape: &str, dir: &Path) -> Result<(), String> {
-    let tris = crate::shapes3::builtin(shape).ok_or("the shape is duct or pipe")?;
+    let tris = crate::shapes3::builtin(shape).ok_or(format!("the shape is {}", crate::shapes3::SHAPES))?;
     crate::shapes3::write_stl(&dir.join(format!("{shape}.stl")), shape, &tris)
 }
 
@@ -105,17 +108,61 @@ pub fn demo_pipe(cx: &Ctx3) -> Result<Doc3, String> {
     Ok(doc)
 }
 
+/// The outside face whose middle lies at `middle`.
+pub fn face_at(doc: &Doc3, middle: V3) -> Option<[usize; 4]> {
+    let side = |r: &[usize; 4]| dist3(doc.p(r[0]), doc.p(r[1]));
+    doc.boundary_faces()
+        .into_iter()
+        .map(|f| f.0)
+        .find(|r| dist3(mean3(&r.map(|v| doc.p(v))), middle) < 0.05 * side(r))
+}
+
+/// A block in one leg of the tee: from the section by the rim at `start`
+/// (it snaps to the rim) by `length` along `way`, into the duct.
+pub fn tee_leg(doc: &Doc3, cx: &Ctx3, start: V3, way: V3, length: f64) -> Result<Doc3, String> {
+    let ring = section_ring(cx, start, way, start).ok_or("no section by the rim")?;
+    let sign = dot3(ring_normal(&ring.map(|r| r.0)), way).signum();
+    block_on_face(doc, cx, &ring.map(|(p, t)| Pick3::New(p, t)), sign * length, false)
+}
+
+/// Where the three legs of the tee start, which way they run and how long
+/// they are up to the junction: left, right, branch.
+pub fn tee_legs() -> [(V3, V3, f64); 3] {
+    let (h, l, b) = (TEE_H, TEE_HALF, TEE_BRANCH);
+    [
+        ([-l + 0.03, 0.0, 0.0], [1.0, 0.0, 0.0], l - h),
+        ([l - 0.03, 0.0, 0.0], [-1.0, 0.0, 0.0], l - h),
+        ([0.0, h + b - 0.03, 0.0], [0.0, -1.0, 0.0], b),
+    ]
+}
+
+/// The tee: a block in each leg, built apart from the section by its rim
+/// up to the junction; then the two blocks of the main duct are bridged.
+/// The bridge is the junction's block, and the branch's block shares its
+/// face because its corners landed on the same corners of the lines.
+pub fn demo_tee(cx: &Ctx3) -> Result<Doc3, String> {
+    let mut doc = Doc3::empty();
+    for (start, way, length) in tee_legs() {
+        doc = tee_leg(&doc, cx, start, way, length)?;
+    }
+    let left = face_at(&doc, [-TEE_H, 0.0, 0.0]).ok_or("no face at the left of the junction")?;
+    let right = face_at(&doc, [TEE_H, 0.0, 0.0]).ok_or("no face at the right of the junction")?;
+    Ok(connect(&doc, cx, left, right)?.0)
+}
+
 pub fn demo3(shape: &str, cx: &Ctx3) -> Result<Doc3, String> {
     match shape {
         "duct" => demo_duct(cx),
         "pipe" => demo_pipe(cx),
-        _ => Err("demo3: the shape is duct or pipe".into()),
+        "tee" => demo_tee(cx),
+        _ => Err(format!("demo3: the shape is {}", crate::shapes3::SHAPES)),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model3::{Joint, weld_faces};
     use crate::model3::{
         Route3, Tie3, Way3, add_via, cycle_route3, delete_block3, move_corner3, open3, resolve3, save3, set_count3, split3, weld3,
     };
@@ -333,5 +380,93 @@ mod tests {
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(text.contains("\"pipe.stl\""));
         std::fs::remove_dir_all(&dir).ok();
+    }
+    /// Invariant: the tee's three leg blocks, built apart, end on the
+    /// junction's corners and share them, and a bridge between the two
+    /// blocks of the main duct is the junction's block: four blocks on
+    /// twenty corners, three open faces, every other outside face on the
+    /// wall. Breaks if a leg misses the corners of the lines, the bridge
+    /// pairs the corners with a twist or the branch does not share the
+    /// bridge's face. The only test of the bridge and of the tee.
+    #[test]
+    fn the_tee_is_bridged() {
+        let (surf, _) = builtin("tee").unwrap();
+        let cx = ctx(&surf);
+        let doc = demo_tee(&cx).unwrap();
+        assert_eq!(doc.file.blocks.len(), 4);
+        assert_eq!(doc.corners().len(), 20);
+        let open = doc.boundary_faces().into_iter().filter(|f| !on_wall(&doc, &cx, f.0)).count();
+        assert_eq!(open, 3, "the three ends");
+        let junction = doc.file.blocks[3].vertices;
+        let fixed = junction.iter().filter(|&&v| matches!(doc.tie(v), Tie3::Fixed { .. })).count();
+        let on_line = junction.iter().filter(|&&v| matches!(doc.tie(v), Tie3::Line { .. })).count();
+        assert_eq!((fixed, on_line), (4, 4), "four on the junction's corners, four on the long lines");
+        for v in junction {
+            let p = doc.p(v);
+            assert!(
+                (p[0].abs() - TEE_H).abs() < 1e-9 && (p[1].abs() - TEE_H).abs() < 1e-9 && (p[2].abs() - TEE_H).abs() < 1e-9,
+                "{p:?}"
+            );
+        }
+    }
+
+    /// Invariant: two faces that share an edge are connected by a block in
+    /// the corner between them; its two new corners complete the
+    /// parallelograms and are tied to the sharp line they land on. Breaks
+    /// if the rings are matched the wrong way round the shared edge or the
+    /// new corners stay free. The only test of the corner fill.
+    #[test]
+    fn a_corner_gap_is_filled() {
+        let (surf, _) = builtin("tee").unwrap();
+        let cx = ctx(&surf);
+        let legs = tee_legs();
+        let mut doc = Doc3::empty();
+        for (start, way, length) in [legs[0], legs[2]] {
+            doc = tee_leg(&doc, &cx, start, way, length).unwrap();
+        }
+        assert_eq!(
+            (doc.file.blocks.len(), doc.corners().len()),
+            (2, 14),
+            "left and branch share an edge"
+        );
+        let left = face_at(&doc, [-TEE_H, 0.0, 0.0]).unwrap();
+        let branch = face_at(&doc, [0.0, TEE_H, 0.0]).unwrap();
+        let (filled, joint) = connect(&doc, &cx, left, branch).unwrap();
+        assert_eq!(joint, Joint::Corner);
+        assert_eq!((filled.file.blocks.len(), filled.corners().len()), (3, 16));
+        let at = |v: usize, x: f64, y: f64| (filled.p(v)[0] - x).abs() < 1e-9 && (filled.p(v)[1] - y).abs() < 1e-9;
+        let new: Vec<usize> = filled.corners().into_iter().filter(|&v| at(v, TEE_H, -TEE_H)).collect();
+        assert_eq!(new.len(), 2, "the two corners that complete the parallelograms");
+        for v in new {
+            assert!((filled.p(v)[2].abs() - TEE_H).abs() < 1e-9, "{:?}", filled.p(v));
+            assert!(matches!(filled.tie(v), Tie3::Line { .. }), "{:?}", filled.tie(v));
+        }
+        // The same face twice and two faces of one block are refused.
+        assert!(connect(&doc, &cx, left, left).is_err());
+        let rim = face_at(&doc, [-TEE_HALF, 0.0, 0.0]).unwrap();
+        assert!(connect(&doc, &cx, left, rim).is_err(), "both are faces of the left block");
+    }
+
+    /// Invariant: welding one outside face onto another merges its four
+    /// corners into the other's, each into the one across, and the blocks
+    /// then share the face. Breaks if the corners are paired crosswise or
+    /// only some are merged. The only test of the weld of faces.
+    #[test]
+    fn two_faces_are_welded() {
+        let (surf, _) = builtin("tee").unwrap();
+        let cx = ctx(&surf);
+        let legs = tee_legs();
+        let mut doc = tee_leg(&Doc3::empty(), &cx, legs[0].0, legs[0].1, legs[0].2).unwrap();
+        doc = tee_leg(&doc, &cx, legs[1].0, legs[1].1, legs[1].2).unwrap();
+        // The left block grows towards the right one and stops short of it.
+        let left = face_at(&doc, [-TEE_H, 0.0, 0.0]).unwrap();
+        doc = extrude(&doc, &cx, &[left], 2.0 * TEE_H - 0.1, true).unwrap();
+        assert_eq!((doc.file.blocks.len(), doc.corners().len()), (3, 20));
+        let short = face_at(&doc, [TEE_H - 0.1, 0.0, 0.0]).unwrap();
+        let right = face_at(&doc, [TEE_H, 0.0, 0.0]).unwrap();
+        let welded = weld_faces(&doc, &cx, short, right).unwrap();
+        assert_eq!((welded.file.blocks.len(), welded.corners().len()), (3, 16));
+        assert!(face_at(&welded, [TEE_H, 0.0, 0.0]).is_none(), "the face is inside now");
+        assert!(weld_faces(&welded, &cx, right, right).is_err());
     }
 }

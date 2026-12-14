@@ -1,4 +1,4 @@
-# blockproto: prototype of the manual blocking editor (round 1: 2D, round 2: 3D)
+# blockproto: prototype of the manual blocking editor (round 1: 2D, rounds 2 and 3: 3D)
 
 A throwaway program to try the interaction of the planned Blocking editor
 before anything is built into MurmelCraft (plan: "Manual mesh blocking
@@ -123,9 +123,9 @@ near edge keeps a dark halo clear of far ones, and the rock view.
 
 ## What round 2 leaves out
 
-Connecting separate blocks by a filling block and welding fronts (round
-3), O-grid insert, patches other than `wall`, STEP, spacing other than
-even. The path of an edge on the wall is a stand-in (midpoints projected
+Connecting separate blocks by a filling block and welding faces (round
+3, below), O-grid insert, patches other than `wall`, STEP, spacing other
+than even. The path of an edge on the wall is a stand-in (midpoints projected
 and shortened), not yet the edge-flip method of Sharp and Crane. The saved
 file is format 1.0: ties and ways are in the file beside it.
 
@@ -150,12 +150,84 @@ file is format 1.0: ties and ways are in the file beside it.
 - A swept face needs the section of the duct at every step, and snapping
   to rims at the end, or the last block misses the outlet by a little.
 
+## Round 3 (3D): connecting blocks
+
+```sh
+cd prototypes/blockproto
+cargo run --release -- 3d --shape tee        # the built-in tee: a duct with a branch
+cargo run --release -- demo3 tee out/tee/topo.json   # the tee blocked by the program
+cargo run --release -- 3d --shape tee --open out/tee/topo.json
+```
+
+Round 3 is the same window with one more tool and four more helps. The
+tee is its test case: three legs that meet in a junction, so blocks built
+apart have to be joined.
+
+| Key | What |
+|---|---|
+| B | Connect: click an outside face, then a second one. Two faces apart: a block bridges them, the corners paired with the least twist. Two faces that share an edge: a block fills the corner between them, and its two new corners settle on a sharp line, a line corner or the wall when one is near. The block shows while you point at the second face |
+| Shift + click (Connect) | Weld: the first face is moved onto the second, and the two blocks share it |
+| H | Shrink every block towards its middle, so that blocks that share a face stand apart and a missing block shows as a hole (slider in the panel) |
+| G | Focus: all blocks but the selected one and the ones that share a face with it are drawn as thin ghosts |
+
+In the panel:
+
+- "inside the wall by": a new corner that lands on the wall is set inside
+  the geometry by this distance, along the wall's normal. It is a free
+  corner (ring mark). 0 puts it on the wall as before.
+- "Selected corner at": the x, y and z of the selected corner as numbers
+  to type or drag. The corner is tied to what lies exactly at the typed
+  place (a line corner, a sharp line, the wall), else it is free.
+- The work plane has its place along its normal as a number too.
+
+A swept face (Section tool or Extrude across a duct) now stops where the
+duct ends or branches: on the tee a sweep from either end of the main
+duct stops at the junction, with its corners on the four corners of the
+junction, and Connect bridges the junction.
+
+## What round 3 leaves out
+
+O-grid insert, copy and mirror, patches other than `wall`, STEP. Where
+the cell counts of two connected faces differ, the first face's counts
+are taken without asking. The wall tint is by face (a face whose corners and
+middle lie on the wall), not yet by flood fill over the wall. The typed
+coordinates have no window test: the test harness cannot type into a
+number field by name yet, so only the model call behind them is tested.
+
+## What round 3 found
+
+- A sweep must know where a duct ends or branches. Marching the section
+  on into a junction gives a skewed last face. The sweep now stops when
+  the section opens or its size jumps by more than a fifth, and the
+  bridge is the tool that crosses the junction.
+- When some corners of a swept face snap to line corners, the whole face
+  has to move with them. Snapping two of four corners alone leaves a
+  twisted face.
+- The default edge rule must not take a path on the wall that crosses a
+  sharp line or runs round a branch mouth: such an edge between a corner
+  on the top wall and one on the bottom wall folded a block, and
+  KoflCraft's check refused it. Such an edge is straight by default now.
+- The corner fill finds its two new corners by completing the
+  parallelogram of the two faces, and they then settle on the nearest
+  line or wall. On the tee that puts them on the sharp lines without a
+  click.
+- Welding a face is one edit on four corner pairs. Four single welds one
+  after the other renumber the corners in between and weld the wrong
+  ones.
+- An edge hidden behind a face still wins a click over that face. In a
+  full blocking the editor needs a filter (corners, edges, faces, blocks)
+  or it has to prefer what is in front.
+- Shrunk blocks need the hidden test of the real edge: drawn in towards
+  the block's middle every edge lies behind the wall and would be dashed.
+- Every number field needs a name for screen readers; the window tests
+  refuse a field without one.
+
 ## Checks
 
 `./check.sh` runs format, clippy, the tests, the window tests (both
 windows driven by clicks, drags and keys; they need a GPU or Mesa
-lavapipe) and builds the four demo blockings. When `kofl` is found
-(`KOFL=/path/to/kofl`), KoflCraft's block mesher grids them and the two 3D
-blockings the window tests build by hand. `PICTURES=DIR ./check.sh` keeps
+lavapipe) and builds the five demo blockings. When `kofl` is found
+(`KOFL=/path/to/kofl`), KoflCraft's block mesher grids them and the three
+3D blockings the window tests build by hand (17 steps in all). `PICTURES=DIR ./check.sh` keeps
 the pictures of the windows there. CI does not run any of this: the
 prototype is outside MurmelCraft's workspace on purpose.

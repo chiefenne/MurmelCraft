@@ -6,6 +6,7 @@
 //! corners inside, colour modes and a panel with every switch.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -16,9 +17,9 @@ use murmel_engine::{Camera, Clip, ClipMode, MeshLook};
 use murmel_render::{MeshRenderer, View};
 
 use crate::model3::{
-    Ctx3, Doc3, Grow, History3, Pick3, Route3, Scene3, Tie3, Way3, add_hex_by_corners, add_via, block_on_face, cycle_route3, delete_block3,
-    extrude, face_patch, front_of, grow_kind, key, mean_side, move_corner3, remove_via, resolve3, ring_normal, ring_order, save3, scene3,
-    section_ring, set_count3, split3, sweep_start, weld3,
+    Ctx3, Doc3, Grow, HEX_EDGES, History3, Joint, Pick3, Route3, Scene3, Tie3, Way3, add_hex_by_corners, add_via, block_on_face, connect,
+    cycle_route3, delete_block3, extrude, face_patch, front_of, grow_kind, key, mean_side, move_corner3, remove_via, resolve3, ring_normal,
+    ring_order, save3, scene3, section_ring, set_count3, split3, sweep_start, tie_at, weld_faces, weld3,
 };
 use crate::surf::{Line3, Surf, V3, add3, at_fraction3, cross3, dist3, dot3, len3, lerp3, mean3, mul3, polyline_len3, sub3, unit3};
 use crate::tokens::Tokens;
@@ -28,15 +29,18 @@ pub enum Tool3 {
     Corners,
     Section,
     Extrude,
+    /// Bridge two faces, fill a corner between two, or weld two (round 3).
+    Connect,
     Split,
     Move,
 }
 
 impl Tool3 {
-    pub const ALL: [(Tool3, &'static str, &'static str); 5] = [
+    pub const ALL: [(Tool3, &'static str, &'static str); 6] = [
         (Tool3::Corners, "Corners", "Q"),
         (Tool3::Section, "Section", "X"),
         (Tool3::Extrude, "Extrude", "E"),
+        (Tool3::Connect, "Connect", "B"),
         (Tool3::Split, "Split", "S"),
         (Tool3::Move, "Move", "V"),
     ];
@@ -51,6 +55,9 @@ impl Tool3 {
             }
             Tool3::Extrude => {
                 "Drag an outside face of a block. Across a duct it is swept along it. Shift: the whole front. Alt: straight, as it is."
+            }
+            Tool3::Connect => {
+                "Click an outside face, then a second: a block bridges them, or fills the corner between two that share an edge. Shift + click the second: the first is welded onto it."
             }
             Tool3::Split => "Click an edge: its chain of blocks is split there, at the nearest cell border.",
             Tool3::Move => {
@@ -102,6 +109,12 @@ pub struct Cues {
     pub flat_faces: bool,
     /// How opaque the geometry is.
     pub opacity: f32,
+    /// Every block is drawn drawn in towards its middle by this part, so
+    /// that blocks that share a face stand apart (0: off).
+    pub shrink: f32,
+    /// Only the selected block and the blocks that share a face with it
+    /// are drawn in full; the others are ghosts.
+    pub focus: bool,
 }
 
 pub struct Snap3Settings {
@@ -329,6 +342,10 @@ pub struct App3 {
     pub plane: WorkPlane,
     /// The corners clicked so far; four make a face that can be pulled.
     pub picks: Vec<Pick3>,
+    /// The first face of the Connect tool.
+    pub connect_from: Option<[usize; 4]>,
+    /// A new corner on the wall is put this far inside it (0: on it).
+    pub inset: f64,
     drag: Option<Drag3>,
     live: Option<Doc3>,
     weld_onto: Option<usize>,
@@ -395,6 +412,8 @@ impl App3 {
                 tint: true,
                 flat_faces: false,
                 opacity: 0.35,
+                shrink: 0.0,
+                focus: false,
             },
             plane: WorkPlane {
                 on: false,
@@ -402,6 +421,8 @@ impl App3 {
                 normal: [0.0, 0.0, 1.0],
             },
             picks: Vec::new(),
+            connect_from: None,
+            inset: 0.0,
             drag: None,
             live: None,
             weld_onto: None,
@@ -479,6 +500,50 @@ impl App3 {
         }
     }
 
+    /// What the Connect tool makes of two outside faces, and how it is
+    /// named: the first welded onto the second, or a block between them.
+    fn join(&self, base: &Doc3, from: [usize; 4], to: [usize; 4], weld: bool) -> (Result<Doc3, String>, &'static str) {
+        let cx = self.cx();
+        if weld {
+            return (weld_faces(base, &cx, from, to), "Faces welded: the two blocks share the face.");
+        }
+        match connect(base, &cx, from, to) {
+            Ok((doc, Joint::Bridge)) => (Ok(doc), "Bridged: a block between the two faces."),
+            Ok((doc, Joint::Corner)) => (Ok(doc), "Corner filled: a block between two faces that share an edge."),
+            Err(e) => (Err(e), ""),
+        }
+    }
+
+    /// A corner the pointer found on the wall, put inside the wall by the
+    /// set distance: along the wall's normal, to the side where the
+    /// normal meets the wall again (the inside of a duct).
+    fn inset_of(&self, s: Snap3) -> Snap3 {
+        if self.inset <= 0.0 || s.old.is_some() || !matches!(s.tie, Tie3::Wall | Tie3::Vertex { .. }) {
+            return s;
+        }
+        let (_, tri, _) = self.surf.closest(s.pos);
+        let n = self.surf.normal(tri);
+        let eps = 1e-6 * self.surf.diag;
+        let reach = |d: V3| self.surf.ray(add3(s.pos, mul3(d, eps)), d).map(|h| h.0);
+        let inwards = match (reach(n), reach(mul3(n, -1.0))) {
+            (Some(a), Some(b)) => {
+                if a <= b {
+                    n
+                } else {
+                    mul3(n, -1.0)
+                }
+            }
+            (Some(_), None) => n,
+            _ => mul3(n, -1.0),
+        };
+        Snap3 {
+            pos: add3(s.pos, mul3(inwards, self.inset)),
+            tie: Tie3::Free,
+            old: None,
+            kind: "inside the wall",
+        }
+    }
+
     pub fn undo(&mut self) {
         if self.history.undo() {
             self.after_history("Undone.");
@@ -494,6 +559,7 @@ impl App3 {
     fn after_history(&mut self, text: &str) {
         self.selection = Selection3::None;
         self.picks.clear();
+        self.connect_from = None;
         self.message = Some((text.into(), false));
     }
 
@@ -510,6 +576,7 @@ impl App3 {
     pub fn set_tool(&mut self, tool: Tool3) {
         self.tool = tool;
         self.picks.clear();
+        self.connect_from = None;
         self.message = None;
     }
 
@@ -1112,6 +1179,7 @@ impl App3 {
             (Tool3::Extrude, Key::E),
             (Tool3::Split, Key::S),
             (Tool3::Move, Key::V),
+            (Tool3::Connect, Key::B),
         ] {
             if pressed(k) {
                 self.set_tool(tool);
@@ -1125,6 +1193,18 @@ impl App3 {
         }
         if pressed(Key::F) {
             self.fitted = false;
+        }
+        if pressed(Key::H) {
+            self.cues.shrink = if self.cues.shrink > 0.0 { 0.0 } else { 0.12 };
+        }
+        if pressed(Key::G) {
+            self.cues.focus = !self.cues.focus;
+            if self.cues.focus && !matches!(self.selection, Selection3::Block(_)) {
+                self.message = Some((
+                    "Focus is on: click a face with the Move tool, and all but that block and its neighbours become ghosts.".into(),
+                    false,
+                ));
+            }
         }
         if pressed(Key::P) {
             // Handled in the view, which knows what is under the pointer.
@@ -1141,6 +1221,7 @@ impl App3 {
         }
         if pressed(Key::Escape) {
             self.picks.clear();
+            self.connect_from = None;
             self.selection = Selection3::None;
             self.drag = None;
             self.live = None;
@@ -1467,7 +1548,7 @@ impl App3 {
                                 .map(|g| Drag3::Grow(Box::new(g)));
                         }
                     }
-                    Tool3::Split => {}
+                    Tool3::Split | Tool3::Connect => {}
                 }
             }
             let nav_mods = Mods {
@@ -1558,7 +1639,7 @@ impl App3 {
 
         // Clicks.
         let snap = match (hover, self.tool, self.drag.is_some()) {
-            (Some(h), Tool3::Corners, false) => self.snap_at(&eye, &base, h, None, mods.ctrl),
+            (Some(h), Tool3::Corners, false) => self.snap_at(&eye, &base, h, None, mods.ctrl).map(|s| self.inset_of(s)),
             _ => None,
         };
         let section = match (hover, self.tool, self.drag.is_some()) {
@@ -1567,7 +1648,13 @@ impl App3 {
         };
         let over_corner = hover.and_then(|h| self.corner_under(&eye, &base, h, None));
         let over_edge = hover.and_then(|h| self.edge_under(&eye, &scene, h));
-        let over_face = hover.and_then(|h| self.face_under(&eye, &base, &scene, h, self.tool == Tool3::Extrude));
+        let open_only = matches!(self.tool, Tool3::Extrude | Tool3::Connect);
+        let over_face = hover.and_then(|h| self.face_under(&eye, &base, &scene, h, open_only));
+        // Connect: what the second click would make, shown while pointing.
+        let joined = match (self.tool, self.connect_from, over_face, self.drag.is_some()) {
+            (Tool3::Connect, Some(from), Some((to, _)), false) if from != to => Some(self.join(&base, from, to, shift)),
+            _ => None,
+        };
         if resp.clicked()
             && let Some(h) = hover
         {
@@ -1622,6 +1709,26 @@ impl App3 {
                         None => self.message = Some(("No closed section here.".into(), true)),
                     }
                 }
+                Tool3::Connect => match (self.connect_from, over_face) {
+                    (None, Some((ring, _))) => {
+                        self.connect_from = Some(ring);
+                        self.message = Some((
+                            "Now click the face to connect it to. Shift + click welds this face onto that one.".into(),
+                            false,
+                        ));
+                    }
+                    (Some(from), Some((to, _))) if from != to => {
+                        let (r, said) = self.join(&base, from, to, shift);
+                        if self.commit(r, said) {
+                            self.connect_from = None;
+                        }
+                    }
+                    (Some(_), _) => {
+                        self.connect_from = None;
+                        self.message = None;
+                    }
+                    (None, None) => self.message = Some(("Click an outside face of a block that is not on the wall.".into(), true)),
+                },
                 Tool3::Split => match over_edge {
                     Some((a, b, t)) => {
                         let r = split3(&base, &self.cx(), a, b, t);
@@ -1671,12 +1778,10 @@ impl App3 {
         }
 
         // The block layer.
-        let doc = self.live.clone().unwrap_or(base);
-        let scene = if self.live.is_some() {
-            Rc::new(scene3(&doc, &self.cx()))
-        } else {
-            scene
-        };
+        let preview = self.live.clone().or_else(|| joined.and_then(|j| j.0.ok()));
+        let previewed = preview.is_some();
+        let doc = preview.unwrap_or(base);
+        let scene = if previewed { Rc::new(scene3(&doc, &self.cx())) } else { scene };
         let painter = ui.painter_at(rect);
         self.paint(
             &painter,
@@ -1800,23 +1905,36 @@ impl App3 {
         let far = |p: V3| (((eye.depth(p) - (mid - half)) / (2.0 * half)).clamp(0.0, 1.0)) as f32;
         let hidden = |p: V3| self.cues.hidden && self.hidden(eye, p);
         let selected_block = match self.selection {
-            Selection3::Block(b) => Some(b),
+            Selection3::Block(b) if b < doc.file.blocks.len() => Some(b),
             _ => None,
         };
+        // Focus: the selected block and the blocks that share a face with
+        // it are drawn in full, every other block is a ghost.
+        let in_focus: Option<Vec<bool>> = selected_block.filter(|_| self.cues.focus).map(|b| {
+            let mine = doc.file.blocks[b].vertices;
+            doc.file
+                .blocks
+                .iter()
+                .map(|o| o.vertices.iter().filter(|v| mine.contains(v)).count() >= 4)
+                .collect()
+        });
+        let ghost = |block: usize| in_focus.as_ref().is_some_and(|f| !f[block]);
 
         // Faces: the tint of the faces on the wall, far ones first.
         let mut faces: Vec<(f64, egui::Mesh)> = Vec::new();
         for f in &scene.faces {
-            let hot = over.2.is_some_and(|r| r == f.ring) && matches!(self.tool, Tool3::Extrude | Tool3::Move);
-            let chosen = selected_block == Some(f.block);
+            let first = self.connect_from == Some(f.ring);
+            let hot = first || over.2.is_some_and(|r| r == f.ring) && matches!(self.tool, Tool3::Extrude | Tool3::Move | Tool3::Connect);
+            let chosen = selected_block == Some(f.block) && !self.cues.focus;
             let show = if f.wall { self.cues.tint } else { self.cues.flat_faces };
-            if !(show || hot || chosen) {
+            if !(show || hot || chosen) || (ghost(f.block) && !hot) {
                 continue;
             }
             let centre = mean3(&f.ring.map(|v| doc.p(v)));
             let colour = if hot || chosen { t.c("accent") } else { t.nth("block", f.block) };
             let behind = hidden(centre);
             let alpha = match (hot || chosen, f.wall, behind) {
+                (true, _, _) if first => 0.45,
                 (true, _, _) => 0.30,
                 (_, true, false) => 0.20,
                 (_, true, true) => 0.09,
@@ -1860,12 +1978,48 @@ impl App3 {
         let chains = doc.chains();
         let step = 0.03 * self.surf.diag;
         let mut front: Vec<Run> = Vec::new();
-        for e in &scene.edges {
+        // What is drawn of the edges: each edge once, or with shrink on
+        // each block's own twelve, drawn in towards the block's middle.
+        // A ghost is thin and faint and has no halo. A shrunk edge is
+        // hidden where the edge itself is: drawn in, it would lie behind
+        // the wall everywhere.
+        let shrink = f64::from(self.cues.shrink.clamp(0.0, 0.5));
+        let mut lines: Vec<(usize, Option<V3>, bool, Option<usize>)> = Vec::new();
+        if shrink > 0.0 {
+            let index: HashMap<(usize, usize), usize> = scene.edges.iter().enumerate().map(|(i, e)| (key(e.a, e.b), i)).collect();
+            for (b, block) in doc.file.blocks.iter().enumerate() {
+                let middle = mean3(&block.vertices.map(|v| doc.p(v)));
+                for &(i, j) in HEX_EDGES.iter().flatten() {
+                    if let Some(&e) = index.get(&key(block.vertices[i], block.vertices[j])) {
+                        lines.push((e, Some(middle), ghost(b), Some(b)));
+                    }
+                }
+            }
+        } else {
+            for (i, e) in scene.edges.iter().enumerate() {
+                let all_ghosts = in_focus.is_some() && doc.edge_blocks(e.a, e.b).iter().all(|&(b, _)| ghost(b));
+                lines.push((i, None, all_ghosts, None));
+            }
+        }
+        for (i, middle, is_ghost, owner) in &lines {
+            let e = &scene.edges[*i];
             let hot =
                 over.1 == Some((e.a, e.b)) || self.selection == Selection3::Edge(e.a, e.b) || self.selection == Selection3::Edge(e.b, e.a);
-            let colour = if hot { t.c("select") } else { self.edge_colour(doc, e, &chains) };
-            let base_width = if hot { 3.2 } else { 2.2 };
+            let colour = match (hot, self.colour, owner) {
+                (true, _, _) => t.c("select"),
+                (_, Colour3::PerBlock, Some(b)) => t.nth("block", *b),
+                _ => self.edge_colour(doc, e, &chains),
+            };
             let pts = fine(&e.pts, step);
+            let place = |p: V3| middle.map_or(p, |m| lerp3(p, m, shrink));
+            if *is_ghost && !hot {
+                let on_screen: Vec<Pos2> = pts.iter().filter_map(|&p| eye.screen(place(p))).collect();
+                if on_screen.len() == pts.len() {
+                    painter.add(Shape::line(on_screen, Stroke::new(1.0, mix(colour, bg, 0.72))));
+                }
+                continue;
+            }
+            let base_width = if hot { 3.2 } else { 2.2 };
             let mut run: Vec<Pos2> = Vec::new();
             let mut looks: Vec<(Color32, f32)> = Vec::new();
             let mut depth = 0.0;
@@ -1883,13 +2037,13 @@ impl App3 {
                 looks.clear();
             };
             for w in pts.windows(2) {
-                let (Some(a), Some(b)) = (eye.screen(w[0]), eye.screen(w[1])) else {
+                let (Some(a), Some(b)) = (eye.screen(place(w[0])), eye.screen(place(w[1]))) else {
                     flush(&mut run, &mut looks, run_hidden, depth, &mut front);
                     depth = 0.0;
                     continue;
                 };
-                let m = lerp3(w[0], w[1], 0.5);
-                let h = hidden(m);
+                let h = hidden(lerp3(w[0], w[1], 0.5));
+                let m = place(lerp3(w[0], w[1], 0.5));
                 if h != run_hidden || run.is_empty() {
                     flush(&mut run, &mut looks, run_hidden, depth, &mut front);
                     depth = 0.0;
@@ -1944,7 +2098,7 @@ impl App3 {
         let t_dim = self.tokens.c("text_dim");
         ui.add_space(6.0);
         ui.heading("Blocking prototype");
-        ui.colored_label(t_dim, "Round 2: 3D. Throwaway, not the product.");
+        ui.colored_label(t_dim, "Rounds 2 and 3: 3D. Throwaway, not the product.");
         ui.colored_label(
             t_dim,
             format!(
@@ -1969,6 +2123,36 @@ impl App3 {
         ui.checkbox(&mut self.snap.lines, "sharp lines");
         ui.colored_label(t_dim, "Else it lies on the wall. Ctrl: the wall only.");
         ui.add(egui::Slider::new(&mut self.snap.radius, 4.0..=30.0).text("reach, pixels"));
+        ui.horizontal(|ui| {
+            let label = ui.label("inside the wall by");
+            ui.add(
+                egui::DragValue::new(&mut self.inset)
+                    .speed(0.001 * self.surf.diag)
+                    .range(0.0..=0.5 * self.surf.diag)
+                    .max_decimals(4),
+            )
+            .labelled_by(label.id);
+            ui.colored_label(t_dim, "(0: on it)");
+        });
+        if let Selection3::Corner(v) = self.selection
+            && self.history.doc().corners().contains(&v)
+        {
+            let mut p = self.history.doc().p(v);
+            let mut typed = false;
+            ui.horizontal(|ui| {
+                let label = ui.label("Selected corner at");
+                for x in &mut p {
+                    let field = ui.add(egui::DragValue::new(x).speed(0.001 * self.surf.diag).max_decimals(4));
+                    typed |= field.labelled_by(label.id).changed();
+                }
+            });
+            if typed {
+                // A typed place: tied to what lies exactly there, else free.
+                let (q, tie) = tie_at(&self.surf, p, 1e-6 * self.surf.diag);
+                let r = move_corner3(self.history.doc(), &self.cx(), v, q, tie);
+                self.commit(r, "Corner moved to the typed place.");
+            }
+        }
         ui.separator();
         ui.strong("Work plane (P)");
         let mut on = self.plane.on;
@@ -1990,9 +2174,10 @@ impl App3 {
             let axis = (0..3).find(|&a| self.plane.normal[a].abs() > 0.5).unwrap_or(2);
             let mut at = self.plane.origin[axis];
             ui.horizontal(|ui| {
-                ui.label("at");
+                let label = ui.label("at");
                 if ui
                     .add(egui::DragValue::new(&mut at).speed(0.002 * self.surf.diag).max_decimals(4))
+                    .labelled_by(label.id)
                     .changed()
                 {
                     self.plane.origin[axis] = at;
@@ -2058,6 +2243,17 @@ impl App3 {
         ui.checkbox(&mut self.cues.rock_idle, "rock the view while the pointer rests (hold R: now)");
         ui.checkbox(&mut self.cues.tint, "tint block faces on the wall");
         ui.checkbox(&mut self.cues.flat_faces, "show the other outside faces as panes");
+        let mut shrunk = self.cues.shrink > 0.0;
+        if ui.checkbox(&mut shrunk, "shrink every block towards its middle (H)").changed() {
+            self.cues.shrink = if shrunk { 0.12 } else { 0.0 };
+        }
+        if shrunk {
+            ui.add(egui::Slider::new(&mut self.cues.shrink, 0.02..=0.4).text("shrink"));
+        }
+        ui.checkbox(
+            &mut self.cues.focus,
+            "focus: all but the selected block and its neighbours are ghosts (G)",
+        );
         ui.separator();
         ui.strong("Check (KoflCraft's own, after every edit)");
         let doc = self.history.doc();
