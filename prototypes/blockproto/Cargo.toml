@@ -1,0 +1,32 @@
+# Throwaway prototype of the manual blocking editor (plan: requirements
+# BE-01 to BE-61, decision card 17). It is its own workspace on purpose:
+# MurmelCraft's Cargo.lock, its build and its CI never see this crate or
+# KoflCraft's mesher crates, and none of this code ships. Deleted when the
+# editor is built.
+[package]
+name = "blockproto"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = ["wgpu", "wayland", "x11"] }
+egui = "0.37"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+# The block model, its file, its check and its edits are KoflCraft's own
+# (decision card 1: link the crates as they are).
+mesh-core = { git = "https://github.com/chiefenne/KoflCraft", rev = "d349cf1621595463583f94b9521d061374c1a655" }
+mesh-io = { git = "https://github.com/chiefenne/KoflCraft", rev = "d349cf1621595463583f94b9521d061374c1a655" }
+mesh-engine = { git = "https://github.com/chiefenne/KoflCraft", rev = "d349cf1621595463583f94b9521d061374c1a655" }
+# MurmelCraft's STL reader.
+murmel-mesh = { path = "../../crates/murmel-mesh" }
+
+[dev-dependencies]
+egui_kittest = { version = "0.37", features = ["eframe", "wgpu"] }
+
+[profile.dev]
+opt-level = 1
