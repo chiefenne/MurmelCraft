@@ -20,6 +20,11 @@ edge_one = "#C3CAD4"
 tie_follow = "#E3A93C"
 tie_straight = "#7EABF6"
 tie_free = "#988BDD"
+# 3D: an edge on the wall, the work plane's cut, and the gap a near edge
+# keeps to the ones behind it.
+tie_wall = "#32B08D"
+plane = "#24C1C9"
+halo = "#101214"
 # The two directions of a block, and what is dimmed beside them.
 dir_i = "#ED8B8B"
 dir_j = "#81BD74"

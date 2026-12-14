@@ -14,17 +14,25 @@ step() {
 step "format" cargo fmt --check
 step "clippy, warnings as errors" cargo clippy --all-targets --locked -- -D warnings
 step "tests" cargo test --locked
-# The window driven by clicks, drags and keys; needs a GPU or Mesa lavapipe.
-# PICTURES=DIR also writes pictures of the window there.
-step "window tests" env BLOCKPROTO_PICTURES="${PICTURES:-}" cargo test --locked -- --ignored
+# The windows (2D and 3D) driven by clicks, drags and keys; needs a GPU or
+# Mesa lavapipe. Pictures of the windows go to PICTURES (else beside the
+# other files), and with them the two 3D blockings the tests build by hand.
+pics="${PICTURES:-$out/pictures}"
+step "window tests" env BLOCKPROTO_PICTURES="$pics" cargo test --locked -- --ignored --test-threads 1
 step "demo blocking: airfoil" cargo run --locked --quiet -- demo airfoil "$out/airfoil/topo.json"
 step "demo blocking: elbow" cargo run --locked --quiet -- demo elbow "$out/elbow/topo.json"
+step "demo blocking 3D: duct" cargo run --locked --quiet -- demo3 duct "$out/duct/topo.json"
+step "demo blocking 3D: pipe" cargo run --locked --quiet -- demo3 pipe "$out/pipe/topo.json"
 kofl="${KOFL:-$(command -v kofl)}"
 if [ -n "$kofl" ]; then
-  step "kofl mesh: airfoil" "$kofl" mesh "$out/airfoil/topo.json" "$out/airfoil/mesh"
-  step "kofl mesh: elbow" "$kofl" mesh "$out/elbow/topo.json" "$out/elbow/mesh"
+  for name in airfoil elbow duct pipe; do
+    step "kofl mesh: $name" "$kofl" mesh "$out/$name/topo.json" "$out/$name/mesh"
+  done
+  for name in duct-by-hand pipe-by-hand; do
+    step "kofl mesh: $name" "$kofl" mesh "$pics/$name/topo.json" "$out/$name-mesh"
+  done
 else
-  names+=("kofl mesh (both)"); results+=("SKIPPED: no kofl found, set KOFL")
+  names+=("kofl mesh (all six)"); results+=("SKIPPED: no kofl found, set KOFL")
 fi
 echo
 fail=0
