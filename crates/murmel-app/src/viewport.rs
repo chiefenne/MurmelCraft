@@ -97,7 +97,13 @@ impl MurmelApp {
         if self.export.open {
             self.frame_guide(ui, rect);
         }
-        let (hover_pos, alt) = ui.input(|i| (i.pointer.hover_pos(), i.modifiers.alt));
+        let (hover_pos, alt, ctrl) = ui.input(|i| {
+            (
+                i.pointer.hover_pos(),
+                i.modifiers.alt,
+                i.modifiers.ctrl || i.modifiers.command,
+            )
+        });
         self.viewport_hover = hover_pos.filter(|_| resp.hovered());
         let pointer = hover_pos
             .filter(|_| resp.hovered() && self.drag.is_none())
@@ -107,6 +113,12 @@ impl MurmelApp {
             self.patch_hover(ui.ctx(), rect, pointer.map(|(p, _)| p));
             self.patch_overlay(ui, rect, &cam, dark, pointer.map(|(p, _)| p));
         }
+        self.block_hover_at(
+            rect,
+            pointer.map(|(p, _)| p),
+            crate::blocking_edit::snap(ctrl, alt),
+        );
+        self.block_overlay(ui, rect, &cam, dark);
         if self.edges_active() {
             self.edge_hover_at(rect, pointer.map(|(p, _)| p));
         } else if self.lines.tip.is_some() || self.session.display.edge_lines.hover.is_some() {
@@ -133,7 +145,10 @@ impl MurmelApp {
         self.draw_band(ui);
         // The pick mode shows a crosshair, so it is plain whether Shift + B
         // turned it on or off.
-        if (self.zoom_armed || self.band.is_some() || self.patching.is_some()) && resp.hovered() {
+        let placing = self.block_tool() == Some(murmel_engine::blocking::Tool::Corners);
+        if (self.zoom_armed || self.band.is_some() || self.patching.is_some() || placing)
+            && resp.hovered()
+        {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
 
@@ -285,6 +300,18 @@ impl MurmelApp {
             {
                 self.patch_drag_start(at);
             }
+            // The Move tool of the Blocking editor: a drag that starts
+            // on a corner moves the corner.
+            if button == Some(Button::Primary)
+                && (m == Mods::NONE
+                    || m == (Mods {
+                        alt: true,
+                        ..Mods::NONE
+                    }))
+                && let Some(at) = start
+            {
+                self.block_drag_start(at, rect);
+            }
             // In the Edges step a primary drag draws a box of lines:
             // plain sets the selection, Shift adds and Ctrl (Cmd) takes
             // away, unless that drag is bound to the view.
@@ -323,7 +350,12 @@ impl MurmelApp {
                 }
             }
             self.drag = match button {
-                _ if self.patch_drag.is_some() || self.lines.band.is_some() => None,
+                _ if self.patch_drag.is_some()
+                    || self.lines.band.is_some()
+                    || self.block_drag.is_some() =>
+                {
+                    None
+                }
                 Some(Button::Primary) if self.zoom_armed => Some(Action::ZoomBox),
                 Some(b) => nav.drag(b, m),
                 None => None,
@@ -347,6 +379,13 @@ impl MurmelApp {
             && let Some(p) = resp.interact_pointer_pos()
         {
             self.patch_drag_to(p, rect);
+        }
+        if resp.dragged()
+            && self.block_drag.is_some()
+            && let Some(p) = resp.interact_pointer_pos()
+            && resp.drag_delta() != egui::Vec2::ZERO
+        {
+            self.block_drag_to(p, rect, m.alt);
         }
         if resp.dragged()
             && let (Some((a, _, mode)), Some(p)) = (self.lines.band, resp.interact_pointer_pos())
@@ -393,6 +432,9 @@ impl MurmelApp {
             if self.lines.band.is_some() {
                 self.edge_band_end(rect, nav.click_slop_px);
             }
+            if self.block_drag.is_some() {
+                self.block_drag_end();
+            }
             if self.drag == Some(Action::ZoomBox) {
                 self.finish_band(rect, nav.click_slop_px);
             }
@@ -416,9 +458,15 @@ impl MurmelApp {
             } else if self.edges_active() {
                 self.edge_click(p, rect, m.shift, m.ctrl || m.cmd);
             } else if self.show_blocking && self.session.blocking.is_some() {
-                // the Blocking editor: the front item under the pointer
-                // (BE-61), Shift adds
-                self.call("block.pick", json!({"ndc": ndc(p, rect), "add": m.shift}));
+                // the Blocking editor: the Corners tool places a corner
+                // where the click lands; else the front item under the
+                // pointer (BE-61). Shift adds.
+                self.block_click(
+                    p,
+                    rect,
+                    m.shift,
+                    crate::blocking_edit::snap(m.ctrl || m.cmd, m.alt),
+                );
             } else if let Some(item) = self.measure_label_at(p) {
                 let id = self.session.mesh.as_ref().map(|o| item.id(&o.mesh));
                 self.call("select.item", json!({"item": id, "add": m.shift}));

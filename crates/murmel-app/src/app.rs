@@ -202,6 +202,14 @@ pub struct MurmelApp {
     /// The Blocking panel shows (right of the viewport, while a blocking
     /// is open).
     pub(crate) show_blocking: bool,
+    /// The corner the Move tool drags (stage M2).
+    pub(crate) block_drag: Option<usize>,
+    /// What `block.hover` was last asked for, so it is asked once per
+    /// pointer place and view.
+    pub(crate) block_hover_key: String,
+    pub(crate) block_hover_revision: u64,
+    /// The coordinates typed for a new corner in the Blocking panel.
+    pub(crate) block_typed: [f64; 3],
     /// Since when the pointer rests on the viewport (the rock view of the
     /// Blocking editor starts 2.5 s after).
     pub(crate) rest_since: Option<f64>,
@@ -419,6 +427,10 @@ impl MurmelApp {
             patching: None,
             show_prepare: false,
             show_blocking: false,
+            block_drag: None,
+            block_hover_key: String::new(),
+            block_hover_revision: 0,
+            block_typed: [0.0; 3],
             rest_since: None,
             prepare_step: murmel_engine::prepare::Step::Patches,
             prepare_cache: None,
@@ -612,7 +624,12 @@ impl MurmelApp {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(WHEEL_PAUSE));
         }
         // A SpaceMouse gesture is one step too, until the cap rests.
-        let want = held || self.now < self.wheel_until || self.now < self.puck.until;
+        // A corner dragged by the Move tool keeps its gesture open for
+        // the frame of the drop, so the weld there is the drag's step.
+        let want = held
+            || self.now < self.wheel_until
+            || self.now < self.puck.until
+            || self.block_drag.is_some();
         if want != self.session.journal.group_open() {
             self.call("journal.group", json!({ "open": want }));
         }

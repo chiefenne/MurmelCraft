@@ -2336,15 +2336,21 @@ impl MeshRenderer {
                 extra: [w, if l.selected { 1.0 } else { 0.0 }, 0.0],
             })
             .collect();
-        v.extend(b.marks.iter().map(|m| BlockVertex {
-            p0: rel(m.at),
-            color: m.color,
-            p1: rel(m.at),
-            extra: [
-                b.look.corner_px,
-                2.0 + if m.selected { 1.0 } else { 0.0 },
-                0.0,
-            ],
+        // A corner mark: flags 2, plus 1 selected, 4 x its shape (the
+        // tie), 16 hollow (in no block yet); the hovered one larger.
+        v.extend(b.marks.iter().map(|m| {
+            let flags =
+                2 + u32::from(m.selected) + 4 * m.shape.code() + if m.loose { 16 } else { 0 };
+            BlockVertex {
+                p0: rel(m.at),
+                color: m.color,
+                p1: rel(m.at),
+                extra: [
+                    b.look.corner_px * if m.hover { 1.5 } else { 1.0 },
+                    flags as f32,
+                    0.0,
+                ],
+            }
         }));
         self.blocks = vertex_buffer(
             device,

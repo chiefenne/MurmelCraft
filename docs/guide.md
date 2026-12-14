@@ -67,6 +67,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | see what an STL needs healing before KoflCraft can mesh it | Prepare for meshing panel, Heal step (step 1) | `heal.check` |
 | see where KoflCraft will stop or make poor cells, and decide each place | Prepare for meshing panel, Check step, Problem zones | `zone.list`, `zone.set`, `zone.show`, `zone.go` |
 | see and check a block topology of KoflCraft's block mesher | Prepare ▸ Open blocking…, the Blocking panel | `block.open`, `block.check`, `block.select`, `block.pick`, `block.look`, `block.save` |
+| place, move, weld and tie the corners of a blocking | Prepare ▸ New blocking…, the Blocking panel: Corners (Q), Move (V) | `block.new`, `block.add_vertex`, `block.move_vertex`, `block.weld_vertices`, `block.remove_vertex`, `block.set_tie`, `block.undo`, `block.redo` |
 | make a large mesh fast to open | the window offers it; or the command | `blocks.make`, `murmel blocks make` |
 | save a picture | Ctrl + Shift + E | `export.image` (`view.screenshot` for a quick one) |
 | save a movie | Ctrl + Shift + M | `export.movie` |
@@ -262,6 +263,30 @@ Tools: `block.open`, `block.save`, `block.close`, `block.info`,
 `block.check`, `block.select`, `block.pick`, `block.filter`,
 `block.look`. Ids: `corner:<n>`, `edge:<a>-<b>`, `face:<a>-<b>-<c>-<d>`,
 `block:<n>`, numbered as in the file from 0.
+
+#### Corners (stage M2)
+
+1. Prepare ▸ New blocking… (`block.new`) starts an empty blocking on the
+   open mesh and writes it at once; an open STL becomes its surface
+   `wall`. Open blocking… goes on with one.
+2. Corners (Q) places a corner where a click lands: on a corner within
+   8 pixels (it is picked), the work plane (the clip plane that cuts),
+   else KoflCraft's curved wall, snapped to a corner of sharp lines, a
+   triangle corner or a sharp line within 8 pixels, else on the wall,
+   and tied there (file 1.1). Ctrl: the wall only. Alt: a free corner.
+   Inside the wall by (`block.look` `inset`) puts it inside the duct,
+   free. The panel takes typed coordinates too.
+3. Move (V) drags a corner: tied, it slides on its wall or line; Alt
+   frees it; free, it stays in the work plane or moves across the view.
+   Dropped on a corner it is welded (one step with the drag).
+4. Delete removes the selected corners nothing uses; the palette welds
+   two selected corners or frees a tied one. Undo and Redo (Ctrl + Z,
+   Ctrl + Shift + Z while the panel is open) walk the blocking's own
+   history. Check warns about tied corners off their target.
+
+Tools: `block.new`, `block.add_vertex`, `block.move_vertex`,
+`block.remove_vertex`, `block.weld_vertices`, `block.set_tie`,
+`block.undo`, `block.redo`, `block.tool`, `block.hover`.
 
 ### 7. Large meshes and blocked VTKHDF ([performance.md](performance.md), [blocked-vtkhdf.md](blocked-vtkhdf.md))
 

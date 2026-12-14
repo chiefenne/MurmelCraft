@@ -13,6 +13,10 @@
 //! MurmelCraft's readers that follow KoflCraft's STL rules, and handed to
 //! the crate as [`TopologyFile::meshes`].
 //!
+//! Stage M2 "Corners" adds the edits ([`edits`]): corners placed,
+//! moved, welded, removed and tied through the crate's edits, the
+//! editor's tools and its own history.
+//!
 //! Item ids (`block.select`, the Blocking panel): `corner:<n>` (the
 //! file's vertex `n`, counted from 0 as KoflCraft counts them),
 //! `edge:<a>-<b>`, `face:<a>-<b>-<c>-<d>` (corners in increasing order,
@@ -20,11 +24,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use glam::DVec3;
 use mesh_blocking::algo::distribution::Evaluator;
 use mesh_blocking::model::{self, BLOCK_FACES, Curve};
-use mesh_blocking::{SurfaceShape, TopologyFile, Vec3};
+use mesh_blocking::{SurfaceShape, TopologyFile, Vec3, Walls};
 use murmel_mesh::MeshError;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -97,6 +102,9 @@ pub struct Look {
     /// The width of block edges and of the corner marks, pixels.
     pub line_px: f32,
     pub corner_px: f32,
+    /// How far inside the wall a new corner clicked on it lands (BE-38),
+    /// in the model's units; 0: on the wall, tied to it.
+    pub inset: f64,
 }
 
 impl Default for Look {
@@ -110,12 +118,13 @@ impl Default for Look {
             wall_opacity: 0.35,
             line_px: 2.0,
             corner_px: 7.0,
+            inset: 0.0,
         }
     }
 }
 
 /// The keys of [`Look`] that are defaults of kind `blocking`.
-pub const LOOK_KEYS: [&str; 8] = [
+pub const LOOK_KEYS: [&str; 9] = [
     "hidden",
     "dim",
     "fade",
@@ -124,6 +133,7 @@ pub const LOOK_KEYS: [&str; 8] = [
     "wall_opacity",
     "line_px",
     "corner_px",
+    "inset",
 ];
 
 impl Look {
@@ -150,7 +160,12 @@ impl Look {
             1.0,
         )?;
         within("line_px", self.line_px, MIN_LINE_PX, MAX_LINE_PX)?;
-        within("corner_px", self.corner_px, MIN_CORNER_PX, MAX_CORNER_PX)
+        within("corner_px", self.corner_px, MIN_CORNER_PX, MAX_CORNER_PX)?;
+        if self.inset.is_finite() && self.inset >= 0.0 {
+            Ok(())
+        } else {
+            Err(format!("inset = {} is not 0 or more", self.inset))
+        }
     }
 }
 
@@ -251,7 +266,10 @@ pub struct Issue {
 }
 
 /// The live check (BE-40: it warns and never takes an edit back): the
-/// counts when the crate's check passes, else every issue.
+/// counts when the crate's check passes, else every issue; and the tie
+/// check's warnings, which never fail it (KoflCraft's `check_ties`: a
+/// tied corner off its target, kind `tie`; a corner on the wall that
+/// lies on a line, kind `tie_hint`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct CheckList {
     pub passed: bool,
@@ -260,6 +278,7 @@ pub struct CheckList {
     pub points: usize,
     pub chains: usize,
     pub issues: Vec<Issue>,
+    pub ties: Vec<Issue>,
 }
 
 /// The blocks a check message names ("block 3", "blocks 2 and 5").
@@ -335,12 +354,55 @@ pub struct DrawLine {
     pub selected: bool,
 }
 
-/// A corner mark: a square of [`Look::corner_px`] about the corner.
+/// A corner mark of [`Look::corner_px`] about the corner, in the shape
+/// of its tie (BE-31, BE-52).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawMark {
     pub at: [f64; 3],
     pub color: [f32; 3],
     pub selected: bool,
+    pub shape: MarkShape,
+    /// No block uses the corner yet: drawn hollow.
+    pub loose: bool,
+    /// The pointer is over it: drawn larger.
+    pub hover: bool,
+}
+
+/// The shape of a corner mark: what the corner is tied to (BE-31: "shown
+/// by its shape").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkShape {
+    /// Free: a square.
+    #[default]
+    Free,
+    /// On the wall: a dot.
+    Wall,
+    /// On a line of the wall: a diamond.
+    Line,
+    /// On a fixed point: a triangle.
+    Fixed,
+}
+
+impl MarkShape {
+    pub fn of(tie: Option<&mesh_blocking::Tie>) -> MarkShape {
+        match tie {
+            None => MarkShape::Free,
+            Some(mesh_blocking::Tie::Wall { .. }) => MarkShape::Wall,
+            Some(mesh_blocking::Tie::Line { .. }) => MarkShape::Line,
+            Some(mesh_blocking::Tie::Fixed { .. }) => MarkShape::Fixed,
+        }
+    }
+
+    /// Its number in the renderer's flags.
+    pub fn code(self) -> u32 {
+        match self {
+            MarkShape::Free => 0,
+            MarkShape::Wall => 1,
+            MarkShape::Line => 2,
+            MarkShape::Fixed => 3,
+        }
+    }
 }
 
 /// What the renderer draws of the blocking (the Final design: "the
@@ -386,7 +448,24 @@ pub struct Blocking {
     /// Whether it changed since it was opened or saved.
     pub unsaved: bool,
     pub revision: u64,
+    /// The edits that can be taken back and done again (BE-07).
+    pub history: History,
+    /// The tool of the editor's strip that the pointer works with.
+    pub tool: Tool,
+    /// What the pointer is over: the corner drawn larger, the target the
+    /// snap marker names.
+    pub hover: Option<Target>,
+    /// KoflCraft's curved wall of each STL surface read (stage K3, BE-62),
+    /// built when the blocking opens and again when its surfaces change.
+    pub walls: Arc<Walls>,
+    walls_key: String,
 }
+
+mod edits;
+pub use edits::{History, MAX_UNDO, SnapMode, Target, Tool};
+/// What a corner is tied to (file format 1.1), as the crate has it; the
+/// crate's point type, for asking its walls.
+pub use mesh_blocking::{FixedPoint, Tie, Vec3 as WallVec};
 
 /// A block's twelve edges as corner pairs of the file.
 fn block_edges(b: &mesh_blocking::BlockFile) -> impl Iterator<Item = [usize; 2]> + '_ {
@@ -434,18 +513,63 @@ impl Blocking {
     pub fn from_file(path: &Path, mut file: TopologyFile, look: Look) -> Blocking {
         let dir = path.parent().unwrap_or(Path::new("."));
         let notes = read_walls(&mut file, dir);
-        let check = check(&file);
-        Blocking {
+        let mut b = Blocking {
             path: path.to_path_buf(),
             file,
-            check,
+            check: CheckList::default(),
             selection: Vec::new(),
             filter: Filter::Any,
             look,
             notes,
             unsaved: false,
             revision: 1,
+            history: History::default(),
+            tool: Tool::default(),
+            hover: None,
+            walls: Arc::default(),
+            walls_key: String::new(),
+        };
+        b.recheck();
+        b
+    }
+
+    /// Build the walls again when the surfaces changed (their names,
+    /// files and kept or relaxed lines; not their faces), then run the
+    /// live check and the tie check.
+    pub fn recheck(&mut self) {
+        let key: String = self
+            .file
+            .surfaces
+            .iter()
+            .filter(|s| s.shape.is_mesh())
+            .map(|s| {
+                json!([s.name, s.shape, s.edges]).to_string()
+                    + &self
+                        .file
+                        .meshes
+                        .iter()
+                        .find(|m| m.0 == s.name)
+                        .map_or(0, |m| m.2.len())
+                        .to_string()
+            })
+            .collect::<Vec<_>>()
+            .join("|");
+        if key != self.walls_key {
+            self.walls = Arc::new(Walls::of(&self.file));
+            self.walls_key = key;
         }
+        self.check = check(&self.file);
+        let (issues, hints) = mesh_blocking::check_ties(&self.file, &self.walls);
+        let tie = |kind: &str, message: String| Issue {
+            kind: kind.into(),
+            message,
+            blocks: Vec::new(),
+        };
+        self.check.ties = issues
+            .into_iter()
+            .map(|i| tie("tie", i.message))
+            .chain(hints.into_iter().map(|h| tie("tie_hint", h.message)))
+            .collect();
     }
 
     /// The wall files the topology names that exist, relative to its folder.
@@ -462,19 +586,24 @@ impl Blocking {
     }
 
     /// Write the topology to `path` (KoflCraft's JSON, as `kofl mesh`
-    /// reads it); the walls it names keep their names relative to the
-    /// folder it was read from.
+    /// reads it, written by the shared crate: format 1.1 when a corner
+    /// has a tie or an edge a way, else 1.0, so older builds read it);
+    /// the walls it names keep their names relative to the folder it was
+    /// read from.
     pub fn save(&mut self, path: &Path) -> Result<(), MeshError> {
-        let text = serde_json::to_string_pretty(&self.file)
-            .map_err(|e| err("BLOCKING005", e.to_string()))?;
-        std::fs::write(path, text + "\n").map_err(|e| {
+        let text = self
+            .file
+            .to_text()
+            .map_err(|e| err("BLOCKING005", e.message))?;
+        std::fs::write(path, text).map_err(|e| {
             err(
                 "BLOCKING005",
                 format!("{} cannot be written: {e}", path.display()),
             )
         })?;
         self.path = path.to_path_buf();
-        self.unsaved = false;
+        self.file.settle_version();
+        self.mark_saved();
         Ok(())
     }
 
@@ -627,10 +756,11 @@ impl Blocking {
                 });
             }
         }
-        // Corners of blocks only: a vertex no block uses is no corner.
+        // Every corner, the loose ones (no block uses them yet) hollow,
+        // each in the shape of its tie (BE-52).
         let used: BTreeSet<usize> = self.file.blocks.iter().flat_map(|b| b.vertices).collect();
-        let marks = used
-            .into_iter()
+        let hover = self.hover.as_ref().and_then(Target::corner);
+        let marks = (0..self.file.vertices.len())
             .filter_map(|v| {
                 let at = self.point(v)?;
                 grow(at);
@@ -639,6 +769,9 @@ impl Blocking {
                     at,
                     color: if selected { sel } else { corner },
                     selected,
+                    shape: MarkShape::of(self.file.ties.get(&v)),
+                    loose: !used.contains(&v),
+                    hover: hover == Some(v),
                 })
             })
             .collect();
@@ -751,9 +884,9 @@ impl Blocking {
             .map(|x| x.2)
     }
 
-    /// The corners blocks use.
-    fn draw_corners(&self) -> BTreeSet<usize> {
-        self.file.blocks.iter().flat_map(|b| b.vertices).collect()
+    /// The corners drawn: every one, loose ones too (stage M2).
+    fn draw_corners(&self) -> std::ops::Range<usize> {
+        0..self.file.vertices.len()
     }
 
     /// The diagonal of the box about the corners.
@@ -797,6 +930,7 @@ impl Blocking {
             Pick::Corner(v) => json!({
                 "id": p.id(),
                 "at": f.vertices.get(v),
+                "tie": f.ties.get(&v),
                 "blocks": f.blocks.iter().enumerate().filter(|(_, b)| b.vertices.contains(&v)).map(|(k, _)| k).collect::<Vec<_>>(),
             }),
             Pick::Edge(e) => {
@@ -895,6 +1029,8 @@ impl Blocking {
             "filter": self.filter,
             "look": self.look,
             "unsaved": self.unsaved,
+            "tool": self.tool,
+            "history": self.history_json(),
         })
     }
 }
@@ -909,11 +1045,11 @@ pub fn parse(bytes: &[u8]) -> Result<TopologyFile, String> {
             mesh_blocking::TOPOLOGY_FORMAT
         ));
     }
-    if file.format_version != mesh_blocking::TOPOLOGY_FORMAT_VERSION {
+    if !mesh_blocking::TOPOLOGY_FORMAT_VERSIONS.contains(&file.format_version.as_str()) {
         return Err(format!(
-            "format version {} is not {}, the one this MurmelCraft reads",
+            "format version {} is not one this MurmelCraft reads ({})",
             file.format_version,
-            mesh_blocking::TOPOLOGY_FORMAT_VERSION
+            mesh_blocking::TOPOLOGY_FORMAT_VERSIONS.join(" and ")
         ));
     }
     Ok(file)

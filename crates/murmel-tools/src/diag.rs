@@ -179,7 +179,7 @@ const OWN: &[Code] = &[
     Code {
         code: "BLOCKING001",
         severity: Severity::Error,
-        meaning: "The file cannot be read as a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0).",
+        meaning: "The file cannot be read as a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0 or 1.1).",
         fix: Some("Open a topo.json that kofl mesh reads; the message says what is wrong with it."),
     },
     Code {
@@ -213,9 +213,31 @@ const OWN: &[Code] = &[
     Code {
         code: "BLOCKING006",
         severity: Severity::Error,
-        meaning: "The blocking names no STL wall that exists, and no mesh is open to show it on.",
+        meaning: "The blocking names no STL wall that exists, and no mesh is open to show it on (or to build a new blocking on).",
         fix: Some(
             "Open the geometry first (File, Open, or Import, STL surface), then the blocking.",
+        ),
+    },
+    Code {
+        code: "BLOCKING007",
+        severity: Severity::Error,
+        meaning: "The shared crate refuses the edit: it would break the file itself (a corner that does not exist, a corner used by a block removed, a weld that puts two corners of one block on one point, a tie that is not whole). Nothing changed.",
+        fix: Some(
+            "Read the reason in the message; what the check finds (a left-handed block, a face without a patch) never refuses an edit.",
+        ),
+    },
+    Code {
+        code: "BLOCKING008",
+        severity: Severity::Error,
+        meaning: "There is no edit of the blocking to undo, or no undone edit to redo.",
+        fix: None,
+    },
+    Code {
+        code: "BLOCKING009",
+        severity: Severity::Error,
+        meaning: "Nothing to place a corner on or move it to under the point: no corner, no work plane and no wall there.",
+        fix: Some(
+            "Point at the wall, a corner or the work plane (a clip plane that cuts), or type the coordinates.",
         ),
     },
     Code {

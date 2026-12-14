@@ -1528,6 +1528,31 @@ impl Session {
         Ok(notes)
     }
 
+    /// Start a new, empty blocking on the open mesh (its wall: an STL
+    /// file becomes the blocking's surface `wall`, so corners snap and
+    /// tie to it) and write it to `path` at once, so it has its file from
+    /// the first corner on (BE-20: start empty). BLOCKING006 when no mesh is open, BLOCKING005
+    /// when the file cannot be written. Replaces an open blocking.
+    pub fn new_blocking(&mut self, path: &Path) -> Result<(), MeshError> {
+        if self.mesh.is_none() {
+            return Err(MeshError::new(
+                "BLOCKING006",
+                "no mesh is open: open the geometry first (File, Open or Import, STL surface); a new blocking is built on it",
+            ));
+        }
+        let look = crate::blocking::Look::from_defaults(&self.defaults);
+        let wall = self
+            .mesh
+            .as_ref()
+            .map(|m| m.path.clone())
+            .filter(|p| murmel_mesh::stl::is_stl(p));
+        let mut b = crate::blocking::Blocking::empty(path, look, wall.as_deref())?;
+        b.save(path)?;
+        self.blocking = Some(b);
+        self.blocking_wall_look();
+        Ok(())
+    }
+
     /// The wall see-through at the blocking's opacity, so the blocks
     /// inside show (card 13).
     pub fn blocking_wall_look(&mut self) {

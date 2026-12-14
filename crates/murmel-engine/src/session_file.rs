@@ -33,7 +33,8 @@
 //! schlieren image along the line of sight (since 1.29), whether the
 //! plane handles and their outline are hidden (since 1.30), the chats
 //! (since 1.31), the open blocking of the Blocking editor with its look
-//! and pick filter (since 1.32), the user's mesh colours and the view cube
+//! and pick filter (since 1.32), the inset for new wall corners in that
+//! look (since 1.33), the user's mesh colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
@@ -65,7 +66,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.32";
+pub const SESSION_VERSION: &str = "1.33";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 

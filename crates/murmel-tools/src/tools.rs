@@ -3320,6 +3320,19 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
         "what a click picks: a setting of the editor, not a step of the picture",
     ),
     ("block.look", BLOCKING),
+    ("block.new", BLOCKING),
+    ("block.add_vertex", BLOCK_EDIT),
+    ("block.move_vertex", BLOCK_EDIT),
+    ("block.remove_vertex", BLOCK_EDIT),
+    ("block.weld_vertices", BLOCK_EDIT),
+    ("block.set_tie", BLOCK_EDIT),
+    ("block.undo", "walks the Blocking editor's own history"),
+    ("block.redo", "walks the Blocking editor's own history"),
+    (
+        "block.tool",
+        "the tool the pointer works with: a setting of the editor, not a step of the picture",
+    ),
+    ("block.hover", "the item under the pointer: never undone"),
     ("zone.list", READS_ONLY),
     ("zone.set", LINES_EDIT),
     (
@@ -3329,9 +3342,14 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
 ];
 
 /// The reason in `NOT_JOURNALED` of the Blocking editor's opening and
-/// look: the blocking is a document with its own file (its edits get the
-/// editor's own history with stage M3), not a step of the view.
+/// look: the blocking is a document with its own file, not a step of the
+/// view.
 const BLOCKING: &str = "the blocking is a document of the Blocking editor, not a step of the view";
+
+/// The reason in `NOT_JOURNALED` of an edit of the blocking: the Blocking
+/// editor keeps its own history (BE-07, stage M2).
+const BLOCK_EDIT: &str =
+    "an edit of the blocking: the Blocking editor's own history steps it back (block.undo)";
 
 /// The reason in `NOT_JOURNALED` of an edit of the feature lines: they
 /// share the Prepare for meshing panel's own history (prepare.undo).
@@ -3385,6 +3403,11 @@ struct Group {
 fn journal_group(input: Value, s: &mut Session) -> Run {
     let i: Group = parse(input)?;
     s.journal.group(i.open);
+    // The Blocking editor's own history groups the same gesture: one
+    // drag is one step there too (BE-07).
+    if let Some(b) = s.blocking.as_mut() {
+        b.history.group(i.open);
+    }
     Ok(json!({"open": s.journal.group_open()}))
 }
 
@@ -4693,7 +4716,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-block-open",
-        summary: "Open a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0, the topo.json kofl mesh grids) in the Blocking editor: its blocks drawn over the wall with the depth cues of its look (block.look), its check listed. Its first STL or surface file (beside it, under the name it gives) opens as the mesh unless open already, see-through at the look's wall opacity; without one, a mesh must be open (BLOCKING006). Walls named by a patch map or STEP faces are not read yet (warning BLOCKING003). Replaces an open blocking; stays open when another mesh opens. The result lists corners, edges, faces, blocks, patches, the walls read, the check, the selection and the look.",
+        summary: "Open a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0 or 1.1, the topo.json kofl mesh grids) in the Blocking editor: its blocks drawn over the wall with the depth cues of its look (block.look), its check listed. Its first STL or surface file (beside it, under the name it gives) opens as the mesh unless open already, see-through at the look's wall opacity; without one, a mesh must be open (BLOCKING006). Walls named by a patch map or STEP faces are not read yet (warning BLOCKING003). Replaces an open blocking; stays open when another mesh opens. The result lists corners, edges, faces, blocks, patches, the walls read, the check, the selection and the look.",
         outputs: &[],
         reads: &["path"],
         input_schema: crate::block::open_schema,
@@ -4704,7 +4727,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-block-save",
-        summary: "Write the open blocking as KoflCraft's topology file (JSON, koflcraft.block-topology 1.0) to path, else to the file it was opened from or saved to last; kofl mesh grids it. The walls keep the names the file gives them, relative to its folder.",
+        summary: "Write the open blocking as KoflCraft's topology file (JSON, koflcraft.block-topology 1.1 when a corner is tied, else 1.0, written by the shared crate) to path, else to the file it was opened from or saved to last; kofl mesh grids it. The walls keep the names the file gives them, relative to its folder.",
         outputs: &["path"],
         reads: &[],
         input_schema: crate::block::save_schema,
@@ -4786,6 +4809,116 @@ pub static TOOLS: &[Tool] = &[
         reads: &[],
         input_schema: crate::block::look_schema,
         run: crate::block::block_look,
+    },
+    Tool {
+        id: "block.new",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-block-new",
+        summary: "Start a new, empty blocking on the open mesh (its wall) and write it to path at once (koflcraft.block-topology 1.0 while no corner is tied); corners are then placed with block.add_vertex. A mesh must be open (BLOCKING006). Replaces an open blocking.",
+        outputs: &["path"],
+        reads: &[],
+        input_schema: crate::block::new_schema,
+        run: crate::block::block_new,
+    },
+    Tool {
+        id: "block.add_vertex",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-add-vertex",
+        summary: "Place a corner of the open blocking (an edit of the shared crate, one step of block.undo): at typed coordinates (point), or where a click at ndc lands: on the front corner within 8 pixels (then that corner is picked and none placed), else on the work plane (the clip plane that cuts), else on the wall drawn there (BLOCKING009 over empty space). The new corner is selected (add: added to the selection). The result's added is its number, target what the click landed on. The snap to sharp lines and triangle corners comes with KoflCraft stage K3.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::add_vertex_schema,
+        run: crate::block::block_add_vertex,
+    },
+    Tool {
+        id: "block.move_vertex",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-move-vertex",
+        summary: "Move a corner of the open blocking: to typed coordinates (to), by a vector (by), or dragged to a point of the view (ndc): in the work plane when it lies on it, else in the plane through it across the view. Inside a gesture (journal.group, a held pointer) all moves are one step of block.undo. The check runs again and never takes the move back.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::move_vertex_schema,
+        run: crate::block::block_move_vertex,
+    },
+    Tool {
+        id: "block.remove_vertex",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-remove-vertex",
+        summary: "Remove corners of the open blocking that nothing uses (vertices, else the selected corners), as one step; a corner of a block, an edge or a face is refused (BLOCKING007). Higher numbers move down.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::remove_vertex_schema,
+        run: crate::block::block_remove_vertex,
+    },
+    Tool {
+        id: "block.weld_vertices",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-weld-vertices",
+        summary: "Weld corners of the open blocking: each pair's first corner is put onto its second, which takes its place in every block, edge and face (KoflCraft's block.weld_vertices, one edit and one step). Faces brought together become shared. Refused when a weld would put two corners of one block on one point (BLOCKING007). The corners kept are selected.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::weld_vertices_schema,
+        run: crate::block::block_weld_vertices,
+    },
+    Tool {
+        id: "block.set_tie",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-set-tie",
+        summary: "Tie a corner of the open blocking to a fixed point, a line or the wall of one of its surfaces, or free it (tie left out); file format 1.1 is written while a corner is tied. Its mark takes the tie's shape: free a square, wall a dot, line a diamond, fixed point a triangle. One step of block.undo.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::set_tie_schema,
+        run: crate::block::block_set_tie,
+    },
+    Tool {
+        id: "block.undo",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-undo",
+        summary: "Step back the last edit of the open blocking (the Blocking editor's own history: placed, moved, welded, removed and tied corners; one drag is one step). BLOCKING008 when there is none.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::no_input,
+        run: crate::block::block_undo,
+    },
+    Tool {
+        id: "block.redo",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-redo",
+        summary: "Take the last undone edit of the open blocking again. BLOCKING008 when there is none.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::no_input,
+        run: crate::block::block_redo,
+    },
+    Tool {
+        id: "block.tool",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-tool",
+        summary: "The tool the pointer works with in the Blocking editor: select (a click picks), corners (a click places a corner where it lands, or picks the corner there), move (a drag moves a corner; dropped on another corner it is welded).",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::tool_schema,
+        run: crate::block::block_tool,
+    },
+    Tool {
+        id: "block.hover",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-block-hover",
+        summary: "What the pointer is over in the Blocking editor (ndc; left out: nothing): the target a click would land on (a corner, the work plane, the wall) for the snap marker, the corner there drawn larger; except leaves out the corner being dragged.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::block::hover_schema,
+        run: crate::block::block_hover,
     },
     Tool {
         id: "datum.list",

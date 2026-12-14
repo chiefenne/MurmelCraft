@@ -6,8 +6,10 @@
 //! back), sets the look of the depth cues, lists the blocks, and has
 //! Save and Close in its foot row. Every control calls a `block.*`
 //! tool; a right-click on a look value keeps it as your default (kind
-//! `blocking`). The editing tools (Corners, Section, Extrude, ...)
-//! arrive with the later stages, and with them Undo and Redo.
+//! `blocking`). Stage M2 "Corners" adds the tool strip (Select, Corners,
+//! Move), the list of corners with typed coordinates (BE-10), a typed
+//! new corner, and Undo and Redo in the foot row; the other editing
+//! tools (Section, Extrude, ...) arrive with the later stages.
 //!
 //! The rock view (card 14, BE-58): when the pointer has rested on the
 //! viewport for 2.5 s the drawn view turns a few degrees left and right
@@ -17,7 +19,7 @@
 
 use egui::{RichText, Role, Ui, WidgetInfo};
 use murmel_engine::Camera;
-use murmel_engine::blocking::{Filter, Hidden};
+use murmel_engine::blocking::{Filter, Hidden, Pick, Tool};
 use murmel_engine::defaults::Kind;
 use serde_json::{Value, json};
 
@@ -204,16 +206,31 @@ impl MurmelApp {
                 .id_salt("blocking-body")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    self.blocking_tools(ui, &mut calls);
                     self.blocking_pick_row(ui, &mut calls);
                     self.blocking_selection(ui, &mut calls);
                     self.blocking_check(ui);
                     self.blocking_look(ui, &mut calls);
                     self.blocking_blocks(ui, &mut calls);
+                    self.blocking_corners(ui, &mut calls);
                 });
         });
         ui.separator();
         let mut save = false;
         ui.horizontal(|ui| {
+            let (undo, redo) = self.session.blocking.as_ref().map_or((0, 0), |b| {
+                (b.history.undo_steps().len(), b.history.redo_steps().len())
+            });
+            for (tool, key, n) in [
+                ("block.undo", "blocking-undo", undo),
+                ("block.redo", "blocking-redo", redo),
+            ] {
+                let label = self.i18n.tr(key);
+                let b = ui.add_enabled(n > 0, egui::Button::new(&label));
+                if self.tip_as(b, tool, Some(label), None).clicked() {
+                    calls.push((tool, json!({})));
+                }
+            }
             let unsaved = self.session.blocking.as_ref().is_some_and(|b| b.unsaved);
             let label = self.i18n.tr("blocking-save");
             let b = ui.button(&label);
@@ -242,6 +259,235 @@ impl MurmelApp {
                 .small()
                 .color(color(p.text_secondary)),
         );
+    }
+
+    /// The tool strip (stage M2: Select, Corners, Move) with what the
+    /// tool does and where a click lands now.
+    fn blocking_tools(&self, ui: &mut Ui, calls: &mut Vec<(&'static str, Value)>) {
+        let p = self.palette(ui.ctx()).clone();
+        self.section(ui, "blocking-tools");
+        let Some(now) = self.session.blocking.as_ref().map(|b| b.tool) else {
+            return;
+        };
+        ui.horizontal_wrapped(|ui| {
+            for t in Tool::ALL {
+                let id = format!("block.tool:{}", t.key());
+                let key = self.key_of(&id);
+                let mut label = self.i18n.tr(&format!("blocking-tool-{}", t.key()));
+                if !key.is_empty() {
+                    label = format!("{label} ({key})");
+                }
+                let r = ui.selectable_label(now == t, &label);
+                r.widget_info(|| WidgetInfo::selected(Role::Button, true, now == t, label.clone()));
+                let r = self.tip_as(r, "block.tool", Some(label.clone()), None);
+                if r.clicked() && now != t {
+                    calls.push(("block.tool", json!({"tool": t.key()})));
+                }
+            }
+        });
+        ui.label(
+            RichText::new(self.i18n.tr(&format!("blocking-tool-{}-hint", now.key())))
+                .small()
+                .color(color(p.text_secondary)),
+        );
+        if now != Tool::Select {
+            let plane = match self.session.display.active_clip() {
+                Some(_) => self.i18n.tr("blocking-work-plane-on"),
+                None => self.i18n.tr("blocking-work-plane-off"),
+            };
+            ui.label(RichText::new(plane).small().color(color(p.text_secondary)));
+            ui.label(
+                RichText::new(self.i18n.tr("blocking-snap-keys"))
+                    .small()
+                    .color(color(p.text_secondary)),
+            );
+        }
+        // The inset for new wall corners (BE-38); right-click keeps it as
+        // your default.
+        let Some((inset, size)) = self
+            .session
+            .blocking
+            .as_ref()
+            .map(|b| (b.look.inset, b.size()))
+        else {
+            return;
+        };
+        ui.horizontal(|ui| {
+            let l = ui.label(self.i18n.tr("blocking-inset"));
+            let mut v = inset;
+            let size = size.max(1e-9);
+            let r = ui
+                .add(
+                    egui::DragValue::new(&mut v)
+                        .speed(1e-3 * size)
+                        .range(0.0..=0.5 * size)
+                        .max_decimals(4),
+                )
+                .labelled_by(l.id);
+            let r = self.tip(r, "block.look");
+            if r.changed() {
+                calls.push(("block.look", json!({ "inset": v })));
+            }
+            for r in [&r, &l] {
+                r.context_menu(|ui| {
+                    if let Some(c) = self.kind_default_entries(
+                        ui,
+                        Kind::Blocking,
+                        "inset",
+                        json!({"kind": Kind::Blocking.key(), "keys": ["inset"]}),
+                    ) {
+                        calls.push(c);
+                    }
+                });
+            }
+        });
+    }
+
+    /// The corners (BE-10: every corner by keyboard too): the selected
+    /// one with its coordinates to type and its tie, a new corner at
+    /// typed coordinates, and the list of all; a click in the list
+    /// selects.
+    fn blocking_corners(&mut self, ui: &mut Ui, calls: &mut Vec<(&'static str, Value)>) {
+        let p = self.palette(ui.ctx()).clone();
+        let secondary = color(p.text_secondary);
+        self.section(ui, "blocking-corners");
+        let Some(b) = self.session.blocking.as_ref() else {
+            return;
+        };
+        let corners: Vec<usize> = b
+            .selection
+            .iter()
+            .filter_map(|p| match p {
+                Pick::Corner(v) => Some(*v),
+                _ => None,
+            })
+            .collect();
+        // The selected corner's coordinates, typed or dragged: one step
+        // per gesture (the drag of a value is one).
+        if let [v] = corners[..]
+            && let Some(at) = b.file.vertices.get(v).copied()
+        {
+            let head = self.i18n.tr_args("blocking-corner-at", &[("n", v.into())]);
+            ui.label(RichText::new(head).small());
+            let mut to = at;
+            let mut changed = false;
+            ui.horizontal(|ui| {
+                for (k, axis) in ["x", "y", "z"].iter().enumerate() {
+                    let l = ui.label(*axis);
+                    let r = ui
+                        .add(
+                            egui::DragValue::new(&mut to[k])
+                                .speed(1e-3 * b.size().max(1e-3))
+                                .max_decimals(6),
+                        )
+                        .labelled_by(l.id);
+                    let r = self.tip_as(
+                        r,
+                        "block.move_vertex",
+                        Some(self.i18n.tr_args(
+                            "blocking-corner-axis",
+                            &[("n", v.into()), ("axis", (*axis).into())],
+                        )),
+                        None,
+                    );
+                    changed |= r.changed();
+                }
+            });
+            if changed && to.iter().all(|x| x.is_finite()) {
+                calls.push(("block.move_vertex", json!({"vertex": v, "to": to})));
+            }
+            let tie = match b.file.ties.get(&v) {
+                None => self.i18n.tr("blocking-tie-free"),
+                Some(t) => tie_text(&serde_json::to_value(t).unwrap_or_default(), &self.i18n),
+            };
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(self.i18n.tr_args("blocking-tie", &[("tie", tie.into())]))
+                        .small()
+                        .color(secondary),
+                );
+                if b.file.ties.contains_key(&v) {
+                    let r = ui.small_button(self.i18n.tr("blocking-untie"));
+                    if self.tip(r, "block.set_tie").clicked() {
+                        calls.push(("block.set_tie", json!({"vertex": v})));
+                    }
+                }
+            });
+        }
+        if !corners.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                let r = ui.small_button(self.i18n.tr("blocking-corner-remove"));
+                if self.tip(r, "block.remove_vertex").clicked() {
+                    calls.push(("block.remove_vertex", json!({"vertices": corners})));
+                }
+                if let [a, c] = corners[..] {
+                    let r = ui.small_button(
+                        self.i18n
+                            .tr_args("blocking-corner-weld", &[("a", a.into()), ("b", c.into())]),
+                    );
+                    if self.tip(r, "block.weld_vertices").clicked() {
+                        calls.push(("block.weld_vertices", json!({"pairs": [[a, c]]})));
+                    }
+                }
+            });
+        }
+        // A new corner at typed coordinates.
+        let mut typed = self.block_typed;
+        ui.horizontal(|ui| {
+            for (k, axis) in ["x", "y", "z"].iter().enumerate() {
+                let l = ui.label(*axis);
+                let r = ui
+                    .add(
+                        egui::DragValue::new(&mut typed[k])
+                            .speed(0.01)
+                            .max_decimals(6),
+                    )
+                    .labelled_by(l.id);
+                self.tip_as(
+                    r,
+                    "block.add_vertex",
+                    Some(
+                        self.i18n
+                            .tr_args("blocking-new-axis", &[("axis", (*axis).into())]),
+                    ),
+                    None,
+                );
+            }
+            let r = ui.small_button(self.i18n.tr("blocking-corner-add"));
+            if self.tip(r, "block.add_vertex").clicked() {
+                calls.push(("block.add_vertex", json!({"point": typed})));
+            }
+        });
+        self.block_typed = typed;
+        let Some(b) = self.session.blocking.as_ref() else {
+            return;
+        };
+        let list = b.corner_list();
+        const SHOWN: usize = 400;
+        for c in list.iter().take(SHOWN) {
+            let Some(v) = c["corner"].as_u64().map(|v| v as usize) else {
+                continue;
+            };
+            let on = corners.contains(&v);
+            let line = corner_line(c, &self.i18n);
+            let r = ui.selectable_label(on, RichText::new(line.clone()).small());
+            r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, line.clone()));
+            let r = self.tip(r, "block.select");
+            if r.clicked() {
+                let add = ui.input(|i| i.modifiers.shift);
+                calls.push((
+                    "block.select",
+                    json!({"items": [format!("corner:{v}")], "add": add}),
+                ));
+            }
+        }
+        if list.len() > SHOWN {
+            ui.label(
+                RichText::new(format!("… {}", list.len() - SHOWN))
+                    .small()
+                    .color(secondary),
+            );
+        }
     }
 
     /// What a click picks: anything (the front item wins, BE-61) or one
@@ -308,15 +554,32 @@ impl MurmelApp {
             );
             let r = ui.label(RichText::new(line).small().color(color(p.status_ok)));
             self.tip(r, "block.check");
-            return;
+        } else {
+            let head = self
+                .i18n
+                .tr_args("blocking-check-issues", &[("count", c.issues.len().into())]);
+            let r = ui.label(RichText::new(head).small().color(color(p.status_warn)));
+            self.tip(r, "block.check");
+            for i in &c.issues {
+                ui.label(RichText::new(format!("• {}", i.message)).small());
+            }
         }
-        let head = self
-            .i18n
-            .tr_args("blocking-check-issues", &[("count", c.issues.len().into())]);
-        let r = ui.label(RichText::new(head).small().color(color(p.status_warn)));
-        self.tip(r, "block.check");
-        for i in &c.issues {
-            ui.label(RichText::new(format!("• {}", i.message)).small());
+        // The tie check: warnings and hints, never a failure.
+        let off = c.ties.iter().filter(|i| i.kind == "tie").count();
+        if off > 0 {
+            let head = self
+                .i18n
+                .tr_args("blocking-check-ties", &[("count", off.into())]);
+            let r = ui.label(RichText::new(head).small().color(color(p.status_warn)));
+            self.tip(r, "block.check");
+        }
+        for i in &c.ties {
+            let text = RichText::new(format!("• {}", i.message)).small();
+            ui.label(if i.kind == "tie" {
+                text
+            } else {
+                text.color(color(p.text_secondary))
+            });
         }
     }
 
@@ -454,6 +717,48 @@ impl MurmelApp {
             }
         }
     }
+}
+
+/// A tie as the panel names it: what it is on, and of which surface.
+fn tie_text(t: &Value, i18n: &crate::i18n::I18n) -> String {
+    let surface = t["surface"].as_str().unwrap_or("").to_string();
+    match t["on"].as_str().unwrap_or("") {
+        "line" => i18n.tr_args(
+            "blocking-tie-line",
+            &[
+                ("line", t["line"].as_u64().unwrap_or(0).into()),
+                ("surface", surface.into()),
+            ],
+        ),
+        "fixed" if t["at"] == "triangle_corner" => i18n.tr_args(
+            "blocking-tie-triangle-corner",
+            &[("surface", surface.into())],
+        ),
+        "fixed" => i18n.tr_args("blocking-tie-line-corner", &[("surface", surface.into())]),
+        _ => i18n.tr_args("blocking-tie-wall", &[("surface", surface.into())]),
+    }
+}
+
+/// One corner of the list: its number, coordinates, tie, and whether a
+/// block uses it.
+fn corner_line(c: &Value, i18n: &crate::i18n::I18n) -> String {
+    let at: Vec<String> = c["at"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_f64())
+                .map(|x| format!("{x:.4}"))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut parts = vec![format!("{} ({})", c["corner"], at.join(", "))];
+    if !c["tie"].is_null() {
+        parts.push(tie_text(&c["tie"], i18n));
+    }
+    if c["blocks"].as_array().is_some_and(|b| b.is_empty()) {
+        parts.push(i18n.tr("blocking-corner-loose"));
+    }
+    parts.join(" · ")
 }
 
 /// One selected item as the panel lists it: its id and what it is.

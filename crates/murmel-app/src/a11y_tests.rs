@@ -4982,3 +4982,162 @@ fn blocking_panel_shows_selects_and_closes() {
     assert!(h.state().session.blocking.is_none(), "Close");
     assert!(!h.state().show_blocking);
 }
+
+/// Invariant (Blocking editor M2 "Corners", the editor's keys decided
+/// 2026-12-14): while the Blocking panel is open, Q takes the Corners
+/// tool and a click on the wall places a corner there; V takes the Move
+/// tool and a drag of that corner onto another corner welds it, the drag
+/// and the weld one step; Ctrl + Z steps the blocking back (not the
+/// view), and Esc goes back to Select. With the panel closed Q does
+/// nothing. Every control has a name. Breaks if the editor's keys lose
+/// to MurmelCraft's own, the click picks instead of placing, the drag
+/// orbits the view, the weld at the drop becomes a step of its own, or
+/// Ctrl + Z walks the view's journal; the tool tests run the tools, not
+/// the pointer and the keys. A corner clicked on the wall is tied to it,
+/// with Alt it is free.
+#[test]
+fn blocking_corners_are_placed_dragged_welded_and_undone() {
+    use murmel_engine::blocking::{SnapMode, Target, Tool};
+    let mut h = blocking_harness();
+    h.state_mut()
+        .call("view.standard", serde_json::json!({"view": "front"}));
+    h.state_mut().call("view.fit", serde_json::json!({}));
+    h.run_steps(3);
+    let tool = |h: &Harness<'_, MurmelApp>| h.state().session.blocking.as_ref().map(|b| b.tool);
+    let corners = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .blocking
+            .as_ref()
+            .map_or(0, |b| b.file.vertices.len())
+    };
+    let steps = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .blocking
+            .as_ref()
+            .map_or(0, |b| b.history.undo_steps().len())
+    };
+    h.key_press(egui::Key::Q);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Corners), "Q");
+    assert!(named(&h, "Corners (Q)"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "the Corners tool");
+    let r = h.state().viewport_rect;
+    let screen = |n: [f64; 2]| {
+        egui::pos2(
+            r.left() + ((n[0] + 1.0) * 0.5) as f32 * r.width(),
+            r.top() + ((1.0 - n[1]) * 0.5) as f32 * r.height(),
+        )
+    };
+    // a place on the wall away from every corner
+    let mut on_wall = None;
+    'scan: for i in -6..=6 {
+        for j in -6..=6 {
+            let n = [i as f64 / 10.0, j as f64 / 10.0];
+            if let Some(Target::Wall { .. }) =
+                h.state().session.block_target(n, None, SnapMode::All)
+            {
+                on_wall = Some(n);
+                break 'scan;
+            }
+        }
+    }
+    let n = on_wall.expect("the wall shows");
+    let journal = h.state().session.journal.undo.len();
+    let before = corners(&h);
+    click(&mut h, screen(n), egui::Modifiers::NONE);
+    assert_eq!(corners(&h), before + 1, "a click places a corner");
+    assert_eq!(steps(&h), 1);
+    let new = before;
+    let tied = |h: &Harness<'_, MurmelApp>, v: usize| {
+        h.state()
+            .session
+            .blocking
+            .as_ref()
+            .is_some_and(|b| b.file.ties.contains_key(&v))
+    };
+    assert!(tied(&h, new), "snapped on the wall: tied to it");
+    h.key_press(egui::Key::V);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Move), "V, the editor's own");
+    // drag the new corner onto corner 0
+    let s = &h.state().session;
+    let (o, rad) = s
+        .mesh
+        .as_ref()
+        .map(|m| (m.surface.origin, m.surface.radius))
+        .expect("wall");
+    let aspect = (r.width() / r.height()) as f64;
+    let b = s.blocking.as_ref().expect("blocking");
+    let from = s
+        .camera
+        .project(o, rad, aspect, b.file.vertices[new])
+        .expect("in view");
+    let onto = s
+        .camera
+        .project(o, rad, aspect, b.file.vertices[0])
+        .expect("in view");
+    let cam = s.camera.clone();
+    let (a, z) = (screen(from), screen(onto));
+    drag(&mut h, a, z - a, 8);
+    assert_eq!(h.state().session.camera, cam, "the view did not move");
+    assert_eq!(corners(&h), before, "dropped on a corner: welded");
+    assert_eq!(steps(&h), 2, "the drag and the weld are one step");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(
+        corners(&h),
+        before + 1,
+        "Ctrl + Z: the drag and weld undone"
+    );
+    assert_eq!(steps(&h), 1);
+    assert_eq!(
+        h.state().session.journal.undo.len(),
+        journal,
+        "the view's journal is not walked"
+    );
+    // Alt + click: no snap, a free corner where the pointer meets the wall
+    h.key_press(egui::Key::Q);
+    h.run_steps(2);
+    let r2 = h.state().viewport_rect;
+    assert_eq!(r2, r, "the view kept its place");
+    // pressed and let go one frame apart (a frame is a quarter second
+    // here; held longer it is no click)
+    let alt = egui::Modifiers::ALT;
+    let button = |pressed| egui::Event::PointerButton {
+        pos: screen(n),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: alt,
+    };
+    h.input_mut()
+        .events
+        .push(egui::Event::ModifiersChanged(alt));
+    h.input_mut()
+        .events
+        .push(egui::Event::PointerMoved(screen(n)));
+    h.run_steps(1);
+    h.input_mut().events.push(button(true));
+    h.run_steps(1);
+    h.input_mut().events.push(button(false));
+    h.run_steps(1);
+    h.input_mut()
+        .events
+        .push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    h.run_steps(2);
+    assert_eq!(corners(&h), before + 2, "Alt + click places a corner");
+    assert!(!tied(&h, before + 1), "Alt: free");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Select), "Esc");
+    h.state_mut().show_blocking = false;
+    h.run_steps(2);
+    h.key_press(egui::Key::Q);
+    h.run_steps(2);
+    assert_eq!(
+        tool(&h),
+        Some(Tool::Select),
+        "no editor keys without the panel"
+    );
+}

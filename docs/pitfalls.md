@@ -90,6 +90,11 @@ problem took more than a few minutes to understand.
   the key is consumed before the field is drawn.
 - **kittest's `type_text` types into whatever has focus.** It sends a
   `Text` event and does not focus the node; click the field first.
+- **A frame is a quarter second in kittest.** The harness gives egui no
+  time, so each step advances it by `step_dt` (0.25 s). `Harness::run()`
+  between a press and its release can take several steps when something
+  asks for repaints (a held Alt did), and past 0.8 s egui no longer counts
+  a click. A click with modifiers presses and lets go one step apart.
 
 ## Display
 

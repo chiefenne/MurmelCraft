@@ -164,6 +164,7 @@ impl MurmelApp {
                 "window.prepare_save" => self.prepare_save(),
                 "window.blocking" => self.toggle_blocking(),
                 "window.block_open" => self.block_open_dialog(),
+                "window.block_new" => self.block_new_dialog(),
                 "window.block_save" => self.block_save(),
                 "feature.small" => self.open_prepare(murmel_engine::prepare::Step::SmallFeatures),
                 "window.feature_next" => self.feature_step(true),
@@ -295,19 +296,28 @@ impl MurmelApp {
             return;
         }
         let mut keyed: Vec<(KeyboardShortcut, Command)> = Vec::new();
+        // The Blocking editor's own keys act while its panel shows a
+        // blocking, and come first there: they win over the others.
+        let editor = self.block_tool().is_some();
         for c in &self.commands {
+            if c.editor() && !editor {
+                continue;
+            }
             for k in &c.keys {
                 if let Some(s) = shortcut(k) {
                     keyed.push((s, c.clone()));
                 }
             }
         }
-        keyed.sort_by_key(|(s, _)| {
-            std::cmp::Reverse(
-                [s.modifiers.command, s.modifiers.alt, s.modifiers.shift]
-                    .iter()
-                    .filter(|b| **b)
-                    .count(),
+        keyed.sort_by_key(|(s, c)| {
+            (
+                std::cmp::Reverse(
+                    [s.modifiers.command, s.modifiers.alt, s.modifiers.shift]
+                        .iter()
+                        .filter(|b| **b)
+                        .count(),
+                ),
+                !c.editor(),
             )
         });
         let typing = ctx.text_edit_focused();
@@ -381,6 +391,17 @@ impl MurmelApp {
             } else {
                 self.patching = None;
             }
+        }
+        // Esc puts the Blocking editor's tool back to Select (and lets a
+        // dragged corner go) before it clears the selection.
+        if self
+            .block_tool()
+            .is_some_and(|t| t != murmel_engine::blocking::Tool::Select)
+            && !typing
+            && self.palette.is_none()
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.call("block.tool", serde_json::json!({"tool": "select"}));
         }
         // Esc stops measuring before it clears the selection.
         if self.measuring.is_some()

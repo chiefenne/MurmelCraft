@@ -643,7 +643,9 @@ fn bg_at(frag: vec2<f32>) -> vec3<f32> {
 
 // The blocking of the Blocking editor: each segment an instance of six
 // vertices as the wide lines are (c1 carries x the width in pixels, y
-// the flags: 1 selected, 2 a corner mark, drawn as a square).
+// the flags: 1 selected, 2 a corner mark, 4 x the mark's shape (0 a
+// square, 1 a dot, 2 a diamond, 3 a triangle: free, on the wall, on a
+// line, on a fixed point), 16 a hollow mark (a corner in no block)).
 struct BlockOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) color: vec3<f32>,
@@ -651,6 +653,9 @@ struct BlockOut {
     @location(2) @interpolate(flat) flags: u32,
     // The segment's direction on screen (dashes run along it).
     @location(3) @interpolate(flat) dir: vec2<f32>,
+    // A mark's centre on screen (pixels, y down) and its half size.
+    @location(4) @interpolate(flat) centre: vec2<f32>,
+    @location(5) @interpolate(flat) half: f32,
 };
 
 fn block_vertex(v: WideIn, i: u32, extra_px: f32, push: f32) -> BlockOut {
@@ -689,7 +694,18 @@ fn block_vertex(v: WideIn, i: u32, extra_px: f32, push: f32) -> BlockOut {
     // y down on screen, as the fragment's position counts
     o.dir = vec2<f32>(d.x, -d.y);
     let n = vec2<f32>(-d.y, d.x);
-    let half_width = 0.5 * (v.c1.x * g.params.y + 2.0 * extra_px);
+    var width = v.c1.x;
+    if ((o.flags & 2u) != 0u) {
+        // Corner marks shrink with the distance from the eye (BE-52),
+        // to 60 % at the blocking's farthest point.
+        let dist = length(v.p0 - g.eye.xyz);
+        let span = max(g.blocks_depth.y - g.blocks_depth.x, 1e-9);
+        let k = clamp((dist - g.blocks_depth.x) / span, 0.0, 1.0);
+        width = width * (1.0 - 0.4 * k);
+    }
+    let half_width = 0.5 * (width * g.params.y + 2.0 * extra_px);
+    o.centre = vec2<f32>(sa.x + half_size.x, half_size.y - sa.y);
+    o.half = half_width;
     let end = ends[i];
     var c = a;
     o.world = v.p0;
@@ -721,10 +737,46 @@ fn block_faded(c: vec3<f32>, f: BlockOut) -> vec3<f32> {
     return mix(c, bg_at(f.clip.xy), g.blocks.y * k);
 }
 
+// How a corner mark covers its fragment: a shade (1 at the centre,
+// darker towards the rim, BE-52), or below zero outside the mark's
+// shape or inside a hollow mark. `solid` ignores the hollow (the halo).
+// Each shape's gauge (Minkowski) function: 1 on its outline.
+fn mark_cover(f: BlockOut, solid: bool) -> f32 {
+    if ((f.flags & 2u) == 0u) {
+        return 1.0;
+    }
+    let q = (f.clip.xy - f.centre) / max(f.half, 1e-3);
+    let shape = (f.flags >> 2u) & 3u;
+    var d = max(abs(q.x), abs(q.y));
+    if (shape == 1u) {
+        d = length(q);
+    } else if (shape == 2u) {
+        d = abs(q.x) + abs(q.y);
+    } else if (shape == 3u) {
+        // apex up at (0, -1), base at y = 0.8 from x = -1 to 1
+        d = max(q.y / 0.8, 1.8 * abs(q.x) - q.y);
+    }
+    if (d > 1.0) {
+        return -1.0;
+    }
+    if (!solid && (f.flags & 16u) != 0u) {
+        // hollow: a rim of 45 % of the half size, not shaded
+        if (d < 0.55) {
+            return -1.0;
+        }
+        return 1.0;
+    }
+    return 1.0 - 0.35 * d * d;
+}
+
 // The edges in front of the wall.
 @fragment
 fn fs_block_front(f: BlockOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(block_faded(f.color, f), 1.0);
+    let cover = mark_cover(f, false);
+    if (cover < 0.0) {
+        discard;
+    }
+    return vec4<f32>(block_faded(f.color * cover, f), 1.0);
 }
 
 // The edges behind the wall: dimmed towards the background and dashed;
@@ -738,7 +790,11 @@ fn fs_block_hidden(f: BlockOut) -> @location(0) vec4<f32> {
             discard;
         }
     }
-    let c = mix(f.color, bg_at(f.clip.xy), g.blocks.x);
+    let cover = mark_cover(f, false);
+    if (cover < 0.0) {
+        discard;
+    }
+    let c = mix(f.color * cover, bg_at(f.clip.xy), g.blocks.x);
     return vec4<f32>(block_faded(c, f), 1.0);
 }
 
@@ -746,16 +802,20 @@ fn fs_block_hidden(f: BlockOut) -> @location(0) vec4<f32> {
 // behind it, so an edge in front breaks those behind it.
 @fragment
 fn fs_block_halo(f: BlockOut) -> @location(0) vec4<f32> {
+    if (mark_cover(f, true) < 0.0) {
+        discard;
+    }
     return vec4<f32>(bg_at(f.clip.xy), 1.0);
 }
 
 // The selection over everything, neither dimmed nor faded.
 @fragment
 fn fs_block_selected(f: BlockOut) -> @location(0) vec4<f32> {
-    if ((f.flags & 1u) == 0u) {
+    let cover = mark_cover(f, false);
+    if ((f.flags & 1u) == 0u || cover < 0.0) {
         discard;
     }
-    return vec4<f32>(f.color, 1.0);
+    return vec4<f32>(f.color * cover, 1.0);
 }
 
 // The wall's depth alone: what the see-through pass would draw of the
