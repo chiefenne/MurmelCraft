@@ -105,7 +105,13 @@ pub struct Look {
     /// How far inside the wall a new corner clicked on it lands (BE-38),
     /// in the model's units; 0: on the wall, tied to it.
     pub inset: f64,
+    /// The cells along each edge of a new block that no neighbour gives
+    /// a count (BE-45 in part: counts per chain).
+    pub cells: usize,
 }
+
+/// The most cells along an edge of a new block.
+pub const MAX_CELLS: usize = 10_000;
 
 impl Default for Look {
     fn default() -> Self {
@@ -119,12 +125,13 @@ impl Default for Look {
             line_px: 2.0,
             corner_px: 7.0,
             inset: 0.0,
+            cells: 8,
         }
     }
 }
 
 /// The keys of [`Look`] that are defaults of kind `blocking`.
-pub const LOOK_KEYS: [&str; 9] = [
+pub const LOOK_KEYS: [&str; 10] = [
     "hidden",
     "dim",
     "fade",
@@ -134,6 +141,7 @@ pub const LOOK_KEYS: [&str; 9] = [
     "line_px",
     "corner_px",
     "inset",
+    "cells",
 ];
 
 impl Look {
@@ -161,11 +169,16 @@ impl Look {
         )?;
         within("line_px", self.line_px, MIN_LINE_PX, MAX_LINE_PX)?;
         within("corner_px", self.corner_px, MIN_CORNER_PX, MAX_CORNER_PX)?;
-        if self.inset.is_finite() && self.inset >= 0.0 {
-            Ok(())
-        } else {
-            Err(format!("inset = {} is not 0 or more", self.inset))
+        if !(self.inset.is_finite() && self.inset >= 0.0) {
+            return Err(format!("inset = {} is not 0 or more", self.inset));
         }
+        if !(1..=MAX_CELLS).contains(&self.cells) {
+            return Err(format!(
+                "cells = {} is outside 1 to {MAX_CELLS}",
+                self.cells
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -459,10 +472,29 @@ pub struct Blocking {
     /// built when the blocking opens and again when its surfaces change.
     pub walls: Arc<Walls>,
     walls_key: String,
+    /// The corners picked for the next block (the Corners tool, stage
+    /// M3), in the order clicked: four make a face that a drag pulls, the
+    /// eighth builds the block.
+    pub ring: Vec<usize>,
+    /// What the pointer would build or cut (the Section, Extrude and
+    /// Split tools), drawn over the view.
+    pub preview: Option<Preview>,
+    /// The duct's line a sweep's pull was read along, kept for the
+    /// gesture: the face's centre it starts at and the line.
+    duct: Option<DuctLine>,
 }
 
+/// A face's centre and the duct's line through it, as (arc length,
+/// point) pairs.
+type DuctLine = ([f64; 3], Vec<(f64, Vec3)>);
+
+mod build;
 mod edits;
+pub use build::{Grow, Preview};
 pub use edits::{History, MAX_UNDO, SnapMode, Target, Tool};
+/// A corner of a block to be built: one of the file's, or a new one with
+/// its tie (the shared crate's).
+pub use mesh_blocking::build::Corner;
 /// What a corner is tied to (file format 1.1), as the crate has it; the
 /// crate's point type, for asking its walls.
 pub use mesh_blocking::{FixedPoint, Tie, Vec3 as WallVec};
@@ -528,6 +560,9 @@ impl Blocking {
             hover: None,
             walls: Arc::default(),
             walls_key: String::new(),
+            ring: Vec::new(),
+            preview: None,
+            duct: None,
         };
         b.recheck();
         b
@@ -803,6 +838,20 @@ impl Blocking {
         origin: [f64; 3],
         radius: f64,
     ) -> Option<Pick> {
+        self.pick_with(self.filter, camera, ndc, px, origin, radius)
+    }
+
+    /// [`Blocking::pick`] through `filter` instead of the panel's (the
+    /// Extrude tool picks faces, the Split tool edges).
+    pub fn pick_with(
+        &self,
+        filter: Filter,
+        camera: &Camera,
+        ndc: [f64; 2],
+        px: [f64; 2],
+        origin: [f64; 3],
+        radius: f64,
+    ) -> Option<Pick> {
         let aspect = px[0].max(1.0) / px[1].max(1.0);
         let project = camera.projector(origin, radius, aspect);
         let to_px = |n: [f64; 2]| [0.5 * n[0] * px[0], 0.5 * n[1] * px[1]];
@@ -812,7 +861,7 @@ impl Blocking {
         let depth = |p: [f64; 3]| (DVec3::from(p) - start).dot(dir);
         let reach = PICK_PX;
         let mut found: Vec<(f64, u8, Pick)> = Vec::new();
-        let want = |k: Filter| self.filter == Filter::Any || self.filter == k;
+        let want = |k: Filter| filter == Filter::Any || filter == k;
         if want(Filter::Corners) {
             for v in self.draw_corners() {
                 let Some(p) = self.point(v) else { continue };
@@ -845,7 +894,7 @@ impl Blocking {
                 }
             }
         }
-        if want(Filter::Faces) || self.filter == Filter::Blocks {
+        if want(Filter::Faces) || filter == Filter::Blocks {
             for (key, q, blocks) in self.faces() {
                 let Some(c) = q
                     .map(|v| self.point(v))
@@ -859,7 +908,7 @@ impl Blocking {
                     .iter()
                     .find_map(|t| ray_triangle(start, dir, c[t[0]], c[t[1]], c[t[2]]));
                 if let Some(z) = hit {
-                    let pick = if self.filter == Filter::Blocks {
+                    let pick = if filter == Filter::Blocks {
                         // the block in front of the face: its first one
                         // (a shared face belongs to both; the first wins)
                         Pick::Block(blocks[0])
@@ -1030,6 +1079,8 @@ impl Blocking {
             "look": self.look,
             "unsaved": self.unsaved,
             "tool": self.tool,
+            "ring": self.ring,
+            "preview": self.preview,
             "history": self.history_json(),
         })
     }

@@ -132,6 +132,14 @@ fn selected_corners(s: &Session) -> Option<Vec<usize>> {
     )
 }
 
+/// The selected block edge of the open blocking, if one is.
+fn selected_edge(s: &Session) -> Option<[usize; 2]> {
+    s.blocking.as_ref()?.selection.iter().find_map(|p| match p {
+        murmel_engine::blocking::Pick::Edge(e) => Some(*e),
+        _ => None,
+    })
+}
+
 /// The ids of the selected items (the mesh left out); `None` when there
 /// are none.
 fn selected(s: &Session) -> Option<Vec<String>> {
@@ -2568,6 +2576,9 @@ pub fn commands() -> Vec<Command> {
         let keys: &[&'static str] = match t {
             Tool::Select => &[],
             Tool::Corners => &["Q"],
+            Tool::Section => &["X"],
+            Tool::Extrude => &["E"],
+            Tool::Split => &["S"],
             Tool::Move => &["V"],
         };
         v.push(cmd(
@@ -2581,6 +2592,15 @@ pub fn commands() -> Vec<Command> {
                 }),
                 Tool::Corners => Dynamic("block.tool", |s| {
                     s.blocking.is_some().then(|| json!({"tool": "corners"}))
+                }),
+                Tool::Section => Dynamic("block.tool", |s| {
+                    s.blocking.is_some().then(|| json!({"tool": "section"}))
+                }),
+                Tool::Extrude => Dynamic("block.tool", |s| {
+                    s.blocking.is_some().then(|| json!({"tool": "extrude"}))
+                }),
+                Tool::Split => Dynamic("block.tool", |s| {
+                    s.blocking.is_some().then(|| json!({"tool": "split"}))
                 }),
                 Tool::Move => Dynamic("block.tool", |s| {
                     s.blocking.is_some().then(|| json!({"tool": "move"}))
@@ -2616,11 +2636,97 @@ pub fn commands() -> Vec<Command> {
         "block.remove_vertex",
         "cmd-block-remove-vertex",
         EDITOR,
-        &["Delete"],
+        &[],
         Dynamic("block.remove_vertex", |s| {
             selected_corners(s)
                 .filter(|v| !v.is_empty())
                 .map(|v| json!({"vertices": v}))
+        }),
+    ));
+    // Stage M3 "Build": Delete takes the selected blocks, else the
+    // selected corners; the ring, a block of the ring, a split at the
+    // middle and the cells of a chain from the palette.
+    v.push(cmd(
+        "block.delete",
+        "cmd-block-delete",
+        EDITOR,
+        &["Delete"],
+        Dynamic("block.delete", |s| {
+            let b = s.blocking.as_ref()?;
+            b.selection
+                .iter()
+                .any(|p| {
+                    matches!(
+                        p,
+                        murmel_engine::blocking::Pick::Block(_)
+                            | murmel_engine::blocking::Pick::Corner(_)
+                    )
+                })
+                .then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "block.remove_block",
+        "cmd-block-remove-block",
+        EDITOR,
+        &[],
+        Dynamic("block.remove_block", |s| {
+            let blocks: Vec<usize> = s
+                .blocking
+                .as_ref()?
+                .selection
+                .iter()
+                .filter_map(|p| match p {
+                    murmel_engine::blocking::Pick::Block(k) => Some(*k),
+                    _ => None,
+                })
+                .collect();
+            (!blocks.is_empty()).then(|| json!({"blocks": blocks}))
+        }),
+    ));
+    v.push(cmd(
+        "block.add_block",
+        "cmd-block-add-block",
+        EDITOR,
+        &[],
+        Dynamic("block.add_block", |s| {
+            (s.blocking.as_ref()?.ring.len() == 8).then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "block.ring",
+        "cmd-block-ring-clear",
+        EDITOR,
+        &[],
+        Dynamic("block.ring", |s| {
+            (!s.blocking.as_ref()?.ring.is_empty()).then(|| json!({"corners": []}))
+        }),
+    ));
+    v.push(cmd(
+        "block.split_block",
+        "cmd-block-split-block",
+        EDITOR,
+        &[],
+        Dynamic("block.split_block", |s| {
+            selected_edge(s).map(|e| json!({"edge": e, "at": 0.5}))
+        }),
+    ));
+    v.push(cmd(
+        "block.set_count:more",
+        "cmd-block-set-count-more",
+        EDITOR,
+        &[],
+        Dynamic("block.set_count", |s| {
+            selected_edge(s).map(|e| json!({"edge": e, "by": 1}))
+        }),
+    ));
+    v.push(cmd(
+        "block.set_count:fewer",
+        "cmd-block-set-count-fewer",
+        EDITOR,
+        &[],
+        Dynamic("block.set_count", |s| {
+            selected_edge(s).map(|e| json!({"edge": e, "by": -1}))
         }),
     ));
     v.push(cmd(
@@ -3019,6 +3125,15 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
     (
         "block.hover",
         "the pointer over the view while a blocking is open",
+    ),
+    (
+        "block.grow",
+        "a drag of the Corners tool (Q) on a ring of four, or of the Section tool (X)",
+    ),
+    ("block.section", "a click of the Section tool (X)"),
+    (
+        "block.extrude",
+        "a drag of the Extrude tool (E) from an outside face",
     ),
     ("chat.select", "the chat panel's list of chats picks one"),
     (

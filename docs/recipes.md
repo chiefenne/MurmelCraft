@@ -10,7 +10,7 @@ workflows. Pictures are in the [gallery](gallery.md), every tool input in
 
 | Page | What it covers |
 |---|---|
-| [Everyday work](recipes/everyday.md) | a picture of a result, name the patches of an STL for KoflCraft, a large result through a region, compare solver runs, check a block topology, start a blocking on an STL |
+| [Everyday work](recipes/everyday.md) | a picture of a result, name the patches of an STL for KoflCraft, a large result through a region, compare solver runs, check a block topology, start a blocking on an STL, block a duct |
 
 ## All recipes
 
@@ -22,6 +22,7 @@ workflows. Pictures are in the [gallery](gallery.md), every tool input in
 | [Compare two solver runs and keep the numbers](recipes/everyday.md#compare-runs) | [Everyday work](recipes/everyday.md) |
 | [Check a block topology for KoflCraft and see it](recipes/everyday.md#check-blocking) | [Everyday work](recipes/everyday.md) |
 | [Start a blocking on an STL: corners tied to the wall](recipes/everyday.md#blocking-corners) | [Everyday work](recipes/everyday.md) |
+| [Block a duct: a section swept along it, a face extruded](recipes/everyday.md#blocking-build) | [Everyday work](recipes/everyday.md) |
 
 A new everyday task gets a recipe here in the pull request that adds it
 ([AGENTS.md](../AGENTS.md)).

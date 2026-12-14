@@ -7,7 +7,9 @@
 use std::path::PathBuf;
 
 use murmel_engine::Session;
-use murmel_engine::blocking::{Filter, Hidden, Look, Pick, SnapMode, Target, Tool};
+use murmel_engine::blocking::{
+    Corner, Filter, Grow, Hidden, Look, MAX_CELLS, Pick, SnapMode, Target, Tool,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -243,6 +245,8 @@ struct LookInput {
     corner_px: Option<f32>,
     #[serde(default)]
     inset: Option<f64>,
+    #[serde(default)]
+    cells: Option<usize>,
 }
 
 pub(crate) fn look_schema() -> Value {
@@ -256,7 +260,8 @@ pub(crate) fn look_schema() -> Value {
             "wall_opacity": {"type": "number", "minimum": murmel_engine::geometry::MIN_OPACITY, "maximum": 1, "description": "The see-through wall's opacity while the blocking is open"},
             "line_px": {"type": "number", "minimum": murmel_engine::blocking::MIN_LINE_PX, "maximum": murmel_engine::blocking::MAX_LINE_PX, "description": "Width of block edges, pixels"},
             "corner_px": {"type": "number", "minimum": murmel_engine::blocking::MIN_CORNER_PX, "maximum": murmel_engine::blocking::MAX_CORNER_PX, "description": "Size of corner marks, pixels"},
-            "inset": {"type": "number", "minimum": 0, "description": "How far inside the wall a corner clicked on it lands (BE-38), in the model's units; it is free there. 0: on the wall, tied to what it snapped to"}
+            "inset": {"type": "number", "minimum": 0, "description": "How far inside the wall a corner clicked on it lands (BE-38), in the model's units; it is free there. 0: on the wall, tied to what it snapped to"},
+            "cells": {"type": "integer", "minimum": 1, "maximum": MAX_CELLS, "description": "The cells along each edge of a new block that no neighbouring block gives a count"}
         }),
         &[],
     )
@@ -292,6 +297,9 @@ pub(crate) fn block_look(input: Value, s: &mut Session) -> Run {
     }
     if let Some(x) = i.inset {
         l.inset = x;
+    }
+    if let Some(x) = i.cells {
+        l.cells = x;
     }
     l.check().map_err(|e| Diagnostic::new("TOOL002", e))?;
     let wall = l.wall_opacity != b.look.wall_opacity;
@@ -405,19 +413,37 @@ pub(crate) fn block_add_vertex(input: Value, s: &mut Session) -> Run {
         }
     };
     let b = need_blocking_mut(s)?;
+    // A click of the Corners tool puts the corner in the ring of the
+    // next block; the eighth builds it (stage M3).
+    let ring = i.ndc.is_some() && b.tool == Tool::Corners;
     let (at, tie, landed) = match target {
         Placed::Typed(p) => (p, None, json!({"kind": "typed", "at": p})),
         Placed::Landed(t) => {
             if let Some(v) = t.corner() {
                 b.select(Some(Pick::Corner(v)), i.add);
-                return edited(s, json!({"added": null, "target": t}));
+                let built = if ring { ring_grows(b, v)? } else { None };
+                return edited(s, json!({"added": null, "target": t, "built": built}));
             }
             (t.at(), t.tie().cloned(), json!(t))
         }
     };
     let n = b.add_corner(at, tie).map_err(mesh_err)?;
     b.select(Some(Pick::Corner(n)), i.add);
-    edited(s, json!({"added": n, "target": landed}))
+    let built = if ring { ring_grows(b, n)? } else { None };
+    edited(s, json!({"added": n, "target": landed, "built": built}))
+}
+
+/// Corner `v` joins the ring of the next block; at the eighth the block
+/// is built (its own step), and what was built is answered.
+fn ring_grows(
+    b: &mut murmel_engine::blocking::Blocking,
+    v: usize,
+) -> Result<Option<Grow>, Diagnostic> {
+    if b.ring_add(v).len() < 8 {
+        return Ok(None);
+    }
+    let corners: [Corner; 8] = std::array::from_fn(|k| Corner::Old { corner: b.ring[k] });
+    b.add_block(&corners).map(Some).map_err(mesh_err)
 }
 
 /// What a corner is placed by.
@@ -606,7 +632,7 @@ struct ToolInput {
 
 pub(crate) fn tool_schema() -> Value {
     object(
-        json!({"tool": {"type": "string", "enum": Tool::ALL.map(|t| t.key()), "description": "select: a click picks; corners: a click places a corner where it lands (or picks the corner there); move: a drag moves a corner, dropped on another corner it is welded"}}),
+        json!({"tool": {"type": "string", "enum": Tool::ALL.map(|t| t.key()), "description": "select: a click picks; corners: a click places a corner where it lands (or picks the corner there) and puts it in the ring of the next block, built at the eighth, and a drag pulls a ring of four into a block; section: a click places the four corners of the duct's section under the pointer, a drag sweeps it into a block; extrude: a drag grows an outside face into a block (Shift its front, Alt straight); split: a click cuts the chain of the edge under the pointer at the nearest cell border; move: a drag moves a corner, dropped on another corner it is welded"}}),
         &["tool"],
     )
 }
@@ -629,6 +655,8 @@ struct HoverInput {
     except: Option<usize>,
     #[serde(default)]
     snap: SnapMode,
+    #[serde(default)]
+    front: bool,
 }
 
 pub(crate) fn hover_schema() -> Value {
@@ -636,7 +664,8 @@ pub(crate) fn hover_schema() -> Value {
         json!({
             "ndc": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "The pointer, -1..1 each way, y up; left out: the pointer left the view"},
             "except": {"type": "integer", "minimum": 0, "description": "A corner left out (the one being dragged)"},
-            "snap": snap_schema()
+            "snap": snap_schema(),
+            "front": {"type": "boolean", "description": "Shift held: the Extrude tool's preview takes the whole front of the face"}
         }),
         &[],
     )
@@ -651,13 +680,545 @@ pub(crate) fn block_hover(input: Value, s: &mut Session) -> Run {
         Some(n) => s.block_target(ndc_of(n)?, i.except, i.snap),
         None => None,
     };
+    let preview = match i.ndc {
+        Some(n) => s.block_preview(n, i.front),
+        None => None,
+    };
     let b = need_blocking_mut(s)?;
-    if b.hover.as_ref().and_then(Target::corner) != target.as_ref().and_then(Target::corner) {
+    if b.hover.as_ref().and_then(Target::corner) != target.as_ref().and_then(Target::corner)
+        || b.preview != preview
+    {
         b.touch();
     }
-    let out = json!({"target": target, "snap": target.as_ref().map(Target::key)});
+    let out =
+        json!({"target": target, "snap": target.as_ref().map(Target::key), "preview": preview});
     b.hover = target;
+    b.preview = preview;
     Ok(out)
+}
+
+// ---- stage M3 "Build": the ways of building ---------------------------------
+
+/// A corner of a block to be built, as the tools take it: a corner's
+/// number, or a new corner `{"at": [x, y, z], "tie": …}`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum CornerIn {
+    Old(usize),
+    New {
+        at: [f64; 3],
+        #[serde(default)]
+        tie: Option<murmel_engine::blocking::Tie>,
+    },
+}
+
+impl CornerIn {
+    fn corner(self) -> Result<Corner, Diagnostic> {
+        Ok(match self {
+            CornerIn::Old(corner) => Corner::Old { corner },
+            CornerIn::New { at, tie } => Corner::New {
+                at: point_of(at, "at")?,
+                tie,
+            },
+        })
+    }
+}
+
+fn corners_in<const N: usize>(v: Vec<CornerIn>, what: &str) -> Result<[Corner; N], Diagnostic> {
+    if v.len() != N {
+        return Err(Diagnostic::new(
+            "TOOL002",
+            format!("{what} takes {N} corners, not {}", v.len()),
+        ));
+    }
+    let v: Vec<Corner> = v
+        .into_iter()
+        .map(CornerIn::corner)
+        .collect::<Result<_, _>>()?;
+    v.try_into()
+        .map_err(|_| Diagnostic::new("TOOL002", format!("{what} takes {N} corners")))
+}
+
+fn corner_schema() -> Value {
+    json!({"oneOf": [
+        {"type": "integer", "minimum": 0, "description": "A corner of the blocking, by its number"},
+        object(json!({"at": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                      "tie": {"type": "object", "description": "Its tie, as block.set_tie takes it; left out: free"}}), &["tie"])
+    ]})
+}
+
+fn ndc_schema(what: &str) -> Value {
+    json!({"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": what})
+}
+
+/// The answer of a way of building: the blocking, and what was built.
+fn built(s: &Session, g: &Grow) -> Run {
+    edited(s, json!({"built": g}))
+}
+
+/// How far a face grows: typed, or read from a drag.
+enum Reach {
+    Typed(f64),
+    /// A drag from the first point of the view to the second.
+    Drag([f64; 2], [f64; 2]),
+}
+
+/// How far a drag grows: `distance` typed, or a drag from `from` to `ndc`.
+fn drag_of(
+    distance: Option<f64>,
+    from: Option<[f64; 2]>,
+    to: Option<[f64; 2]>,
+) -> Result<Reach, Diagnostic> {
+    match (distance, from, to) {
+        (Some(d), None, None) => Ok(Reach::Typed(finite(d, "distance")?)),
+        (None, Some(f), Some(t)) => Ok(Reach::Drag(ndc_of(f)?, ndc_of(t)?)),
+        _ => Err(Diagnostic::new(
+            "TOOL002",
+            "give distance (typed), or from and ndc (a drag)",
+        )),
+    }
+}
+
+fn no_reading() -> Diagnostic {
+    Diagnostic::new(
+        "BLOCKING009",
+        "the pointer cannot be read along the face's way there: the view looks along it",
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RingInput {
+    #[serde(default)]
+    corners: Vec<usize>,
+}
+
+pub(crate) fn ring_schema() -> Value {
+    object(
+        json!({"corners": {"type": "array", "items": {"type": "integer", "minimum": 0}, "maxItems": 8,
+                           "description": "The corners picked for the next block, in order (the Corners tool fills it click by click); left out or empty: clear it (Esc)"}}),
+        &["corners"],
+    )
+}
+
+/// Set or clear the ring of the next block.
+pub(crate) fn block_ring(input: Value, s: &mut Session) -> Run {
+    let i: RingInput = parse(input)?;
+    need_blocking_mut(s)?
+        .ring_set(&i.corners)
+        .map_err(mesh_err)?;
+    Ok(blocking_json(s))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AddBlockInput {
+    #[serde(default)]
+    corners: Option<Vec<CornerIn>>,
+}
+
+pub(crate) fn add_block_schema() -> Value {
+    object(
+        json!({"corners": {"type": "array", "items": corner_schema(), "minItems": 8, "maxItems": 8,
+                           "description": "Eight corners: the four of one face in any order, then the four across in any order; old ones by number, new ones by point and tie. Left out: the ring of the Corners tool"}}),
+        &["corners"],
+    )
+}
+
+/// A block on eight corners (KoflCraft's block_of_corners).
+pub(crate) fn block_add_block(input: Value, s: &mut Session) -> Run {
+    let i: AddBlockInput = parse(input)?;
+    let b = need_blocking_mut(s)?;
+    let corners: [Corner; 8] = match i.corners {
+        Some(c) => corners_in(c, "a block")?,
+        None => corners_in(
+            b.ring.iter().map(|v| CornerIn::Old(*v)).collect(),
+            "the ring of the next block",
+        )?,
+    };
+    let g = b.add_block(&corners).map_err(mesh_err)?;
+    built(s, &g)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GrowInput {
+    #[serde(default)]
+    face: Option<Vec<CornerIn>>,
+    #[serde(default)]
+    section: Option<[f64; 3]>,
+    #[serde(default)]
+    distance: Option<f64>,
+    #[serde(default)]
+    from: Option<[f64; 2]>,
+    #[serde(default)]
+    ndc: Option<[f64; 2]>,
+    #[serde(default)]
+    straight: bool,
+}
+
+pub(crate) fn grow_schema() -> Value {
+    object(
+        json!({
+            "face": {"type": "array", "items": corner_schema(), "minItems": 4, "maxItems": 4,
+                     "description": "The face to grow, four corners round it (old by number, new by point and tie); its normal by their order (counter-clockwise seen from where it points). Left out: the ring of the Corners tool, which holds four"},
+            "section": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
+                        "description": "Instead of face: a point of the wall; the face is the squared section of the duct there (four new corners tied to its lines or the wall)"},
+            "distance": {"type": "number", "description": "How far the face grows along its normal, or along the duct for a sweep (negative: the other way)"},
+            "from": ndc_schema("A drag: where it started in the view (-1..1, y up)"),
+            "ndc": ndc_schema("A drag: where the pointer is now; the distance is the pointer read along the face's normal in space, or along the duct's line for a sweep"),
+            "straight": {"type": "boolean", "description": "Alt: the face moves as it is, straight along its normal"}
+        }),
+        &["face", "section", "distance", "from", "ndc", "straight"],
+    )
+}
+
+/// A block on a face of four corners: pulled off the wall, swept along
+/// its duct or straight (KoflCraft's block_on_face). Inside a gesture
+/// each call builds again from where the gesture began.
+pub(crate) fn block_grow(input: Value, s: &mut Session) -> Run {
+    let i: GrowInput = parse(input)?;
+    let face: [Corner; 4] = match (i.face, i.section) {
+        (Some(f), None) => corners_in(f, "a face")?,
+        (None, Some(p)) => {
+            need_blocking(s)?;
+            s.block_section_at(point_of(p, "section")?).ok_or_else(|| {
+                Diagnostic::new(
+                    "BLOCKING009",
+                    "no duct's section there: give a point of the wall of a duct",
+                )
+            })?
+        }
+        (None, None) => {
+            let b = need_blocking(s)?;
+            corners_in(
+                b.ring.iter().map(|v| CornerIn::Old(*v)).collect(),
+                "the ring of the next block",
+            )?
+        }
+        _ => return Err(Diagnostic::new("TOOL002", "give face or section, not both")),
+    };
+    let distance = match drag_of(i.distance, i.from, i.ndc)? {
+        Reach::Typed(d) => d,
+        Reach::Drag(from, to) => s
+            .block_grow_distance(&face, i.straight, from, to)
+            .ok_or_else(no_reading)?,
+    };
+    let g = need_blocking_mut(s)?
+        .grow_face(&face, distance, i.straight)
+        .map_err(mesh_err)?;
+    built(s, &g)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SectionInput {
+    #[serde(default)]
+    point: Option<[f64; 3]>,
+    #[serde(default)]
+    ndc: Option<[f64; 2]>,
+}
+
+pub(crate) fn section_schema() -> Value {
+    object(
+        json!({
+            "point": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "A point of the wall of a duct"},
+            "ndc": ndc_schema("A click in the view (-1..1, y up): the wall under it")
+        }),
+        &["point", "ndc"],
+    )
+}
+
+/// Place the four corners of the squared section of the duct under a
+/// click or at a point, tied, as one step; they become the ring of the
+/// next block (a drag of the Corners tool, or block.grow, sweeps it).
+pub(crate) fn block_section(input: Value, s: &mut Session) -> Run {
+    let i: SectionInput = parse(input)?;
+    need_blocking(s)?;
+    let corners = match (i.point, i.ndc) {
+        (Some(p), None) => s.block_section_at(point_of(p, "point")?),
+        (None, Some(n)) => s.block_section_under(ndc_of(n)?).map(|f| {
+            f.corners.map(|(p, tie)| Corner::New {
+                at: [p.x, p.y, p.z],
+                tie: Some(tie),
+            })
+        }),
+        _ => return Err(Diagnostic::new("TOOL002", "give point or ndc, one of them")),
+    }
+    .ok_or_else(|| {
+        Diagnostic::new(
+            "BLOCKING009",
+            "no duct's section there: point at the wall of a duct",
+        )
+    })?;
+    let placed = need_blocking_mut(s)?
+        .place_section(&corners)
+        .map_err(mesh_err)?;
+    edited(s, json!({"added": placed}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExtrudeInput {
+    #[serde(default)]
+    faces: Option<Vec<[usize; 4]>>,
+    #[serde(default)]
+    front: bool,
+    #[serde(default)]
+    straight: bool,
+    #[serde(default)]
+    distance: Option<f64>,
+    #[serde(default)]
+    from: Option<[f64; 2]>,
+    #[serde(default)]
+    ndc: Option<[f64; 2]>,
+}
+
+pub(crate) fn extrude_schema() -> Value {
+    object(
+        json!({
+            "faces": {"type": "array", "minItems": 1, "items": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 4, "maxItems": 4},
+                      "description": "Outside faces of blocks by their corners; left out: the outside face under from (a drag), else the selected faces"},
+            "front": {"type": "boolean", "description": "Shift: the whole front of the (one) face: the outside faces joined to it that look the same way"},
+            "straight": {"type": "boolean", "description": "Alt: the faces move straight along their normal (no sweep along a duct)"},
+            "distance": {"type": "number", "description": "How far the faces grow outwards (negative: into their blocks is refused by the check)"},
+            "from": ndc_schema("A drag: where it started in the view (-1..1, y up)"),
+            "ndc": ndc_schema("A drag: where the pointer is now; read along the faces' mean outward normal in space, or along the duct for a sweep")
+        }),
+        &["faces", "front", "straight", "distance", "from", "ndc"],
+    )
+}
+
+/// Outside faces grown together into blocks (KoflCraft's extrude);
+/// inside a gesture each call builds again from where it began.
+pub(crate) fn block_extrude(input: Value, s: &mut Session) -> Run {
+    let i: ExtrudeInput = parse(input)?;
+    let b = need_blocking(s)?;
+    let mut faces = match (i.faces, i.from) {
+        (Some(f), _) => f,
+        (None, Some(n)) => s.block_outside_face(ndc_of(n)?).into_iter().collect(),
+        (None, None) => selected_faces(b),
+    };
+    if faces.is_empty() {
+        return Err(Diagnostic::new(
+            "TOOL002",
+            "no face to extrude: give faces, select outside faces, or drag from one",
+        ));
+    }
+    if i.front && faces.len() == 1 {
+        faces = b.front_of(faces[0]);
+    }
+    let distance = match drag_of(i.distance, i.from, i.ndc)? {
+        Reach::Typed(d) => d,
+        Reach::Drag(from, to) => s
+            .block_extrude_distance(&faces, i.straight, from, to)
+            .ok_or_else(no_reading)?,
+    };
+    let g = need_blocking_mut(s)?
+        .extrude_faces(&faces, distance, i.straight)
+        .map_err(mesh_err)?;
+    built(s, &g)
+}
+
+/// The selected faces that are outside faces, wound as their blocks
+/// have them.
+fn selected_faces(b: &murmel_engine::blocking::Blocking) -> Vec<[usize; 4]> {
+    b.selection
+        .iter()
+        .filter_map(|p| match p {
+            Pick::Face(k) => b.outside_face(*k),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The selected edge, if one is.
+fn selected_edge(b: &murmel_engine::blocking::Blocking) -> Option<[usize; 2]> {
+    b.selection.iter().find_map(|p| match p {
+        Pick::Edge(e) => Some(*e),
+        _ => None,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SplitInput {
+    #[serde(default)]
+    edge: Option<[usize; 2]>,
+    #[serde(default)]
+    at: Option<f64>,
+    #[serde(default)]
+    ndc: Option<[f64; 2]>,
+}
+
+pub(crate) fn split_schema() -> Value {
+    object(
+        json!({
+            "edge": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2, "description": "A block edge by its two corners; left out: the selected edge, else the edge under ndc"},
+            "at": {"type": "number", "minimum": 0, "maximum": 1, "description": "Where along the edge from its first corner (0..1, default 0.5); the cut goes to the nearest cell border"},
+            "ndc": ndc_schema("A click in the view (-1..1, y up): the edge under it and the place along it")
+        }),
+        &["edge", "at", "ndc"],
+    )
+}
+
+/// Split the chain through an edge at its nearest cell border (KoflCraft's
+/// split; new corners on the wall stay on it, tied).
+pub(crate) fn block_split_block(input: Value, s: &mut Session) -> Run {
+    let i: SplitInput = parse(input)?;
+    let b = need_blocking(s)?;
+    let (edge, at) = match (i.edge, i.ndc) {
+        (Some(e), None) => (e, i.at.unwrap_or(0.5)),
+        (None, Some(n)) => s
+            .block_edge_under(ndc_of(n)?)
+            .ok_or_else(|| Diagnostic::new("BLOCKING009", "no block edge under the pointer"))?,
+        (None, None) => (
+            selected_edge(b).ok_or_else(|| {
+                Diagnostic::new(
+                    "TOOL002",
+                    "no edge to split: give edge, select one or click one",
+                )
+            })?,
+            i.at.unwrap_or(0.5),
+        ),
+        _ => return Err(Diagnostic::new("TOOL002", "give edge or ndc, not both")),
+    };
+    let at = finite(at, "at")?;
+    let g = need_blocking_mut(s)?
+        .split_edge(edge, at)
+        .map_err(mesh_err)?;
+    built(s, &g)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoveBlockInput {
+    #[serde(default)]
+    blocks: Option<Vec<usize>>,
+}
+
+pub(crate) fn remove_block_schema() -> Value {
+    object(
+        json!({"blocks": {"type": "array", "items": {"type": "integer", "minimum": 0}, "description": "The blocks to remove; left out: the selected blocks. Their faces left outside go to the patch open; the last block may go too"}}),
+        &["blocks"],
+    )
+}
+
+/// Remove blocks together, as one step.
+pub(crate) fn block_remove_block(input: Value, s: &mut Session) -> Run {
+    let i: RemoveBlockInput = parse(input)?;
+    let b = need_blocking_mut(s)?;
+    let blocks = i.blocks.unwrap_or_else(|| {
+        b.selection
+            .iter()
+            .filter_map(|p| match p {
+                Pick::Block(k) => Some(*k),
+                _ => None,
+            })
+            .collect()
+    });
+    if blocks.is_empty() {
+        return Err(Diagnostic::new(
+            "TOOL002",
+            "no block to remove: select blocks or give blocks",
+        ));
+    }
+    let removed = b.remove_blocks(&blocks).map_err(mesh_err)?;
+    edited(s, json!({"removed": removed}))
+}
+
+/// Delete what is selected: the selected blocks together, else the
+/// selected corners (nothing may use them), as one step.
+pub(crate) fn block_delete(input: Value, s: &mut Session) -> Run {
+    let _: Empty = parse(input)?;
+    let b = need_blocking(s)?;
+    let blocks: Vec<usize> = b
+        .selection
+        .iter()
+        .filter_map(|p| match p {
+            Pick::Block(k) => Some(*k),
+            _ => None,
+        })
+        .collect();
+    if !blocks.is_empty() {
+        return block_remove_block(json!({ "blocks": blocks }), s);
+    }
+    let corners: Vec<usize> = b
+        .selection
+        .iter()
+        .filter_map(|p| match p {
+            Pick::Corner(v) => Some(*v),
+            _ => None,
+        })
+        .collect();
+    if corners.is_empty() {
+        return Err(Diagnostic::new(
+            "TOOL002",
+            "nothing to delete: select blocks or corners",
+        ));
+    }
+    block_remove_vertex(json!({ "vertices": corners }), s)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CountInput {
+    #[serde(default)]
+    edge: Option<[usize; 2]>,
+    #[serde(default)]
+    cells: Option<usize>,
+    #[serde(default)]
+    by: Option<i64>,
+}
+
+pub(crate) fn set_count_schema() -> Value {
+    object(
+        json!({
+            "edge": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2, "description": "A block edge by its two corners; left out: the selected edge"},
+            "cells": {"type": "integer", "minimum": 1, "maximum": MAX_CELLS, "description": "The cells along the chain through the edge (every block on it)"},
+            "by": {"type": "integer", "description": "Instead of cells: this many more (negative: fewer), at least 1"}
+        }),
+        &["edge", "cells", "by"],
+    )
+}
+
+/// Set the cells along the chain through an edge (KoflCraft's
+/// block.set_count).
+pub(crate) fn block_set_count(input: Value, s: &mut Session) -> Run {
+    let i: CountInput = parse(input)?;
+    let b = need_blocking_mut(s)?;
+    let edge = match i.edge.or_else(|| selected_edge(b)) {
+        Some(e) => e,
+        None => {
+            return Err(Diagnostic::new(
+                "TOOL002",
+                "no edge: give edge or select one",
+            ));
+        }
+    };
+    let now = b.chain_cells(edge).ok_or_else(|| {
+        Diagnostic::new(
+            "BLOCKING004",
+            format!("edge:{}-{} is no block edge", edge[0], edge[1]),
+        )
+    })?;
+    let cells = match (i.cells, i.by) {
+        (Some(c), None) => c,
+        (None, Some(d)) => (now as i64 + d).max(1) as usize,
+        _ => return Err(Diagnostic::new("TOOL002", "give cells or by, one of them")),
+    };
+    if !(1..=MAX_CELLS).contains(&cells) {
+        return Err(Diagnostic::new(
+            "TOOL002",
+            format!("cells = {cells} is outside 1 to {MAX_CELLS}"),
+        ));
+    }
+    b.set_count(edge, cells).map_err(mesh_err)?;
+    edited(s, json!({"edge": edge, "cells": cells, "was": now}))
 }
 
 #[cfg(test)]
@@ -804,12 +1365,21 @@ mod tests {
         assert!(call("block.select", json!({"items": ["block:0"]}), &mut s).ok());
         // The corner commands need corners selected or a step to take
         // back: corner_commands_follow_the_selection runs them.
+        // The build commands need blocks, an edge or a ring:
+        // build_commands_follow_the_selection runs them.
         let needs = [
             "block.remove_vertex",
             "block.weld_vertices",
             "block.set_tie:free",
             "block.undo",
             "block.redo",
+            "block.delete",
+            "block.remove_block",
+            "block.add_block",
+            "block.ring",
+            "block.split_block",
+            "block.set_count:more",
+            "block.set_count:fewer",
         ];
         for c in crate::commands::commands() {
             if !c.id.starts_with("block.")
@@ -1209,5 +1779,225 @@ mod tests {
             journal,
             "the view's journal is untouched"
         );
+    }
+
+    /// The duct of the tee from the squared section at x = -0.6 to its
+    /// open end at x = -1, swept in one gesture as a drag does; the ring
+    /// of the section (the swept face's corners).
+    fn sweep_the_duct(s: &mut Session) -> Vec<usize> {
+        let e = call("block.section", json!({"point": [-0.6, -0.25, 0.0]}), s);
+        assert!(e.ok(), "{:?}", e.diagnostics);
+        let b = s.blocking.as_ref().expect("b");
+        let ring = b.ring.clone();
+        assert_eq!(ring.len(), 4, "the section's corners are the ring");
+        // the face's normal by its corners' order (the x part of twice
+        // its area): the open end lies along -x
+        let p: Vec<[f64; 3]> = ring.iter().map(|v| b.file.vertices[*v]).collect();
+        let n: f64 = (0..4)
+            .map(|k| {
+                let (p, q) = (p[k], p[(k + 1) % 4]);
+                p[1] * q[2] - p[2] * q[1]
+            })
+            .sum();
+        let sign = if n < 0.0 { 1.0 } else { -1.0 };
+        assert!(call("journal.group", json!({"open": true}), s).ok());
+        for d in [0.1, 0.25, 0.4] {
+            let e = call("block.grow", json!({"face": ring, "distance": d * sign}), s);
+            assert!(e.ok(), "{:?}", e.diagnostics);
+            assert_eq!(e.result["built"]["way"], "sweep", "{}", e.result);
+            assert_eq!(e.result["built"]["blocks"], json!([0]), "from the start");
+        }
+        assert!(call("journal.group", json!({"open": false}), s).ok());
+        ring
+    }
+
+    /// Invariant (BE-21 to BE-27, the Final design's M3 row): the build
+    /// commands follow the selection and the ring (Esc clears the ring, a
+    /// block of the ring needs eight corners, split and cells need an
+    /// edge, Delete takes the selected blocks before corners), and the
+    /// tools build the tee's duct the editor's ways: a section placed and
+    /// swept to the open end in one gesture with its sides on the wall,
+    /// its end face extruded, the chain split across and counted, blocks
+    /// deleted to the last; each is one step of the editor's history and
+    /// none lands in the view's journal. Breaks when a command runs
+    /// without its selection, a drag leaves more than one step, or new
+    /// faces on the wall go to the open patch.
+    #[test]
+    fn build_commands_follow_the_selection() {
+        let (mut s, path) = wall_session("build");
+        assert!(call("block.new", json!({"path": path}), &mut s).ok());
+        let journal = s.journal.undo.len();
+        let input = |s: &Session, id: &str| {
+            crate::commands::commands()
+                .into_iter()
+                .find(|c| c.id == id)
+                .and_then(|c| c.input(s))
+        };
+        for id in [
+            "block.delete",
+            "block.remove_block",
+            "block.add_block",
+            "block.ring",
+            "block.split_block",
+            "block.set_count:more",
+            "block.set_count:fewer",
+        ] {
+            assert!(input(&s, id).is_none(), "{id} without its selection");
+        }
+        let e = call("block.section", json!({"point": [9.0, 9.0, 9.0]}), &mut s);
+        assert_eq!(e.diagnostics[0].code, "BLOCKING009", "no duct there");
+        let ring = sweep_the_duct(&mut s);
+        let b = s.blocking.as_ref().expect("b");
+        assert_eq!(b.history.undo_steps(), vec!["block.section", "block.grow"]);
+        assert!(b.ring.is_empty(), "the built ring is cleared");
+        assert!(b.check.passed, "{:?}", b.check.issues);
+        let wall = b.file.surfaces.iter().find(|x| x.name == "wall");
+        assert_eq!(
+            wall.map(|x| x.faces.len()),
+            Some(4),
+            "the sides on the wall"
+        );
+        // the end face at x = -0.6 (the section's) extruded inwards by 0.2
+        let face = format!("face:{}-{}-{}-{}", ring[0], ring[1], ring[2], ring[3]);
+        assert!(call("block.select", json!({"items": [face]}), &mut s).ok());
+        let e = call("block.extrude", json!({"distance": 0.2}), &mut s);
+        assert!(e.ok(), "{:?}", e.diagnostics);
+        assert_eq!(e.result["built"]["blocks"], json!([1]));
+        // split the first block across the duct at an edge along it
+        let b = s.blocking.as_ref().expect("b");
+        let v = &b.file.vertices;
+        let along = (0..v.len())
+            .flat_map(|a| (0..v.len()).map(move |c| [a, c]))
+            .find(|[a, c]| {
+                let (p, q) = (v[*a], v[*c]);
+                p[0] < -0.99
+                    && (q[0] + 0.6).abs() < 1e-4
+                    && (p[1] - q[1]).abs() < 1e-4
+                    && (p[2] - q[2]).abs() < 1e-4
+            })
+            .expect("an edge along the duct");
+        let edge = format!("edge:{}-{}", along[0], along[1]);
+        assert!(call("block.select", json!({"items": [edge]}), &mut s).ok());
+        let (tool, i) = input(&s, "block.split_block").expect("an edge");
+        let e = call(tool, i, &mut s);
+        assert!(e.ok(), "{:?}", e.diagnostics);
+        let b = s.blocking.as_ref().expect("b");
+        assert_eq!(b.file.blocks.len(), 3);
+        assert!(b.check.passed, "{:?}", b.check.issues);
+        // the cells of the chain across the duct, one more
+        let across = [b.file.blocks[0].vertices[0], b.file.blocks[0].vertices[1]];
+        let edge = format!("edge:{}-{}", across[0], across[1]);
+        assert!(call("block.select", json!({"items": [edge]}), &mut s).ok());
+        let (tool, i) = input(&s, "block.set_count:more").expect("an edge");
+        let e = call(tool, i, &mut s);
+        assert!(e.ok(), "{:?}", e.diagnostics);
+        assert_eq!(e.result["cells"], 9, "{}", e.result);
+        let (tool, i) = input(&s, "block.set_count:fewer").expect("an edge");
+        assert_eq!(call(tool, i, &mut s).result["cells"], 8);
+        // Delete: two blocks, then the last; the wall stays
+        assert!(
+            call(
+                "block.select",
+                json!({"items": ["block:0", "block:1", "corner:0"]}),
+                &mut s
+            )
+            .ok()
+        );
+        let (tool, i) = input(&s, "block.delete").expect("blocks");
+        let e = call(tool, i, &mut s);
+        assert_eq!(e.result["removed"], json!([0, 1]), "{}", e.result);
+        assert!(call("block.select", json!({"items": ["block:0"]}), &mut s).ok());
+        let (tool, i) = input(&s, "block.remove_block").expect("a block");
+        assert!(call(tool, i, &mut s).ok());
+        let b = s.blocking.as_ref().expect("b");
+        assert!(b.file.blocks.is_empty(), "the last block goes too");
+        assert!(
+            b.file.surfaces.iter().any(|x| x.name == "wall"),
+            "the wall stays"
+        );
+        assert!(call("block.undo", json!({}), &mut s).ok());
+        assert_eq!(s.blocking.as_ref().expect("b").file.blocks.len(), 1);
+        // a ring of eight is a block's; Esc clears it
+        let corners = s.blocking.as_ref().expect("b").file.blocks[0].vertices;
+        assert!(call("block.ring", json!({"corners": corners}), &mut s).ok());
+        assert!(input(&s, "block.add_block").is_some(), "eight corners");
+        let e = call("block.ring", json!({"corners": [0, 0]}), &mut s);
+        assert_eq!(e.diagnostics[0].code, "BLOCKING007", "twice");
+        let (tool, i) = input(&s, "block.ring").expect("a ring");
+        assert!(call(tool, i, &mut s).ok());
+        assert!(s.blocking.as_ref().expect("b").ring.is_empty());
+        assert_eq!(
+            s.journal.undo.len(),
+            journal,
+            "the view's journal is untouched"
+        );
+    }
+
+    /// Invariant (contract with KoflCraft, the plan's M3 row): a blocking
+    /// built by the editor's ways (a section swept along the duct, its
+    /// end face extruded, the chain split and counted) is saved as 1.1
+    /// and gridded by `kofl mesh` of the pinned KoflCraft commit with no
+    /// tangled cells, settled smoothing and a smallest scaled Jacobian
+    /// above 0.2. Breaks when the build leaves a topology KoflCraft grids
+    /// otherwise than the editor's check passed it. Needs the kofl
+    /// program, so it runs in the check script (tools/checks/blocking-m3.sh),
+    /// not in CI.
+    #[test]
+    #[ignore = "contract: needs kofl of the pinned KoflCraft commit; KOFL=/path/to/kofl cargo test -p murmel-tools kofl_grids_a_built -- --ignored"]
+    fn kofl_grids_a_built_blocking() {
+        let kofl = std::env::var_os("KOFL").expect("KOFL names the kofl program");
+        let (mut s, path) = wall_session("kofl-built");
+        assert!(call("block.new", json!({"path": path}), &mut s).ok());
+        let ring = sweep_the_duct(&mut s);
+        assert!(
+            call(
+                "block.extrude",
+                json!({"faces": [[ring[0], ring[1], ring[2], ring[3]]], "distance": 0.2}),
+                &mut s
+            )
+            .ok()
+        );
+        let b = s.blocking.as_ref().expect("b");
+        let across = [b.file.blocks[0].vertices[0], b.file.blocks[0].vertices[1]];
+        let e = call(
+            "block.set_count",
+            json!({"edge": across, "cells": 6}),
+            &mut s,
+        );
+        assert!(e.ok(), "{:?}", e.diagnostics);
+        assert!(call("block.save", json!({}), &mut s).ok());
+        let input = path.with_file_name("check-input.json");
+        std::fs::write(&input, json!({"topology": path}).to_string()).expect("input");
+        let run = std::process::Command::new(&kofl)
+            .args(["call", "block.check", "--input"])
+            .arg(&input)
+            .output()
+            .expect("kofl runs");
+        let text = String::from_utf8_lossy(&run.stdout);
+        assert!(
+            run.status.success(),
+            "kofl block.check: {text} {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let out = path.with_file_name("mesh");
+        let run = std::process::Command::new(&kofl)
+            .arg("mesh")
+            .arg(&path)
+            .arg(&out)
+            .output()
+            .expect("kofl runs");
+        assert!(
+            run.status.success(),
+            "kofl mesh: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let text = std::fs::read_to_string(out.join("report.json")).expect("report.json");
+        let r: serde_json::Value = serde_json::from_str(&text).expect("report");
+        let least = r["min_scaled_jacobian"]
+            .as_f64()
+            .expect("min_scaled_jacobian");
+        assert!(least > 0.2, "min scaled Jacobian {least}");
+        assert_eq!(r["summary"]["tangled_cells"].as_u64(), Some(0), "{text}");
+        assert_eq!(r["smoothing"]["converged"].as_bool(), Some(true), "{text}");
     }
 }

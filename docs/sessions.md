@@ -200,8 +200,11 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   the Blocking editor ([blocking.md](../assets/help/en/blocking.md)):
   `{"path": "tee/topo.json", "absolute": "/cases/tee/topo.json",
   "look": {"hidden": "dimmed", "dim": 0.55, "fade": 0.45, "halos": true,
-  "rock": true, "wall_opacity": 0.35, "line_px": 2.0, "corner_px": 7.0},
-  "filter": "any"}`. The path is kept twice as the mesh's is. Loading
+  "rock": true, "wall_opacity": 0.35, "line_px": 2.0, "corner_px": 7.0,
+  "inset": 0.0, "cells": 8}, "filter": "any"}`; the look's `inset` (the
+  depth of a clicked wall corner inside the wall) came with format 1.33,
+  its `cells` (the cells along each edge of a new block) with 1.34. The
+  path is kept twice as the mesh's is. Loading
   opens the topology again with its look and pick filter; the wall's look
   comes back with the display. The selection inside it is not kept.
 - **Time series** (format 1.13) are `series`: `{"path":

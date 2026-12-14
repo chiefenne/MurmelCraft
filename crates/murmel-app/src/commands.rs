@@ -401,7 +401,17 @@ impl MurmelApp {
             && self.palette.is_none()
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
-            self.call("block.tool", serde_json::json!({"tool": "select"}));
+            // the corners picked for the next block go first
+            let ring = self
+                .session
+                .blocking
+                .as_ref()
+                .is_some_and(|b| !b.ring.is_empty());
+            if ring {
+                self.call("block.ring", serde_json::json!({"corners": []}));
+            } else {
+                self.call("block.tool", serde_json::json!({"tool": "select"}));
+            }
         }
         // Esc stops measuring before it clears the selection.
         if self.measuring.is_some()

@@ -42,8 +42,8 @@ use crate::camera::Camera;
 /// The most steps the history keeps (as the patch editor's).
 pub const MAX_UNDO: usize = 200;
 
-/// The tools of the editor's strip that stage M2 brings (the Final
-/// design has seven; the others come with their stages).
+/// The tools of the editor's strip that stages M2 and M3 bring (the
+/// Final design has seven; Connect and Blocks come with their stages).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tool {
@@ -51,20 +51,41 @@ pub enum Tool {
     #[default]
     Select,
     /// A click places a corner where it lands, or picks the corner
-    /// there.
+    /// there; either joins the ring of the next block, which is built
+    /// at the eighth. With four in the ring a drag pulls them into a
+    /// block (wall quad and pull).
     Corners,
+    /// The section of a duct under the pointer shows: a click takes it
+    /// as the four corners of a face, a drag sweeps it along the duct.
+    Section,
+    /// A drag grows an outside face into a block: Shift the whole front,
+    /// Alt straight.
+    Extrude,
+    /// The cut through an edge's whole chain shows at the nearest cell
+    /// border; a click cuts.
+    Split,
     /// A drag moves a corner; dropped on another corner it is welded.
     /// A click picks.
     Move,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 3] = [Tool::Select, Tool::Corners, Tool::Move];
+    pub const ALL: [Tool; 6] = [
+        Tool::Select,
+        Tool::Corners,
+        Tool::Section,
+        Tool::Extrude,
+        Tool::Split,
+        Tool::Move,
+    ];
 
     pub fn key(self) -> &'static str {
         match self {
             Tool::Select => "select",
             Tool::Corners => "corners",
+            Tool::Section => "section",
+            Tool::Extrude => "extrude",
+            Tool::Split => "split",
             Tool::Move => "move",
         }
     }
@@ -272,18 +293,10 @@ impl Blocking {
             self.file.exact = exact;
             return Err(err("BLOCKING007", why));
         }
-        // The crate drops a surface no face and no tie uses any more; the
-        // editor keeps its walls, so the file still names what it is
-        // built on and the next corner can be tied there.
-        for w in self.file.surfaces.iter().filter(|s| s.shape.is_mesh()) {
-            if !now.surfaces.iter().any(|s| s.name == w.name) {
-                let mut w = w.clone();
-                w.faces.clear();
-                now.surfaces.push(w);
-                let gone = format!("surface {}", now.surfaces[now.surfaces.len() - 1].name);
-                for c in &mut changes {
-                    c.removed_patches.retain(|p| *p != gone);
-                }
+        for name in self.keep_walls(&mut now) {
+            let gone = format!("surface {name}");
+            for c in &mut changes {
+                c.removed_patches.retain(|p| *p != gone);
             }
         }
         let old = std::mem::replace(&mut self.file, now);
@@ -291,6 +304,62 @@ impl Blocking {
         self.file.exact = exact;
         self.commit(tool, old);
         Ok(changes)
+    }
+
+    /// The crate drops a surface no face and no tie uses any more; the
+    /// editor keeps its walls, so the file still names what it is built
+    /// on and the next corner can be tied there. The names put back.
+    fn keep_walls(&self, now: &mut TopologyFile) -> Vec<String> {
+        let mut back = Vec::new();
+        for w in self.file.surfaces.iter().filter(|s| s.shape.is_mesh()) {
+            if !now.surfaces.iter().any(|s| s.name == w.name) {
+                let mut w = w.clone();
+                w.faces.clear();
+                back.push(w.name.clone());
+                now.surfaces.push(w);
+            }
+        }
+        back
+    }
+
+    /// Put `file`, a result the shared crate made (stage M3's ways of
+    /// building, without the wall's triangles), in place as one step of
+    /// `tool`; inside a gesture whose step is taken, it replaces that
+    /// step's result.
+    pub(super) fn take(&mut self, tool: &str, mut file: TopologyFile) {
+        file.meshes = std::mem::take(&mut self.file.meshes);
+        file.exact = std::mem::take(&mut self.file.exact);
+        self.keep_walls(&mut file);
+        let old = std::mem::replace(&mut self.file, file);
+        let old = TopologyFile {
+            meshes: Vec::new(),
+            exact: Vec::new(),
+            ..old
+        };
+        self.commit(tool, old);
+    }
+
+    /// The file a gesture of `tool` builds from: where the gesture
+    /// began when its step is taken (each pointer move builds again from
+    /// there), else the file as it is; without the wall's triangles.
+    pub(super) fn base(&mut self, tool: &str) -> TopologyFile {
+        let h = &self.history;
+        if h.group == Some(true)
+            && let Some(step) = h.undo.last().filter(|s| s.tool == tool)
+        {
+            return step.file.clone();
+        }
+        self.light()
+    }
+
+    /// The file without the wall's triangles (they are not cloned).
+    pub(super) fn light(&mut self) -> TopologyFile {
+        let meshes = std::mem::take(&mut self.file.meshes);
+        let exact = std::mem::take(&mut self.file.exact);
+        let copy = self.file.clone();
+        self.file.meshes = meshes;
+        self.file.exact = exact;
+        copy
     }
 
     /// Keep `old` as the step before the edit of `tool` (unless the
@@ -327,7 +396,10 @@ impl Blocking {
             .filter(|p| self.has(*p))
             .collect();
         self.selection = keep;
+        let n = self.file.vertices.len();
+        self.ring.retain(|v| *v < n);
         self.hover = None;
+        self.preview = None;
         self.recheck();
         self.unsaved = self.history.unsaved();
         self.touch();
@@ -347,6 +419,8 @@ impl Blocking {
         let file = std::mem::replace(&mut self.file, file);
         let selection = std::mem::replace(&mut self.selection, selection);
         let state = std::mem::replace(&mut self.history.state, state);
+        // The ring of the next block names corners of the file undone.
+        self.ring.clear();
         // A gesture still open starts a new step with its next edit.
         if self.history.group.is_some() {
             self.history.group = Some(false);
@@ -554,7 +628,7 @@ fn on_plane(start: DVec3, dir: DVec3, o: DVec3, n: DVec3) -> Option<DVec3> {
 
 impl crate::Session {
     /// The origin and radius the scene is projected with (the mesh's).
-    fn block_scene(&self) -> ([f64; 3], f64) {
+    pub(super) fn block_scene(&self) -> ([f64; 3], f64) {
         self.mesh
             .as_ref()
             .map_or(([0.0; 3], 1.0), |m| (m.surface.origin, m.surface.radius))
