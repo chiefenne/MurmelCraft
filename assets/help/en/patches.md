@@ -1,6 +1,6 @@
 +++
 covers = ["patch.*", "window.define_patches", "window.patch_*"]
-related = ["open", "undo"]
+related = ["prepare", "open", "undo"]
 chapter = "boundaries"
 picture = "patches.png"
 shot = "shots/patches.json"
@@ -11,17 +11,17 @@ Give the faces of an STL their boundary patches: pick a flat face and it becomes
 
 ## In the window
 
-Open the STL with **File ▸ Import ▸ STL surface…**, then **Boundaries ▸ Define patches** (Shift + B). The patch panel opens on the right, and the model is coloured by patch.
+Open the STL with **File ▸ Import ▸ STL surface…**: the Prepare for meshing panel opens on the right at its Patches step. **Define patches** in the step (or Shift + B, which opens the panel and starts picking) colours the model by patch.
 
 1. Move the pointer over the surface: the facet under it is outlined, with the patch it is in now. Rest a moment and the flat face a click would take is shown faintly.
 2. Click: the name popup opens with the next free name selected (inlet, inlet_2, outlet, …). Type a name; one with inlet, outlet, wall or symmetry in it sets that role, or choose the role from the list. The popup tells how many facets it takes and their area.
 3. **Enter** (or OK) makes the patch, **Esc** drops the pick. Esc again stops picking.
-4. When the openings and planes are named, **Boundaries ▸ All the rest becomes walls**.
-5. **Boundaries ▸ Save surface with patches…** keeps it as a `.vtkhdf` file, **Export STL with named solids…** writes the STL and the KoflCraft patch map for meshing.
+4. When the openings and planes are named, **Auto** in the Patches step puts all the rest into the patch walls.
+5. **Save** in the panel's foot row keeps it as a `.vtkhdf` surface file, **Export STL with named solids…** writes the STL and the KoflCraft patch map for meshing.
 
 ### Pick tools
 
-The buttons at the top of the patch panel, **Boundaries ▸ Pick tool**, or a right-click in the view while picking set what a click does:
+The buttons at the top of the patch panel, **Prepare ▸ Pick tool**, or a right-click in the view while picking set what a click does:
 
 - **Flat**: the flat face around the clicked facet, as far as it stays in one plane. For inlets, outlets and symmetry planes.
 - **Smooth**: from the clicked facet across every edge that is not sharp. One click on a pipe wall takes the whole wall and stops at its rims, where the wall meets an inlet, an outlet or a symmetry plane. **Edge angle** (default 30°) is how sharp an edge must be to stop it. Facets already in another patch with a role stay where they are, so name the openings first, then grow the walls.

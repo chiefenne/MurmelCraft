@@ -498,6 +498,325 @@ fn export_window_writes_a_picture() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// Invariant (export look, the maintainer's cards of 2026-12-13): the
+/// export window names its Background, Theme and preset controls; a solid
+/// background picked in the window reaches the picture's corners; Save
+/// preset keeps the window's look under the typed name through
+/// export.preset_save, and picking it again fills the window. Breaks if
+/// the window stopped sending the background or the preset row lost its
+/// call; the tool tests do not click.
+#[test]
+fn export_window_background_and_presets() {
+    let mut h = harness();
+    let out = std::env::temp_dir().join(format!("murmel-export-bg-{}.png", std::process::id()));
+    let _ = std::fs::remove_file(&out);
+    h.state_mut().export.path = Some(out.clone());
+    h.state_mut().export.open = true;
+    h.run_steps(3);
+    for name in ["Background", "Theme", "Preset", "New preset"] {
+        assert!(named(&h, name), "{name}");
+    }
+    {
+        let e = &mut h.state_mut().export;
+        e.size = crate::export_dialog::SizeChoice::Scale(1);
+        e.legend = false;
+        e.axes = false;
+        e.look.background = murmel_engine::export_look::Background::Solid;
+        e.look.color = Some([0, 0, 255]);
+    }
+    h.run_steps(2);
+    assert!(named(&h, "Colour"), "the solid colour's well");
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+    h.get_by_label("Export…").click();
+    h.run_steps(3);
+    let (_, _, img) = murmel_render::read_png(&out).unwrap();
+    assert_eq!(&img[..4], &[0, 0, 255, 255]);
+    h.state_mut().export.preset_name = "Blue".into();
+    h.run_steps(2);
+    h.get_by_label("Save preset").click();
+    h.run_steps(3);
+    let kept = h.state().session.export_presets.get("Blue").cloned();
+    let kept = kept.expect("the preset is kept for the session");
+    assert_eq!(kept["color"], "#0000FF");
+    h.state_mut().export.look.background = murmel_engine::export_look::Background::Theme;
+    h.state_mut().export.apply(&kept);
+    assert_eq!(
+        h.state().export.look.background,
+        murmel_engine::export_look::Background::Solid
+    );
+    let _ = std::fs::remove_file(&out);
+}
+
+/// Invariant (texts and layout, the maintainer's cards of 2026-12-13):
+/// the export window's "Texts and layout" section opens with every
+/// control named (title, place, add text, timestamp, legend place, colour
+/// bar, triad place, overlay size); a text added there and the timestamp
+/// reach export.image's input, and a preset's places come back into the
+/// window. Breaks if the section dropped a value on the way to the tool
+/// or lost its accessible names; the tool tests do not click.
+#[test]
+fn export_window_texts_and_layout() {
+    use murmel_engine::export_look::{Anchor, Orientation};
+    let mut h = harness();
+    h.state_mut().export.open = true;
+    h.run_steps(3);
+    h.get_by_label("Texts and layout").click();
+    h.run_steps(3);
+    for name in [
+        "Title",
+        "Title place and size",
+        "Add text",
+        "Date and time of the export",
+        "Legend place",
+        "Colour bar",
+        "Triad place",
+        "Overlay size",
+    ] {
+        assert!(named(&h, name), "{name}");
+    }
+    h.get_by_label("Add text").click();
+    h.run_steps(3);
+    h.get_by_label("Date and time of the export").click();
+    h.run_steps(3);
+    for name in [
+        "Text 1",
+        "Text colour",
+        "Text opacity",
+        "Format",
+        "Timestamp place",
+    ] {
+        assert!(named(&h, name), "{name}");
+    }
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+    h.state_mut().export.look.words.texts[0].text = "Re 167 {file}".into();
+    let v = h.state().export.input();
+    assert_eq!(v["texts"][0]["text"], "Re 167 {file}");
+    assert_eq!(v["timestamp"], true);
+    assert_eq!(v["legend_at"], "top_left");
+    let preset = serde_json::json!({"legend_at": "bottom", "legend_orientation": "horizontal", "axes_at": "top_right"});
+    h.state_mut().export.apply(preset.as_object().unwrap());
+    let w = &h.state().export.look.words;
+    assert_eq!(
+        (w.legend_at, w.legend_orientation, w.axes_at),
+        (Anchor::Bottom, Orientation::Horizontal, Anchor::TopRight)
+    );
+    assert_eq!(w.texts.len(), 1, "values the preset leaves out stay");
+}
+
+/// Invariant (logo and watermark, the maintainer's cards of 2026-12-13):
+/// the export window's "Logo and watermark" section names its controls;
+/// with a logo file and a watermark text it shows the logo's place,
+/// width and opacity and the watermark's kind, size, colour and opacity;
+/// the values reach export.image's input. Breaks if a control lost its
+/// name or the section stopped sending a value; the tool tests do not
+/// click.
+#[test]
+fn export_window_logo_and_watermark() {
+    let mut h = harness();
+    h.state_mut().export.open = true;
+    h.run_steps(3);
+    h.get_by_label("Logo and watermark").click();
+    h.run_steps(3);
+    for name in [
+        "Logo (PNG or SVG)",
+        "Choose…",
+        "Watermark text",
+        "Logo as watermark",
+    ] {
+        assert!(named(&h, name), "{name}");
+    }
+    {
+        let w = &mut h.state_mut().export.look.words;
+        w.logo = "logo.svg".into();
+        w.watermark = "DRAFT {date}".into();
+        w.watermark_mode = murmel_engine::export_look::WatermarkMode::Corner;
+    }
+    h.run_steps(3);
+    for name in [
+        "Logo place",
+        "Logo width",
+        "Logo opacity",
+        "Watermark",
+        "Watermark place",
+        "Watermark size",
+        "Watermark colour",
+        "Watermark opacity",
+    ] {
+        assert!(named(&h, name), "{name}");
+    }
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+    let v = h.state().export.input();
+    assert_eq!(v["logo"], "logo.svg");
+    assert_eq!(v["watermark"], "DRAFT {date}");
+    assert_eq!(v["watermark_mode"], "corner");
+    assert_eq!(v["logo_at"], "top_right");
+}
+
+/// Invariant (print size and supersampling, the maintainer's cards of
+/// 2026-12-13): the export window names its Print size and
+/// Supersampling pulldowns, offers Landscape for a page, sends both
+/// values to export.image, and its pixel note follows the paper (A5 at
+/// 300 dpi is 1748 x 2480). Breaks if the window stopped sending them
+/// or showed the viewport's pixels for a print size; the tool tests do
+/// not click.
+#[test]
+fn export_window_print_and_supersampling() {
+    let mut h = harness();
+    h.state_mut().export.open = true;
+    h.run_steps(3);
+    for name in ["Print size", "Supersampling"] {
+        assert!(named(&h, name), "{name}");
+    }
+    {
+        let w = &mut h.state_mut().export.look.words;
+        w.paper = Some(murmel_engine::export_look::Paper::A5);
+        w.supersample = 2;
+    }
+    h.run_steps(3);
+    assert!(named(&h, "Landscape"));
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+    let v = h.state().export.input();
+    assert_eq!(v["paper"], "a5");
+    assert_eq!(v["supersample"], 2);
+    let px = crate::export_dialog::SizeChoice::pixels(&v, h.state().session.viewport).unwrap();
+    assert_eq!((px.0, px.1), (1748, 2480));
+}
+
+/// Invariant (file types and restore view, the maintainer's cards of
+/// 2026-12-13): the export window names File type, JPEG quality (for a
+/// JPEG only) and the recipe box; "Export…" writes the type picked with
+/// its quality; Restore view from picture brings the camera of that
+/// picture back and opens the window with its look. Breaks if the window
+/// dropped the type or quality, or the restore left the camera or the
+/// look; the tool tests do not click.
+#[test]
+fn export_window_file_types_and_restore() {
+    let mut h = harness();
+    let dir = std::env::temp_dir().join(format!("murmel-export-types-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    h.state_mut().export.open = true;
+    h.run_steps(3);
+    assert!(named(&h, "File type"));
+    assert!(named(
+        &h,
+        "Keep the recipe in the file (to restore the view)"
+    ));
+    assert!(!named(&h, "JPEG quality"));
+    {
+        let e = &mut h.state_mut().export;
+        e.look.words.format = murmel_engine::export_look::FileFormat::Jpeg;
+        e.look.words.jpeg_quality = 70;
+        e.look.words.title = "Restored".into();
+        e.size = crate::export_dialog::SizeChoice::Custom;
+        e.custom = [96, 64];
+        e.path = Some(dir.join("view"));
+    }
+    h.run_steps(3);
+    assert!(named(&h, "JPEG quality"));
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+    let v = h.state().export.input();
+    assert_eq!(
+        (v["format"].clone(), v["jpeg_quality"].clone()),
+        (serde_json::json!("jpeg"), serde_json::json!(70))
+    );
+    let camera = h.state().session.camera.clone();
+    h.get_by_label("Export…").click();
+    h.run_steps(3);
+    let jpg = dir.join("view.jpg");
+    assert!(jpg.exists(), "{:?}", h.state().export.last);
+
+    // Somewhere else, with another look; then restore.
+    let moved = serde_json::json!({"yaw_deg": 80.0, "pitch_deg": -10.0, "distance": 1.0});
+    assert!(h.state_mut().call("view.set_camera", moved).is_some());
+    {
+        let e = &mut h.state_mut().export;
+        e.open = false;
+        e.look.words.title = String::new();
+        e.restore_from = Some(jpg);
+    }
+    h.state_mut().restore_view_dialog();
+    h.run_steps(3);
+    let st = h.state();
+    assert!(st.export.open);
+    assert_eq!(st.export.look.words.title, "Restored");
+    assert_eq!(st.export.look.words.jpeg_quality, 70);
+    assert_eq!(st.session.camera.yaw_deg, camera.yaw_deg);
+    assert_eq!(st.session.camera.distance, camera.distance);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant (preview and quick commands, the maintainer's cards of
+/// 2026-12-13, "Frame guide + thumbnail" and "Both commands"): the open
+/// export window shows a thumbnail with the picture's aspect;
+/// Ctrl+Alt+E writes the last picture again beside it (name-2, never
+/// over it); Ctrl+Alt+C copies the view with the window's look at the
+/// picture's size; the shortcuts run the commands. Breaks if the
+/// thumbnail never drew, Export again overwrote the file, or a command
+/// lost its key; the tool test checks the pixels.
+#[test]
+fn export_preview_and_quick_commands() {
+    let mut h = harness();
+    let dir = std::env::temp_dir().join(format!("murmel-export-quick-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    {
+        let e = &mut h.state_mut().export;
+        e.open = true;
+        e.size = crate::export_dialog::SizeChoice::Custom;
+        e.custom = [120, 60];
+        e.path = Some(dir.join("quick.png"));
+    }
+    h.run_steps(4);
+    let t = h.state().export.preview.clone().expect("a thumbnail");
+    let [tw, th] = t.size();
+    assert!((tw as f32 / th as f32 - 2.0).abs() < 0.05, "{tw} x {th}");
+    assert!(named(&h, "Preview"));
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+    h.get_by_label("Export…").click();
+    h.run_steps(3);
+    assert!(dir.join("quick.png").exists());
+    let first = std::fs::metadata(dir.join("quick.png"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    h.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::ALT,
+        egui::Key::E,
+    );
+    h.run_steps(3);
+    assert!(
+        dir.join("quick-2.png").exists(),
+        "{:?}",
+        h.state().export.last
+    );
+    assert_eq!(
+        std::fs::metadata(dir.join("quick.png"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        first
+    );
+    h.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::ALT,
+        egui::Key::C,
+    );
+    h.run_steps(3);
+    let last = h.state().export.last.clone().unwrap_or_default();
+    assert!(last.contains("120") && last.contains("60"), "{last}");
+    assert_eq!(
+        crate::export_dialog::free_path(&dir.join("quick-2.png")),
+        dir.join("quick-3.png")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Invariant: Ctrl + Shift + M opens the movie window with every control
 /// named; "Export…" makes the movie on its own thread while the window
 /// stays live, shows the result when it is done, and leaves the view as
@@ -939,6 +1258,119 @@ fn vector_arrows_in_the_window() {
         "the bar itself"
     );
     assert_eq!(problems(&h), Vec::<String>::new(), "arrows on a slice");
+}
+
+/// Invariant (the maintainer's cards of 2026-12-09, stage 1): the tree's
+/// "Add schlieren image" makes the image of a 2-D result, its row named
+/// after its look and its Properties headed "Schlieren image"; the
+/// sensitivity box is a named spin button that makes the image again
+/// through schlieren.set once the edit lands; the eye hides it and the
+/// colouring before comes back. Breaks if the add button calls nothing,
+/// the row or the box loses its name, or the box changes the image behind
+/// the tools' back; the tool tests do not click.
+#[test]
+fn schlieren_image_in_the_window() {
+    let mut h = harness();
+    let result = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/vtkhdf/shock_fields.vtkhdf");
+    h.state_mut().open_path(result);
+    h.state_mut().call(
+        "display.color_by",
+        serde_json::json!({"by": "field", "field": "pressure"}),
+    );
+    h.run_steps(3);
+    add_from(
+        &mut h,
+        "Slices and surfaces",
+        "Add schlieren image (Alt + K)",
+    );
+    h.run_steps(3);
+    assert!(
+        h.state().session.display.schlieren_shown(),
+        "made and shown"
+    );
+    assert!(named(&h, "Schlieren: Exponential"), "the row");
+    assert!(
+        named(&h, "Field settings: Schlieren · exponential"),
+        "the legend title"
+    );
+    assert_eq!(problems(&h), Vec::<String>::new(), "the image");
+
+    h.get_by_label("Schlieren: Exponential").click();
+    h.run_steps(3);
+    assert_eq!(
+        h.state().session.display.selection,
+        [murmel_engine::Item::Schlieren]
+    );
+    assert!(shows(&h, "Schlieren image"), "Properties heading");
+
+    h.get_by_role_and_label(Role::SpinButton, "Sensitivity")
+        .click();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::SpinButton, "Sensitivity")
+        .type_text("12");
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    let x = h.state().session.display.schlieren.clone().unwrap();
+    assert_eq!(x.image.sensitivity, 12.0);
+    assert!(matches!(
+        h.state().session.fields().unwrap().maker("schlieren"),
+        Some(murmel_engine::derive::Made::Schlieren(i)) if i.sensitivity == 12.0
+    ));
+
+    h.get_by_label("Hide Schlieren: Exponential").click();
+    h.run_steps(3);
+    let d = &h.state().session.display;
+    assert!(!d.schlieren_shown());
+    assert_eq!(d.field.as_ref().map(|f| f.name.as_str()), Some("pressure"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "hidden");
+}
+
+/// Invariant (the maintainer's cards 6 and 7 of 2026-12-09, stage 2):
+/// on a 3-D result "Add schlieren image" makes the image along the line
+/// of sight, its named "Line of sight" box ticked and the view
+/// orthographic; unticking it calls schlieren.set, and the perspective
+/// view the window had comes back. Breaks if the box loses its name,
+/// changes the image behind the tools' back, or the projection is lost;
+/// the tool tests do not click.
+#[test]
+fn schlieren_line_of_sight_in_the_window() {
+    use murmel_engine::camera::Projection;
+    let mut h = harness();
+    let result = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/vtkhdf/blast_fields.vtkhdf");
+    h.state_mut().open_path(result);
+    h.state_mut().call(
+        "view.set_camera",
+        serde_json::json!({"projection": "perspective"}),
+    );
+    h.run_steps(3);
+    add_from(
+        &mut h,
+        "Slices and surfaces",
+        "Add schlieren image (Alt + K)",
+    );
+    h.run_steps(3);
+    assert!(h.state().session.sight_shown(), "along the line of sight");
+    assert_eq!(
+        h.state().session.camera.projection,
+        Projection::Orthographic
+    );
+    assert_eq!(problems(&h), Vec::<String>::new(), "the image");
+
+    h.get_by_role_and_label(Role::CheckBox, "Line of sight")
+        .click();
+    h.run_steps(3);
+    let s = &h.state().session;
+    assert!(
+        s.display.schlieren_shown() && !s.sight_shown(),
+        "on the planes"
+    );
+    assert_eq!(s.camera.projection, Projection::Perspective);
+    assert_eq!(problems(&h), Vec::<String>::new(), "on the planes");
 }
 
 /// Invariant (stage 4 of field results, the maintainer's cards of
@@ -3395,12 +3827,12 @@ fn patch_pick_mode_names_a_face() {
         h.state().patching.is_some(),
         "Shift + B starts the pick mode"
     );
-    assert!(h.state().show_patches, "and opens the patch panel");
+    assert!(h.state().show_prepare, "and the Prepare for meshing panel");
     assert_eq!(
         h.state().session.display.color_by,
         murmel_engine::ColorBy::Patch
     );
-    assert!(shows(&h, "PATCHES"), "the patch panel");
+    assert!(shows(&h, "PREPARE FOR MESHING"), "the panel");
     assert_eq!(problems(&h), Vec::<String>::new(), "patch panel");
 
     // A click on the box: the popup, its plane is one side (2 facets).
@@ -3467,6 +3899,149 @@ fn patch_pick_mode_names_a_face() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(h.state().patching.is_none(), "Esc stops the pick mode");
+}
+
+/// Invariant (Prepare for meshing, the maintainer's cards of
+/// 2026-12-10 and 2026-12-11): the panel opens by itself at Patches when
+/// a clean STL opens (Heal, step 1, is done then and lists its checks);
+/// its step bar names each step with its state; Edges and Small
+/// features open and say they wait for the shared crate; Next walks on;
+/// Auto in Patches puts the rest into walls; Ctrl + Z and Ctrl + Shift +
+/// Z walk the panel's history; Check lists the surface file. Every
+/// control has a name. Breaks if the panel does not open on an STL, a
+/// step cannot be reached, Auto runs another tool, or Redo goes to the
+/// journal instead of the panel.
+#[test]
+fn prepare_panel_walks_its_steps() {
+    use murmel_engine::prepare::Step;
+    let mut h = stl_harness();
+    assert!(h.state().show_prepare, "an STL opens the panel");
+    assert_eq!(h.state().prepare_step, Step::Patches);
+    assert!(h.state().patching.is_none(), "but does not start picking");
+    assert!(shows(&h, "PREPARE FOR MESHING"));
+    assert!(named(&h, "Step 2 of 5: Patches, needs a look"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "Patches step");
+    // Heal is step 1: on a clean box it is done, its checks are listed
+    // and say they wait for KoflCraft's heal module.
+    h.get_by_label("Step 1 of 5: Heal, done").click();
+    h.run_steps(2);
+    assert_eq!(h.state().prepare_step, Step::Heal);
+    assert!(shows(&h, "Self-intersections"));
+    assert!(shows(
+        &h,
+        "The checks and repairs arrive with KoflCraft's heal module. Until then each row shows what the STL import found."
+    ));
+    assert_eq!(problems(&h), Vec::<String>::new(), "Heal step");
+    let edges = "Step 3 of 5: Edges, not run yet";
+    h.get_by_label(edges).click();
+    h.run_steps(2);
+    assert_eq!(h.state().prepare_step, Step::Edges);
+    assert!(shows(
+        &h,
+        "Type the cell size the mesh will have: the proposal depends on it."
+    ));
+    assert_eq!(problems(&h), Vec::<String>::new(), "Edges step, no lines");
+    // Find the lines: the box's twelve edges.
+    h.get_by_role_and_label(Role::Button, "Find lines only")
+        .click();
+    h.run_steps(3);
+    let lines = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .display
+            .edge_lines
+            .lines
+            .as_ref()
+            .map_or(0, |f| f.lines.len())
+    };
+    assert!(lines(&h) > 0, "Find lines only");
+    // Propose for a cell size typed in the step.
+    h.state_mut().lines.cell = "0.1".into();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Propose for this cell size")
+        .click();
+    h.run_steps(3);
+    let st = murmel_engine::prepare::status(&h.state().session);
+    let e = st.edges.clone().expect("lines after the proposal");
+    assert_eq!(e.cell_size, Some(0.1));
+    assert_eq!(e.unmarked, 0, "every line keep or relax");
+    // A line selected, then R relaxes it by hand.
+    h.state_mut()
+        .call("edge.select", serde_json::json!({"lines": [0]}));
+    h.run_steps(2);
+    assert_eq!(
+        problems(&h),
+        Vec::<String>::new(),
+        "Edges step, a line selected"
+    );
+    h.key_press(egui::Key::R);
+    h.run_steps(3);
+    let st = murmel_engine::prepare::status(&h.state().session);
+    assert_eq!(st.edges.map(|e| e.by_hand), Some(1), "R marks by hand");
+    // Undo goes back over the mark.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(3);
+    let st = murmel_engine::prepare::status(&h.state().session);
+    assert_eq!(st.edges.map(|e| e.by_hand), Some(0), "Ctrl + Z");
+    h.get_by_role_and_label(Role::Button, "Next").click();
+    h.run_steps(2);
+    assert_eq!(h.state().prepare_step, Step::SmallFeatures);
+    assert_eq!(problems(&h), Vec::<String>::new(), "Small features step");
+    h.get_by_label("Step 2 of 5: Patches, needs a look").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Auto").click();
+    h.run_steps(3);
+    let roles = |h: &Harness<'_, MurmelApp>| -> Vec<String> {
+        let m = h.state().session.mesh.as_ref().unwrap();
+        m.mesh.patches.iter().map(|p| p.name.clone()).collect()
+    };
+    assert_eq!(
+        roles(&h),
+        vec!["walls".to_string()],
+        "Auto: the rest is walls"
+    );
+    assert!(named(&h, "Step 2 of 5: Patches, done"));
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(3);
+    assert_eq!(roles(&h), vec!["surface".to_string()], "Ctrl + Z");
+    h.key_press_modifiers(
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        egui::Key::Z,
+    );
+    h.run_steps(3);
+    assert_eq!(roles(&h), vec!["walls".to_string()], "Ctrl + Shift + Z");
+    assert!(named(&h, "Save, unsaved changes"));
+    h.get_by_label("Step 5 of 5: Check, needs a look").click();
+    h.run_steps(2);
+    assert!(shows(&h, "Surface file"));
+    assert!(shows(&h, "not saved yet") || shows(&h, "changes not saved"));
+    assert!(named(&h, "Problem zones"), "Check shows the zones");
+    assert_eq!(problems(&h), Vec::<String>::new(), "Check step");
+}
+
+/// Invariant (problem zones, the maintainer's cards of 2026-12-11): the
+/// Check step lists the zones of a surface file kofl proposed, red
+/// first, each row named by its number, kind and level; the gap kofl
+/// caps reads decided, the ring poor cells likely; the switch turns the
+/// zones off in the view through `zone.show`. Every control has a name.
+/// Breaks if the list is not in the Check step, a row loses its level,
+/// or the switch changes the display behind the tool's back.
+#[test]
+fn check_step_lists_the_problem_zones() {
+    use murmel_engine::prepare::Step;
+    let mut h = stl_harness_of("../surface/slotted-chamfered-box-proposed.vtkhdf");
+    assert!(h.state().show_prepare, "a surface file opens the panel");
+    h.state_mut().prepare_step = Step::Check;
+    h.run_steps(3);
+    assert!(named(&h, "Problem zones"));
+    assert!(shows(&h, "#6 Thin gap: decided"), "the cap");
+    assert!(shows(&h, "#5 Narrow face: poor cells likely"), "the ring");
+    assert!(h.state().session.display.zones.shown);
+    assert_eq!(problems(&h), Vec::<String>::new(), "Check step with zones");
+    h.get_by_role_and_label(Role::CheckBox, "Problem zones")
+        .click();
+    h.run_steps(3);
+    assert!(!h.state().session.display.zones.shown, "zone.show off");
 }
 
 /// Invariant: the pick mode only starts on a surface model; on a volume
@@ -4146,4 +4721,179 @@ fn chat_pictures() {
         .unwrap()
         .save(out.join("murmel-chat-ask.png"))
         .unwrap();
+}
+
+fn right_click(h: &mut Harness<'_, MurmelApp>, at: egui::Pos2) {
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.run_steps(2);
+    h.input_mut().events.push(button(true));
+    h.run();
+    h.input_mut().events.push(button(false));
+    h.run_steps(3);
+}
+
+/// Invariant (the maintainer's cards of 2026-12-13): the plane handles
+/// and their dashed outline go and come back together, by the lit
+/// handle icon on the plane's tree row, by Shift + H, and by "Show
+/// handles" in the plane's right-click menu, which opens anywhere on
+/// its row (not only on the name) and inside its outline in the
+/// viewport; another plane's icon moves the handles to it. Breaks if
+/// the outline stays while the handles hide, the icon lights the wrong
+/// plane, or the right-click beside the name opens nothing again (what
+/// the maintainer found); the tool test does not draw or click.
+#[test]
+fn plane_handles_switch_in_tree_keys_and_menus() {
+    use crate::clip_handle::Target;
+    use murmel_engine::Item;
+    let mut h = harness();
+    h.state_mut()
+        .call("clip.set", serde_json::json!({"axis": "x"}));
+    h.state_mut()
+        .call("slice.set", serde_json::json!({"axis": "z"}));
+    h.run_steps(3);
+    assert_eq!(h.state().handles_on(), Some(Item::Slice(0)));
+    assert_eq!(h.state().clip_spots.len(), 3);
+    assert!(!h.state().handle_outline.is_empty(), "the outline shows");
+    assert_eq!(problems(&h), Vec::<String>::new(), "handle icons");
+
+    // The lit icon hides both.
+    h.get_by_label("Hide the handles of Slice 1: Z").click();
+    h.run_steps(3);
+    assert!(h.state().session.display.hide_handles);
+    assert!(h.state().clip_spots.is_empty(), "no handles");
+    assert!(h.state().handle_outline.is_empty(), "no outline");
+    assert_eq!(h.state().handles_on(), None);
+
+    // Shift + H brings them back.
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::H);
+    h.run_steps(3);
+    assert!(!h.state().session.display.hide_handles);
+    assert_eq!(h.state().clip_spots.len(), 3);
+
+    // The clip plane's icon moves them there.
+    h.get_by_label("Move the handles to Clip 1: X · Crinkle")
+        .click();
+    h.run_steps(3);
+    assert_eq!(h.state().handles_on(), Some(Item::Clip(0)));
+    assert!(matches!(
+        h.state().handle_target(),
+        Some((Target::Clip(0), _))
+    ));
+
+    // A right-click beside the slice's name opens its menu.
+    let row = h.get_by_label("Slice 1: Z").rect();
+    right_click(&mut h, egui::pos2(row.right() + 30.0, row.center().y));
+    assert!(named(&h, "Show handles"), "the slice's menu");
+    assert!(named(&h, "Remove this slice"), "the slice's menu");
+    h.get_by_label("Show handles").click();
+    h.run_steps(3);
+    assert_eq!(h.state().handles_on(), Some(Item::Slice(0)), "moved back");
+
+    // Inside the outline in the viewport: the slice's menu first.
+    let ring = h.state().handle_outline.clone();
+    let mid = ring.iter().fold(egui::Vec2::ZERO, |a, p| a + p.to_vec2()) / ring.len() as f32;
+    right_click(&mut h, mid.to_pos2());
+    assert_eq!(h.state().menu_plane, Some(Target::Slice(0)));
+    assert!(named(&h, "Show handles"), "the plane's entries");
+    let own = h.root().children_recursive().any(|n| {
+        n.accesskit_node()
+            .label()
+            .is_some_and(|l| l.starts_with("Show or hide plane handles"))
+    });
+    assert!(own, "the viewport's own");
+    assert_eq!(problems(&h), Vec::<String>::new(), "the menus");
+}
+
+/// Invariant (the slice menu, the maintainer's card of 2026-12-13): the
+/// right-click menu of a slice holds named number fields for its
+/// offset, normal and series, and Duplicate and "Show only this slice"
+/// act on that slice. Breaks if a field loses its name for screen
+/// readers or the entries call the wrong slice; the tool test checks
+/// what the calls do.
+#[test]
+fn slice_menu_numbers_duplicate_and_isolate() {
+    let mut h = harness();
+    h.state_mut()
+        .call("slice.set", serde_json::json!({"axis": "x", "count": 3}));
+    h.state_mut()
+        .call("slice.set", serde_json::json!({"new": true, "axis": "z"}));
+    h.run_steps(3);
+    let row = h.get_by_label("Slice 1: X · 3 planes").rect();
+    right_click(&mut h, egui::pos2(row.right() + 30.0, row.center().y));
+    for name in [
+        "Offset from the centre",
+        "Normal x",
+        "Normal y",
+        "Normal z",
+        "Planes in the series",
+        "Spacing",
+    ] {
+        assert!(named(&h, name), "{name}");
+    }
+    assert_eq!(problems(&h), Vec::<String>::new(), "the slice menu");
+    h.get_by_label("Duplicate the slice").click();
+    h.run_steps(3);
+    let d = &h.state().session.display;
+    assert_eq!(d.slices.len(), 3);
+    assert_eq!(d.slices[2].normal, d.slices[0].normal);
+    assert_eq!(d.slices[2].count, 3);
+
+    let row = h.get_by_label("Slice 2: Z").rect();
+    right_click(&mut h, egui::pos2(row.right() + 30.0, row.center().y));
+    h.get_by_label("Show only this slice").click();
+    h.run_steps(3);
+    let on: Vec<bool> = h
+        .state()
+        .session
+        .display
+        .slices
+        .iter()
+        .map(|x| x.enabled)
+        .collect();
+    assert_eq!(on, [false, true, false]);
+}
+
+/// Invariant (the slice menu's results, the maintainer's card of
+/// 2026-12-13): on a result with a vector field the slice's menu offers
+/// "Arrows on this slice" (which adds the arrows there), "Streamlines
+/// from this slice" (a plane of seeds on it) and "Export values to
+/// CSV…", every entry named. Breaks if an entry calls the wrong tool or
+/// slice, or loses its name; the tool test checks what the calls do.
+#[test]
+fn slice_menu_results_entries() {
+    let mut h = harness();
+    let result = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/vtkhdf/channel_fields.vtkhdf");
+    h.state_mut().open_path(result);
+    h.state_mut()
+        .call("slice.set", serde_json::json!({"axis": "x"}));
+    h.run_steps(3);
+    let open_menu = |h: &mut Harness<'_, MurmelApp>| {
+        let row = h.get_by_label("Slice 1: X").rect();
+        right_click(h, egui::pos2(row.right() + 30.0, row.center().y));
+    };
+    open_menu(&mut h);
+    for name in [
+        "Arrows on this slice",
+        "Streamlines from this slice",
+        "Export values to CSV…",
+    ] {
+        assert!(named(&h, name), "{name}");
+    }
+    assert_eq!(problems(&h), Vec::<String>::new(), "the results entries");
+    h.get_by_label("Arrows on this slice").click();
+    h.run_steps(3);
+    assert!(h.state().session.display.arrows_shown(), "arrows added");
+    open_menu(&mut h);
+    h.get_by_label("Streamlines from this slice").click();
+    h.run_steps(3);
+    let d = &h.state().session.display;
+    assert_eq!(d.streams.len(), 1);
+    assert_eq!(d.streams[0].seed.key(), "plane");
 }

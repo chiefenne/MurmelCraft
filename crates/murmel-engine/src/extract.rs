@@ -85,6 +85,15 @@ pub struct Slice {
     /// Distance between neighbouring planes of a series.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub spacing: f64,
+    /// The vector arrows stand on every slice shown but this one (its
+    /// menu's "Arrows on this slice" switched off, 2026-12-13; format
+    /// 1.30).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub no_arrows: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl Slice {
@@ -95,6 +104,7 @@ impl Slice {
             enabled: true,
             count: 1,
             spacing: 0.0,
+            no_arrows: false,
         }
     }
 
@@ -227,8 +237,8 @@ pub fn iso_color(display: &Display, tokens: &Tokens, k: usize) -> Rgb {
 
 /// A corner of a polygon to draw: where it is, its node value (NaN when
 /// none), its normal, for an edge's cut point the edge (so the outlines
-/// of neighbouring sections are drawn once), and the vector of the
-/// arrows there (NaN when none).
+/// of neighbouring sections are drawn once), the vector of the
+/// arrows there and the colour schlieren's vector (NaN when none).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Vx {
     pub(crate) p: [f64; 3],
@@ -236,7 +246,12 @@ pub(crate) struct Vx {
     pub(crate) n: [f64; 3],
     pub(crate) key: Option<(u32, u32)>,
     pub(crate) w: [f64; 3],
+    pub(crate) s: [f64; 3],
 }
+
+/// The values a level set carries to its points: the colour, the
+/// arrows' vector and the colour schlieren's vector.
+const CHANS: usize = 7;
 
 /// No vector.
 pub(crate) const NO_VECTOR: [f64; 3] = [f64::NAN; 3];
@@ -299,6 +314,7 @@ fn clip_flat(poly: Vec<Vx>, planes: &[Bound], region: &[Bound]) -> Vec<Vx> {
                     n: unit(lerp3(a.n, b.n, t)),
                     key: None,
                     w: lerp3(a.w, b.w, t),
+                    s: lerp3(a.s, b.s, t),
                 });
             }
         }
@@ -342,6 +358,9 @@ struct Paint {
     flat: Option<f64>,
     sel_mix: f32,
     cell: u32,
+    /// The colour schlieren's frame: each corner takes the colour of its
+    /// vector `s` ([`crate::schlieren::colour`]) in place of a value.
+    hue: Option<crate::schlieren::Frame>,
 }
 
 impl Out<'_> {
@@ -367,16 +386,32 @@ impl Out<'_> {
         };
         let rel = |p: [f64; 3]| [0, 1, 2].map(|k| (p[k] - o[k]) as f32);
         let base = self.s.positions.len() as u32;
-        let push = |s: &mut Surface, p: [f64; 3], n: [f64; 3], node: f64| {
+        // The colour schlieren: each corner its own colour, no value.
+        let hue = paint.hue.filter(|_| {
+            valued.is_some() && verts.iter().all(|v| v.s.iter().all(|x| x.is_finite()))
+        });
+        let push = |s: &mut Surface, p: [f64; 3], n: [f64; 3], node: f64, w: [f64; 3]| {
             s.positions.push(rel(p));
             s.normals.push(n.map(|x| x as f32));
-            s.colors.push(paint.color);
-            s.values.push(value(node));
+            match &hue {
+                Some(f) => {
+                    let c = crate::schlieren::colour(f, w);
+                    let m = paint.sel_mix;
+                    s.colors.push(std::array::from_fn(|k| {
+                        c[k] * (1.0 - m) + paint.color[k] * m
+                    }));
+                    s.values.push([0.0, 0.0, paint.sel_mix, 0.0]);
+                }
+                None => {
+                    s.colors.push(paint.color);
+                    s.values.push(value(node));
+                }
+            }
         };
         let tris_before = self.s.indices.len() / 3;
         if verts.len() == 3 {
             for v in verts {
-                push(self.s, v.p, v.n, v.v);
+                push(self.s, v.p, v.n, v.v, v.s);
             }
             self.s.indices.extend([base, base + 1, base + 2]);
         } else {
@@ -384,9 +419,10 @@ impl Out<'_> {
             let c = [0, 1, 2].map(|d| verts.iter().map(|v| v.p[d]).sum::<f64>() / k);
             let n = unit([0, 1, 2].map(|d| verts.iter().map(|v| v.n[d]).sum::<f64>()));
             let mean = verts.iter().map(|v| v.v).sum::<f64>() / k;
-            push(self.s, c, n, mean);
+            let ms = [0, 1, 2].map(|d| verts.iter().map(|v| v.s[d]).sum::<f64>() / k);
+            push(self.s, c, n, mean, ms);
             for v in verts {
-                push(self.s, v.p, v.n, v.v);
+                push(self.s, v.p, v.n, v.v, v.s);
             }
             let m = verts.len() as u32;
             for i in 0..m {
@@ -545,7 +581,157 @@ fn section(mesh: &Mesh, c: usize, dist: &dyn Fn(u32) -> Option<f64>) -> Rings {
     loops
 }
 
+/// One cell's section by one plane of a slice, for the slice's table
+/// (`slice.export`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SectionRow {
+    /// The plane of the series, from 1, in order along the normal.
+    pub plane: u32,
+    pub cell: usize,
+    /// The centroid of the section polygon.
+    pub centroid: [f64; 3],
+    /// The area of the section polygon.
+    pub area: f64,
+}
+
+/// The sections of the cells shown (not hidden, kept by the clip planes
+/// that cut) by every plane of slice `k`, one row per closed loop with
+/// an area (a plane that only touches a cell gives none), in
+/// plane then cell order; `None` without that slice. A loop's centroid
+/// and area are those of the polygon of its cut points, by the vector
+/// area of its triangles about the first point (Newell's method, as in
+/// Sutherland, Sproull and Schumacker, "A characterization of ten
+/// hidden-surface algorithms", 1974).
+pub fn section_rows(
+    mesh: &Mesh,
+    fields: Option<&FieldSet>,
+    display: &Display,
+    k: usize,
+) -> Option<Vec<SectionRow>> {
+    let slice = display.slices.get(k)?;
+    let shown = display.shown_cells(mesh);
+    let normal = unit(slice.normal);
+    let mut out = Vec::new();
+    for (j, origin) in slice.plane_origins().into_iter().enumerate() {
+        let plane = Clip {
+            targets: Default::default(),
+            origin,
+            normal,
+            mode: ClipMode::Flat,
+            enabled: true,
+        };
+        let dist = |i: u32| mesh.points.get(i as usize).map(|&p| plane.distance(p));
+        let ring_of = |c: usize| (c, section(mesh, c, &dist));
+        let mut sections: Vec<(usize, Rings)> = match fields.filter(|_| crate::bins::on()) {
+            Some(set) => {
+                let near = set.bins(mesh).near_plane(|x| plane.distance(x));
+                murmel_mesh::par::collect(near.len(), 1 << 10, |r| {
+                    near[r]
+                        .iter()
+                        .map(|&c| c as usize)
+                        .filter(|&c| shown.get(c).copied().unwrap_or(false))
+                        .map(ring_of)
+                        .filter(|(_, rings)| !rings.is_empty())
+                        .collect()
+                })
+            }
+            None => murmel_mesh::par::collect(shown.len(), 1 << 12, |r| {
+                r.filter(|&c| shown[c])
+                    .map(ring_of)
+                    .filter(|(_, rings)| !rings.is_empty())
+                    .collect()
+            }),
+        };
+        sections.sort_unstable_by_key(|(c, _)| *c);
+        let at = |(a, b): (u32, u32)| -> Option<[f64; 3]> {
+            let (pa, pb) = (*mesh.points.get(a as usize)?, *mesh.points.get(b as usize)?);
+            let (da, db) = (plane.distance(pa), plane.distance(pb));
+            let t = if (db - da).abs() > 0.0 {
+                da / (da - db)
+            } else {
+                0.5
+            };
+            Some([0, 1, 2].map(|i| pa[i] + t * (pb[i] - pa[i])))
+        };
+        for (c, rings) in sections {
+            for ring in rings {
+                let Some(pts) = ring.iter().map(|&e| at(e)).collect::<Option<Vec<_>>>() else {
+                    continue;
+                };
+                let (centroid, area) = polygon_centroid(&pts, normal);
+                // A plane through a node or along a face only touches
+                // the cell: no section.
+                if area <= 0.0 {
+                    continue;
+                }
+                out.push(SectionRow {
+                    plane: j as u32 + 1,
+                    cell: c,
+                    centroid,
+                    area,
+                });
+            }
+        }
+    }
+    Some(out)
+}
+
+/// The centroid and area of the planar polygon `pts` with normal `n`:
+/// triangles about the first point, each weighted by its signed area
+/// along `n`; the mean of the points when the polygon has no area.
+fn polygon_centroid(pts: &[[f64; 3]], n: [f64; 3]) -> ([f64; 3], f64) {
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let o = pts[0];
+    let (mut sum, mut weighted) = (0.0, [0.0; 3]);
+    for w in pts[1..].windows(2) {
+        let (u, v) = (sub(w[0], o), sub(w[1], o));
+        let a = 0.5 * dot(cross(u, v), n);
+        sum += a;
+        for i in 0..3 {
+            weighted[i] += a * (o[i] + w[0][i] + w[1][i]) / 3.0;
+        }
+    }
+    if sum.abs() > 1e-300 {
+        (weighted.map(|x| x / sum), sum.abs())
+    } else {
+        let k = pts.len() as f64;
+        let mut m = [0.0; 3];
+        for p in pts {
+            for i in 0..3 {
+                m[i] += p[i] / k;
+            }
+        }
+        (m, 0.0)
+    }
+}
+
 /// Whether `item` is selected.
+/// The colour schlieren's frame and its field's components while it
+/// shows ([`crate::schlieren`]).
+pub(crate) fn schlieren_hue(
+    mesh: &Mesh,
+    fields: Option<&FieldSet>,
+    display: &Display,
+) -> Option<(crate::schlieren::Frame, [std::sync::Arc<FieldValues>; 3])> {
+    let frame = display.schlieren_hue()?;
+    let fields = fields?;
+    let comp = |component| {
+        fields.values_cached(
+            mesh,
+            &FieldChoice {
+                name: crate::schlieren::FIELD.into(),
+                component,
+            },
+        )
+    };
+    let v = [
+        comp(Component::X)?,
+        comp(Component::Y)?,
+        comp(Component::Z)?,
+    ];
+    v[0].vector.then_some((frame, v))
+}
+
 fn selected(display: &Display, item: Item) -> bool {
     display.selection.contains(&item)
 }
@@ -572,6 +758,9 @@ pub fn append(
         .filter(|rc| rc.cuts_flat() && rc.regions == display.regions);
     let borders = |c: u32| regions.map_or(&[][..], |rc| rc.borders_of(c as usize));
     let field = display.field_values();
+    let hue = field.and_then(|_| schlieren_hue(mesh, fields, display));
+    let hue_frame = hue.as_ref().map(|h| h.0);
+    let hue_values = hue.as_ref().map(|h| &h.1);
     let edges = display.render_mode.edges();
     let sel = tokens.mesh.selection;
     let mix = tokens.mesh.selection_mix.clamp(0.0, 1.0);
@@ -621,6 +810,7 @@ pub fn append(
         }
         let picked = selected(display, Item::Slice(k as u32));
         let normal = unit(slice.normal);
+        let arrows = arrows.as_ref().filter(|_| !slice.no_arrows);
         for origin in slice.plane_origins() {
             let plane = Clip {
                 targets: Default::default(),
@@ -651,6 +841,7 @@ pub fn append(
                     flat: field.map(|f| f.flat(c as u32, NO_CELL)),
                     sel_mix: if picked { mix } else { 0.0 },
                     cell: c as u32,
+                    hue: hue_frame,
                 }
             };
             // The faces: the plane through the cells' tetrahedra, so the
@@ -663,7 +854,15 @@ pub fn append(
                 out.s.indices.len() as u32,
                 out.s.edge_positions.len() as u32,
             );
-            for t in level_set(mesh, fields, Level::Plane(&plane), field, vector, shown) {
+            for t in level_set(
+                mesh,
+                fields,
+                Level::Plane(&plane),
+                field,
+                vector,
+                hue_values,
+                shown,
+            ) {
                 let verts: Vec<Vx> = t.verts.iter().map(|v| Vx { n: normal, ..*v }).collect();
                 let verts = clip_flat(verts, &flat, borders(t.cell));
                 out.poly(
@@ -731,6 +930,7 @@ pub fn append(
                                 n: normal,
                                 key: Some((a, b)),
                                 w: NO_VECTOR,
+                                s: NO_VECTOR,
                             }
                         })
                         .collect();
@@ -769,6 +969,7 @@ pub fn append(
                 Level::Field(&values, iso.value),
                 colour,
                 None,
+                colour.and(hue_values),
                 shown,
             );
             let f0 = out.s.indices.len() as u32;
@@ -779,6 +980,7 @@ pub fn append(
                     flat: colour.map(|f| f.flat(t.cell, NO_CELL)),
                     sel_mix: if picked { mix } else { 0.0 },
                     cell: t.cell,
+                    hue: colour.and(hue_frame),
                 };
                 let verts = clip_flat(t.verts.to_vec(), &flat, borders(t.cell));
                 out.poly(&verts, &paint);
@@ -867,6 +1069,7 @@ pub fn append(
                 flat: colour.map(|_| x.v),
                 sel_mix: if picked { mix } else { 0.0 },
                 cell: x.cell,
+                hue: None,
             };
             out.mesh(&verts, &tris, x.v, &paint);
         }
@@ -981,6 +1184,7 @@ pub(crate) fn append_surfaces(
                     n,
                     key: None,
                     w: NO_VECTOR,
+                    s: NO_VECTOR,
                 })
                 .collect();
             let verts = if has_cell {
@@ -1001,6 +1205,7 @@ pub(crate) fn append_surfaces(
                     flat: field.map(|f| f.flat(cell, b as u32)),
                     sel_mix: if picked { mix } else { 0.0 },
                     cell,
+                    hue: None,
                 },
             );
         }
@@ -1066,6 +1271,7 @@ pub(crate) fn append_added(s: &mut Surface, tokens: &Tokens, display: &Display) 
             flat: None,
             sel_mix: if picked { mix } else { 0.0 },
             cell: NO_CELL,
+            hue: None,
         };
         if g.look != MeshLook::Outline {
             let f0 = out.s.indices.len() as u32;
@@ -1082,6 +1288,7 @@ pub(crate) fn append_added(s: &mut Surface, tokens: &Tokens, display: &Display) 
                         n: *n,
                         key: None,
                         w: NO_VECTOR,
+                        s: NO_VECTOR,
                     })
                     .collect();
                 out.poly(&clip_flat(verts, &flat, &[]), &paint);
@@ -1137,6 +1344,9 @@ pub(crate) fn append_datums(
         .filter(|c| c.mode != ClipMode::Flat)
         .collect();
     let field = display.field_values();
+    let hue = field.and_then(|_| schlieren_hue(mesh, fields, display));
+    let hue_frame = hue.as_ref().map(|h| h.0);
+    let hue_values = hue.as_ref().map(|h| &h.1);
     let sel = tokens.mesh.selection;
     let mix = tokens.mesh.selection_mix.clamp(0.0, 1.0);
     let mut out = Out {
@@ -1172,6 +1382,7 @@ pub(crate) fn append_datums(
             }),
             sel_mix: if picked { mix } else { 0.0 },
             cell,
+            hue: field.and(hue_frame),
         };
         let f0 = out.s.indices.len() as u32;
         match d.added() {
@@ -1232,9 +1443,18 @@ pub(crate) fn append_datums(
                         n,
                         key: None,
                         w: [0, 1, 2].map(|k| w * a.w[k] + u * b.w[k] + v * c.w[k]),
+                        s: [0, 1, 2].map(|k| w * a.s[k] + u * b.s[k] + v * c.s[k]),
                     }
                 };
-                for t in level_set(mesh, fields, Level::Shape(&shape), field, None, shown) {
+                for t in level_set(
+                    mesh,
+                    fields,
+                    Level::Shape(&shape),
+                    field,
+                    None,
+                    hue_values,
+                    shown,
+                ) {
                     let paint = paint(t.cell);
                     let v = &t.verts;
                     let len = |a: &Vx, b: &Vx| dot(sub(a.p, b.p), sub(a.p, b.p)).sqrt();
@@ -1309,6 +1529,7 @@ pub(crate) fn append_datums(
                             n: *n,
                             key: None,
                             w: NO_VECTOR,
+                            s: NO_VECTOR,
                         })
                         .collect();
                     // Flat colours: the cell of the first corner inside.
@@ -1458,15 +1679,19 @@ fn level_set(
     level: Level<'_>,
     colour: Option<&FieldValues>,
     vector: Option<&[std::sync::Arc<FieldValues>; 3]>,
+    hue: Option<&[std::sync::Arc<FieldValues>; 3]>,
     shown: &[bool],
 ) -> Vec<Tri> {
     // The values carried to the surface's points: the colour, then the
-    // vector's components (NaN where none).
-    let chans: [Option<&FieldValues>; 4] = [
+    // vector's components, then the colour schlieren's (NaN where none).
+    let chans: [Option<&FieldValues>; CHANS] = [
         colour,
         vector.map(|v| &*v[0]),
         vector.map(|v| &*v[1]),
         vector.map(|v| &*v[2]),
+        hue.map(|v| &*v[0]),
+        hue.map(|v| &*v[1]),
+        hue.map(|v| &*v[2]),
     ];
     let iso = match level {
         Level::Field(_, v) => v,
@@ -1626,7 +1851,7 @@ fn level_set(
     let mut made: murmel_mesh::fasthash::FastMap<(Pt, Pt), u32> =
         murmel_mesh::fasthash::FastMap::default();
     let total: usize = pieces.iter().map(|p| p.points.len()).sum();
-    let mut points: Vec<([f64; 3], [f64; 4])> = Vec::with_capacity(total);
+    let mut points: Vec<([f64; 3], [f64; CHANS])> = Vec::with_capacity(total);
     let mut slopes: Vec<[f64; 3]> = Vec::new();
     let mut normals: Vec<[f64; 3]> = Vec::with_capacity(total);
     let mut tris: Vec<([u32; 3], u32)> = Vec::new();
@@ -1691,6 +1916,7 @@ fn level_set(
                     n: unit(n),
                     key: None,
                     w: [v[1], v[2], v[3]],
+                    s: [v[4], v[5], v[6]],
                 }
             }),
         })
@@ -1705,7 +1931,7 @@ fn level_set(
 #[derive(Default)]
 struct Piece {
     keys: Vec<(Pt, Pt)>,
-    points: Vec<([f64; 3], [f64; 4])>,
+    points: Vec<([f64; 3], [f64; CHANS])>,
     slopes: Vec<[f64; 3]>,
     tris: Vec<([u32; 3], u32, [f64; 3])>,
 }
@@ -1716,7 +1942,7 @@ struct Cutting<'a> {
     fields: Option<&'a FieldSet>,
     level: Level<'a>,
     iso: f64,
-    chans: [Option<&'a FieldValues>; 4],
+    chans: [Option<&'a FieldValues>; CHANS],
     slope: Option<(&'a FieldValues, &'a FieldSet)>,
 }
 

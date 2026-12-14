@@ -44,7 +44,7 @@ the pictures are made is in [tools/readme-tour](tools/readme-tour/README.md).</s
 
 ---
 
-> **Status: release 0.10.1 (tag `v0.10.1`).** The V0.1 to V0.6 milestones
+> **Status: release 0.11.0 (tag `v0.11.0`).** The V0.1 to V0.6 milestones
 > of the UI spec are done and V1.0 is in progress: meshes of KoflCraft and
 > results of FoehnCraft (also OpenFOAM, Fluent and VTK files by import),
 > slices, iso-surfaces, arrows, streamlines, sprays and time series, large
@@ -82,6 +82,12 @@ of a block mesh apart, in [docs/chats.md](docs/chats.md). Connect your
 own assistant: [below](#connect-an-ai-assistant-claude-chatgpt-others).</sub>
 
 ## What works today
+
+Every action is one tool, the same in the window, the `murmel` command and
+the MCP server. Which tool fits which job, how to call it, and what works
+with what (with combination matrices and a command card) is in the
+**[MurmelCraft guide](docs/guide.md)**; short scripts are in the
+[recipes](docs/recipes.md).
 
 - **Meshes.** KoflCraft's `foehncraft.vtu` and `foehncraft.vtkhdf` with
   their evidence, by File ▸ Open; OpenFOAM, Fluent `.msh`, VTK and STL
@@ -127,7 +133,7 @@ own assistant: [below](#connect-an-ai-assistant-claude-chatgpt-others).</sub>
 ### Quick install with Kraxn
 
 > **Download Kraxn, latest release:** [macOS](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-macos-universal.dmg) · [Windows](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-windows-x86_64.exe) · [Linux x86-64](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-linux-x86_64.tar.gz) · [Linux ARM](https://github.com/chiefenne/MurmelCraft/releases/latest/download/kraxn-linux-aarch64.tar.gz)  
-> macOS 11 or newer (Apple silicon and Intel), Windows 10 or 11, Linux with glibc 2.28 or newer. All files and checksums: [releases](https://github.com/chiefenne/MurmelCraft/releases/latest).
+> macOS 11 or newer (ARM and x86-64), Windows 10 or 11, Linux with glibc 2.28 or newer. All files and checksums: [releases](https://github.com/chiefenne/MurmelCraft/releases/latest).
 
 **Kraxn** is the installer of MurmelCraft, KoflCraft and FoehnCraft: one
 file for your system that needs nothing else on the computer (no Rust, no
@@ -136,12 +142,13 @@ checks them against `SHA256SUMS.txt` and installs them for you or for
 every user, with versions side by side and the PATH set. If you want, it
 also sets up FoehnCraft's Python with Gmsh, ffmpeg for MP4 movies, the
 examples, the MCP servers of your AI assistants, and the build environment
-for building from source (Rust, a C compiler, CMake, on the Mac Apple's
+for building from source (Rust, a C compiler, CMake, on the Mac the
 Command Line Tools).
 
 1. Download Kraxn with the links above, or from the
-   [latest release](https://github.com/chiefenne/MurmelCraft/releases/latest),
-   where the files carry the version (`kraxn-<v>-…`).
+   [latest release](https://github.com/chiefenne/MurmelCraft/releases/latest)
+   (`kraxn-macos-universal.dmg`, `kraxn-windows-x86_64.exe`,
+   `kraxn-linux-x86_64.tar.gz`, `kraxn-linux-aarch64.tar.gz`).
 2. Start it:
    - **macOS:** open the `.dmg`, drag Kraxn into Applications and open it.
      From v0.9.2 on it is signed and notarized by Apple; older Kraxn asks
@@ -168,7 +175,7 @@ with `SHA256SUMS.txt` to check them:
 
 | System | File | Then |
 |---|---|---|
-| macOS 11 or newer, Apple silicon and Intel | `murmelcraft-<version>-macos-universal.dmg` | drag MurmelCraft into Applications |
+| macOS 11 or newer, ARM and x86-64 | `murmelcraft-<version>-macos-universal.dmg` | drag MurmelCraft into Applications |
 | Linux x86-64 (glibc 2.28 or newer: RHEL/Rocky/Alma 8 and 9, Debian 11-13, Ubuntu 20.04 and newer) | `murmelcraft-<version>-linux-x86_64.tar.gz` | unpack, run `./murmelcraft` |
 | Linux aarch64, 64-bit ARM (glibc 2.28 or newer) | `murmelcraft-<version>-linux-aarch64.tar.gz` | unpack, run `./murmelcraft` |
 | Windows 10 or 11, x86-64 | `murmelcraft-<version>-windows-x86_64.zip` | unpack, run `murmelcraft.exe` |
@@ -264,6 +271,7 @@ release paths and what to do when it does not connect:
 | Kind | Where |
 |---|---|
 | Install and update on macOS, Linux and Windows; the Kraxn installer | [docs/install.md](docs/install.md), [docs/kraxn.md](docs/kraxn.md) |
+| Which tool for what, how to call it, what works with what | [docs/guide.md](docs/guide.md), [docs/recipes.md](docs/recipes.md) |
 | Everything on `main` now, and the pictures of the window | [docs/features.md](docs/features.md), [docs/gallery.md](docs/gallery.md) |
 | Post-processing step by step (fields, slices, iso-surfaces, arrows, streamlines) | [docs/post-processing.md](docs/post-processing.md) |
 | Boundary patches of an STL; the surface file | [docs/patches.md](docs/patches.md), [docs/surface-file.md](docs/surface-file.md) |

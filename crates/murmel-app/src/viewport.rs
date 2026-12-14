@@ -11,6 +11,10 @@ use crate::app::MurmelApp;
 use crate::i18n::count;
 use crate::style::color;
 
+/// How often the window looks again while the line-of-sight image is
+/// being made on its threads (milliseconds).
+const SIGHT_POLL_MS: u64 = 50;
+
 /// The pointer resting over the viewport: where, since when, and what
 /// `inspect.at` found there once it rested 400 ms (UI spec, Picking).
 pub struct Hover {
@@ -89,6 +93,9 @@ impl MurmelApp {
         let cam = self.shown_camera(ui.ctx());
         self.draw_mesh(ui, frame, rect, dark, &cam);
         self.overlays(ui, rect, dark, &cam);
+        if self.export.open {
+            self.frame_guide(ui, rect);
+        }
         let (hover_pos, alt) = ui.input(|i| (i.pointer.hover_pos(), i.modifiers.alt));
         self.viewport_hover = hover_pos.filter(|_| resp.hovered());
         let pointer = hover_pos
@@ -98,6 +105,14 @@ impl MurmelApp {
         if self.patching.is_some() {
             self.patch_hover(ui.ctx(), rect, pointer.map(|(p, _)| p));
             self.patch_overlay(ui, rect, &cam, dark, pointer.map(|(p, _)| p));
+        }
+        if self.edges_active() {
+            self.edge_hover_at(rect, pointer.map(|(p, _)| p));
+        } else if self.lines.tip.is_some() || self.session.display.edge_lines.hover.is_some() {
+            self.edge_hover_at(rect, None);
+        }
+        if self.session.display.edge_lines.lines.is_some() || self.lines.band.is_some() {
+            self.lines_overlay(ui, rect, &cam, dark);
         }
         let free = match self.session.display.color_by {
             murmel_engine::ColorBy::Quality => {
@@ -125,7 +140,39 @@ impl MurmelApp {
         resp.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, desc.clone()));
         let sel = !self.session.display.selection.is_empty();
         let has_mesh = self.session.mesh.is_some();
+        // A right-click inside the dashed outline opens that plane's menu
+        // first (the maintainer's card of 2026-12-13).
+        if resp.secondary_clicked() {
+            self.menu_plane = resp
+                .interact_pointer_pos()
+                .filter(|&at| inside(&self.handle_outline, at))
+                .and_then(|_| self.handle_target())
+                .map(|(t, _)| t);
+        }
         resp.context_menu(|ui| {
+            let plane = match self.menu_plane {
+                Some(crate::clip_handle::Target::Slice(k)) => {
+                    ui.label(RichText::new(self.slice_label(k)).strong());
+                    Some(self.slice_menu(ui, k))
+                }
+                Some(crate::clip_handle::Target::Clip(k)) => {
+                    ui.label(
+                        RichText::new(
+                            self.i18n
+                                .tr_args("viewport-menu-clip", &[("n", (k + 1).into())]),
+                        )
+                        .strong(),
+                    );
+                    Some(self.clip_menu(ui, k))
+                }
+                None => None,
+            };
+            if let Some(picked) = plane {
+                if let Some((tool, input)) = picked {
+                    self.picked_call(tool, input);
+                }
+                ui.separator();
+            }
             if self.patching.is_some() {
                 self.patch_tool_menu(ui);
                 ui.separator();
@@ -149,6 +196,18 @@ impl MurmelApp {
             if has_mesh && ui.button(self.i18n.tr("menu-show-all")).clicked() {
                 self.call("display.visibility", json!({"action": "show_all"}));
                 ui.close();
+            }
+            if has_mesh {
+                let cmd = "display.handles:toggle";
+                let b = egui::Button::new(self.i18n.tr("cmd-handles-toggle"))
+                    .shortcut_text(self.key_of(cmd));
+                if ui.add(b).clicked() {
+                    if let Some(c) = self.commands.iter().find(|c| c.id == cmd).cloned() {
+                        let ctx = ui.ctx().clone();
+                        self.run_command(&ctx, &c);
+                    }
+                    ui.close();
+                }
             }
             ui.menu_button(self.i18n.tr("menu-view-cube"), |ui| {
                 self.cube_menu(ui, true)
@@ -225,8 +284,45 @@ impl MurmelApp {
             {
                 self.patch_drag_start(at);
             }
+            // In the Edges step a primary drag draws a box of lines:
+            // plain sets the selection, Shift adds and Ctrl (Cmd) takes
+            // away, unless that drag is bound to the view.
+            if button == Some(Button::Primary)
+                && self.edges_active()
+                && !self.zoom_armed
+                && let Some(at) = start
+            {
+                let mode = if m == Mods::NONE {
+                    Some("set")
+                } else if m
+                    == (Mods {
+                        shift: true,
+                        ..Mods::NONE
+                    })
+                {
+                    Some("add")
+                } else if m
+                    == (Mods {
+                        ctrl: true,
+                        ..Mods::NONE
+                    })
+                    || m == (Mods {
+                        cmd: true,
+                        ..Mods::NONE
+                    })
+                {
+                    Some("remove")
+                } else {
+                    None
+                };
+                if let Some(mode) = mode
+                    && (m == Mods::NONE || nav.drag(Button::Primary, m).is_none())
+                {
+                    self.lines.band = Some((at, at, mode));
+                }
+            }
             self.drag = match button {
-                _ if self.patch_drag.is_some() => None,
+                _ if self.patch_drag.is_some() || self.lines.band.is_some() => None,
                 Some(Button::Primary) if self.zoom_armed => Some(Action::ZoomBox),
                 Some(b) => nav.drag(b, m),
                 None => None,
@@ -250,6 +346,11 @@ impl MurmelApp {
             && let Some(p) = resp.interact_pointer_pos()
         {
             self.patch_drag_to(p, rect);
+        }
+        if resp.dragged()
+            && let (Some((a, _, mode)), Some(p)) = (self.lines.band, resp.interact_pointer_pos())
+        {
+            self.lines.band = Some((a, rect.clamp(p), mode));
         }
         if resp.dragged() {
             let d = resp.drag_delta();
@@ -288,6 +389,9 @@ impl MurmelApp {
             if self.patch_drag.is_some() {
                 self.patch_drag_end(rect, nav.click_slop_px);
             }
+            if self.lines.band.is_some() {
+                self.edge_band_end(rect, nav.click_slop_px);
+            }
             if self.drag == Some(Action::ZoomBox) {
                 self.finish_band(rect, nav.click_slop_px);
             }
@@ -308,6 +412,8 @@ impl MurmelApp {
                 self.measure_click(p, rect, m.alt);
             } else if self.patching.is_some() {
                 self.patch_click(p, rect);
+            } else if self.edges_active() {
+                self.edge_click(p, rect, m.shift, m.ctrl || m.cmd);
             } else if let Some(item) = self.measure_label_at(p) {
                 let id = self.session.mesh.as_ref().map(|o| item.id(&o.mesh));
                 self.call("select.item", json!({"item": id, "add": m.shift}));
@@ -548,6 +654,15 @@ impl MurmelApp {
                 &d.clips,
             )
         });
+        // The schlieren image along the line of sight: rays through the
+        // preview grid while the view moves, the exact image once it
+        // rests (made on threads; draw again until it is in).
+        let sight = self.session.sight_drawn(px);
+        let sight_key = sight.as_ref().map(|d| d.key());
+        if sight.as_ref().is_some_and(|d| d.pending) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(SIGHT_POLL_MS));
+        }
         // While the view moves the edges are left out if frames with
         // them are slow (the maintainer's card: over 33 ms).
         let display = &self.session.display;
@@ -566,7 +681,7 @@ impl MurmelApp {
         let edges = display.draw_edges() && !moving.hide;
         let cutouts: Vec<_> = display.active_cutouts().copied().collect();
         let key = format!(
-            "{cam:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}",
+            "{cam:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{sight_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}",
             display.render_mode,
             display.geometry_alpha()
         );
@@ -581,6 +696,7 @@ impl MurmelApp {
                     size: px,
                     bg_top: p.viewport_top.linear(),
                     bg_bottom: p.viewport_bottom.linear(),
+                    bg_angle: 0.0,
                     faces: self.session.display.draw_faces(),
                     edges,
                     line_width: 1.0,
@@ -594,6 +710,8 @@ impl MurmelApp {
                     slice: slice.as_ref(),
                     iso: iso.as_ref(),
                     geometry_alpha: self.session.display.geometry_alpha(),
+                    sight: sight.as_ref(),
+                    tile: None,
                 },
             );
             if let Some(view) = g.renderer.egui_view() {
@@ -720,4 +838,19 @@ pub(crate) fn ndc(p: Pos2, rect: Rect) -> [f64; 2] {
     let x = (p.x - rect.left()) / rect.width().max(1.0) * 2.0 - 1.0;
     let y = 1.0 - (p.y - rect.top()) / rect.height().max(1.0) * 2.0;
     [x as f64, y as f64]
+}
+
+/// Whether `at` lies inside the polygon `ring` on screen (even-odd rule;
+/// Shimrat, "Algorithm 112: position of point relative to polygon",
+/// CACM 1962).
+fn inside(ring: &[egui::Pos2], at: egui::Pos2) -> bool {
+    let mut odd = false;
+    let n = ring.len();
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + n - 1) % n]);
+        if (a.y > at.y) != (b.y > at.y) && at.x < (b.x - a.x) * (at.y - a.y) / (b.y - a.y) + a.x {
+            odd = !odd;
+        }
+    }
+    odd
 }

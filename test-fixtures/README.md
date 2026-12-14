@@ -15,7 +15,7 @@ on 2026-11-23. Nothing here was edited by hand.
 Written by `python3 -I test-fixtures/vtkhdf/make_vtkhdf.py` with h5py (BSD)
 on the HDF5 library, so MurmelCraft's own HDF5 and VTKHDF readers are
 checked against an independent writer. The meshes are `box/` and
-`channel/` above; the layout follows FoehnCraft's `fields.vtkhdf` (MIT,
+`channel/` above, and a plane channel the script makes; the layout follows FoehnCraft's `fields.vtkhdf` (MIT,
 github.com/chiefenne/Foehncraft, `docs/interfaces.md`, "Files of a run").
 The fields are analytic functions of the cell and face centres, so the
 tests know every value.
@@ -25,6 +25,8 @@ tests know every value.
 | `vtkhdf/channel_fields.vtkhdf` | a PartitionedDataSetCollection with the cells in `internal` and one PolyData block per patch; cell fields velocity (vector), speed, pressure, k, omega, nu_t with units; boundary fields wall_shear_stress and y_plus; the run's root attributes (iteration 250) |
 | `vtkhdf/box_chunked.vtkhdf` | the 4 Voronoi polyhedra of `box/` with 14 cell fields (two chunks each, deflate with the shuffle filter), units in one attribute, step and time |
 | `vtkhdf/box_latest.vtkhdf` | the same written with the newest HDF5 file format (`libver="latest"`): compact datasets, a single-chunk dataset, a big-endian dataset and many root attributes |
+| `vtkhdf/shock_fields.vtkhdf` | a plane channel one hexahedron thick (60 × 30 cells, made by the script, not by KoflCraft), as FoehnCraft's 2-D cases are, with the oblique shock of a Mach 2 flow over a 10° wedge (shock angle 39.3°, density ratio 1.458, pressure ratio 1.707 from the oblique shock tables, NACA 1135) smeared over 0.02 m and a hot bubble behind it: density, pressure, temperature and velocity, deflate with the shuffle filter; the schlieren images' tests and help picture |
+| `vtkhdf/blast_fields.vtkhdf` | a box of 40 × 25 × 25 hexahedra (1.6 × 1 × 1 m, made by the script) with a cube of 5 × 5 × 5 cells left out as a body (patch `body_wall`), walls on the sides (`side_walls`) and on the front and back (`window_walls`, a test section's windows), inlet and outlet: the density and temperature of a spherical blast wave about the cube (radius 0.38 m, smeared over 0.04 m) and a light wake behind it, analytic in the cell centres; the tests of the schlieren image along the line of sight |
 
 ## Blocked VTKHDF from KoflCraft (`vtkhdf/koflcraft/`)
 
@@ -90,6 +92,11 @@ geometry. The checks of the STL reader and the surface file are in
 | `stl/cylinder.stl` | as above | a cylinder of 64 segments along x with flat fan caps (`wall`, `inlet`, `outlet`): closed, outward, for the patch editor's plane pick (a cap, not the side) |
 | `stl/koflcraft-unit-box.stl` | Copied unchanged from KoflCraft (MIT, github.com/chiefenne/KoflCraft, `test-fixtures/unit-box.stl`, commit `33bdee1`) | solid names with spaces (`west inlet` → `west_inlet`, source name kept), the box KoflCraft's patch tests use |
 | `surface/vtk-sphere.vtkhdf` | `python3 -I test-fixtures/surface/make_vtk_surface.py` with VTK 9.7.2 (BSD, `pip install vtk`), its own `vtkHDFWriter` | a PolyData of another writer: chunked datasets, VTKHDF 2.8, variable-length field-data strings `patch_names`, `patch_roles`, cell data `patch` |
+| `surface/tjunction.vtkhdf` | copied from KoflCraft's `test-fixtures/tjunction/` (a made-up T-junction of pipes, public; written by MurmelCraft 0.7.2) | surface file 1.0 with patches: the input of the feature-line contract test |
+| `surface/tjunction-proposed.vtkhdf` | KoflCraft `kofl` built at commit d7517e8 (first c5fd430; d7517e8 adds `resolve_rings` and `ring_cells` to the stored settings, nothing else changed): `edge.propose` with `cell_size` 0.12 on `tjunction.vtkhdf` | surface file 1.1 as KoflCraft writes it: 12 lines (11 patch borders, 1 sharp line), one thin gap resolved with cells of 0.0785 |
+| `surface/tjunction-prepared.vtkhdf` | the same `kofl`: `edge.set` with `class` relax, `lines` [1] on the proposed file | a line relaxed by hand (origin 1, reason 20) and the proposal run again |
+| `surface/slotted-chamfered-box.stl` | `python3 -I test-fixtures/surface/make_slotted_chamfered_box.py <out>` (standard library only): a made-up fluid box 10 × 10 × 10 with KoflCraft's blind slot 0.6 × 6 × 2 on its top (its `slotted_box` test shape) and one top edge chamfered 0.4 × 0.4 (the section of its `chamfered_bar`) | the input of the cap and narrow-ring contract test: closed, outward, volume 1006.4 |
+| `surface/slotted-chamfered-box-proposed.vtkhdf` | KoflCraft `kofl` built at commit d7517e8: `edge.propose` with `cell_size` 2.0 and `min_size` 0.1 on the STL | surface file 1.1 as KoflCraft writes it: 27 lines, 7 small features, among them the slot as a thin gap 0.6 with action `cap` and the chamfer as a narrow face resolved with cells of 0.535 |
 
 ## Tables of a spray run (`spray-run/`)
 

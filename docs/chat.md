@@ -634,7 +634,7 @@ own, so **Ctrl + Z** takes the assistant's work back one step at a time.
 Sending a line, stopping or answering a question are not undo steps.
 
 **File ▸ Save session** keeps the chats in the `.murmel` file (format
-1.28, [sessions.md](sessions.md)): what you wrote, the answers and each
+1.31, [sessions.md](sessions.md)): what you wrote, the answers and each
 call with its input and result. Pictures and keys are never written
 there. Loading the session brings the chats back.
 

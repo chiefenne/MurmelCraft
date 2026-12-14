@@ -23,12 +23,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 
+use murmel_engine::Session;
 use murmel_engine::animation::{self, Frame, MAX_FRAMES};
-use murmel_engine::{Session, Theme};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::export::{self, Look, draw_overlays, picture_size};
+use crate::export::{self, Look};
 use crate::tools::{camera_json, finite, need_mesh, object, parse, plane_index};
 use crate::{Diagnostic, Run};
 
@@ -166,10 +166,6 @@ impl Format {
     }
 }
 
-fn yes() -> bool {
-    true
-}
-
 fn thirty() -> f64 {
     30.0
 }
@@ -190,19 +186,6 @@ struct ExportMovie {
     views: Option<Vec<String>>,
     hold: Option<f64>,
     travel: Option<f64>,
-    width: Option<u32>,
-    height: Option<u32>,
-    scale: Option<f64>,
-    #[serde(default)]
-    transparent: bool,
-    #[serde(default = "yes")]
-    legend: bool,
-    #[serde(default = "yes")]
-    axes: bool,
-    /// The time and step label; left out, on for motion series.
-    time: Option<bool>,
-    line_width: Option<f64>,
-    theme: Option<Theme>,
 }
 
 /// `x` when it lies in `lo..=hi` (above `lo` when `open`), else EXPORT001.
@@ -800,7 +783,6 @@ fn render(
         .as_ref()
         .map(|m| m.mesh.bounds())
         .unwrap_or_else(murmel_mesh::Bounds::empty);
-    let shoot = look.shoot();
     murmel_render::with_offscreen(|o| {
         let mut adapter = String::new();
         for (k, f) in frames.iter().enumerate() {
@@ -823,10 +805,7 @@ fn render(
                 c.enabled = true;
                 s.redraw();
             }
-            let mut shot = o
-                .shoot(s, &shoot)
-                .map_err(|e| Diagnostic::new(e.code, e.message))?;
-            draw_overlays(s, look, &i18n, &mut shot.rgba)?;
+            let shot = crate::big::frame(o, s, look, &i18n)?;
             sink.frame(&shot.rgba)?;
             adapter = shot.adapter;
             p.done.store(k + 1, Ordering::Relaxed);
@@ -837,16 +816,36 @@ fn render(
 }
 
 pub fn export_movie(input: Value, s: &mut Session) -> Run {
-    let i: ExportMovie = parse(input)?;
+    let r = export::resolve(input, s)?;
+    let x = r.look;
+    let i: ExportMovie = parse(r.rest)?;
     need_mesh(s)?;
     only_for(&i)?;
     crate::series::ensure_steps_range(s)?;
     let format = i.format.unwrap_or_else(|| Format::of(&i.path));
     let fps = within(i.fps, 1.0, 60.0, false, "fps")?;
     let (frames, motion, entries) = frames(&i, s, fps)?;
-    let (mut width, mut height, scale) = picture_size(s.viewport, i.width, i.height, i.scale)?;
+    let keep = (s.camera.clone(), s.display.clips.clone(), s.theme);
+    if let Some(t) = x.theme {
+        s.theme = t;
+    }
+    let look = Look::of(&x, s);
+    s.theme = keep.2;
+    let mut look = look?;
+    let (mut width, mut height) = (look.width, look.height);
+    // A movie's frames are drawn whole: no tiles.
+    let k = look.supersample;
+    if width * k > murmel_render::MAX_SIDE || height * k > murmel_render::MAX_SIDE {
+        return Err(Diagnostic::new(
+            "EXPORT001",
+            format!(
+                "movie frames of {width} x {height} at {k}x supersampling pass one render ({} pixels a side); make them smaller or sample less",
+                murmel_render::MAX_SIDE
+            ),
+        ));
+    }
     if format == Format::Mp4 {
-        if i.transparent {
+        if look.transparent {
             return Err(Diagnostic::new(
                 "EXPORT001",
                 "an MP4 has no transparent background; write a GIF or PNG frames",
@@ -862,30 +861,27 @@ pub fn export_movie(input: Value, s: &mut Session) -> Run {
             ));
         }
     }
-    let look = Look {
-        width,
-        height,
-        scale,
-        transparent: i.transparent,
-        legend: i.legend,
-        axes: i.axes,
-        time: i.time.unwrap_or(i.motion == Motion::Series),
-        line_width: export::line_width(i.line_width, scale)?,
+    look.width = width;
+    look.height = height;
+    // The time label: as a layer says, else on for motion series.
+    look.time = if r.time_given {
+        x.time
+    } else {
+        i.motion == Motion::Series
     };
     let p = progress();
     p.done.store(0, Ordering::Relaxed);
     p.total.store(frames.len(), Ordering::Relaxed);
     let mut sink: Box<dyn Sink> = match format {
         Format::Png => Box::new(PngFrames::new(&i.path, width, height)?),
-        Format::Gif => Box::new(Gif::new(&i.path, width, height, fps, i.transparent)?),
+        Format::Gif => Box::new(Gif::new(&i.path, width, height, fps, look.transparent)?),
         Format::Mp4 => {
             let ffmpeg = find_ffmpeg(std::env::var_os("MURMEL_FFMPEG"), std::env::var_os("PATH"))?;
             Box::new(Ffmpeg::start(&ffmpeg, &i.path, width, height, fps)?)
         }
     };
-    let keep = (s.camera.clone(), s.display.clips.clone(), s.theme);
     let shown = s.series.as_ref().map(|r| r.current);
-    if let Some(t) = i.theme {
+    if let Some(t) = x.theme {
         s.theme = t;
     }
     let made = render(s, &frames, &entries, &look, sink.as_mut(), &p);
@@ -937,11 +933,13 @@ pub fn export_movie(input: Value, s: &mut Session) -> Run {
         "motion": motion,
         "width": width,
         "height": height,
-        "scale": scale,
+        "scale": look.scale,
         "line_width": look.line_width,
-        "transparent": i.transparent,
-        "legend": i.legend,
-        "axes": i.axes,
+        "transparent": look.transparent,
+        "background": x.background.key(),
+        "preset": r.preset,
+        "legend": look.legend,
+        "axes": look.axes,
         "time": look.time && s.series.is_some(),
         "adapter": adapter,
         "camera": camera_json(s),
@@ -949,9 +947,7 @@ pub fn export_movie(input: Value, s: &mut Session) -> Run {
 }
 
 pub fn export_movie_schema() -> Value {
-    let max = murmel_render::MAX_SIDE;
-    object(
-        json!({
+    let own = json!({
             "path": {"type": "string", "description": "The movie to write: a .mp4 or .gif file, or a folder for PNG frames (frame-00001.png, …)"},
             "format": {"enum": ["mp4", "gif", "png"], "description": "Default: from the path (.mp4, .gif), else PNG frames. MP4 needs ffmpeg installed (brew install ffmpeg)"},
             "motion": {"enum": ["orbit", "clip", "views", "series"], "description": "orbit: the camera turns about the vertical axis through its target; clip: a clip plane sweeps through the mesh; views: the camera flies through saved views, easing into each; series: the steps of the open time series (series.open) one after the other, the camera still"},
@@ -964,18 +960,21 @@ pub fn export_movie_schema() -> Value {
             "views": {"type": "array", "items": {"type": "string"}, "minItems": 2, "description": "views: the saved views to fly through, in order (default: all, in the order they were saved)"},
             "hold": {"type": "number", "minimum": 0, "maximum": MAX_STEP, "default": HOLD, "description": "views: seconds the camera stays at each view; series: seconds each step shows (above 0; default one step at the player's rate, 0.25 s)"},
             "travel": {"type": "number", "exclusiveMinimum": 0, "maximum": MAX_STEP, "default": TRAVEL, "description": "views: seconds of each flight from one view to the next"},
-            "width": {"type": "integer", "minimum": 1, "maximum": max, "description": "Pixels, as in export.image (an MP4 makes odd sides even)"},
-            "height": {"type": "integer", "minimum": 1, "maximum": max, "description": "Pixels, as in export.image"},
-            "scale": {"type": "number", "minimum": export::SCALE.0, "maximum": export::SCALE.1, "description": "Pixels per point of the window, as in export.image"},
-            "transparent": {"type": "boolean", "default": false, "description": "Leave the background out (GIF and PNG frames only)"},
-            "legend": {"type": "boolean", "default": true, "description": "Draw the colour legend (top left)"},
-            "axes": {"type": "boolean", "default": true, "description": "Draw the axis triad (bottom left)"},
-            "time": {"type": "boolean", "description": "Draw the time and step of the series' step shown, bottom right (default: on for motion series, else off; nothing without a series)"},
-            "theme": {"enum": ["dark", "light", "system"]},
-            "line_width": {"type": "number", "minimum": 1, "maximum": 32, "description": "Edge width in pixels (default: the scale)"}
-        }),
-        &["path", "motion"],
-    )
+    });
+    let mut m = export::look_schema();
+    export::look_extras(&mut m);
+    m.insert(
+        "time".into(),
+        json!({"type": "boolean", "description": "Draw the time and step of the series' step shown, bottom right (default: on for motion series, else off; nothing without a series)"}),
+    );
+    m.insert(
+        "transparent".into(),
+        json!({"type": "boolean", "description": "true: background transparent (GIF and PNG frames only; older spelling); false: not transparent even if a default or preset says so"}),
+    );
+    if let Value::Object(o) = own {
+        m.extend(o);
+    }
+    object(Value::Object(m), &["path", "motion"])
 }
 
 #[cfg(test)]

@@ -68,13 +68,23 @@ pub enum Kind {
     /// The settings of the patch pick tools: the smooth grow's feature
     /// angle, the angle of a pick by normal, the brush radius.
     Patches,
+    /// The angle the Edges step of Prepare for meshing finds lines from.
+    Prepare,
     /// What the Run monitor shows for a first run: its plots, x axis and
     /// whether it follows the files.
     Monitor,
+    /// How a new schlieren image looks: its look, sensitivity, knife
+    /// edge angle and whether it is made along the line of sight (the
+    /// maintainer's cards of 2026-12-09).
+    Schlieren,
+    /// How exported pictures and movies start: size, background,
+    /// overlays and print resolution (the maintainer's card of
+    /// 2026-12-13, "Defaults + named presets").
+    Export,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 15] = [
+    pub const ALL: [Kind; 18] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -89,7 +99,10 @@ impl Kind {
         Kind::Player,
         Kind::Derived,
         Kind::Patches,
+        Kind::Prepare,
         Kind::Monitor,
+        Kind::Schlieren,
+        Kind::Export,
     ];
 
     pub fn key(self) -> &'static str {
@@ -108,7 +121,10 @@ impl Kind {
             Kind::Player => "player",
             Kind::Derived => "derived",
             Kind::Patches => "patches",
+            Kind::Prepare => "prepare",
             Kind::Monitor => "monitor",
+            Kind::Schlieren => "schlieren",
+            Kind::Export => "export",
         }
     }
 
@@ -142,6 +158,7 @@ impl Kind {
                 "projection",
                 "show_blocks",
                 "color_by",
+                "hide_handles",
             ],
             Kind::Reference => &crate::derive::REFERENCE_KEYS,
             Kind::Rotation => &["rpm", "axis"],
@@ -149,7 +166,10 @@ impl Kind {
             Kind::Player => &["rate", "loop"],
             Kind::Derived => &["mean"],
             Kind::Patches => &["feature_angle_deg", "normal_angle_deg", "brush_px"],
+            Kind::Prepare => &["detect_angle_deg"],
             Kind::Monitor => &["plots", "x", "x_log", "follow"],
+            Kind::Schlieren => &["look", "sensitivity", "angle", "line_of_sight"],
+            Kind::Export => &crate::export_look::KEYS,
         }
     }
 
@@ -164,6 +184,7 @@ impl Kind {
             Item::Clip(_) => Kind::Clip,
             Item::Region(_) => Kind::Region,
             Item::Parcels => Kind::Parcels,
+            Item::Schlieren => Kind::Schlieren,
             _ => return None,
         })
     }
@@ -204,7 +225,10 @@ impl Kind {
             Kind::Player => serde_json::to_value(Playback::default()),
             Kind::Derived => serde_json::to_value(crate::derive::DerivedChoice::default()),
             Kind::Patches => serde_json::to_value(crate::patches::PickSettings::default()),
+            Kind::Prepare => serde_json::to_value(crate::features::PrepareSettings::default()),
             Kind::Monitor => serde_json::to_value(crate::monitor::MonitorSpec::default()),
+            Kind::Schlieren => serde_json::to_value(crate::schlieren::Image::default()),
+            Kind::Export => serde_json::to_value(crate::export_look::ExportLook::default()),
         };
         v.unwrap_or(Value::Null)
     }
@@ -256,9 +280,20 @@ impl Kind {
             Kind::Patches => {
                 serde_json::from_value::<crate::patches::PickSettings>(item).map(|_| ())
             }
+            Kind::Prepare => {
+                serde_json::from_value::<crate::features::PrepareSettings>(item).map(|_| ())
+            }
             Kind::Monitor => {
                 serde_json::from_value::<crate::monitor::MonitorSpec>(item).map(|_| ())
             }
+            Kind::Schlieren => serde_json::from_value::<crate::schlieren::Image>(item)
+                .map_err(|e| e.to_string())
+                .and_then(|i| i.check())
+                .map_err(serde::de::Error::custom),
+            Kind::Export => serde_json::from_value::<crate::export_look::ExportLook>(item)
+                .map_err(|e| e.to_string())
+                .and_then(|l| l.check())
+                .map_err(serde::de::Error::custom),
         };
         typed.map_err(|e| format!("{}.{key} = {value}: {e}", self.key()))?;
         let number = value.as_f64().unwrap_or(f64::NAN);
@@ -288,6 +323,10 @@ impl Kind {
             (Kind::Patches, "feature_angle_deg" | "normal_angle_deg") => {
                 within(0.0, crate::patches::MAX_GROW_ANGLE_DEG)
             }
+            (Kind::Prepare, "detect_angle_deg") => within(
+                crate::features::MIN_DETECT_DEG,
+                crate::features::MAX_DETECT_DEG,
+            ),
             (Kind::Patches, "brush_px") => {
                 within(crate::patches::MIN_BRUSH_PX, crate::patches::MAX_BRUSH_PX)
             }
@@ -356,6 +395,10 @@ pub struct View {
     /// cell_type or zone; quality, field and category belong to a mesh.
     #[serde(default)]
     pub color_by: ColorBy,
+    /// Whether the window starts with the plane handles and their
+    /// outline hidden (`display.handles`).
+    #[serde(default)]
+    pub hide_handles: bool,
 }
 
 impl Default for View {
@@ -367,6 +410,7 @@ impl Default for View {
             projection: Projection::default(),
             show_blocks: false,
             color_by: ColorBy::default(),
+            hide_handles: false,
         }
     }
 }
@@ -393,6 +437,7 @@ impl View {
             geometry_opacity: s.display.geometry.opacity,
             projection: s.camera.projection,
             show_blocks: s.display.show_blocks,
+            hide_handles: s.display.hide_handles,
             // A colouring of one mesh (quality, field, category) keeps
             // the start colouring as it is.
             color_by: if START_COLORS.contains(&s.display.color_by) {
@@ -410,6 +455,7 @@ impl View {
         s.display.geometry.opacity = crate::geometry::opacity(self.geometry_opacity);
         s.camera.projection = self.projection;
         s.display.show_blocks = self.show_blocks;
+        s.display.hide_handles = self.hide_handles;
         if START_COLORS.contains(&self.color_by) {
             s.display.color_by = self.color_by;
         }
@@ -633,6 +679,16 @@ mod tests {
                 Kind::FieldStyle => json!({"map": "viridis"}),
                 Kind::Parcels => json!({"size": "diameter", "scale": 2.0, "map": "inferno",
                                        "reverse": true}),
+                Kind::Export => json!({"width": 1920, "height": 1080, "scale": 2.0,
+                                      "color": "#FFFFFF", "top": "#000000", "bottom": "#FFFFFF",
+                                      "angle": 45.0, "theme": "light", "dpi": 300.0,
+                                      "line_width": 2.0, "title": "{file}",
+                                      "texts": [{"text": "Re 167", "at": "right"}],
+                                      "timestamp_pattern": "%d.%m.%Y", "overlay_scale": 1.5,
+                                      "logo": "logo.svg", "watermark": "DRAFT",
+                                      "watermark_color": "#FF0000", "supersample": 2,
+                                      "print_width": 85.0, "print_height": 60.0,
+                                      "paper": "a4", "format": "tiff", "jpeg_quality": 75}),
                 _ => sample.clone(),
             };
             for key in kind.keys() {

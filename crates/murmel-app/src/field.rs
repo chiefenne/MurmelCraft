@@ -38,8 +38,13 @@ impl MurmelApp {
         let Some(legend) = Legend::of(&self.session) else {
             return free;
         };
-        let Body::Ramp(ramp) = &legend.body else {
-            return free;
+        let ramp = match &legend.body {
+            Body::Ramp(ramp) => ramp,
+            Body::Hue => {
+                let title = legend.title.text(&self.i18n);
+                return self.hue_legend(ui, rect, dark, &title);
+            }
+            Body::Categories(_) => return free,
         };
         let p = self.session.tokens.palette(dark).clone();
         let line = self.session.tokens.mesh.field.line;
@@ -158,6 +163,69 @@ impl MurmelApp {
         if let Some((tool, input)) = click {
             self.call(tool, input);
         }
+        area.left() - 8.0
+    }
+
+    /// The colour schlieren's legend: its wheel (hue the direction of the
+    /// gradient in the image, brightness its size), at the right edge of
+    /// `rect`; the right edge left for the next legend.
+    fn hue_legend(&mut self, ui: &mut Ui, rect: Rect, dark: bool, title: &str) -> f32 {
+        let p = self.session.tokens.palette(dark).clone();
+        let r = 52.0_f32;
+        let width = (2.0 * r + 20.0).max(132.0);
+        let (top, _) = self.cube_right_room();
+        let size = egui::vec2(width + 20.0, 46.0 + 2.0 * r + 16.0 + FOOTER + 20.0);
+        let at = Pos2::new(rect.right() - 16.0 - size.x, rect.top() + 16.0 + top);
+        let area = Rect::from_min_size(at, size);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+            egui::Frame::NONE
+                .fill(color(p.bg_panel).gamma_multiply(0.92))
+                .corner_radius(6.0)
+                .inner_margin(egui::Margin::same(10))
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(RichText::new(title).strong());
+                    let (resp, painter) =
+                        ui.allocate_painter(egui::vec2(width, 2.0 * r + 12.0), Sense::hover());
+                    let c = resp.rect.center();
+                    let mut mesh = egui::Mesh::default();
+                    let (rings, sectors) = (12u32, 72u32);
+                    let at = |i: u32, j: u32| {
+                        let rr = i as f32 / rings as f32;
+                        let a = std::f32::consts::TAU * j as f32 / sectors as f32;
+                        let rgb = murmel_engine::schlieren::hue_rgb(
+                            f64::from(rr * a.cos()),
+                            f64::from(rr * a.sin()),
+                        );
+                        // Screen y grows downward: up in the image is -y.
+                        (
+                            Pos2::new(c.x + r * rr * a.cos(), c.y - r * rr * a.sin()),
+                            color(rgb),
+                        )
+                    };
+                    for i in 0..rings {
+                        for j in 0..sectors {
+                            let base = mesh.vertices.len() as u32;
+                            for (ii, jj) in [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)] {
+                                let (pos, col) = at(ii, jj);
+                                mesh.colored_vertex(pos, col);
+                            }
+                            mesh.add_triangle(base, base + 1, base + 2);
+                            mesh.add_triangle(base, base + 2, base + 3);
+                        }
+                    }
+                    painter.add(egui::Shape::mesh(mesh));
+                    let desc = self.i18n.tr("legend-schlieren-wheel");
+                    resp.on_hover_text(&desc)
+                        .widget_info(|| WidgetInfo::labeled(Role::Image, true, desc.clone()));
+                    ui.label(
+                        RichText::new(self.i18n.tr("legend-schlieren-wheel-short"))
+                            .small()
+                            .color(color(p.text_secondary)),
+                    );
+                });
+        });
         area.left() - 8.0
     }
 

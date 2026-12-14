@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.10.1"
+version = "0.11.0"
 edition = "2024"
 license = "MIT"
 
@@ -15,6 +15,11 @@ murmel-tools = { path = "crates/murmel-tools" }
 murmel-mcp = { path = "crates/murmel-mcp" }
 murmel-input = { path = "crates/murmel-input" }
 murmel-chat = { path = "crates/murmel-chat" }
+# The feature-line crate shared with KoflCraft (requirements PM-07):
+# detection, the keep or relax proposal and the small-feature finder.
+# Pinned to KoflCraft's `integration` commit c5fd430 until KoflCraft tags
+# a release; MIT, no unsafe, depends only on serde.
+mesh-features = { git = "https://github.com/chiefenne/KoflCraft", rev = "d7517e8f73cb1ea79850a70d084838eab73b4602" }
 bytemuck = { version = "1.25", features = ["derive"] }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "links", "wgpu", "wayland", "x11", "persistence"] }
 egui = "0.37"
@@ -41,6 +46,22 @@ vello_cpu = { version = "0.2", default-features = false, features = ["std", "tex
 skrifa = "0.44"
 # GIF movies (export.movie): MIT OR Apache-2.0, with color_quant (MIT).
 gif = "0.14"
+# The local time and strftime of export timestamps: Unlicense OR MIT
+# (jiff-tzdb and jiff-tzdb-platform the same).
+jiff = "1"
+# SVG logos in exported pictures: resvg and usvg Apache-2.0 OR MIT,
+# tiny-skia BSD-3-Clause; no text or raster-image features (no fonts read).
+resvg = { version = "0.51", default-features = false }
+# JPEG pictures (export.image by the file's extension): image MIT OR
+# Apache-2.0, its own JPEG encoder; zune-jpeg (MIT OR Apache-2.0 OR Zlib)
+# comes with its jpeg feature.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# Lossless WebP pictures with the recipe in XMP: MIT OR Apache-2.0.
+image-webp = "0.2"
+# TIFF pictures written strip by strip, each strip compressed with
+# flate2 (MIT; tiff's encoder compresses whole images only); its deflate
+# feature (flate2 again) reads them back in tests.
+tiff = { version = "0.11", default-features = false, features = ["deflate"] }
 miniz_oxide = "0.8"
 base64 = "0.23"
 flate2 = "1.1"

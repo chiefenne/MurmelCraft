@@ -163,6 +163,9 @@ pub enum Item {
     /// The boxes of the blocks of a mesh open as an overview (`blocks`),
     /// when `Display::block_boxes` is set.
     Blocks,
+    /// The schlieren image (`schlieren`), when `Display::schlieren` is
+    /// set.
+    Schlieren,
 }
 
 impl Item {
@@ -194,6 +197,7 @@ impl Item {
             Item::Parcels => "parcels".into(),
             Item::Devices => "devices".into(),
             Item::Blocks => "blocks".into(),
+            Item::Schlieren => "schlieren".into(),
             Item::Surface(i) => format!("surface:{}", i + 1),
             Item::Geometry(i) => format!("geometry:{}", i + 1),
             Item::Cutout(i) => format!("cutout:{}", i + 1),
@@ -222,6 +226,9 @@ impl Item {
         }
         if id == "blocks" {
             return Some(Item::Blocks);
+        }
+        if id == "schlieren" {
+            return Some(Item::Schlieren);
         }
 
         let (area, name) = id.split_once(':')?;
@@ -453,6 +460,10 @@ pub struct Display {
     /// Datum surfaces (`datum.set`, plan stage 6): the field on a shape
     /// or on an added geometry, in the order they were added.
     pub datums: Vec<crate::datum::Datum>,
+    /// The schlieren image (`schlieren.set`): its settings and the
+    /// colouring it took the place of; its field is made with the
+    /// result's ([`crate::schlieren`]).
+    pub schlieren: Option<crate::schlieren::Schlieren>,
     /// Their traces, made when their seeds, field or limits change
     /// (`Session::redraw`); `None` while there are none.
     pub stream_traces: Option<Arc<Traces>>,
@@ -470,10 +481,23 @@ pub struct Display {
     /// `blocks` in the model tree); kept from mesh to mesh, as the
     /// render mode is.
     pub show_blocks: bool,
+    /// Whether the dashed outline and the drag handles of the clip plane
+    /// or slice that carries them are hidden (`display.handles`, Shift +
+    /// H, the lit handle icon in the model tree; the maintainer's cards
+    /// of 2026-12-13: one switch for both); kept from mesh to mesh.
+    pub hide_handles: bool,
     /// The boxes of the open overview's blocks and which of them the
     /// regions read ([`crate::block_boxes`], `Session::redraw`); `None`
     /// unless the open mesh is an overview.
     pub block_boxes: Option<Arc<crate::block_boxes::BlockBoxes>>,
+    /// The feature lines of a surface prepared for meshing as the view
+    /// draws them ([`crate::features::EdgeDraw`], synced from the patch
+    /// editor by `Session::redraw`); not part of a journal step.
+    pub edge_lines: crate::features::EdgeDraw,
+    /// The problem zones of a surface prepared for meshing as the view
+    /// draws them ([`crate::zones::ZoneDraw`], synced with the lines by
+    /// `Session::redraw`); not part of a journal step.
+    pub zones: crate::zones::ZoneDraw,
     /// Where the probes the cells shown do not hold were found in the
     /// blocks of the open overview's file ([`crate::probe_blocks`],
     /// `Session::sync_probes`); `None` unless the open mesh is an
@@ -602,6 +626,24 @@ impl Display {
 
     /// Apply a visibility change to `items` of `mesh`.
     pub fn set_visibility(&mut self, v: Visibility, items: &[Item], mesh: &Mesh) {
+        // Isolating results shows only them among the results (a slice's
+        // "Show only this slice", 2026-12-13); the geometry stays as it is.
+        let result = |i: &Item| {
+            matches!(
+                i,
+                Item::Slice(_)
+                    | Item::Iso(_)
+                    | Item::Surface(_)
+                    | Item::Datum(_)
+                    | Item::Stream(_)
+                    | Item::Arrows
+                    | Item::Parcels
+                    | Item::Devices
+            )
+        };
+        if v == Visibility::Isolate && items.iter().any(result) {
+            self.keep_results(|i| items.contains(&i));
+        }
         // A clip plane's eye turns its cut on and off, a measurement's or
         // a probe's shows it; they are never in `hidden`.
         for &i in items {
@@ -645,6 +687,7 @@ impl Display {
                     }
                 }
                 (Item::Blocks, Some(on)) => self.show_blocks = on,
+                (Item::Schlieren, Some(on)) => self.show_schlieren(on),
                 (Item::Region(k), Some(on)) => {
                     if let Some(r) = self.regions.get_mut(k as usize) {
                         r.enabled = on;
@@ -839,6 +882,11 @@ impl Display {
 
     /// The colour of boundary face `f` of `mesh` before shading.
     pub fn face_color(&self, mesh: &Mesh, tokens: &Tokens, f: usize) -> Rgb {
+        match self.zones.facet_level(f) {
+            1 => return tokens.mesh.field.zone_stop,
+            2 => return tokens.mesh.field.zone_poor,
+            _ => {}
+        }
         let patch = mesh.boundary_patch.get(f).copied().unwrap_or(0);
         let owner = mesh
             .boundary_owner
@@ -961,6 +1009,7 @@ impl Display {
             Item::Parcels => self.parcels.is_some(),
             Item::Devices => self.devices.is_some(),
             Item::Blocks => self.block_boxes.is_some(),
+            Item::Schlieren => self.schlieren.is_some(),
             Item::Region(k) => (k as usize) < self.regions.len(),
             Item::Stream(k) => (k as usize) < self.streams.len(),
             Item::Surface(k) => (k as usize) < self.surfaces.len(),
@@ -1220,6 +1269,37 @@ impl Display {
             .or_else(|| self.slices.len().checked_sub(1))
     }
 
+    /// The plane that carries the drag handles and the dashed outline in
+    /// the window (when they are not hidden, [`Display::hide_handles`]):
+    /// the clip plane or slice selected last, else the slice added last,
+    /// else the current clip plane; `None` when that plane is switched
+    /// off. The window gives them to streamline seeds selected after any
+    /// plane instead.
+    pub fn handle_plane(&self) -> Option<Item> {
+        let on = |i: Item| match i {
+            Item::Clip(k) => self.clips.get(k as usize).is_some_and(|c| c.enabled),
+            Item::Slice(k) => self.slices.get(k as usize).is_some_and(|c| c.enabled),
+            _ => false,
+        };
+        match self
+            .selection
+            .iter()
+            .rev()
+            .find(|i| matches!(i, Item::Clip(_) | Item::Slice(_)))
+        {
+            Some(&i) => on(i).then_some(i),
+            None => self
+                .current_slice()
+                .map(|k| Item::Slice(k as u32))
+                .filter(|&i| on(i))
+                .or_else(|| {
+                    self.current_clip()
+                        .map(|k| Item::Clip(k as u32))
+                        .filter(|&i| on(i))
+                }),
+        }
+    }
+
     /// The iso-surface tools act on: the one selected last, else the one
     /// added last.
     pub fn current_iso(&self) -> Option<usize> {
@@ -1244,6 +1324,65 @@ impl Display {
             || self.blocks_shown()
             || self.surfaces_shown()
             || self.datums_shown()
+    }
+
+    /// Whether the schlieren image shows: the colouring is its field.
+    pub fn schlieren_shown(&self) -> bool {
+        self.schlieren.is_some()
+            && self.color_by == ColorBy::Field
+            && self
+                .field
+                .as_ref()
+                .is_some_and(|f| f.name == crate::schlieren::FIELD)
+    }
+
+    /// Whether the schlieren image shows along the line of sight
+    /// ([`crate::sight`]): it takes the place of the view's surfaces.
+    pub fn sight_shown(&self) -> bool {
+        self.schlieren_shown()
+            && self
+                .schlieren
+                .as_ref()
+                .is_some_and(|s| s.image.line_of_sight)
+    }
+
+    /// Show the schlieren image (colour by its field, keeping the
+    /// colouring it takes the place of) or hide it (that colouring back).
+    pub fn show_schlieren(&mut self, on: bool) {
+        let shown = self.schlieren_shown();
+        let Some(s) = &mut self.schlieren else {
+            return;
+        };
+        if on && !shown {
+            s.before = Some(crate::schlieren::Colouring {
+                color_by: self.color_by,
+                field: self.field.clone(),
+            });
+            self.color_by = ColorBy::Field;
+            self.field = Some(crate::schlieren::choice());
+        } else if !on && shown {
+            let b = s.before.take().unwrap_or_default();
+            self.color_by = b.color_by;
+            self.field = b.field;
+            // A colouring by the image itself is no way back.
+            if self.color_by == ColorBy::Field
+                && self
+                    .field
+                    .as_ref()
+                    .is_none_or(|f| f.name == crate::schlieren::FIELD)
+            {
+                self.color_by = ColorBy::Solid;
+                self.field = None;
+            }
+        }
+    }
+
+    /// The image's frame while the colour look shows: its hue comes from
+    /// the field's vector projected on it.
+    pub fn schlieren_hue(&self) -> Option<crate::schlieren::Frame> {
+        let s = self.schlieren.as_ref()?;
+        (s.image.look == crate::schlieren::Look::Colour && self.schlieren_shown())
+            .then(|| s.image.frame())
     }
 
     /// Whether datum surfaces are drawn.
@@ -1688,6 +1827,10 @@ impl Display {
 
     /// Whether boundary face `f` is drawn.
     pub fn face_visible(&self, mesh: &Mesh, f: usize) -> bool {
+        // a cap's preview stands in for the facets it replaces
+        if self.zones.replaced(f) {
+            return false;
+        }
         if self.hidden.is_empty() && !self.thresholding() && !self.region_filtering() {
             return true;
         }
@@ -1738,7 +1881,8 @@ impl Display {
             | Item::Surface(_)
             | Item::Geometry(_)
             | Item::Cutout(_)
-            | Item::Datum(_) => false,
+            | Item::Datum(_)
+            | Item::Schlieren => false,
         }
     }
 

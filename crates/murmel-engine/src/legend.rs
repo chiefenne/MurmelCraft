@@ -96,6 +96,10 @@ pub enum Body {
     Categories(Vec<Entry>),
     /// A colour bar with ticks (quality, later field values).
     Ramp(Ramp),
+    /// The colour schlieren's wheel: the hue is the direction of the
+    /// gradient in the image, the brightness its size
+    /// ([`crate::schlieren::hue_rgb`] at each point of the unit disc).
+    Hue,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -375,6 +379,34 @@ fn field(s: &Session) -> Option<Legend> {
     let (lo, hi) = s.field_range()?;
     let (map, reverse) = s.field_map()?;
     let style = s.field_style();
+    // The schlieren image: named by its look; the colour look's wheel.
+    if let Some(x) = s
+        .display
+        .schlieren
+        .as_ref()
+        .filter(|_| s.display.schlieren_shown())
+    {
+        let title = Label::Key(format!("legend-schlieren-{}", x.image.look.key()));
+        if x.image.look == crate::schlieren::Look::Colour {
+            return Some(Legend {
+                title,
+                body: Body::Hue,
+            });
+        }
+        return Some(Legend {
+            title,
+            body: Body::Ramp(Ramp {
+                stops: map.legend_stops(reverse),
+                lo,
+                hi,
+                ticks: ticks(lo, hi, MAX_TICKS),
+                unit: None,
+                bands: None,
+                contours: style.contours((lo, hi)),
+                threshold: None,
+            }),
+        });
+    }
     Some(Legend {
         title: Label::Text(v.choice.title(v.vector)),
         body: Body::Ramp(Ramp {

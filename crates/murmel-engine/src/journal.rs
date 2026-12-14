@@ -32,6 +32,7 @@ impl Snapshot {
         display.quality = None;
         display.field_values = None;
         display.region_cells = None;
+        display.edge_lines = Default::default();
         Self {
             camera: s.camera.clone(),
             display,
@@ -52,6 +53,7 @@ impl Snapshot {
         let mut d = self.display;
         d.selection = std::mem::take(&mut s.display.selection);
         d.pick = s.display.pick;
+        d.edge_lines = std::mem::take(&mut s.display.edge_lines);
         d.quality = s.display.quality.take();
         d.field_values = s.display.field_values.take();
         // Found again by the redraw when the regions differ.

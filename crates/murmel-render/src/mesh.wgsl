@@ -42,6 +42,9 @@ struct Globals {
     // with the half sizes along them in w. cutout_count.x in use.
     cutouts: array<vec4<f32>, 32>,
     cutout_count: vec4<f32>,
+    // The tile of a larger picture: xy its scale, zw its centre in the
+    // whole picture's device coordinates; (1, 1, 0, 0) for all of it.
+    tile: vec4<f32>,
 };
 
 // The kind of what is drawn, as the planes' and cutouts' kinds count
@@ -527,6 +530,17 @@ struct WideIn {
 
 @vertex
 fn vs_wide(v: WideIn, @builtin(vertex_index) i: u32) -> LineOut {
+    return widened(v, i, g.params.y);
+}
+
+// The thick lines (kept feature lines): `g.field_mode.w` pixels wide,
+// whatever the width of the other lines.
+@vertex
+fn vs_thick(v: WideIn, @builtin(vertex_index) i: u32) -> LineOut {
+    return widened(v, i, g.field_mode.w);
+}
+
+fn widened(v: WideIn, i: u32, width: f32) -> LineOut {
     var ends = array<f32, 6>(0.0, 1.0, 1.0, 0.0, 1.0, 0.0);
     var sides = array<f32, 6>(-1.0, -1.0, 1.0, -1.0, 1.0, 1.0);
     var a = g.view_proj * vec4<f32>(v.p0, 1.0);
@@ -557,7 +571,7 @@ fn vs_wide(v: WideIn, @builtin(vertex_index) i: u32) -> LineOut {
         d = d0 / len;
     }
     let n = vec2<f32>(-d.y, d.x);
-    let half_width = 0.5 * g.params.y;
+    let half_width = 0.5 * width;
     let end = ends[i];
     var c = a;
     if (end > 0.5) {
@@ -584,14 +598,21 @@ struct BgOut {
 };
 
 // One triangle that covers the viewport; t runs 0 at the top to 1 at the
-// bottom.
+// bottom, or along the gradient's direction turned clockwise by its angle
+// (bg_top.w its sine, bg_bottom.w its cosine), scaled so the corners it
+// points from and to take 0 and 1.
 @vertex
 fn vs_bg(@builtin(vertex_index) i: u32) -> BgOut {
     let x = f32(i32(i & 1u) * 4 - 1);
     let y = f32(i32(i >> 1u) * 4 - 1);
+    let s = g.bg_top.w;
+    let c = g.bg_bottom.w;
     var o: BgOut;
     o.clip = vec4<f32>(x, y, 1.0, 1.0);
-    o.t = 0.5 - 0.5 * y;
+    // The gradient runs over the whole picture, not the tile.
+    let xf = x / g.tile.x + g.tile.z;
+    let yf = y / g.tile.y + g.tile.w;
+    o.t = 0.5 + 0.5 * (xf * s - yf * c) / max(abs(s) + abs(c), 1e-6);
     return o;
 }
 

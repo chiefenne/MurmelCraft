@@ -97,6 +97,7 @@ impl MurmelApp {
                 | Item::Geometry(_)
                 | Item::Cutout(_)
                 | Item::Datum(_)
+                | Item::Schlieren
                 | Item::Region(_) => {}
             }
         }
@@ -305,6 +306,9 @@ impl MurmelApp {
             }
             Some(("window.swatch_click", input)) => {
                 self.swatch_clicked(input["item"].as_str().unwrap_or_default());
+            }
+            Some(("window.slice_export", input)) => {
+                self.slice_export_dialog(input["slice"].as_u64())
             }
             Some(("window.parcels_open", _)) => self.parcels_open_dialog(),
             Some(("window.devices_open", _)) => self.devices_open_dialog(),
@@ -677,6 +681,60 @@ impl MurmelApp {
             });
         }
         action
+    }
+
+    /// The right-click menu of clip plane `k` (its row in the tree, or
+    /// inside its dashed outline in the viewport): its handles, flip,
+    /// cut mode, normal, fit and removal, what it cuts and keeping its
+    /// values as defaults.
+    pub(crate) fn clip_menu(&self, ui: &mut Ui, k: usize) -> Option<(&'static str, Value)> {
+        let m = self.session.mesh.as_ref()?;
+        let c = self.session.display.clips.get(k)?;
+        let item = Item::Clip(k as u32);
+        let id = item.id(&m.mesh);
+        let plane = k + 1;
+        let mut picked = None;
+        if let Some(a) = self.handles_entries(ui, item, c.enabled) {
+            picked = Some(a);
+        }
+        ui.separator();
+        for (key, call) in [
+            (
+                "cmd-clip-flip",
+                ("clip.set", json!({"plane": plane, "flip": true})),
+            ),
+            (
+                "cmd-clip-crinkle",
+                ("clip.set", json!({"plane": plane, "mode": "crinkle"})),
+            ),
+            (
+                "cmd-clip-flat",
+                ("clip.set", json!({"plane": plane, "mode": "flat"})),
+            ),
+            (
+                "cmd-clip-view",
+                ("clip.set", json!({"plane": plane, "axis": "view"})),
+            ),
+            ("tree-fit", ("view.fit", json!({ "item": id }))),
+            (
+                "tree-clip-remove",
+                ("clip.clear", json!({ "plane": plane })),
+            ),
+        ] {
+            if ui.button(self.i18n.tr(key)).clicked() {
+                picked = Some(call);
+                ui.close();
+            }
+        }
+        ui.separator();
+        if let Some(t) = self.targets_menu(ui, &c.targets) {
+            picked = Some(("clip.set", json!({"plane": plane, "targets": t})));
+        }
+        ui.separator();
+        if let Some(a) = self.default_entries(ui, item, &[]) {
+            picked = Some(a);
+        }
+        picked
     }
 
     /// What a clip plane or a cutout cuts, as menu entries: all, the
@@ -1281,128 +1339,111 @@ impl MurmelApp {
                     let id = item.id(mesh);
                     let plane = k + 1;
                     let selected = d.is_selected(item);
-                    tree_ui::row(ui, look, selected, |ui| {
-                        let axis = ["x", "y", "z"]
-                            .into_iter()
-                            .zip(c.normal)
-                            .find(|(_, n)| n.abs() > 0.999)
-                            .map(|(a, n)| {
-                                format!("{}{}", if n < 0.0 { "−" } else { "" }, a.to_uppercase())
-                            });
-                        let label = self.i18n.tr_args(
-                            "tree-clip-label",
-                            &[
-                                ("n", plane.into()),
-                                (
-                                    "normal",
-                                    axis.unwrap_or_else(|| self.i18n.tr("tree-clip-oblique"))
-                                        .into(),
-                                ),
-                                (
-                                    "mode",
-                                    self.i18n.tr(&format!("clip-mode-{}", c.mode.key())).into(),
-                                ),
-                            ],
-                        );
-                        let eye = if c.enabled { icon::EYE } else { icon::EYE_OFF };
-                        let name = self.i18n.tr_args(
-                            if c.enabled { "tree-hide" } else { "tree-show" },
-                            &[("item", label.clone().into())],
-                        );
-                        let b = ui
-                            .add(
-                                egui::Button::new(RichText::new(eye).size(14.0).color(
-                                    if c.enabled {
-                                        color(p.text_primary)
-                                    } else {
-                                        secondary
-                                    },
-                                ))
-                                .frame(false)
-                                .min_size(egui::vec2(20.0, 20.0)),
-                            )
-                            .on_hover_text(&name);
-                        b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
-                        if b.clicked() {
-                            action =
-                                Some(("clip.set", json!({"plane": plane, "enabled": !c.enabled})));
-                        }
-                        tree_ui::glyph(ui, look, Some(icon::SCISSORS));
-                        let text = if c.enabled {
-                            RichText::new(&label)
-                        } else {
-                            RichText::new(&label).color(secondary)
-                        };
-                        let r = tree_ui::name(ui, text);
-                        let row = if current == Some(k) {
-                            self.i18n
-                                .tr_args("tree-clip-current", &[("row", label.clone().into())])
-                        } else {
-                            label.clone()
-                        };
-                        r.widget_info(|| {
-                            WidgetInfo::selected(Role::Button, true, selected, row.clone())
-                        });
-                        let r = r.on_hover_text(self.i18n.tr("tree-clip-tip"));
-                        if r.clicked() {
-                            action = Some(("select.item", json!({ "item": id })));
-                        }
-                        if r.double_clicked() {
-                            action = Some(("view.fit", json!({ "item": id })));
-                        }
-                        r.context_menu(|ui| {
-                            for (key, call) in [
-                                (
-                                    "cmd-clip-flip",
-                                    ("clip.set", json!({"plane": plane, "flip": true})),
-                                ),
-                                (
-                                    "cmd-clip-crinkle",
-                                    ("clip.set", json!({"plane": plane, "mode": "crinkle"})),
-                                ),
-                                (
-                                    "cmd-clip-flat",
-                                    ("clip.set", json!({"plane": plane, "mode": "flat"})),
-                                ),
-                                (
-                                    "cmd-clip-view",
-                                    ("clip.set", json!({"plane": plane, "axis": "view"})),
-                                ),
-                                ("tree-fit", ("view.fit", json!({ "item": id }))),
-                                (
-                                    "tree-clip-remove",
-                                    ("clip.clear", json!({ "plane": plane })),
-                                ),
-                            ] {
-                                if ui.button(self.i18n.tr(key)).clicked() {
-                                    action = Some(call);
-                                    ui.close();
-                                }
+                    let (_, picked) = tree_ui::menu_row(
+                        ui,
+                        look,
+                        ("clip", k),
+                        |ui, sel| {
+                            *sel = selected;
+                            let axis = ["x", "y", "z"]
+                                .into_iter()
+                                .zip(c.normal)
+                                .find(|(_, n)| n.abs() > 0.999)
+                                .map(|(a, n)| {
+                                    format!(
+                                        "{}{}",
+                                        if n < 0.0 { "−" } else { "" },
+                                        a.to_uppercase()
+                                    )
+                                });
+                            let label = self.i18n.tr_args(
+                                "tree-clip-label",
+                                &[
+                                    ("n", plane.into()),
+                                    (
+                                        "normal",
+                                        axis.unwrap_or_else(|| self.i18n.tr("tree-clip-oblique"))
+                                            .into(),
+                                    ),
+                                    (
+                                        "mode",
+                                        self.i18n.tr(&format!("clip-mode-{}", c.mode.key())).into(),
+                                    ),
+                                ],
+                            );
+                            let eye = if c.enabled { icon::EYE } else { icon::EYE_OFF };
+                            let name = self.i18n.tr_args(
+                                if c.enabled { "tree-hide" } else { "tree-show" },
+                                &[("item", label.clone().into())],
+                            );
+                            let b = ui
+                                .add(
+                                    egui::Button::new(RichText::new(eye).size(14.0).color(
+                                        if c.enabled {
+                                            color(p.text_primary)
+                                        } else {
+                                            secondary
+                                        },
+                                    ))
+                                    .frame(false)
+                                    .min_size(egui::vec2(20.0, 20.0)),
+                                )
+                                .on_hover_text(&name);
+                            b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
+                            if b.clicked() {
+                                action = Some((
+                                    "clip.set",
+                                    json!({"plane": plane, "enabled": !c.enabled}),
+                                ));
                             }
-                            ui.separator();
-                            if let Some(t) = self.targets_menu(ui, &c.targets) {
+                            tree_ui::glyph(ui, look, Some(icon::SCISSORS));
+                            let text = if c.enabled {
+                                RichText::new(&label)
+                            } else {
+                                RichText::new(&label).color(secondary)
+                            };
+                            let r = tree_ui::name(ui, text);
+                            let row = if current == Some(k) {
+                                self.i18n
+                                    .tr_args("tree-clip-current", &[("row", label.clone().into())])
+                            } else {
+                                label.clone()
+                            };
+                            r.widget_info(|| {
+                                WidgetInfo::selected(Role::Button, true, selected, row.clone())
+                            });
+                            let r = r.on_hover_text(self.i18n.tr("tree-clip-tip"));
+                            if r.clicked() {
+                                action = Some(("select.item", json!({ "item": id })));
+                            }
+                            if r.double_clicked() {
+                                action = Some(("view.fit", json!({ "item": id })));
+                            }
+                            if !c.targets.is_all()
+                                && let Some(t) = self.targets_tag(ui, &c.targets, p)
+                            {
                                 action = Some(("clip.set", json!({"plane": plane, "targets": t})));
                             }
-                            ui.separator();
-                            if let Some(a) = self.default_entries(ui, item, &[]) {
+                            let icon = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let icon = self.handle_icon(ui, item, c.enabled, &label, p);
+                                if current == Some(k) && d.clips.len() > 1 {
+                                    ui.label(
+                                        RichText::new(self.i18n.tr("tree-clip-current-mark"))
+                                            .small()
+                                            .color(secondary),
+                                    );
+                                }
+                                icon
+                            });
+                            if let Some(a) = icon.inner {
                                 action = Some(a);
                             }
-                        });
-                        if !c.targets.is_all()
-                            && let Some(t) = self.targets_tag(ui, &c.targets, p)
-                        {
-                            action = Some(("clip.set", json!({"plane": plane, "targets": t})));
-                        }
-                        if current == Some(k) && d.clips.len() > 1 {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(
-                                    RichText::new(self.i18n.tr("tree-clip-current-mark"))
-                                        .small()
-                                        .color(secondary),
-                                );
-                            });
-                        }
-                    });
+                        },
+                        |ui| self.clip_menu(ui, k),
+                    );
+                    if let Some(a) = picked {
+                        action = Some(a);
+                    }
                 }
             },
         );
@@ -1473,6 +1514,7 @@ impl MurmelApp {
             }
             None if c.item == "arrows" => self.i18n.tr("props-area-arrows"),
             None if c.item == "blocks" => self.i18n.tr("props-area-blocks"),
+            None if c.item == "schlieren" => self.i18n.tr("props-area-schlieren"),
             None => self.i18n.tr("props-area-mesh"),
         };
         ui.heading(heading);

@@ -9,6 +9,11 @@
 //! field data `patch_names`, `patch_roles` and `patch_source_names`;
 //! without them every polygon is in the patch `surface`. Several
 //! partitions are read one after the other.
+//!
+//! The lines of a surface file 1.1 (one partition) are its feature lines
+//! ([`crate::surface_file::FeatureLines`]) with `CellData/edge_class`,
+//! `edge_origin` and `edge_reason` and the field data `feature_settings`
+//! and `small_features`; the lines of any other PolyData are not read.
 
 use super::{Object, bad, count, floats, ints, type_of};
 use crate::hdf5::H5;
@@ -262,8 +267,83 @@ pub(crate) fn read(h: &H5) -> Result<Mesh, MeshError> {
         mesh.metadata
             .insert(crate::surface_file::COLORS_KEY.into(), c.join(","));
     }
+    mesh.features = feature_lines(h, &vtk, &mesh, &lines, &verts, rows)?;
     mesh.metadata.insert("vtkhdf".into(), "2".into());
     boundary::link(&mut mesh, Polygons::new(), None);
     mesh.warnings = crate::stl::check_surface(&mesh);
     Ok(mesh)
+}
+
+/// The feature lines of a surface file 1.1 (`murmelcraft_surface` 1.x
+/// with lines, edge marks or feature field data), `None` for any other
+/// PolyData. `rows` is the length of every cell data array.
+fn feature_lines(
+    h: &H5,
+    vtk: &Object,
+    mesh: &Mesh,
+    lines: &Topology,
+    verts: &Topology,
+    rows: usize,
+) -> Result<Option<crate::surface_file::FeatureLines>, MeshError> {
+    let ours = mesh
+        .metadata
+        .get("murmelcraft_surface")
+        .is_some_and(|v| v.starts_with("1."));
+    let settings = field_strings(h, vtk, "feature_settings")?;
+    let small = field_strings(h, vtk, "small_features")?;
+    let class = sub_ints(h, vtk, "CellData", "edge_class")?;
+    let l = lines.cells.iter().sum::<usize>();
+    if !ours || (l == 0 && settings.is_none() && small.is_none() && class.is_none()) {
+        return Ok(None);
+    }
+    if lines.cells.len() != 1 {
+        return Err(bad("a surface file with feature lines has one partition"));
+    }
+    let first = verts.cells[0];
+    let n = mesh.points.len();
+    let mut out = crate::surface_file::FeatureLines::default();
+    for (k, cell) in lines.cells_of(0)?.into_iter().enumerate() {
+        if cell.len() < 2 {
+            return Err(bad(format!("feature line {k} has fewer than two points")));
+        }
+        let ids = cell
+            .iter()
+            .map(|&v| {
+                if v < 0 || v as usize >= n {
+                    Err(MeshError::new(
+                        "MESH006",
+                        format!("feature line {k} names point {v}; the surface has {n}"),
+                    ))
+                } else {
+                    Ok(v as u32)
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        out.lines.push(ids);
+    }
+    let marks = |name: &str, values: Option<Vec<i64>>| -> Result<Vec<i64>, MeshError> {
+        match values {
+            None => Ok(vec![0; l]),
+            Some(v) if v.len() == rows => Ok(v[first..first + l].to_vec()),
+            Some(v) => Err(MeshError::new(
+                "MESH005",
+                format!("CellData/{name} has {} values for {rows} cells", v.len()),
+            )),
+        }
+    };
+    let class = marks("edge_class", class)?;
+    let origin = marks("edge_origin", sub_ints(h, vtk, "CellData", "edge_origin")?)?;
+    let reason = marks("edge_reason", sub_ints(h, vtk, "CellData", "edge_reason")?)?;
+    out.class = class.into_iter().map(|c| c as i8).collect();
+    out.origin = origin.into_iter().map(|c| c as i8).collect();
+    out.reason = reason
+        .into_iter()
+        .map(|c| i16::try_from(c).unwrap_or(0))
+        .collect();
+    out.settings = settings
+        .and_then(|v| v.into_iter().next())
+        .unwrap_or_default();
+    out.small_features = small.and_then(|v| v.into_iter().next()).unwrap_or_default();
+    out.check(n).map_err(|e| MeshError::new("MESH006", e))?;
+    Ok(Some(out))
 }

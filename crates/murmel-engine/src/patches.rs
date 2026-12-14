@@ -650,11 +650,18 @@ pub struct Table {
     pub ids: Vec<u64>,
     /// The index into `patches` of each facet, in the file's order.
     pub facet_patch: Arc<Vec<u32>>,
+    /// The feature lines with their marks, the settings and the small
+    /// features (surface file 1.1, [`crate::features`]); `None` until
+    /// lines are found or a file with them is opened. They go with the
+    /// patches so the panel has one undo history (card 7, 2026-12-10).
+    pub features: Option<Arc<murmel_mesh::surface_file::FeatureLines>>,
 }
 
 impl Table {
     fn bytes(&self) -> usize {
-        4 * self.facet_patch.len() + 80 * self.patches.len()
+        4 * self.facet_patch.len()
+            + 80 * self.patches.len()
+            + self.features.as_ref().map_or(0, |f| f.bytes())
     }
 
     /// The index of the patch called `name` (PATCH002 when none is).
@@ -757,10 +764,29 @@ pub struct Editor {
     /// The facets' geometry, found once.
     pub facets: Arc<Facets>,
     undo: Vec<Step>,
+    /// The steps an undo took back, newest last; a new edit drops them
+    /// (`prepare.redo`, the maintainer's card 7 of 2026-12-10).
+    redo: Vec<Step>,
     next_id: u64,
-    /// The looks of the patches the last undo brought back, for
+    /// The looks of the patches the last undo or redo brought back, for
     /// [`crate::Session::show_patches`] to put back on the display.
     undone: Option<Vec<Look>>,
+    /// Whether the last step was an undo: the looks of the patches it
+    /// removed then go with the redo step, not the undo step.
+    stepped_back: bool,
+    /// The table's state: a number each edit makes new, which an undo or
+    /// a redo brings back with the table.
+    state: u64,
+    next_state: u64,
+    /// The state last written to the surface file.
+    saved_state: u64,
+    /// The surface file the patches were last written to, or the one
+    /// the model was opened from.
+    pub saved_to: Option<std::path::PathBuf>,
+    /// The surface as the shared feature-line crate holds it (edges with
+    /// their turn), made the first time lines are worked on
+    /// ([`crate::features`]).
+    pub(crate) lines_surface: Option<Arc<mesh_features::Surface>>,
 }
 
 /// An undo step: the tool, the table before it, and the looks on the
@@ -770,6 +796,7 @@ struct Step {
     tool: String,
     table: Table,
     looks: Vec<Look>,
+    state: u64,
 }
 
 /// How a patch looked on the display: hidden, isolated, its colour (set,
@@ -794,6 +821,7 @@ impl Editor {
             patches: mesh.patches.clone(),
             ids: (0..n as u64).collect(),
             facet_patch: Arc::new(facet_patch),
+            features: mesh.features.clone().map(Arc::new),
         };
         // A file may give a facet no patch of its own (an index past the
         // table) or name patches no facet has: every facet gets one.
@@ -814,14 +842,44 @@ impl Editor {
             table,
             facets: Arc::new(Facets::of(mesh)),
             undo: Vec::new(),
+            redo: Vec::new(),
             next_id: n as u64 + 1,
             undone: None,
+            stepped_back: false,
+            state: 0,
+            next_state: 0,
+            saved_state: 0,
+            saved_to: None,
+            lines_surface: None,
         }
     }
 
     /// The steps `patch.undo` can take back, newest last.
     pub fn undo_steps(&self) -> Vec<&str> {
         self.undo.iter().map(|s| s.tool.as_str()).collect()
+    }
+
+    /// The steps `prepare.redo` can take again, the next one last.
+    pub fn redo_steps(&self) -> Vec<&str> {
+        self.redo.iter().map(|s| s.tool.as_str()).collect()
+    }
+
+    /// The table's state: a new number for each edit, brought back by an
+    /// undo or a redo with its table (a cache key for the window).
+    pub fn state(&self) -> u64 {
+        self.state
+    }
+
+    /// Whether the patches changed since they were last written to the
+    /// surface file (or since the model opened).
+    pub fn unsaved(&self) -> bool {
+        self.state != self.saved_state
+    }
+
+    /// The patches as they are now were written to `path`.
+    pub fn mark_saved(&mut self, path: &std::path::Path) {
+        self.saved_state = self.state;
+        self.saved_to = Some(path.to_path_buf());
     }
 
     /// Facets that patches named in `within` hold (all when `None`);
@@ -836,14 +894,29 @@ impl Editor {
     }
 
     /// Make `new` the table, remembering the one before as an undo step.
-    fn commit(&mut self, tool: &str, new: Table) {
+    /// A patch edit on a surface with feature lines finds them again
+    /// (and proposes again when a proposal ran), as KoflCraft does when
+    /// it runs `edge.propose` on the new patches: borders between patches
+    /// are lines.
+    pub(crate) fn commit(&mut self, tool: &str, mut new: Table) {
+        if !Arc::ptr_eq(&new.facet_patch, &self.table.facet_patch)
+            && let (Some(f), Some(surface)) = (&new.features, &self.lines_surface)
+            && let Ok(again) = crate::features::again(surface, &new.facet_patch, f)
+        {
+            new.features = Some(Arc::new(again));
+        }
         let old = std::mem::replace(&mut self.table, new);
         self.undo.push(Step {
             tool: tool.to_string(),
             table: old,
             looks: Vec::new(),
+            state: self.state,
         });
+        self.next_state += 1;
+        self.state = self.next_state;
+        self.redo.clear();
         self.undone = None;
+        self.stepped_back = false;
         while self.undo.len() > MAX_UNDO
             || (self.undo.len() > 1
                 && self.undo.iter().map(|s| s.table.bytes()).sum::<usize>() > MAX_UNDO_BYTES)
@@ -1152,6 +1225,7 @@ impl Editor {
             patches,
             ids,
             facet_patch: Arc::new(facet_patch),
+            features: self.table.features.clone(),
         };
         t.drop_empty();
         self.commit("patch.load", t);
@@ -1169,8 +1243,31 @@ impl Editor {
         let Some(step) = self.undo.pop() else {
             return Err(err("PATCH006", "there is no patch edit to undo"));
         };
-        self.table = step.table;
+        self.redo.push(Step {
+            tool: step.tool.clone(),
+            table: std::mem::replace(&mut self.table, step.table),
+            looks: Vec::new(),
+            state: std::mem::replace(&mut self.state, step.state),
+        });
         self.undone = Some(step.looks);
+        self.stepped_back = true;
+        Ok(step.tool)
+    }
+
+    /// Take the last undone edit again: the tool it was (PATCH009 when
+    /// there is none).
+    pub fn redo(&mut self) -> Result<String, MeshError> {
+        let Some(step) = self.redo.pop() else {
+            return Err(err("PATCH009", "there is no undone patch edit to redo"));
+        };
+        self.undo.push(Step {
+            tool: step.tool.clone(),
+            table: std::mem::replace(&mut self.table, step.table),
+            looks: Vec::new(),
+            state: std::mem::replace(&mut self.state, step.state),
+        });
+        self.undone = Some(step.looks);
+        self.stepped_back = false;
         Ok(step.tool)
     }
 }
@@ -1280,7 +1377,11 @@ impl crate::Session {
             ));
         };
         if self.patches.is_none() {
-            self.patches = Some(Editor::new(&m.mesh));
+            let mut e = Editor::new(&m.mesh);
+            if m.mesh.metadata.contains_key("murmelcraft_surface") {
+                e.saved_to = Some(m.path.clone());
+            }
+            self.patches = Some(e);
         }
         self.patches
             .as_mut()
@@ -1423,34 +1524,39 @@ impl crate::Session {
                 remap(&mut step.state.display, &moves);
             }
         }
-        match e.undone.take() {
-            // An undo: the patches it brought back look as they did.
-            Some(back) => {
-                for l in back {
-                    let Some(k) = e.table.ids.iter().position(|&id| id == l.id) else {
-                        continue;
-                    };
-                    let item = Item::Patch(k as u32);
-                    if l.hidden {
-                        d.hidden.insert(item);
-                    }
-                    if l.isolated {
-                        d.isolated.insert(item);
-                    }
-                    if let Some(c) = l.color {
-                        d.colors.insert(item, c);
-                    }
-                    if let Some(c) = l.start {
-                        d.patch_colors.insert(item, c);
-                    }
-                    if l.off {
-                        d.color_off.insert(item);
-                    }
+        // The looks of the patches this step removed go with the step
+        // that brings them back: the undo step of an edit or a redo, the
+        // redo step of an undo.
+        let keep = if e.stepped_back {
+            e.redo.last_mut()
+        } else {
+            e.undo.last_mut()
+        };
+        if let Some(step) = keep {
+            step.looks = looks;
+        }
+        e.stepped_back = false;
+        // An undo or a redo: the patches it brought back look as they did.
+        if let Some(back) = e.undone.take() {
+            for l in back {
+                let Some(k) = e.table.ids.iter().position(|&id| id == l.id) else {
+                    continue;
+                };
+                let item = Item::Patch(k as u32);
+                if l.hidden {
+                    d.hidden.insert(item);
                 }
-            }
-            None => {
-                if let Some(step) = e.undo.last_mut() {
-                    step.looks = looks;
+                if l.isolated {
+                    d.isolated.insert(item);
+                }
+                if let Some(c) = l.color {
+                    d.colors.insert(item, c);
+                }
+                if let Some(c) = l.start {
+                    d.patch_colors.insert(item, c);
+                }
+                if l.off {
+                    d.color_off.insert(item);
                 }
             }
         }

@@ -117,6 +117,54 @@ fn selected(s: &Session) -> Option<Vec<String>> {
     (!ids.is_empty()).then_some(ids)
 }
 
+/// The input of `schlieren.set` that makes a new schlieren image: from
+/// the density or the temperature, else from the scalar field shown;
+/// `None` when the result has none of them (the tree's add button and the
+/// commands use it).
+pub fn schlieren_new(s: &Session) -> Option<Value> {
+    use murmel_engine::schlieren;
+    let m = s.mesh.as_ref()?;
+    if m.fields.is_empty() {
+        return None;
+    }
+    if schlieren::source(&m.fields, &schlieren::Image::default()).is_ok() {
+        return Some(json!({}));
+    }
+    let shown = s
+        .display
+        .field
+        .as_ref()
+        .filter(|_| s.display.color_by == ColorBy::Field)?;
+    let f = m.fields.fields().iter().find(|f| {
+        f.name == shown.name
+            && f.components == 1
+            && f.location != murmel_mesh::Location::Boundary
+            && f.name != schlieren::FIELD
+    })?;
+    Some(json!({"source": f.name}))
+}
+
+/// The command that gives the schlieren image look `l` (made if there is
+/// none yet); a plain function per look, as [`Run::Dynamic`] holds no
+/// captured state.
+fn schlieren_look(l: murmel_engine::schlieren::Look) -> fn(&Session) -> Option<Value> {
+    use murmel_engine::schlieren::Look;
+    fn with(s: &Session, l: Look) -> Option<Value> {
+        let mut input = match &s.display.schlieren {
+            Some(_) => json!({"enabled": true}),
+            None => schlieren_new(s)?,
+        };
+        input["look"] = json!(l.key());
+        Some(input)
+    }
+    match l {
+        Look::Exponential => |s| with(s, Look::Exponential),
+        Look::KnifeEdge => |s| with(s, Look::KnifeEdge),
+        Look::Colour => |s| with(s, Look::Colour),
+        Look::Shadowgraph => |s| with(s, Look::Shadowgraph),
+    }
+}
+
 /// Whether the open mesh is a surface model the patch tools edit.
 fn surface_open(s: &Session) -> bool {
     s.mesh
@@ -292,6 +340,27 @@ pub fn commands() -> Vec<Command> {
             "file",
             &["Ctrl+Shift+E"],
             Window(Some("export.image")),
+        ),
+        cmd(
+            "window.export_again",
+            "cmd-export-again",
+            "file",
+            &["Ctrl+Alt+E"],
+            Window(Some("export.image")),
+        ),
+        cmd(
+            "window.restore_view",
+            "cmd-restore-view",
+            "file",
+            &[],
+            Window(Some("export.restore_view")),
+        ),
+        cmd(
+            "window.slice_export",
+            "cmd-slice-export",
+            "file",
+            &[],
+            Window(Some("slice.export")),
         ),
         cmd(
             "window.export_movie",
@@ -489,6 +558,18 @@ pub fn commands() -> Vec<Command> {
             Tool("view.set_camera", json!({ "projection": p })),
         ));
     }
+    // The plane handles and their dashed outline, one switch (the
+    // maintainer's cards of 2026-12-13: Shift + H, beside H hide and
+    // Alt + H show all).
+    v.push(cmd(
+        "display.handles:toggle",
+        "cmd-handles-toggle",
+        "view",
+        &["Shift+H"],
+        Dynamic("display.handles", |s| {
+            Some(json!({"show": s.display.hide_handles}))
+        }),
+    ));
     // Mouse orbit style (the maintainer's card of 2026-12-05: free by
     // default, turntable as a switch); the toolbar button toggles.
     v.push(cmd(
@@ -1435,6 +1516,90 @@ pub fn commands() -> Vec<Command> {
             s.display.arrows.as_ref().map(|_| json!({}))
         }),
     ));
+    // The schlieren image (the maintainer's cards of 2026-12-09): Alt + K
+    // (the knife edge) makes it, from the view's direction (along the
+    // line of sight on a 3-D result, on the planes of a 2-D one), or
+    // shows and hides it; the palette switches its look, takes the light
+    // from the view again, makes it more or less sensitive, or removes
+    // it.
+    v.push(cmd(
+        "schlieren.set:toggle",
+        "cmd-schlieren-toggle",
+        "slice",
+        &["Alt+K"],
+        Dynamic("schlieren.set", |s| match &s.display.schlieren {
+            Some(_) => Some(json!({"enabled": !s.display.schlieren_shown()})),
+            None => schlieren_new(s),
+        }),
+    ));
+    for l in murmel_engine::schlieren::Look::ALL {
+        v.push(cmd(
+            format!("schlieren.set:{}", l.key()),
+            format!("cmd-schlieren-{}", l.key()),
+            "slice",
+            &[],
+            Dynamic("schlieren.set", schlieren_look(l)),
+        ));
+    }
+    // Stage 2: along the line of sight through the volume, or on the
+    // planes (Alt + Shift + K switches; made along it if there is none).
+    v.push(cmd(
+        "schlieren.set:line-of-sight",
+        "cmd-schlieren-line-of-sight",
+        "slice",
+        &["Alt+Shift+K"],
+        Dynamic("schlieren.set", |s| match &s.display.schlieren {
+            Some(x) => Some(json!({"line_of_sight": !x.image.line_of_sight, "enabled": true})),
+            None => {
+                let mut input = schlieren_new(s)?;
+                input["line_of_sight"] = json!(true);
+                Some(input)
+            }
+        }),
+    ));
+    v.push(cmd(
+        "schlieren.set:light-view",
+        "cmd-schlieren-light-view",
+        "slice",
+        &[],
+        Dynamic("schlieren.set", |s| {
+            s.display
+                .schlieren
+                .as_ref()
+                .map(|_| json!({"light": "view"}))
+        }),
+    ));
+    v.push(cmd(
+        "schlieren.set:more",
+        "cmd-schlieren-more",
+        "slice",
+        &[],
+        Dynamic("schlieren.set", |s| {
+            let k = s.display.schlieren.as_ref()?.image.sensitivity;
+            let x = (k * 1.5).min(murmel_engine::schlieren::MAX_SENSITIVITY);
+            (x != k).then(|| json!({"sensitivity": x}))
+        }),
+    ));
+    v.push(cmd(
+        "schlieren.set:less",
+        "cmd-schlieren-less",
+        "slice",
+        &[],
+        Dynamic("schlieren.set", |s| {
+            let k = s.display.schlieren.as_ref()?.image.sensitivity;
+            let x = (k / 1.5).max(murmel_engine::schlieren::MIN_SENSITIVITY);
+            (x != k).then(|| json!({"sensitivity": x}))
+        }),
+    ));
+    v.push(cmd(
+        "schlieren.clear",
+        "cmd-schlieren-clear",
+        "slice",
+        &[],
+        Dynamic("schlieren.clear", |s| {
+            s.display.schlieren.as_ref().map(|_| json!({}))
+        }),
+    ));
     // Spray parcels (D268): open a parcel file, show or hide them, size
     // them by diameter, remove them.
     v.push(cmd(
@@ -2191,16 +2356,166 @@ pub fn commands() -> Vec<Command> {
             (!s.journal.redo.is_empty()).then(|| json!({}))
         }),
     ));
-    // The patch editor of a surface model (the Boundaries menu): the
-    // pick mode, whose click ends in the name popup and patch.select_plane;
-    // the patch panel; its own undo, the rest of the facets to walls,
-    // every patch cleared, and the files. B is the field colouring, so
-    // the pick mode takes Shift + B.
+    // Prepare for meshing (the Prepare menu, the maintainer's cards of
+    // 2026-12-10): the panel and its four steps, its Auto, its one
+    // history and its save. B is the field colouring, so the panel takes
+    // Shift + B, which started the pick mode before the panel had steps.
+    v.push(cmd(
+        "window.prepare",
+        "cmd-prepare",
+        "patch",
+        &["Shift+B"],
+        Window(Some("prepare.status")),
+    ));
+    for step in murmel_engine::prepare::Step::ALL {
+        let key = step.key();
+        v.push(cmd(
+            format!("window.prepare_step:{key}"),
+            format!("cmd-prepare-step-{key}"),
+            "patch",
+            &[],
+            Window(Some("prepare.status")),
+        ));
+    }
+    v.push(cmd(
+        "prepare.auto:patches",
+        "cmd-prepare-auto-patches",
+        "patch",
+        &[],
+        Dynamic("prepare.auto", |s| {
+            surface_open(s).then(|| json!({"step": "patches"}))
+        }),
+    ));
+    v.push(cmd(
+        "prepare.auto:all",
+        "cmd-prepare-auto-all",
+        "patch",
+        &[],
+        Dynamic("prepare.auto", |s| {
+            surface_open(s).then(|| json!({"step": "all"}))
+        }),
+    ));
+    v.push(cmd(
+        "prepare.undo",
+        "cmd-prepare-undo",
+        "patch",
+        &[],
+        Dynamic("prepare.undo", |s| {
+            (surface_open(s) && murmel_engine::prepare::status(s).undo > 0).then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "prepare.redo",
+        "cmd-prepare-redo",
+        "patch",
+        &[],
+        Dynamic("prepare.redo", |s| {
+            (surface_open(s) && murmel_engine::prepare::status(s).redo > 0).then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "window.prepare_save",
+        "cmd-prepare-save",
+        "patch",
+        &[],
+        Window(Some("prepare.save")),
+    ));
+    // The Edges and Small features steps (the feature lines, on the
+    // crate shared with KoflCraft): find the lines, propose for the cell
+    // size given once, mark the lines selected (K, R, U while lines are
+    // selected; the maintainer's card 4 of 2026-12-10), and step through
+    // the small features (J, Shift + J).
+    v.push(cmd(
+        "edge.detect",
+        "cmd-edge-detect",
+        "patch",
+        &[],
+        Dynamic("edge.detect", |s| surface_open(s).then(|| json!({}))),
+    ));
+    v.push(cmd(
+        "edge.propose",
+        "cmd-edge-propose",
+        "patch",
+        &[],
+        Dynamic("edge.propose", |s| {
+            (surface_open(s)
+                && murmel_engine::prepare::status(s)
+                    .edges
+                    .is_some_and(|e| e.cell_size.is_some()))
+            .then(|| json!({}))
+        }),
+    ));
+    fn lines_selected(s: &Session) -> bool {
+        surface_open(s) && !s.display.edge_lines.selected.is_empty()
+    }
+    v.push(cmd(
+        "edge.set:keep",
+        "cmd-edge-set-keep",
+        "patch",
+        &["K"],
+        Dynamic("edge.set", |s| {
+            lines_selected(s).then(|| json!({"class": "keep", "selected": true}))
+        }),
+    ));
+    v.push(cmd(
+        "edge.set:relax",
+        "cmd-edge-set-relax",
+        "patch",
+        &["R"],
+        Dynamic("edge.set", |s| {
+            lines_selected(s).then(|| json!({"class": "relax", "selected": true}))
+        }),
+    ));
+    v.push(cmd(
+        "edge.set:auto",
+        "cmd-edge-set-auto",
+        "patch",
+        &["U"],
+        Dynamic("edge.set", |s| {
+            lines_selected(s).then(|| json!({"class": "auto", "selected": true}))
+        }),
+    ));
+    v.push(cmd(
+        "feature.small",
+        "cmd-feature-small",
+        "patch",
+        &[],
+        Window(Some("feature.small")),
+    ));
+    v.push(cmd(
+        "window.feature_next",
+        "cmd-feature-next",
+        "patch",
+        &["J"],
+        Window(Some("feature.go")),
+    ));
+    v.push(cmd(
+        "window.feature_previous",
+        "cmd-feature-previous",
+        "patch",
+        &["Shift+J"],
+        Window(Some("feature.go")),
+    ));
+    v.push(cmd(
+        "zone.show",
+        "cmd-zone-show",
+        "patch",
+        &[],
+        Dynamic("zone.show", |s| {
+            murmel_engine::prepare::status(s)
+                .surface
+                .then(|| json!({"on": !s.display.zones.shown}))
+        }),
+    ));
+    // The patch editor of a surface model (the Patches step): the pick
+    // mode, whose click ends in the name popup and patch.select_plane;
+    // its own undo, the rest of the facets to walls, every patch
+    // cleared, and the files.
     v.push(cmd(
         "window.define_patches",
         "cmd-define-patches",
         "patch",
-        &["Shift+B"],
+        &[],
         Window(Some("patch.select_plane")),
     ));
     // What a click (or a drag) in the pick mode does; the patch panel's
@@ -2221,13 +2536,6 @@ pub fn commands() -> Vec<Command> {
             Window(Some(tool)),
         ));
     }
-    v.push(cmd(
-        "window.patch_panel",
-        "cmd-patch-panel",
-        "patch",
-        &[],
-        Window(Some("patch.list")),
-    ));
     v.push(cmd(
         "window.patch_load",
         "cmd-patch-load",
@@ -2294,6 +2602,15 @@ pub fn commands() -> Vec<Command> {
         "edit",
         &["Ctrl+Shift+C"],
         Window(None),
+    ));
+    // The view with the export window's look (background, overlays,
+    // texts, logo) on the clipboard.
+    v.push(cmd(
+        "window.copy_export_look",
+        "cmd-copy-export-look",
+        "edit",
+        &["Ctrl+Alt+C"],
+        Window(Some("export.preview")),
     ));
     for t in ["dark", "light", "system"] {
         v.push(cmd(
@@ -2484,6 +2801,36 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
         "the chat panel chooses the assistant and the pictures switch",
     ),
     (
+        "edge.list",
+        "the Edges step lists the lines; agents read them with this tool",
+    ),
+    (
+        "edge.preview",
+        "the Edges step's angle slider draws its lines while it moves",
+    ),
+    (
+        "edge.hover",
+        "the pointer over a line in the Edges step outlines it",
+    ),
+    (
+        "edge.select",
+        "a click or a drag in the Edges step selects lines",
+    ),
+    ("edge.show", "the eyes of the Edges step's line classes"),
+    (
+        "heal.check",
+        "the Heal step shows its checks; agents read them with this tool",
+    ),
+    (
+        "zone.list",
+        "the Check step lists the problem zones; agents read them with this tool",
+    ),
+    (
+        "zone.set",
+        "the buttons of a zone in the Check step take its options",
+    ),
+    ("zone.go", "a click on a zone in the Check step frames it"),
+    (
         "cutout.list",
         "the model tree's Geometry group shows the cutouts",
     ),
@@ -2512,6 +2859,10 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
         "the SpaceMouse page of Settings shows it",
     ),
     ("patch.preview", "the pick mode's hover draws it"),
+    (
+        "patch.list",
+        "the Patches step of Prepare for meshing shows it (window.prepare)",
+    ),
     ("patch.rename", "needs a name: the patch panel's rename"),
     (
         "patch.set_role",
@@ -2576,6 +2927,18 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
         "the colour-by menu and the legend show the fields",
     ),
     ("field.catalogue", "the Derived fields window shows it"),
+    (
+        "export.preset_save",
+        "the Export image window keeps its look as a preset",
+    ),
+    (
+        "export.preset_list",
+        "the Export image window lists the presets",
+    ),
+    (
+        "export.preset_delete",
+        "the Export image window deletes a preset",
+    ),
     (
         "settings.keep_formula",
         "the Derived fields window keeps a formula among yours",
@@ -2647,7 +3010,12 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
 /// are reported by [`key_problems`]).
 /// Commands renamed since an earlier version: (old id, new id). Keys
 /// set for the old id in `[keys]` still reach the command.
-pub const RENAMED: &[(&str, &str)] = &[("window.open_folder", "window.import_openfoam")];
+pub const RENAMED: &[(&str, &str)] = &[
+    ("window.open_folder", "window.import_openfoam"),
+    // The patch panel became the Patches step of Prepare for meshing
+    // (2026-12-10); a key set for it opens the panel.
+    ("window.patch_panel", "window.prepare"),
+];
 
 pub fn with_keys(map: &KeyMap) -> Vec<Command> {
     let mut all = commands();
@@ -2993,6 +3361,14 @@ mod tests {
             // A run in the Run monitor, for its commands.
             let run = root().join("test-fixtures/runs/cavity-transient");
             assert!(crate::call("runs.open", json!({"path": run}), s).ok());
+            // A schlieren image of the pressure (the channel has no
+            // density), hidden, for the schlieren commands.
+            let e = crate::call(
+                "schlieren.set",
+                json!({"source": "pressure", "enabled": false}),
+                s,
+            );
+            assert!(e.ok(), "{:?}", e.diagnostics);
             // A slice selected, so its settings can become the defaults.
             assert!(crate::call("select.item", json!({"item": "slice:1", "add": true}), s).ok());
             assert!(crate::call("select.item", json!({"item": "measure:1", "add": true}), s).ok());
@@ -3004,13 +3380,17 @@ mod tests {
             }
             match c.input(&s) {
                 Some((tool, input)) => {
-                    // The channel has no statistics (statistics.vtkhdf):
-                    // those quantities say which input they need; the
-                    // test statistics_quantities_from_a_file runs them.
+                    // The channel has no statistics (statistics.vtkhdf)
+                    // and no density: those quantities say which input
+                    // they need; the tests statistics_quantities_from_a_file
+                    // and schlieren_set_changes_hides_and_clears run them.
                     let statistics = input["quantity"]
                         .as_str()
                         .and_then(murmel_engine::derive::Quantity::parse)
-                        .is_some_and(|q| q.group() == murmel_engine::derive::Group::Statistics);
+                        .is_some_and(|q| {
+                            use murmel_engine::derive::Group;
+                            matches!(q.group(), Group::Statistics | Group::Density)
+                        });
                     let e = crate::call(tool, input, &mut s);
                     if statistics && tool == "field.derive" {
                         assert_eq!(e.diagnostics[0].code, "FIELD005", "{}", c.id);
@@ -3019,13 +3399,17 @@ mod tests {
                     assert!(e.ok(), "{}: {:?}", c.id, e.diagnostics);
                 }
                 // Undo and redo apply only with a step to walk; the
-                // journal tests run them. The patch commands need a
-                // surface model; the patch tools' tests run them.
+                // journal tests run them. The patch, line, zone and
+                // prepare commands need a surface model; their tools'
+                // tests run them.
                 None => assert!(
                     matches!(c.run, Run::Window(_))
                         || c.id == "select.clear"
                         || c.id.starts_with("journal.")
-                        || c.id.starts_with("patch."),
+                        || c.id.starts_with("patch.")
+                        || c.id.starts_with("edge.")
+                        || c.id.starts_with("zone.")
+                        || c.id.starts_with("prepare."),
                     "{} has no input with a selection",
                     c.id
                 ),

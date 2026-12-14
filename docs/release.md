@@ -11,7 +11,7 @@ The minor version follows the milestone of the UI spec that is done
 minor step released together with Foehncraft 1.3.0 and KoflCraft 0.3.0,
 0.8.0 for patch picking, the SpaceMouse and new file format versions,
 0.9.0 for the geometry apart from the results, surface and datum values
-and Kraxn on Linux, 0.9.1 a patch for the search and Kraxn 0.2.0, 0.9.2 a patch for the signed Mac programs, 0.10.0 for the Run monitor, Fluent import, the free orbit and the redesigned model tree, 0.10.1 a patch for comparing runs in the Run monitor.
+and Kraxn on Linux, 0.9.1 a patch for the search and Kraxn 0.2.0, 0.9.2 a patch for the signed Mac programs, 0.10.0 for the Run monitor, Fluent import, the free orbit and the redesigned model tree, 0.10.1 a patch for comparing runs in the Run monitor, 0.11.0 for Prepare for meshing, schlieren images and Kraxn 0.2.1.
 
 1. In a pull request (branch `release-v<version>-changelog`):
    - set `version` in `[workspace.package]` of `Cargo.toml` and run
@@ -54,10 +54,9 @@ attaches them to the release in about 15 minutes:
 | `murmelcraft-<version>-linux-x86_64.tar.gz` | the same three programs |
 | `murmelcraft-<version>-linux-aarch64.tar.gz` | the same three programs for 64-bit ARM Linux |
 | `murmelcraft-<version>-windows-x86_64.zip` | the same three programs (`.exe`) |
-| `kraxn-<kraxn version>-macos-universal.dmg` | `Kraxn.app`, the installer of all three programs ([kraxn.md](kraxn.md)) |
-| `kraxn-<kraxn version>-linux-x86_64.tar.gz`, `…-linux-aarch64.tar.gz` | `kraxn` |
-| `kraxn-<kraxn version>-windows-x86_64.exe` | Kraxn, one file |
-| `kraxn-macos-universal.dmg`, `kraxn-linux-x86_64.tar.gz`, `kraxn-linux-aarch64.tar.gz`, `kraxn-windows-x86_64.exe` | the same four Kraxn files without the version in the name, for the direct links `releases/latest/download/<name>` in the README and in [kraxn.md](kraxn.md) |
+| `kraxn-macos-universal.dmg` | `Kraxn.app`, the installer of all three programs ([kraxn.md](kraxn.md)) |
+| `kraxn-linux-x86_64.tar.gz`, `kraxn-linux-aarch64.tar.gz` | `kraxn` |
+| `kraxn-windows-x86_64.exe` | Kraxn, one file |
 | `SHA256SUMS.txt` | the SHA-256 of each file |
 
 To attach them to a release that exists already, run Executables by hand

@@ -98,6 +98,8 @@ pub fn lookup3(data: &[u8], init: u32) -> u32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ty {
     U8,
+    I8,
+    I16,
     U32,
     I32,
     I64,
@@ -118,7 +120,8 @@ pub enum Ty {
 impl Ty {
     pub fn size(self) -> usize {
         match self {
-            Ty::U8 => 1,
+            Ty::U8 | Ty::I8 => 1,
+            Ty::I16 => 2,
             Ty::U32 | Ty::I32 => 4,
             Ty::I64 | Ty::F64 => 8,
             Ty::Str(n) | Ty::Utf8(n) => n.max(1),
@@ -138,6 +141,8 @@ impl Ty {
         };
         match self {
             Ty::U8 => fixed(&mut m, false, 1),
+            Ty::I8 => fixed(&mut m, true, 1),
+            Ty::I16 => fixed(&mut m, true, 2),
             Ty::U32 => fixed(&mut m, false, 4),
             Ty::I32 => fixed(&mut m, true, 4),
             Ty::I64 => fixed(&mut m, true, 8),
@@ -220,6 +225,20 @@ impl Element for u8 {
     const TY: Ty = Ty::U8;
     fn put(self, out: &mut Vec<u8>) {
         out.push(self);
+    }
+}
+
+impl Element for i8 {
+    const TY: Ty = Ty::I8;
+    fn put(self, out: &mut Vec<u8>) {
+        out.extend(self.to_le_bytes());
+    }
+}
+
+impl Element for i16 {
+    const TY: Ty = Ty::I16;
+    fn put(self, out: &mut Vec<u8>) {
+        out.extend(self.to_le_bytes());
     }
 }
 

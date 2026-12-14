@@ -51,7 +51,7 @@ const MAX_STROKE: usize = 400;
 
 /// `patch.list` as the panel read it, and the surface revision, the
 /// patch history's length and the file it was read for.
-pub type ListCache = ((u64, usize, Option<std::path::PathBuf>), Value);
+pub type ListCache = ((u64, u64, Option<std::path::PathBuf>), Value);
 /// A triangle and a line segment of a preview, in model coordinates.
 type Triangle = [[f64; 3]; 3];
 type Segment = [[f64; 3]; 2];
@@ -186,7 +186,7 @@ impl MurmelApp {
     /// Whether the patch editor is open in the window: the pick mode or
     /// the patch panel. Ctrl + Z then steps back the patch edits.
     pub(crate) fn patch_editing(&self) -> bool {
-        (self.patching.is_some() || self.show_patches) && self.patch_surface()
+        (self.patching.is_some() || self.show_prepare) && self.patch_surface()
     }
 
     /// Start the pick mode ("Define patches"), or stop it when it is on.
@@ -207,7 +207,8 @@ impl MurmelApp {
         self.arm_zoom_box(false);
         self.patching = Some(Patching::default());
         self.patch_drag = None;
-        self.show_patches = true;
+        self.show_prepare = true;
+        self.prepare_step = murmel_engine::prepare::Step::Patches;
         if self.pick.is_none() {
             self.pick = Some(murmel_engine::patches::PickSettings::from_defaults(
                 &self.session.defaults,
@@ -786,10 +787,7 @@ impl MurmelApp {
     fn patch_rows(&mut self) -> Option<Value> {
         let key = (
             self.session.surface_revision,
-            self.session
-                .patches
-                .as_ref()
-                .map_or(0, |e| e.undo_steps().len()),
+            self.session.patches.as_ref().map_or(0, |e| e.state()),
             self.session.mesh.as_ref().map(|m| m.path.clone()),
         );
         if let Some((k, v)) = &self.patch_list
@@ -823,8 +821,8 @@ impl MurmelApp {
             self.set_patch_tool(t);
         }
         ui.separator();
-        if !self.show_patches && ui.button(self.i18n.tr("cmd-patch-panel")).clicked() {
-            self.show_patches = true;
+        if !self.show_prepare && ui.button(self.i18n.tr("cmd-prepare")).clicked() {
+            self.open_prepare(murmel_engine::prepare::Step::Patches);
             ui.close();
         }
         let stop = egui::Button::new(self.i18n.tr("patch-menu-stop")).shortcut_text("Esc");
@@ -917,24 +915,13 @@ impl MurmelApp {
         );
     }
 
+    /// The Patches step of Prepare for meshing: the pick mode's switch
+    /// and tools, a row per patch, Clear all and the files. Auto (the
+    /// rest becomes walls) and Undo are the panel's
+    /// (`crate::prepare`).
     pub(crate) fn patch_panel(&mut self, ui: &mut Ui) {
         let p = self.palette(ui.ctx()).clone();
         let secondary = color(p.text_secondary);
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(self.i18n.tr("patch-panel-title").to_uppercase())
-                    .small()
-                    .color(secondary),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let b = ui.small_button(self.i18n.tr("patch-panel-close"));
-                if b.clicked() {
-                    self.show_patches = false;
-                    self.patching = None;
-                }
-            });
-        });
         if !self.patch_surface() {
             ui.label(
                 RichText::new(self.i18n.tr("patch-panel-no-surface"))
@@ -977,7 +964,7 @@ impl MurmelApp {
         let rows: Vec<Value> = list["patches"].as_array().cloned().unwrap_or_default();
         let mut action: Option<(&'static str, Value)> = None;
         egui::ScrollArea::vertical()
-            .max_height((ui.available_height() - 150.0).max(80.0))
+            .max_height((ui.available_height() - 120.0).max(80.0))
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 for r in &rows {
@@ -987,25 +974,14 @@ impl MurmelApp {
                 }
             });
         ui.separator();
-        let undo = self
-            .session
-            .patches
-            .as_ref()
-            .map_or(0, |e| e.undo_steps().len());
-        for (cmd, enabled) in [
-            ("patch.rest:walls", without > 0),
-            ("patch.undo", undo > 0),
-            ("patch.clear:all", true),
-        ] {
+        {
+            let cmd = "patch.clear:all";
             let label = self
                 .commands
                 .iter()
                 .find(|c| c.id == cmd)
                 .map_or(String::new(), |c| self.i18n.tr(&c.label_key));
-            let b = ui.add_enabled(
-                enabled,
-                egui::Button::new(&label).shortcut_text(self.key_of(cmd)),
-            );
+            let b = ui.add(egui::Button::new(&label).shortcut_text(self.key_of(cmd)));
             let b = self.tip(b, cmd);
             if b.clicked()
                 && let Some(c) = self.commands.iter().find(|c| c.id == cmd).cloned()
@@ -1017,7 +993,6 @@ impl MurmelApp {
         ui.horizontal_wrapped(|ui| {
             for (cmd, key) in [
                 ("window.patch_load", "cmd-patch-load"),
-                ("window.patch_save", "cmd-patch-save"),
                 ("window.patch_export_stl", "cmd-patch-export-stl"),
             ] {
                 let b = ui.button(self.i18n.tr(key));

@@ -7,6 +7,7 @@
 //! (legend and axis triad), drawn on the CPU.
 
 pub mod overlay;
+mod sight;
 
 use std::fmt;
 use std::path::Path;
@@ -189,6 +190,51 @@ struct Globals {
     cutouts: [[f32; 4]; 4 * MAX_CUTOUTS],
     /// x: the cutouts in use.
     cutout_count: [f32; 4],
+    /// The tile of a larger picture this frame draws ([`Tile::ndc`]):
+    /// x, y its scale and z, w its centre in the whole picture's
+    /// coordinates; (1, 1, 0, 0) for a whole picture.
+    tile: [f32; 4],
+}
+
+/// A part of a picture larger than one render (an export past
+/// [`MAX_SIDE`], the maintainer's card of 2026-12-13, "Tiles up to 32768
+/// px"): the whole picture's size and this tile's top left corner, in
+/// pixels. The camera frames the whole picture; the tile sees its part
+/// through an off-axis projection, so tiles laid side by side give the
+/// picture one render would.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tile {
+    pub full: [u32; 2],
+    pub origin: [u32; 2],
+}
+
+impl Tile {
+    /// The tile `size` pixels large as the clip space sees it: (sx, sy,
+    /// cx, cy), its scale and its centre in the whole picture's
+    /// normalized device coordinates (y up).
+    pub fn ndc(&self, size: [u32; 2]) -> [f32; 4] {
+        let (fw, fh) = (self.full[0].max(1) as f64, self.full[1].max(1) as f64);
+        let (w, h) = (size[0].max(1) as f64, size[1].max(1) as f64);
+        let (ox, oy) = (self.origin[0] as f64, self.origin[1] as f64);
+        [
+            (fw / w) as f32,
+            (fh / h) as f32,
+            ((2.0 * ox + w) / fw - 1.0) as f32,
+            (1.0 - (2.0 * oy + h) / fh) as f32,
+        ]
+    }
+
+    /// The matrix that maps the whole picture's clip space onto this
+    /// tile's: x' = sx (x - cx w), y' = sy (y - cy w).
+    pub fn matrix(&self, size: [u32; 2]) -> glam::Mat4 {
+        let [sx, sy, cx, cy] = self.ndc(size);
+        glam::Mat4::from_cols(
+            glam::Vec4::new(sx, 0.0, 0.0, 0.0),
+            glam::Vec4::new(0.0, sy, 0.0, 0.0),
+            glam::Vec4::new(0.0, 0.0, 1.0, 0.0),
+            glam::Vec4::new(-sx * cx, -sy * cy, 0.0, 1.0),
+        )
+    }
 }
 
 /// Cutouts a frame cuts with on the GPU (as the display holds at most).
@@ -231,6 +277,10 @@ pub const MAX_PREVIEW_PLANES: usize = 8;
 /// Width of the contour lines in pixels.
 const LINE_PX: f32 = 1.5;
 
+/// The width of thick lines (kept feature lines) at a line width of one
+/// pixel; they scale with [`View::line_width`] in exports.
+const THICK_PX: f32 = 3.0;
+
 /// What to draw in one frame.
 pub struct View<'a> {
     /// Width of edge and outline lines in pixels: 1 in the window, the
@@ -247,6 +297,9 @@ pub struct View<'a> {
     /// Linear colours of the viewport gradient.
     pub bg_top: [f32; 3],
     pub bg_bottom: [f32; 3],
+    /// The gradient's direction in degrees, clockwise from top to bottom
+    /// (0 in the window; an export's own gradient may turn it).
+    pub bg_angle: f32,
     /// Draw the shaded faces (render modes 1 and 2).
     pub faces: bool,
     /// Draw the edge lines (render modes 1, 3 and 4).
@@ -283,6 +336,12 @@ pub struct View<'a> {
     /// blended, with the see-through results, by weighted blended
     /// order-independent transparency.
     pub geometry_alpha: f32,
+    /// The schlieren image along the line of sight
+    /// ([`murmel_engine::Session::sight_drawn`]): drawn over the
+    /// background in place of the faces, edges and lines.
+    pub sight: Option<&'a murmel_engine::sight::SightDraw>,
+    /// The part of a larger picture this frame draws; `None`: all of it.
+    pub tile: Option<Tile>,
 }
 
 /// The iso preview's uniform (`IsoGrid` in the shader).
@@ -351,6 +410,9 @@ struct Geometry {
     /// Streamlines drawn as lines: in every render mode, behind faces.
     streams: Vec<LinePiece>,
     stream_count: u32,
+    /// The thick lines (kept feature lines), drawn as the streams are.
+    thick: Vec<LinePiece>,
+    thick_count: u32,
     /// Whether any of its faces is see-through (a result's opacity).
     see_through: bool,
 }
@@ -397,6 +459,8 @@ pub struct MeshRenderer {
     /// triangles, widened on screen ([`View::line_width`]).
     wide_pipeline: wgpu::RenderPipeline,
     wide_outline_pipeline: wgpu::RenderPipeline,
+    /// Thick lines (kept feature lines), [`THICK_PX`] wide.
+    thick_pipeline: wgpu::RenderPipeline,
     bg_pipeline: wgpu::RenderPipeline,
     /// The planes of slices being dragged, coloured from the field's grid.
     slice_pipeline: wgpu::RenderPipeline,
@@ -435,6 +499,8 @@ pub struct MeshRenderer {
     /// The most bytes one buffer of the surface takes: [`PIECE_BYTES`],
     /// or less where the device allows less.
     piece: u64,
+    /// The schlieren image along the line of sight ([`View::sight`]).
+    sight: sight::SightGpu,
 }
 
 /// Which part of a surface a [`Geometry`] holds.
@@ -492,6 +558,18 @@ fn geometry(device: &wgpu::Device, s: &Surface, part: Part, piece: u64) -> Optio
         &edge_result,
         piece,
     );
+    let thick = match part {
+        Part::Mesh => Vec::new(),
+        Part::Extras => line_pieces(
+            device,
+            "murmel-thick-lines",
+            &s.thick_positions,
+            &s.thick_colors,
+            None,
+            &|_| true,
+            piece,
+        ),
+    };
     let (outline, streams) = match part {
         Part::Mesh => (
             line_pieces(
@@ -527,12 +605,18 @@ fn geometry(device: &wgpu::Device, s: &Surface, part: Part, piece: u64) -> Optio
         edge_count: count(edges.last().map(|p| &p.at)),
         outline_count: count(outline.last().map(|p| &p.at)),
         stream_count: count(streams.last().map(|p| &p.at)),
+        thick_count: count(thick.last().map(|p| &p.at)),
         faces,
         edges,
         outline,
         streams,
+        thick,
     };
-    (g.index_count > 0 || g.edge_count > 0 || g.outline_count > 0 || g.stream_count > 0)
+    (g.index_count > 0
+        || g.edge_count > 0
+        || g.outline_count > 0
+        || g.stream_count > 0
+        || g.thick_count > 0)
         .then_some(g)
 }
 
@@ -1264,6 +1348,20 @@ impl MeshRenderer {
                 bias: Default::default(),
             },
         );
+        let thick_pipeline = pipeline(
+            "murmel-thick-lines",
+            "vs_thick",
+            "fs_line",
+            &[Some(wide_layout.clone())],
+            wgpu::PrimitiveTopology::TriangleList,
+            wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            },
+        );
         let wide_outline_pipeline = pipeline(
             "murmel-wide-outline",
             "vs_wide",
@@ -1520,6 +1618,7 @@ impl MeshRenderer {
             outline_pipeline,
             wide_pipeline,
             wide_outline_pipeline,
+            thick_pipeline,
             bg_pipeline,
             geometry: [None, None],
             mesh_key: None,
@@ -1528,6 +1627,7 @@ impl MeshRenderer {
             revision: None,
             targets: None,
             piece: PIECE_BYTES.min(device.limits().max_buffer_size),
+            sight: sight::SightGpu::new(device),
         }
     }
 
@@ -1686,16 +1786,24 @@ impl MeshRenderer {
         };
         let mesh_see_through = geometry_alpha < 1.0;
         let extras_see_through = self.geometry[1].as_ref().is_some_and(|g| g.see_through);
-        let oit = view.faces && (mesh_see_through || extras_see_through);
+        // The line-of-sight image stands in for the faces, edges and lines.
+        let sight = view.sight;
+        let faces = view.faces && sight.is_none();
+        let edges = view.edges && sight.is_none();
+        let oit = faces && (mesh_see_through || extras_see_through);
         if oit {
             self.ensure_oit(device);
         }
         let (origin, radius) = view
             .surface
             .map_or(([0.0; 3], 1.0), |s| (s.origin, s.radius));
-        let frame = view
-            .camera
-            .frame(origin, radius, size[0] as f64 / size[1] as f64);
+        let frame = view.camera.frame(
+            origin,
+            radius,
+            view.tile.map_or(size[0] as f64 / size[1] as f64, |t| {
+                t.full[0].max(1) as f64 / t.full[1].max(1) as f64
+            }),
+        );
         let f = view.field;
         if let Some(p) = f
             && self.lut_key != Some((p.map, p.reverse))
@@ -1703,7 +1811,10 @@ impl MeshRenderer {
             self.write_lut(queue, p.map, p.reverse);
         }
         let g = Globals {
-            view_proj: frame.view_proj.to_cols_array_2d(),
+            view_proj: match view.tile {
+                Some(t) => (t.matrix(size) * frame.view_proj).to_cols_array_2d(),
+                None => frame.view_proj.to_cols_array_2d(),
+            },
             eye: f32x3(frame.eye),
             to_eye: f32x3(frame.light),
             params: [
@@ -1712,20 +1823,30 @@ impl MeshRenderer {
                 size[0] as f32,
                 size[1] as f32,
             ],
-            bg_top: f32x3(view.bg_top),
-            bg_bottom: f32x3(view.bg_bottom),
+            // w: the sine and cosine of the gradient's angle.
+            bg_top: {
+                let [r, g, b] = view.bg_top;
+                [r, g, b, view.bg_angle.to_radians().sin()]
+            },
+            bg_bottom: {
+                let [r, g, b] = view.bg_bottom;
+                [r, g, b, view.bg_angle.to_radians().cos()]
+            },
             field: f.map_or([0.0, 1.0, 1.0, 0.0], |p| {
                 [p.lo, p.hi, p.bands as f32, p.lines as f32]
             }),
-            field_mode: f.map_or([0.0; 4], |p| {
-                let mode = match p.mode {
-                    murmel_engine::FieldMode::Flat => 1.0,
-                    murmel_engine::FieldMode::Smooth => 2.0,
-                    murmel_engine::FieldMode::Banded => 3.0,
-                };
-                // Lines keep their width in pixels on a HiDPI target.
-                [mode, p.line_mix, LINE_PX * view.scale.max(1.0), 0.0]
-            }),
+            field_mode: {
+                let thick = THICK_PX * view.line_width.max(1.0);
+                f.map_or([0.0, 0.0, 0.0, thick], |p| {
+                    let mode = match p.mode {
+                        murmel_engine::FieldMode::Flat => 1.0,
+                        murmel_engine::FieldMode::Smooth => 2.0,
+                        murmel_engine::FieldMode::Banded => 3.0,
+                    };
+                    // Lines keep their width in pixels on a HiDPI target.
+                    [mode, p.line_mix, LINE_PX * view.scale.max(1.0), thick]
+                })
+            },
             contour: f.map_or([0.0; 4], |p| f32x3(p.line_color)),
             selection: f.map_or([0.0; 4], |p| f32x3(p.selection)),
             clip_planes: std::array::from_fn(|i| {
@@ -1753,9 +1874,13 @@ impl MeshRenderer {
                 u
             },
             cutout_count: [view.cutouts.len().min(MAX_CUTOUTS) as f32, 0.0, 0.0, 0.0],
+            tile: view.tile.map_or([1.0, 1.0, 0.0, 0.0], |t| t.ndc(size)),
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
         let [planes, iso_box] = self.prepare_previews(device, queue, view, frame.to_eye);
+        if let Some(d) = sight {
+            self.sight.prepare(device, queue, d, size);
+        }
         // What the slice preview leaves out of the extras, as ranges of
         // their own buffers: the moving slices where they were built.
         let at = view.surface.map(|s| s.extras_at);
@@ -1817,6 +1942,10 @@ impl MeshRenderer {
                 pass.set_pipeline(&self.bg_pipeline);
                 pass.draw(0..3, 0..1);
             }
+            if sight.is_some() {
+                self.sight.draw(&mut pass);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+            }
             // One-pixel lines keep the line list, so the window and the
             // render tests draw exactly as before.
             let wide = view.line_width > 1.0;
@@ -1831,7 +1960,7 @@ impl MeshRenderer {
                 (1, Some(d), Some(at)) => shown(&d.hide_edges, at.edges, len),
                 _ => std::iter::once(0..len).collect(),
             };
-            if view.faces {
+            if faces {
                 // The opaque faces: the mesh's unless see-through, the
                 // extras' (as instance 2) whose results are opaque.
                 self.draw_faces(
@@ -1867,7 +1996,7 @@ impl MeshRenderer {
                     }
                 }
             };
-            if view.edges {
+            if edges {
                 for (k, geo) in self.geometry.iter().enumerate() {
                     let Some(geo) = geo else { continue };
                     for r in ranges(k, geo.edge_count, false) {
@@ -1886,11 +2015,17 @@ impl MeshRenderer {
                     }
                 }
             }
-            for geo in parts() {
+            for geo in parts().filter(|_| sight.is_none()) {
                 let (n, w) = (&self.line_pipeline, &self.wide_pipeline);
                 lines(&mut pass, &geo.streams, 0..geo.stream_count, n, w);
+                // Thick lines always widened, whatever the line width.
+                pass.set_pipeline(&self.thick_pipeline);
+                for (p, count) in within(&geo.thick, |p| p.at.clone(), 0..geo.thick_count) {
+                    pass.set_vertex_buffer(0, p.vertices.slice(..));
+                    pass.draw(0..6, count.start / 2..count.end / 2);
+                }
             }
-            for geo in parts() {
+            for geo in parts().filter(|_| sight.is_none()) {
                 let (n, w) = (&self.outline_pipeline, &self.wide_outline_pipeline);
                 lines(&mut pass, &geo.outline, 0..geo.outline_count, n, w);
             }
@@ -2138,6 +2273,13 @@ pub struct Shoot {
     pub transparent: bool,
     /// Width of edge lines in pixels (1 as in the window).
     pub line_width: f32,
+    /// The background in place of the theme's viewport gradient (an
+    /// export's solid colour or own gradient); `None`: the theme's.
+    /// Ignored when `transparent`.
+    pub backdrop: Option<murmel_engine::export_look::Backdrop>,
+    /// The part of a larger picture to draw (`width` × `height` of it);
+    /// `None`: the whole picture.
+    pub tile: Option<Tile>,
 }
 
 impl Shoot {
@@ -2147,6 +2289,8 @@ impl Shoot {
             height,
             transparent: false,
             line_width: 1.0,
+            backdrop: None,
+            tile: None,
         }
     }
 }
@@ -2164,6 +2308,33 @@ impl Offscreen<'_> {
         &mut self,
         session: &murmel_engine::Session,
         shoot: &Shoot,
+    ) -> Result<Shot, RenderError> {
+        let (width, height) = (shoot.width, shoot.height);
+        if !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) {
+            return Err(RenderError::new(
+                "RENDER003",
+                format!("{width} x {height} is outside 1..{MAX_SIDE}"),
+            ));
+        }
+        // Pictures show the exact line-of-sight image, made here.
+        let sight = if session.sight_shown() {
+            let d = session
+                .sight_exact([width, height])
+                .map_err(|e| RenderError::new(e.code(), e.message()))?;
+            Some(d)
+        } else {
+            None
+        };
+        self.shoot_sight(session, shoot, sight.as_ref())
+    }
+
+    /// Render `session` as `shoot` says with `sight` as its line-of-sight
+    /// image (none: the faces and lines), and read the picture back.
+    pub fn shoot_sight(
+        &mut self,
+        session: &murmel_engine::Session,
+        shoot: &Shoot,
+        sight: Option<&murmel_engine::sight::SightDraw>,
     ) -> Result<Shot, RenderError> {
         let (width, height) = (shoot.width, shoot.height);
         if !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) {
@@ -2199,8 +2370,11 @@ impl Offscreen<'_> {
                 revision,
                 camera: &session.camera,
                 size: [width, height],
-                bg_top: p.viewport_top.linear(),
-                bg_bottom: p.viewport_bottom.linear(),
+                bg_top: shoot.backdrop.map_or(p.viewport_top.linear(), |b| b.top),
+                bg_bottom: shoot
+                    .backdrop
+                    .map_or(p.viewport_bottom.linear(), |b| b.bottom),
+                bg_angle: shoot.backdrop.map_or(0.0, |b| b.angle),
                 faces: session.display.draw_faces(),
                 edges: session.display.draw_edges(),
                 line_width: shoot.line_width,
@@ -2215,6 +2389,8 @@ impl Offscreen<'_> {
                 slice: slice.as_ref(),
                 iso: iso.as_ref(),
                 geometry_alpha: session.display.geometry_alpha(),
+                sight,
+                tile: shoot.tile,
             },
         );
         let mut rgba = self.renderer.read_rgba(&self.gpu.device, &self.gpu.queue)?;
@@ -2251,6 +2427,17 @@ pub fn render_session(
     height: u32,
 ) -> Result<Shot, RenderError> {
     render_session_with(session, &Shoot::new(width, height))
+}
+
+/// Render `session` at `width` × `height` on a headless GPU with `sight`
+/// as its line-of-sight image (the GPU preview of a grid, say).
+pub fn render_sight(
+    session: &murmel_engine::Session,
+    sight: &murmel_engine::sight::SightDraw,
+    width: u32,
+    height: u32,
+) -> Result<Shot, RenderError> {
+    with_offscreen(|o| o.shoot_sight(session, &Shoot::new(width, height), Some(sight)))?
 }
 
 /// Render `session` as `shoot` says on a headless GPU.

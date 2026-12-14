@@ -128,6 +128,27 @@ geometry = "#8FA9C8"
 # Datum surfaces with no field to show: a warm sand, apart from the
 # geometry's steel blue and the iso-surfaces' colours.
 datum = "#C9AE7E"
+# A solid body in the line-of-sight schlieren image: its shadow, as a
+# model is black in a schlieren photograph, on both viewports.
+schlieren_body = "#050607"
+# Feature lines of a surface prepared for meshing (Prepare for meshing,
+# Edges step; docs/prepare-for-meshing.md section 3): kept lines a warm
+# amber the mesh follows, relaxed lines a quiet grey (drawn dashed),
+# unmarked lines a clear blue, loose ends a red ring. Colour and dashes
+# both carry the class, so the classes stay apart in grey-scale prints.
+edge_keep = "#F5B53D"
+edge_relax = "#8A9099"
+edge_unmarked = "#4A9BEA"
+edge_loose = "#E5484D"
+# Problem zones (Prepare for meshing, docs/heal-and-problem-zones.md
+# section 4): a strong red where KoflCraft stops the mesh, a warm yellow
+# where poor cells are likely, a teal for the cap a dead-end gap gets
+# (apart from the patch colours and the amber kept lines), and a pale
+# grey-blue for the outline of what the cap removes.
+zone_stop = "#D93C3C"
+zone_poor = "#E8C547"
+zone_cap = "#2FB3A6"
+zone_ghost = "#AEB9CA"
 
 # Patch roles (UI spec, Colour by): wall grey, inlet blue, outlet orange,
 # symmetry green, interface violet, unspecified sand. Searched in OKLCH
@@ -210,3 +231,10 @@ halo = "#FFFFFF"
 series = ["#0465AF", "#BF7B0F", "#724AAB", "#00A66D", "#A8372A", "#179FA5"]
 [chart.dark]
 series = ["#2D78BD", "#C7852A", "#8160B5", "#39AD79", "#B45244", "#19A9B0"]
+
+# Exported pictures (thread "Build richer image export options",
+# 2026-12-13): the solid background a picture starts from until you pick
+# one; white, as papers and slides want. A gradient without colours
+# takes its theme's viewport gradient.
+[export]
+solid = "#FFFFFF"

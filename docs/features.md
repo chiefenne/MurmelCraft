@@ -3,7 +3,9 @@
 The full list of what MurmelCraft does on `main` now. The
 [README](../README.md#what-works-today) has the short version; the
 [gallery](gallery.md) shows the window with pictures, and the
-[example chats](chats.md) show an AI assistant using the same tools.
+[example chats](chats.md) show an AI assistant using the same tools. The
+[guide](guide.md) says which tool fits which job and which features work
+together (combination matrices, workflows, a command card).
 
 Everything below is in release 0.10.1 (tag `v0.10.1`) or on `main` since
 then: the V0.1 to V0.6 milestones of the UI spec are done and V1.0 is in
@@ -64,6 +66,13 @@ window, `murmel` and the MCP server.
 - Datum surfaces (`datum.set`, Alt + D): the field shown on a box,
   sphere or cylinder, cut through the cells as slices are, or on an
   added geometry (a sensor or a car body inside the domain).
+- Schlieren and shadowgraph (`schlieren.set`, Alt + K): a compressible
+  result as a schlieren system sees it, on the walls, slices and 2-D
+  results: exponential (Quirk and Karni), knife edge at any angle, colour
+  schlieren with a colour wheel, or shadowgraph, from the density by
+  Gladstone–Dale (with FoehnCraft's species), else the temperature or a
+  scalar you name; the sensitivity scaled to the 99th percentile of the
+  gradient, savable as your default.
 - Vector arrows (`arrows.set`, Alt + V): shaded 3D arrows of the velocity
   (or another vector field) on every slice, on an even grid of 40 across
   each slice (a density setting), and on the mesh surface on request; as
@@ -217,15 +226,15 @@ window, `murmel` and the MCP server.
   MurmelCraft's surface file of a surface and its patches (`.vtkhdf`,
   [surface-file.md](surface-file.md)) opens with Open.
 - Naming the boundary patches of an STL before KoflCraft meshes it
-  (Boundaries ▸ Define patches, Shift + B): the face under the pointer
+  (the Patches step of Prepare for meshing, Shift + B): the face under the pointer
   is outlined with its patch, a click shows what it takes and opens a
   name popup (a name such as `inlet` or `wall_2` sets the role). Five
   pick tools: Flat takes the flat face around the click, Smooth grows
   across every edge flatter than an edge angle (30° by default), so one
   click takes a whole pipe wall and stops at its rims, Normal takes the
   connected faces facing the same way, Box the faces in a dragged
-  rectangle and Brush the faces along a stroke. The patch panel renames,
-  sets roles, merges, clears, undoes, makes all the rest walls, and saves
+  rectangle and Brush the faces along a stroke. The Patches step renames,
+  sets roles, merges, clears, undoes and redoes, makes all the rest walls (Auto), and saves
   the surface file or an STL with one named solid per patch and the
   KoflCraft patch map; every step is a `patch.*` tool
   ([patches.md](patches.md)).

@@ -101,6 +101,7 @@ pub fn session() -> Result<Session, String> {
         s.agents = st.agents.enabled;
         s.defaults = st.defaults;
         s.formulas = st.formulas;
+        s.export_presets = st.export_presets;
         s.keys = st.keys;
         s.help = st.help;
         s.tree = st.tree;

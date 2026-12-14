@@ -888,6 +888,35 @@ pub fn rows(open: &OpenMesh, display: &Display, item: Item) -> Vec<Row> {
             v.push(row("enabled", d.enabled));
             v
         }
+        Item::Schlieren => {
+            let Some(x) = &display.schlieren else {
+                return Vec::new();
+            };
+            let i = &x.image;
+            let mut v = vec![
+                row("id", "schlieren"),
+                row("look", i.look.key()),
+                row("sensitivity", i.sensitivity),
+            ];
+            if i.look == crate::schlieren::Look::KnifeEdge {
+                v.push(unit("angle", i.angle, "°"));
+            }
+            v.push(row("light", vec3(i.light, 4)));
+            v.push(row("up", vec3(i.up, 4)));
+            match crate::schlieren::source(&open.fields, i) {
+                Ok(src) => {
+                    v.push(row("source", src.field().to_string()));
+                    if let crate::schlieren::Source::Density { species, .. } = &src
+                        && !species.is_empty()
+                    {
+                        v.push(row("species", species.join(", ")));
+                    }
+                }
+                Err(e) => v.push(row("problem", e.message())),
+            }
+            v.push(row("enabled", display.schlieren_shown()));
+            v
+        }
         Item::Face(u) => face_rows(m, display, u as usize),
         Item::Measure(n) => display.measurement(n).map_or_else(Vec::new, measure_rows),
         Item::Probe(n) => {

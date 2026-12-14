@@ -78,6 +78,46 @@ ParaView and VTK (checked with VTK 9.7.2) open it and colour it by
 The strings are variable-length (in a global heap), as VTK writes them:
 VTK's reader crashes on fixed-length strings in field data.
 
+### 3.1 Version 1.1: feature lines and small features
+
+A surface whose feature lines were found (the Edges step of Prepare for
+meshing, `edge.detect`, `edge.propose`) is written as version 1.1, the
+layout agreed with KoflCraft (requirement PM-05). A surface without
+lines is still written as 1.0, and 1.0 files open as before.
+
+```text
+/VTKHDF                     murmelcraft_surface = "1.1" (KoflCraft adds
+                            koflcraft_version)
+  Lines                     NumberOfCells [1] = l, NumberOfConnectivityIds [1],
+                            Offsets [l + 1], Connectivity (i64): one polyline
+                            per line through the surface's points; a closed
+                            line repeats its first point at the end
+  CellData (l + m entries, the lines first, then the facets)
+    patch                   i32: -1 on a line
+    edge_class              i8: 0 unmarked, 1 keep, 2 relax; -1 on a facet
+    edge_origin             i8: 0 automatic, 1 set by a person; -1 on a facet
+    edge_reason             i16: the rule's reason code; -1 on a facet
+  FieldData/feature_settings [1]  JSON: {"detect": {strong_deg, weak_deg,
+                            corner_deg, continue_deg}, "propose": {keep_deg,
+                            min_cells, narrow_cells}, "cell_size", "min_size"}
+  FieldData/small_features [1]    JSON list: {number, kind, size, cell,
+                            location, area, lines, action ("relax", "resolve"
+                            with cell_size, "stop"), by_hand}
+```
+
+Reason codes: 0 not proposed yet, 1 open border, 2 border between two
+patches (1 and 2 are always kept), 3 sharp, long and connected, 4 kept
+by hand, 9 short stub ending in the open, 10 shallow, 11 shorter than
+the cells, 12 facet of a curved face, 13 beside a narrow face, 14 ends
+in the open, 20 relaxed by hand. The JSON is KoflCraft's own
+serialisation of `mesh_features` types; MurmelCraft writes the same
+bytes. `patch_colors` stays as in 1.0. The crate computes the lines;
+the reading and writing is each tool's own (MurmelCraft:
+`murmel_mesh::surface_file::write_full`, the reader in
+`vtkhdf/surface.rs`). The contract test
+`koflcraft_contract_on_the_tjunction` checks both directions on
+KoflCraft-written files of the public T-junction.
+
 `murmel_mesh::surface_file::write(path, mesh, source_sha256)` writes a
 surface without cells (`write_with_colors` with the patches' colours,
 which `patch.save` passes: the colour each patch shows in colour mode
@@ -109,6 +149,7 @@ editor, which calls the writer above.
 ## 5. Fixtures
 
 `test-fixtures/stl/` (made by `make_stl.py` from coordinates, plus
-KoflCraft's `unit-box.stl`) and `test-fixtures/surface/vtk-sphere.vtkhdf`
-(written by VTK's own writer, `make_vtk_surface.py`); see
-`test-fixtures/README.md`.
+KoflCraft's `unit-box.stl`), `test-fixtures/surface/vtk-sphere.vtkhdf`
+(written by VTK's own writer, `make_vtk_surface.py`) and the public
+T-junction in 1.0 and as KoflCraft writes it in 1.1
+(`tjunction*.vtkhdf`); see `test-fixtures/README.md`.

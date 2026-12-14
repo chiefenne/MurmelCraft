@@ -9,6 +9,8 @@ mod logos;
 mod runner;
 mod style;
 mod text;
+#[cfg(windows)]
+mod winadmin;
 mod window;
 
 use std::io::{BufRead, IsTerminal};
@@ -42,13 +44,25 @@ Plan files, scopes and folders: docs/kraxn.md";
 #[cfg(windows)]
 #[allow(unsafe_code)]
 fn hide_own_console() {
-    use windows_sys::Win32::System::Console::{FreeConsole, GetConsoleProcessList};
+    use windows_sys::Win32::System::Console::{
+        FreeConsole, GetConsoleProcessList, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+        SetStdHandle,
+    };
     let mut ids = [0u32; 2];
     // SAFETY: the buffer holds 2 ids and its length is passed with it
     let n = unsafe { GetConsoleProcessList(ids.as_mut_ptr(), ids.len() as u32) };
     if n == 1 {
         // SAFETY: no arguments; Kraxn writes to no console handle afterwards
         unsafe { FreeConsole() };
+        // The standard handles still name the console just let go. A
+        // program Kraxn starts later inherits them, and Windows refuses to
+        // start it ("The request is not supported", os error 50, issue
+        // #408 of Foehncraft: no PowerShell for the administrator prompt,
+        // no `net session`). Without handles the programs start with none.
+        for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            // SAFETY: a null handle is a valid "no handle" for SetStdHandle
+            unsafe { SetStdHandle(id, std::ptr::null_mut()) };
+        }
     }
 }
 
@@ -111,6 +125,8 @@ fn apply(r: &mut Runner, file: &Path, yes: bool, dry: bool) -> Result<bool, Stri
 }
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    tools::set_admin_check(winadmin::is_elevated);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     let fail = |m: String| {

@@ -14,6 +14,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Ctrl + S` | Save session | window, then `session.save` |
 | `Ctrl + Shift + S` | Save session as… | window, then `session.save` |
 | `Ctrl + Shift + E` | Export image… | window, then `export.image` |
+| `Ctrl + Alt + E` | Export again | window, then `export.image` |
 | `Ctrl + Shift + M` | Export movie… | window, then `export.movie` |
 | `Ctrl + Q` | Quit MurmelCraft | window |
 | `S`, `Ctrl + K` | Search | window |
@@ -37,6 +38,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Alt + 7` | Top | `view.standard` `{"view":"top"}` |
 | `Ctrl + Alt + 7` | Bottom | `view.standard` `{"view":"bottom"}` |
 | `5` | Next projection mode | `view.set_camera` (input from the session) |
+| `Shift + H` | Show or hide plane handles | `display.handles` (input from the session) |
 | `Left` | Orbit left 15° | `view.orbit` `{"pitch_deg":0.0,"yaw_deg":15.0}` |
 | `Right` | Orbit right 15° | `view.orbit` `{"pitch_deg":0.0,"yaw_deg":-15.0}` |
 | `Up` | Orbit up 15° | `view.orbit` `{"pitch_deg":-15.0,"yaw_deg":0.0}` |
@@ -80,6 +82,8 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Alt + U` | Add surface values (the field on every patch) | `surface.set` (input from the session) |
 | `Alt + D` | Add a datum surface | `datum.set` (input from the session) |
 | `Alt + V` | Vector arrows: show or hide | `arrows.set` (input from the session) |
+| `Alt + K` | Schlieren image: show or hide | `schlieren.set` (input from the session) |
+| `Alt + Shift + K` | Schlieren image: along the line of sight or on the planes | `schlieren.set` (input from the session) |
 | `Space` | Play or pause the time series | `series.play` (input from the session) |
 | `Period` | Next time step | `series.go` (input from the session) |
 | `Comma` | Previous time step | `series.go` (input from the session) |
@@ -98,8 +102,14 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Escape` | Clear the selection | `select.clear` (input from the session) |
 | `Ctrl + Z` | Undo (camera and display) | `journal.undo` (input from the session) |
 | `Ctrl + Shift + Z` | Redo | `journal.redo` (input from the session) |
-| `Shift + B` | Define patches | window, then `patch.select_plane` |
+| `Shift + B` | Prepare for meshing | window, then `prepare.status` |
+| `K` | Keep the selected lines | `edge.set` (input from the session) |
+| `R` | Relax the selected lines | `edge.set` (input from the session) |
+| `U` | Selected lines back to automatic | `edge.set` (input from the session) |
+| `J` | Go to the next small feature | window, then `feature.go` |
+| `Shift + J` | Go to the previous small feature | window, then `feature.go` |
 | `Ctrl + Shift + C` | Copy the view as an image | window |
+| `Ctrl + Alt + C` | Copy the view with the export look | window, then `export.preview` |
 | `Ctrl + P` | Print… | window |
 | `F1` | Manual | window |
 | palette | OpenFOAM polyMesh… | window, then `mesh.open` |
@@ -110,6 +120,8 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Clear the search history | `search.clear_history` `{}` |
 | palette | Load session… | window, then `session.load` |
 | palette | Save a screenshot… | window, then `view.screenshot` |
+| palette | Restore view from picture… | window, then `export.restore_view` |
+| palette | Export slice values to CSV… | window, then `slice.export` |
 | palette | Chat in a window of its own | window, then `chat.send` |
 | palette | New chat | `chat.new` `{}` |
 | palette | Stop the chat's answer | `chat.stop` `{}` |
@@ -234,6 +246,9 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Derive anisotropy η | `field.derive` `{"quantity":"anisotropy-eta"}` |
 | palette | Derive anisotropy ξ | `field.derive` `{"quantity":"anisotropy-xi"}` |
 | palette | Derive turbulent heat flux | `field.derive` `{"quantity":"turbulent-heat-flux"}` |
+| palette | Derive density gradient | `field.derive` `{"quantity":"density-gradient"}` |
+| palette | Derive density gradient magnitude | `field.derive` `{"quantity":"density-gradient-magnitude"}` |
+| palette | Derive density Laplacian | `field.derive` `{"quantity":"density-laplacian"}` |
 | palette | Colour by: quality, non-orthogonality | `display.color_by` `{"by":"quality","metric":"non_orthogonality"}` |
 | palette | Colour by: quality, skewness | `display.color_by` `{"by":"quality","metric":"skewness"}` |
 | palette | Colour by: quality, volume ratio | `display.color_by` `{"by":"quality","metric":"volume_ratio"}` |
@@ -291,6 +306,14 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Vector arrows: as long as the magnitude, at least a quarter of the longest | `arrows.set` (input from the session) |
 | palette | Vector arrows: all the same length | `arrows.set` (input from the session) |
 | palette | Remove the vector arrows | `arrows.clear` (input from the session) |
+| palette | Schlieren image: exponential | `schlieren.set` (input from the session) |
+| palette | Schlieren image: knife edge | `schlieren.set` (input from the session) |
+| palette | Schlieren image: colour | `schlieren.set` (input from the session) |
+| palette | Schlieren image: shadowgraph | `schlieren.set` (input from the session) |
+| palette | Light along the view | `schlieren.set` (input from the session) |
+| palette | Schlieren image: more sensitive | `schlieren.set` (input from the session) |
+| palette | Schlieren image: less sensitive | `schlieren.set` (input from the session) |
+| palette | Remove the schlieren image | `schlieren.clear` (input from the session) |
 | palette | Open spray parcels… | window, then `parcels.open` |
 | palette | Spray parcels: show or hide | `parcels.set` (input from the session) |
 | palette | Spray parcels: size by diameter, or all the same | `parcels.set` (input from the session) |
@@ -353,14 +376,28 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Fit the selection | `view.fit` (input from the session) |
 | palette | Click picks cells | `select.filter` `{"target":"cell"}` |
 | palette | Click picks faces | `select.filter` `{"target":"face"}` |
+| palette | Prepare: Heal | window, then `prepare.status` |
+| palette | Prepare: Patches | window, then `prepare.status` |
+| palette | Prepare: Edges | window, then `prepare.status` |
+| palette | Prepare: Small features | window, then `prepare.status` |
+| palette | Prepare: Check | window, then `prepare.status` |
+| palette | Auto: the rest becomes walls | `prepare.auto` (input from the session) |
+| palette | Auto: every step | `prepare.auto` (input from the session) |
+| palette | Undo the last preparing edit | `prepare.undo` (input from the session) |
+| palette | Redo the last preparing edit | `prepare.redo` (input from the session) |
+| palette | Save surface file | window, then `prepare.save` |
+| palette | Find feature lines | `edge.detect` (input from the session) |
+| palette | Propose keep or relax for the cell size | `edge.propose` (input from the session) |
+| palette | Prepare: Small features | window, then `feature.small` |
+| palette | Problem zones: show or hide | `zone.show` (input from the session) |
+| palette | Define patches | window, then `patch.select_plane` |
 | palette | Pick a flat face | window, then `patch.select_plane` |
 | palette | Pick a smooth surface | window, then `patch.grow` |
 | palette | Pick by facing direction | window, then `patch.select_normal` |
 | palette | Pick in a box | window, then `patch.select_box` |
 | palette | Paint facets | window, then `patch.brush` |
-| palette | Patch panel | window, then `patch.list` |
 | palette | Load patches… | window, then `patch.load` |
-| palette | Save surface with patches… | window, then `patch.save` |
+| palette | Save surface file as… | window, then `patch.save` |
 | palette | Export STL with named solids… | window, then `patch.export_stl` |
 | palette | Undo the last patch edit | `patch.undo` (input from the session) |
 | palette | All the rest becomes walls | `patch.rest` (input from the session) |

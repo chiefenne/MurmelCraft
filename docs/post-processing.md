@@ -356,6 +356,9 @@ streamlines of them.
 | Swirling strength | `swirling_strength` | λ_ci, the imaginary part of the complex eigenvalues of ∇u | 1/s |
 | Turbulence intensity | `turbulence_intensity` | √(2k/3) / U_ref | 1 |
 | Local turbulence intensity | `local_turbulence_intensity` | √(2k/3) / \|u\| (no value where the flow stands) | 1 |
+| Density gradient | `density_gradient` (vector) | ∇ρ | kg/m⁴ |
+| Density gradient magnitude | `density_gradient_magnitude` | \|∇ρ\|, what a schlieren image shows | kg/m⁴ |
+| Density Laplacian | `density_laplacian` | ∇²ρ, what a shadowgraph shows | kg/m⁵ |
 
 S and Ω are the symmetric and antisymmetric parts of the velocity
 gradient, taken in each cell by least squares from the cells around it;
@@ -413,6 +416,78 @@ with only the means (`statistics.vtkhdf`) starts on the mean flow;
 right-click the switch to keep your choice as the default. The tool takes
 `"mean": true`; quantities of fields the statistics do not average (ω, ε,
 ν_t, the wall distance) are refused (FIELD021).
+
+### Schlieren and shadowgraph
+
+A compressible result shown as a schlieren system or a shadowgraph would
+see it: along the line of sight through a 3-D result (stage 2), or on
+the walls, slices, iso-surfaces and datum surfaces and on 2-D results
+(stage 1).
+
+| What | Window | Tool |
+|---|---|---|
+| Make it, show or hide it | Results ▸ Schlieren ▸ show or hide, **Alt + K**, or the tree's Add schlieren image | `schlieren.set` |
+| Its look | right-click its row in the tree; Results ▸ Schlieren | `schlieren.set` `look` |
+| Along the line of sight or on the planes | **Line of sight** under its row; right-click its row; **Alt + Shift + K** | `schlieren.set` `line_of_sight` |
+| Light along the view again | right-click its row | `schlieren.set` `{"light": "view"}` |
+| Sensitivity, knife edge angle | under its row (right-click to save as default) | `schlieren.set` `sensitivity`, `angle` |
+| The field it is made from | right-click its row ▸ Made from | `schlieren.set` `source` |
+| Remove it | right-click its row | `schlieren.clear` |
+
+Light bends where the refractive index n changes; in a gas
+n − 1 = K ρ (Gladstone–Dale), with K = Σ Kᵢ Yᵢ over FoehnCraft's species
+`Y_…` (measured K for air, N₂, O₂, H₂, He, Ar, CO₂ and CH₄; the others
+from their atoms' refractions, Lorentz–Lorenz). Without a density the
+image is made from the temperature at constant pressure (ρ = p₀/(R T)),
+or from a scalar you name. The light is a parallel beam along the view
+(on a 2-D result across its plane); each point shows the part of ∇n
+across the light, g⊥, and the shadowgraph the Laplacian across it.
+
+| Look | Image (0 black, 1 white) |
+|---|---|
+| `exponential` | exp(−k \|g⊥\| / g_ref) (Quirk and Karni, J. Fluid Mech. 318, 1996) |
+| `knife_edge` | ½ + ½ tanh(k g⊥·d / g_ref), d at `angle` in the image |
+| `colour` | hue the direction of g⊥ in the image, brightness 1 − exp(−k \|g⊥\| / g_ref) |
+| `shadowgraph` | ½ − ½ tanh(k ∇⊥²n / s_ref) |
+
+g_ref and s_ref are the 99th percentile over the cells (at least a
+thousandth of the largest), so one extreme corner of a shock does not
+wash the rest out; k (default 3) is the sensitivity. The image is the
+field `schlieren` (three components for the colour look), made again at
+every step of a series and kept in session files (format 1.28).
+
+**Along the line of sight** (format 1.29, `murmel_engine::sight`) each
+pixel is a ray of parallel light along the view, and the image shows its
+deflection ε = ∫ ∇⊥n dl and, for the shadowgraph, ∫ ∇⊥²n dl, summed over
+its whole path (Settles, *Schlieren and Shadowgraph Techniques*, 2001;
+Yates, "Images constructed from computed flowfields", AIAA J. 31,
+1993, for the computed image). The view turns
+orthographic while it shows and goes back afterwards; a perspective view
+is refused (SCHL004). The looks are those above with ε in place of g⊥
+and their scales the 99th percentile of the image of the whole flow seen
+from that direction, so zooming keeps the exposure.
+
+- *Exact image*, once the view rests: each cell's w = (∇n·u, ∇n·v,
+  ∇⊥²n) is taken as linear in the cell (its centroid's value and
+  gradient: the Hessian times u and v, and the fitted gradient of
+  ∇⊥²n). With F_c(t) the integral of w_c along a ray to depth t, a cell
+  adds F_c(exit) − F_c(entry); so each face, met where the ray leaves
+  one cell for the next, adds F_owner(t) − F_neighbour(t) with the sign
+  of its facing. The faces are drawn into the image as triangles (fans
+  about their centres), with watertight edge tests and a tie-break by
+  simulation of simplicity (Edelsbrunner and Mücke, ACM TOG 9, 1990),
+  in bands of rows on all threads; no ray is walked cell by cell
+  (Marmitt and Slusallek, EuroVis 2006, walk them). Boundary faces also
+  count the ray's crossings: a ray that meets a wall between its first
+  and last crossing is blocked by a body (black, the token
+  `mesh.field.schlieren_body`); walls it enters or leaves by, such as
+  windows, are not.
+- *Preview*, while the view moves: the cells' gradient and Hessian on
+  the preview grid of slices and iso-surfaces (about 2 M voxels, half
+  floats), marched on the GPU at 0.7 of a voxel per step.
+
+It needs the volume's cells: a surface model, or an overview of a large
+mesh, shows why under its row (SCHL004); open a region of an overview.
 
 ## 9. The field calculator
 

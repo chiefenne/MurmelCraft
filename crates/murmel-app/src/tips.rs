@@ -362,6 +362,7 @@ pictures!(
     "quality.png",
     "regions.png",
     "render-mode.png",
+    "schlieren.png",
     "slices.png",
     "streamlines.png",
 );

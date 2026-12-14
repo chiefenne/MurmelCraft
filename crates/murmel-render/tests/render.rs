@@ -17,7 +17,7 @@ use murmel_engine::{
     Clip, ClipMode, ColorBy, Item, RenderMode, ScreenAxis, Session, StandardView, Tokens,
     Visibility,
 };
-use murmel_render::overlay::{self, Overlays};
+use murmel_render::overlay::{self, Overlays, Placement};
 use murmel_render::{Shoot, diff_share, read_png, render_session, render_session_with, write_png};
 
 fn root() -> PathBuf {
@@ -405,6 +405,10 @@ fn field_export_with_legend() {
             own_bars: &[],
             triad: None,
             caption: None,
+            texts: &[],
+            place: Placement::default(),
+            logo: None,
+            watermark: None,
             i18n: &i18n,
             tokens: &s.tokens,
             dark: true,
@@ -413,6 +417,273 @@ fn field_export_with_legend() {
     )
     .unwrap();
     check_shot("field-export-legend", &shot);
+}
+
+/// Overlays moved and turned (the maintainer's card of 2026-12-13,
+/// "Anchors, legend turn, size"): the legend lying at the bottom, the
+/// triad top right, the time top left under a bare title at the top, a
+/// two-line text in a panel at the right, all 1.25 times the window's
+/// size. A placement that ignores an anchor, stacks blocks over each
+/// other or draws the lying bar upright shows here; the window layout
+/// stays checked by `field_export_with_legend`.
+#[test]
+fn export_overlays_anchored_and_lying() {
+    use murmel_engine::export_look::{Anchor, Orientation};
+    use murmel_render::overlay::TextBlock;
+    let mut s = field_session("velocity", murmel_mesh::Component::Magnitude);
+    s.redraw();
+    let mut shot = render_session_with(&s, &Shoot::new(480, 320)).unwrap();
+    let legend = murmel_engine::Legend::of(&s).unwrap();
+    let i18n = murmel_engine::i18n::I18n::english().unwrap();
+    let texts = [
+        TextBlock {
+            text: "Channel flow".into(),
+            at: Anchor::Top,
+            pt: 18.0,
+            color: None,
+            opacity: 1.0,
+            panel: false,
+        },
+        TextBlock {
+            text: "Re 167\nlaminar".into(),
+            at: Anchor::Right,
+            pt: 12.0,
+            color: None,
+            opacity: 0.8,
+            panel: true,
+        },
+    ];
+    overlay::draw(
+        &mut shot.rgba,
+        480,
+        320,
+        &Overlays {
+            legend: Some(&legend),
+            own_bars: &[],
+            triad: Some(&s.camera),
+            caption: Some("t = 0.25 s · step 50"),
+            texts: &texts,
+            place: Placement {
+                legend: Anchor::Bottom,
+                orientation: Orientation::Horizontal,
+                triad: Anchor::TopRight,
+                caption: Anchor::TopLeft,
+            },
+            logo: None,
+            watermark: None,
+            i18n: &i18n,
+            tokens: &s.tokens,
+            dark: true,
+            scale: 1.25,
+        },
+    )
+    .unwrap();
+    check_shot("export-overlays-anchored", &shot);
+}
+
+/// A logo and watermarks (the maintainer's cards of 2026-12-13, "PNG and
+/// SVG" and "Corner, diagonal choice"): a 64 px two-colour logo top right
+/// above nothing else, half opaque; a text watermark repeated across the
+/// picture turned 30 degrees; then the logo itself as a corner watermark
+/// bottom left beside the legend's place. A logo drawn blurred, off its
+/// corner, without its alpha, or a watermark not covering the picture
+/// shows here; the tool test checks the files.
+#[test]
+fn export_logo_and_watermarks() {
+    use murmel_engine::export_look::{Anchor, WatermarkMode};
+    use murmel_render::overlay::{Logo, Mark, Picture, Watermark};
+    let s = field_session("velocity", murmel_mesh::Component::Magnitude);
+    let i18n = murmel_engine::i18n::I18n::english().unwrap();
+    // A square, left half magenta, right half white, a transparent ring
+    // round it.
+    let mut rgba = vec![0u8; 64 * 64 * 4];
+    for y in 4..60 {
+        for x in 4..60 {
+            let i = 4 * (y * 64 + x);
+            let c = if x < 32 {
+                [230, 0, 126, 255]
+            } else {
+                [255, 255, 255, 255]
+            };
+            rgba[i..i + 4].copy_from_slice(&c);
+        }
+    }
+    let pic = Picture {
+        rgba,
+        width: 64,
+        height: 64,
+    };
+    for (name, watermark) in [
+        (
+            "export-logo-diagonal",
+            Watermark {
+                mark: Mark::Text {
+                    text: "DRAFT",
+                    pt: 36.0,
+                    color: None,
+                },
+                mode: WatermarkMode::Diagonal,
+                at: Anchor::BottomRight,
+                opacity: 0.3,
+            },
+        ),
+        (
+            "export-logo-corner",
+            Watermark {
+                mark: Mark::Picture(&pic),
+                mode: WatermarkMode::Corner,
+                at: Anchor::BottomLeft,
+                opacity: 0.4,
+            },
+        ),
+    ] {
+        let mut shot = render_session_with(&s, &Shoot::new(480, 320)).unwrap();
+        overlay::draw(
+            &mut shot.rgba,
+            480,
+            320,
+            &Overlays {
+                legend: None,
+                own_bars: &[],
+                triad: None,
+                caption: None,
+                texts: &[],
+                place: Placement::default(),
+                logo: Some(Logo {
+                    picture: &pic,
+                    at: Anchor::TopRight,
+                    opacity: 0.5,
+                }),
+                watermark: Some(watermark),
+                i18n: &i18n,
+                tokens: &s.tokens,
+                dark: true,
+                scale: 1.0,
+            },
+        )
+        .unwrap();
+        check_shot(name, &shot);
+    }
+}
+
+/// Tiles (the maintainer's card of 2026-12-13, "Tiles up to 32768 px"):
+/// a picture drawn as four uneven tiles through off-axis projections,
+/// each with its part of the overlays (legend, triad, title, logo, a
+/// diagonal watermark) and of a turned gradient, laid side by side, is
+/// the picture drawn whole. A seam, a tile framing its own view, a
+/// gradient restarting in each tile or an overlay laid out per tile
+/// shows here; nothing else draws tiles.
+#[test]
+fn tiles_make_the_whole_picture() {
+    use murmel_engine::export_look::{Anchor, Backdrop, WatermarkMode};
+    use murmel_render::Tile;
+    use murmel_render::overlay::{Logo, Mark, Picture, TextBlock, Watermark};
+    let mut s = field_session("velocity", murmel_mesh::Component::Magnitude);
+    s.redraw();
+    let legend = murmel_engine::Legend::of(&s).unwrap();
+    let i18n = murmel_engine::i18n::I18n::english().unwrap();
+    let pic = Picture {
+        rgba: [230u8, 0, 126, 255].repeat(40 * 20),
+        width: 40,
+        height: 20,
+    };
+    let texts = [TextBlock {
+        text: "Channel".into(),
+        at: Anchor::Top,
+        pt: 18.0,
+        color: None,
+        opacity: 1.0,
+        panel: false,
+    }];
+    let backdrop = Backdrop {
+        top: [0.8, 0.1, 0.1],
+        bottom: [0.1, 0.1, 0.8],
+        angle: 30.0,
+    };
+    let (w, h) = (480u32, 320u32);
+    let draw = |shot: &mut murmel_render::Shot, tile: Option<Tile>| {
+        overlay::draw_tile(
+            &mut shot.rgba,
+            shot.width,
+            shot.height,
+            tile,
+            &Overlays {
+                legend: Some(&legend),
+                own_bars: &[],
+                triad: Some(&s.camera),
+                caption: None,
+                texts: &texts,
+                place: Placement::default(),
+                logo: Some(Logo {
+                    picture: &pic,
+                    at: Anchor::TopRight,
+                    opacity: 0.8,
+                }),
+                watermark: Some(Watermark {
+                    mark: Mark::Text {
+                        text: "DRAFT",
+                        pt: 36.0,
+                        color: None,
+                    },
+                    mode: WatermarkMode::Diagonal,
+                    at: Anchor::BottomRight,
+                    opacity: 0.3,
+                }),
+                i18n: &i18n,
+                tokens: &s.tokens,
+                dark: true,
+                scale: 1.0,
+            },
+        )
+        .unwrap();
+    };
+    let whole_shoot = Shoot {
+        backdrop: Some(backdrop),
+        line_width: 2.0,
+        ..Shoot::new(w, h)
+    };
+    let mut whole = render_session_with(&s, &whole_shoot).unwrap();
+    draw(&mut whole, None);
+    let mut stitched = vec![0u8; whole.rgba.len()];
+    let (xs, ys) = ([0u32, 200, w], [0u32, 130, h]);
+    for j in 0..2 {
+        for i in 0..2 {
+            let (x0, y0) = (xs[i], ys[j]);
+            let (tw, th) = (xs[i + 1] - x0, ys[j + 1] - y0);
+            let tile = Tile {
+                full: [w, h],
+                origin: [x0, y0],
+            };
+            let mut part = render_session_with(
+                &s,
+                &Shoot {
+                    tile: Some(tile),
+                    ..Shoot {
+                        width: tw,
+                        height: th,
+                        ..whole_shoot
+                    }
+                },
+            )
+            .unwrap();
+            draw(&mut part, Some(tile));
+            for y in 0..th {
+                let from = (4 * y * tw) as usize;
+                let to = (4 * ((y0 + y) * w + x0)) as usize;
+                stitched[to..to + 4 * tw as usize]
+                    .copy_from_slice(&part.rgba[from..from + 4 * tw as usize]);
+            }
+        }
+    }
+    let out = root().join("target/render-test/tiles-stitched.png");
+    write_png(&out, w, h, &stitched).unwrap();
+    let share = diff_share(&stitched, &whole.rgba, 24);
+    assert!(
+        share < 0.001,
+        "{:.3} % of pixels differ; stitched in {}",
+        100.0 * share,
+        out.display()
+    );
 }
 
 /// Stage 2 slices (decided 2026-11-24: placed like clip planes, the mesh
@@ -745,6 +1016,10 @@ fn field_streamlines_lines() {
             own_bars: &streams,
             triad: None,
             caption: None,
+            texts: &[],
+            place: Placement::default(),
+            logo: None,
+            watermark: None,
             i18n: &i18n,
             tokens: &s.tokens,
             dark: true,
@@ -840,6 +1115,10 @@ fn spray_parcels_by_diameter() {
             own_bars: &bars,
             triad: None,
             caption: None,
+            texts: &[],
+            place: Placement::default(),
+            logo: None,
+            watermark: None,
             i18n: &i18n,
             tokens: &s.tokens,
             dark: true,
@@ -949,6 +1228,8 @@ fn export_scaled_with_legend_and_triad() {
             height: 320,
             transparent: false,
             line_width: 1.5,
+            backdrop: None,
+            tile: None,
         },
     )
     .unwrap();
@@ -963,6 +1244,10 @@ fn export_scaled_with_legend_and_triad() {
             own_bars: &[],
             triad: Some(&s.camera),
             caption: None,
+            texts: &[],
+            place: Placement::default(),
+            logo: None,
+            watermark: None,
             i18n: &i18n,
             tokens: &s.tokens,
             dark: true,
@@ -990,6 +1275,8 @@ fn transparent_background() {
             height: 160,
             transparent: true,
             line_width: 1.0,
+            backdrop: None,
+            tile: None,
         },
     )
     .unwrap();
@@ -1050,6 +1337,8 @@ fn wide_lines_are_wider() {
                 height: 160,
                 transparent: true,
                 line_width: w,
+                backdrop: None,
+                tile: None,
             },
         )
         .unwrap()
@@ -1309,4 +1598,219 @@ fn blocks_exploded_by_category() {
     s.redraw();
     s.fit();
     check_session("blocks-exploded", &s);
+}
+
+/// The analytic oblique shock of test-fixtures/vtkhdf/shock_fields.vtkhdf
+/// seen from above (its 2-D plane), shaded without edges, with the
+/// schlieren image `look` made across the plane.
+fn shock_session(look: murmel_engine::schlieren::Look) -> Session {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.config_dir = None;
+    s.viewport = [480.0, 320.0];
+    s.open(&root().join("test-fixtures/vtkhdf/shock_fields.vtkhdf"))
+        .unwrap();
+    s.camera.set_standard(StandardView::TOP);
+    s.fit();
+    s.display.render_mode = RenderMode::Shaded;
+    let mut image = s.start_schlieren();
+    image.look = look;
+    image.angle = 90.0;
+    s.set_schlieren(image, true).unwrap();
+    s
+}
+
+/// The schlieren image of the maintainer's cards of 2026-12-09, card 3:
+/// the exponential look (Quirk and Karni) draws the shock black on white
+/// and the hot bubble behind it in soft grey, the calm inflow white. A
+/// gradient taken along the light, a wrong scale or the grey map reversed
+/// moves pixels here.
+#[test]
+fn field_schlieren_exponential() {
+    use murmel_engine::schlieren::Look;
+    check_session(
+        "field-schlieren-exponential",
+        &shock_session(Look::Exponential),
+    );
+}
+
+/// Card 3, the knife edge at 90° (the gradient along the image's up): the
+/// shock, where the density falls upward, is dark on grey; the bubble is
+/// light below its centre and dark above. A knife edge on the wrong axis
+/// or with the wrong sign moves pixels here.
+#[test]
+fn field_schlieren_knife_edge() {
+    use murmel_engine::schlieren::Look;
+    check_session(
+        "field-schlieren-knife-edge",
+        &shock_session(Look::KnifeEdge),
+    );
+}
+
+/// Card 3, the shadowgraph: a dark line before the shock and a bright one
+/// behind it, a ring about the bubble. The Laplacian taken with the light's
+/// part, or its sign flipped, moves pixels here.
+#[test]
+fn field_schlieren_shadowgraph() {
+    use murmel_engine::schlieren::Look;
+    check_session(
+        "field-schlieren-shadowgraph",
+        &shock_session(Look::Shadowgraph),
+    );
+}
+
+/// Card 3, colour schlieren with its legend: the shock magenta (the
+/// gradient points down-right in the image), the bubble a ring of every
+/// hue, dark grey where the flow is even; the colour wheel in the corner.
+/// The per-vertex hues lost (the grey ramp instead), the wheel turned or
+/// the hue of a direction changed moves pixels here.
+#[test]
+fn field_schlieren_colour_with_wheel() {
+    use murmel_engine::schlieren::Look;
+    let s = shock_session(Look::Colour);
+    let mut shot = render_session_with(&s, &Shoot::new(480, 320)).unwrap();
+    let legend = murmel_engine::Legend::of(&s).unwrap();
+    let i18n = murmel_engine::i18n::I18n::english().unwrap();
+    overlay::draw(
+        &mut shot.rgba,
+        480,
+        320,
+        &Overlays {
+            legend: Some(&legend),
+            own_bars: &[],
+            triad: None,
+            caption: None,
+            texts: &[],
+            place: Placement::default(),
+            logo: None,
+            watermark: None,
+            i18n: &i18n,
+            tokens: &s.tokens,
+            dark: true,
+            scale: 1.0,
+        },
+    )
+    .unwrap();
+    check_shot("field-schlieren-colour", &shot);
+}
+
+/// Card 1, stage 1 on a 3-D result: colour schlieren of the channel's
+/// speed (a field named as the source) on a slice along the duct, the
+/// light along the view: the duct's profile turns the hue from the walls
+/// to the core. Slices that lose the image's hues, or take them from
+/// another field, move pixels here.
+#[test]
+fn field_schlieren_on_a_slice() {
+    use murmel_engine::schlieren::Look;
+    let mut s = field_session("pressure", murmel_mesh::Component::Magnitude);
+    let b = s.mesh.as_ref().unwrap().mesh.bounds();
+    let mut slice = murmel_engine::Slice::new(b.center(), [0.0, 0.0, 1.0]);
+    slice.enabled = true;
+    s.display.slices = vec![slice];
+    let mut image = s.start_schlieren();
+    image.look = Look::Colour;
+    image.source = Some("speed".into());
+    image.line_of_sight = false;
+    s.set_schlieren(image, true).unwrap();
+    check_session("field-schlieren-slice", &s);
+}
+
+/// The blast wave about a cube of test-fixtures/vtkhdf/blast_fields.vtkhdf
+/// seen along -z through its windows, with the schlieren image `look`
+/// along the line of sight (stage 2, cards 6 and 7): the exact image,
+/// summed cell by cell.
+fn blast_session(look: murmel_engine::schlieren::Look) -> Session {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.config_dir = None;
+    s.viewport = [480.0, 320.0];
+    s.open(&root().join("test-fixtures/vtkhdf/blast_fields.vtkhdf"))
+        .unwrap();
+    s.camera.set_standard(StandardView::TOP);
+    s.fit();
+    let mut image = s.start_schlieren();
+    assert!(
+        image.line_of_sight,
+        "a 3-D result starts along the line of sight"
+    );
+    image.look = look;
+    s.set_schlieren(image, true).unwrap();
+    s
+}
+
+/// Stage 2, the exponential look along the line of sight: the shell of
+/// the blast wave a dark ring, darkest at its rim where the light grazes
+/// it longest; the cube a black square in its middle; the light wake a
+/// grey band to the right; the windows (walls the light passes) do not
+/// block it, and the view turned orthographic. A face's sign or depth
+/// wrong, the windows taken for bodies, or the body lost moves pixels
+/// here; no other picture integrates through a volume.
+#[test]
+fn field_schlieren_line_of_sight() {
+    use murmel_engine::schlieren::Look;
+    let s = blast_session(Look::Exponential);
+    assert_eq!(
+        s.camera.projection,
+        murmel_engine::camera::Projection::Orthographic
+    );
+    check_session("field-schlieren-sight", &s);
+}
+
+/// Stage 2, the shadowgraph along the line of sight: the shell's rim a
+/// bright ring with a dark one inside it, the wake's edges two lines.
+/// The Laplacian across the light taken with the light's own part, or its
+/// sign flipped, moves pixels here.
+#[test]
+fn field_schlieren_line_of_sight_shadowgraph() {
+    use murmel_engine::schlieren::Look;
+    check_session(
+        "field-schlieren-sight-shadowgraph",
+        &blast_session(Look::Shadowgraph),
+    );
+}
+
+/// Card 6: the GPU preview through the grid agrees with the exact image
+/// it stands in for: the two pictures of the blast wave seen from the
+/// iso view, drawn by the same renderer, differ in under 3 % of the
+/// pixels (0.4 % when made; the preview's cells are constant, the exact
+/// image's linear). A preview marched with the image's up turned
+/// differs in 30 %, one drawn to three times the scale in 12 %.
+#[test]
+fn line_of_sight_preview_matches_the_exact_image() {
+    use murmel_engine::schlieren::Look;
+    let mut s = blast_session(Look::Exponential);
+    s.camera.set_standard(StandardView::ISO);
+    s.fit();
+    s.redraw();
+    let exact = render_session(&s, 240, 160).unwrap();
+    let grid = s.sight_grid_now().unwrap();
+    let mut d = s.sight_exact([240, 160]).unwrap();
+    d.image = None;
+    d.grid = Some(grid);
+    let preview = murmel_render::render_sight(&s, &d, 240, 160).unwrap();
+    let share = diff_share(&exact.rgba, &preview.rgba, 24);
+    assert!(share < 0.03, "{share} of the pixels differ");
+}
+
+/// Problem zones (the maintainer's cards of 2026-12-11): the slotted box
+/// kofl proposed at cell size 2 shows, as soon as it is open and seen
+/// from the top, its thin gap capped as a preview: the cap in teal where
+/// the slot opens, the slot's walls as grey ghost lines over it, and the
+/// chamfer's narrow face in yellow, poor cells likely, over the solid
+/// green mesh with its kept and relaxed lines. A cap drawn from
+/// the wrong triangles, the slot's facets left visible under the cap, a
+/// ghost that stops drawing, or a zone painted in the wrong colour moves
+/// pixels here, and so do zones that wait for a later redraw; the tool
+/// tests check the numbers, not the picture.
+#[test]
+fn surface_problem_zones_with_a_cap_preview() {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    s.open(&root().join("test-fixtures/surface/slotted-chamfered-box-proposed.vtkhdf"))
+        .unwrap();
+    assert!(
+        s.display.zones.paint.is_some(),
+        "the zones are painted on open"
+    );
+    s.camera.set_standard(StandardView::TOP);
+    s.fit();
+    check_session("surface-problem-zones", &s);
 }

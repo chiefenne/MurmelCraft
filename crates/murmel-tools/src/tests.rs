@@ -606,10 +606,158 @@ fn export_image_options() {
     assert_eq!(bad.diagnostics[0].code, "EXPORT001");
     let bad = call(
         "export.image",
-        json!({"path": out("x"), "width": 9000}),
+        json!({"path": out("x"), "width": 40000}),
         &mut s,
     );
     assert_eq!(bad.diagnostics[0].code, "RENDER003");
+}
+
+/// Invariant (export.image backgrounds, presets and defaults; the
+/// maintainer's cards of 2026-12-13): a solid background fills the
+/// corners with its colour (white unless picked); your own gradient runs
+/// from its first colour at the top to its last at the bottom, or left to
+/// right at 90 degrees; a preset saved by export.preset_save sets what
+/// the call leaves out, the call's own values win over it, and your
+/// defaults (settings.set_default, kind export) lie under both; presets
+/// and defaults reach settings.toml; deleting a preset and naming a
+/// missing one say EXPORT009. Breaks if a layer were laid the wrong way
+/// round or a background fell back to the theme; the engine's own test
+/// checks the layers without pictures.
+#[test]
+fn export_backgrounds_presets_and_defaults() {
+    let dir = std::env::temp_dir().join(format!("murmel-export-look-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    s.config_dir = Some(dir.clone());
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    s.viewport = [160.0, 100.0];
+    let out = |n: &str| dir.join(format!("{n}.png"));
+    let corner = |path: &Path, x: u32, y: u32| {
+        let (w, _, img) = murmel_render::read_png(path).unwrap();
+        let i = 4 * (y * w + x) as usize;
+        [img[i], img[i + 1], img[i + 2], img[i + 3]]
+    };
+    let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 2);
+    let flat = json!({"legend": false, "axes": false});
+    let with = |extra: serde_json::Value, name: &str| {
+        let mut v = flat.clone();
+        for (k, x) in extra.as_object().unwrap() {
+            v[k.as_str()] = x.clone();
+        }
+        v["path"] = json!(out(name));
+        v
+    };
+
+    let e = call(
+        "export.image",
+        with(json!({"background": "solid"}), "white"),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["background"], "solid");
+    assert_eq!(corner(&out("white"), 0, 0), [255, 255, 255, 255]);
+    let e = call(
+        "export.image",
+        with(json!({"background": "solid", "color": "#336699"}), "blue"),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(corner(&out("blue"), 159, 99), [0x33, 0x66, 0x99, 255]);
+
+    let grad = json!({"background": "gradient", "top": "#FF0000", "bottom": "#0000FF"});
+    let e = call("export.image", with(grad.clone(), "down"), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let (top, bottom) = (corner(&out("down"), 80, 0), corner(&out("down"), 80, 99));
+    assert!(top[0] > 240 && top[2] < 40, "top {top:?}");
+    assert!(bottom[2] > 240 && bottom[0] < 40, "bottom {bottom:?}");
+    let mut side = grad.clone();
+    side["angle"] = json!(90);
+    assert!(call("export.image", with(side, "side"), &mut s).ok());
+    let (left, right) = (corner(&out("side"), 0, 50), corner(&out("side"), 159, 50));
+    assert!(left[0] > 240 && right[2] > 240, "{left:?} {right:?}");
+    let e = call(
+        "export.image",
+        with(json!({"background": "solid", "transparent": true}), "x"),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "TOOL002");
+
+    // Your defaults lie under a preset, the preset under the call.
+    let e = call(
+        "settings.set_default",
+        json!({"kind": "export", "values": {"background": "solid", "color": "#00FF00", "legend": false, "axes": false}}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(call("export.image", json!({"path": out("default")}), &mut s).ok());
+    assert!(near(corner(&out("default"), 0, 0), [0, 255, 0, 255]));
+    let e = call(
+        "export.preset_save",
+        json!({"name": "Paper", "values": {"color": "#FF00FF", "dpi": 300}}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let e = call(
+        "export.image",
+        json!({"path": out("paper"), "preset": "Paper"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["dpi"], 300.0);
+    assert_eq!(e.result["preset"], "Paper");
+    assert!(near(corner(&out("paper"), 0, 0), [255, 0, 255, 255]));
+    let e = call(
+        "export.image",
+        json!({"path": out("call"), "preset": "Paper", "color": "#FFFF00"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(near(corner(&out("call"), 0, 0), [255, 255, 0, 255]));
+    let text = std::fs::read_to_string(dir.join("settings.toml")).unwrap();
+    assert!(text.contains("[export_presets.Paper]"), "{text}");
+    assert!(text.contains("[defaults.export]"), "{text}");
+    let st = murmel_engine::settings::load(&dir, false).0;
+    assert_eq!(st.export_presets.len(), 1);
+    let l = call("export.preset_list", json!({}), &mut s);
+    assert_eq!(l.result["presets"]["Paper"]["dpi"], 300);
+    let bad = call(
+        "export.preset_save",
+        json!({"name": "x", "values": {"scale": 99}}),
+        &mut s,
+    );
+    assert_eq!(bad.diagnostics[0].code, "EXPORT001");
+    let bad = call(
+        "export.image",
+        json!({"path": out("x"), "preset": "Poster"}),
+        &mut s,
+    );
+    assert_eq!(bad.diagnostics[0].code, "EXPORT009");
+    assert!(call("export.preset_delete", json!({"name": "Paper"}), &mut s).ok());
+    let bad = call("export.preset_delete", json!({"name": "Paper"}), &mut s);
+    assert_eq!(bad.diagnostics[0].code, "EXPORT009");
+    // transparent: false turns a transparent default back to the theme.
+    assert!(
+        call(
+            "settings.set_default",
+            json!({"kind": "export", "values": {"background": "transparent"}}),
+            &mut s
+        )
+        .ok()
+    );
+    assert!(call("export.image", json!({"path": out("clear")}), &mut s).ok());
+    assert_eq!(corner(&out("clear"), 0, 0)[3], 0);
+    assert!(
+        call(
+            "export.image",
+            json!({"path": out("opaque"), "transparent": false}),
+            &mut s
+        )
+        .ok()
+    );
+    assert_eq!(corner(&out("opaque"), 0, 0)[3], 255);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Invariant (layering): the mesh and engine crates have no window and no
@@ -1248,8 +1396,12 @@ fn reads_only_tools_change_nothing() {
         let no_series = t.id == "series.range"
             && s.series.is_none()
             && e.diagnostics.first().is_some_and(|d| d.code == "SERIES002");
+        // The channel is a volume mesh: it has no feature lines nor
+        // problem zones, nor a Heal step.
+        let no_surface = matches!(t.id, "edge.list" | "zone.list" | "heal.check")
+            && e.diagnostics.first().is_some_and(|d| d.code == "PATCH005");
         assert!(
-            e.ok() || no_results || no_series,
+            e.ok() || no_results || no_series || no_surface,
             "{}: {:?}",
             t.id,
             e.diagnostics
@@ -6254,4 +6406,1478 @@ fn run_monitor_tools() {
     assert!(call("runs.close", json!({}), &mut s).ok());
     let e = call("runs.open", json!({"path": runs.join("monitors")}), &mut s);
     assert_eq!(e.result["runs"]["spec"]["x"], "time");
+}
+
+/// Invariant (the maintainer's cards of 2026-12-09, stage 1):
+/// schlieren.set makes the image from the density, across the plane of a
+/// 2-D result, and shows it; it changes its look, light and source, hides
+/// it with `enabled` false (the colouring before comes back); bad input is
+/// SCHL001 (nothing to make it from) or SCHL002; schlieren.clear takes it
+/// away and is SCHL003 with none; the density quantities derive. Breaks if
+/// the tools stop reaching the engine's image or a refusal changes the
+/// display.
+#[test]
+fn schlieren_set_changes_hides_and_clears() {
+    let mut s = session();
+    let e = call("schlieren.set", json!({}), &mut s);
+    assert!(!e.ok(), "no mesh");
+    let path = root().join("test-fixtures/vtkhdf/shock_fields.vtkhdf");
+    assert!(call("mesh.open", json!({ "path": path }), &mut s).ok());
+    assert!(
+        call(
+            "display.color_by",
+            json!({"by": "field", "field": "pressure"}),
+            &mut s
+        )
+        .ok()
+    );
+    let e = call("schlieren.set", json!({}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let x = &e.result["schlieren"];
+    assert_eq!(x["look"], "exponential");
+    assert_eq!(x["sensitivity"], 3.0);
+    assert_eq!(x["made_from"]["kind"], "density");
+    assert_eq!(x["shown"], true);
+    assert_eq!(x["light"][2].as_f64().map(f64::abs), Some(1.0), "{x}");
+    assert_eq!(s.display.field.as_ref().unwrap().name, "schlieren");
+
+    let e = call(
+        "schlieren.set",
+        json!({"look": "knife_edge", "angle": 90, "light": "-z", "source": "temperature"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let x = &e.result["schlieren"];
+    assert_eq!(
+        (&x["look"], &x["angle"]),
+        (&json!("knife_edge"), &json!(90.0))
+    );
+    assert_eq!(x["light"], json!([0.0, 0.0, -1.0]));
+    assert_eq!(x["made_from"]["kind"], "temperature");
+    let e = call(
+        "schlieren.set",
+        json!({"source": null, "light": [0, 0, 2]}),
+        &mut s,
+    );
+    assert_eq!(e.result["schlieren"]["made_from"]["kind"], "density");
+
+    // Hidden: the pressure again; still there.
+    let e = call("schlieren.set", json!({"enabled": false}), &mut s);
+    assert_eq!(e.result["schlieren"]["shown"], false);
+    assert_eq!(s.display.field.as_ref().unwrap().name, "pressure");
+    let e = call("schlieren.set", json!({"look": "colour"}), &mut s);
+    assert_eq!(
+        e.result["schlieren"]["shown"], false,
+        "a change keeps it hidden"
+    );
+
+    let code = |e: &crate::Envelope| e.diagnostics[0].code;
+    let before = s.display.schlieren.clone();
+    for (input, want) in [
+        (json!({"source": "velocity"}), "SCHL001"),
+        (json!({"source": "nothing"}), "SCHL001"),
+        (json!({"look": "rainbow"}), "SCHL002"),
+        (json!({"sensitivity": 0.0}), "SCHL002"),
+        (json!({"light": "sideways"}), "SCHL002"),
+        (json!({"light": [0, 0, 0]}), "SCHL002"),
+    ] {
+        assert_eq!(
+            code(&call("schlieren.set", input.clone(), &mut s)),
+            want,
+            "{input}"
+        );
+        assert_eq!(s.display.schlieren, before, "{input} changed nothing");
+    }
+    assert_eq!(s.display.field.as_ref().unwrap().name, "pressure");
+
+    // The density quantities of the Derived fields window.
+    let e = call(
+        "field.derive",
+        json!({"quantity": "density-laplacian"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(s.fields().unwrap().get("density_laplacian").is_some());
+
+    assert!(call("schlieren.clear", json!({}), &mut s).ok());
+    assert!(s.display.schlieren.is_none());
+    assert!(s.fields().unwrap().get("schlieren").is_none());
+    assert_eq!(code(&call("schlieren.clear", json!({}), &mut s)), "SCHL003");
+    // Alt + K makes it again.
+    let k = crate::commands::commands()
+        .into_iter()
+        .find(|c| c.id == "schlieren.set:toggle")
+        .unwrap();
+    assert_eq!(k.keys, ["Alt+K"]);
+    let (tool, input) = k.input(&s).unwrap();
+    assert!(call(tool, input, &mut s).ok());
+    assert!(s.display.schlieren_shown());
+}
+
+/// Invariant (the maintainer's cards 6 and 7 of 2026-12-09, stage 2): on
+/// a 3-D result schlieren.set starts along the line of sight and the
+/// view turns orthographic; a perspective view is refused while it shows
+/// (SCHL004) and the projection before comes back when it is turned off
+/// (Alt + Shift + K), hidden, or another mesh is opened; a 2-D result
+/// starts on its plane. Breaks if the tools stop reaching the engine's
+/// line of sight, or the view's projection is lost on the way.
+#[test]
+fn schlieren_line_of_sight_keeps_the_view_orthographic() {
+    use murmel_engine::camera::Projection;
+    let mut s = session();
+    let blast = root().join("test-fixtures/vtkhdf/blast_fields.vtkhdf");
+    assert!(call("mesh.open", json!({ "path": blast }), &mut s).ok());
+    let persp = json!({"projection": "perspective"});
+    assert!(call("view.set_camera", persp.clone(), &mut s).ok());
+    let e = call("schlieren.set", json!({}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["schlieren"]["line_of_sight"], true);
+    assert!(e.result["schlieren"].get("line_of_sight_problem").is_none());
+    assert!(s.sight_shown());
+    assert_eq!(s.camera.projection, Projection::Orthographic);
+    let e = call("view.set_camera", persp.clone(), &mut s);
+    assert_eq!(e.diagnostics[0].code, "SCHL004");
+    assert_eq!(s.camera.projection, Projection::Orthographic);
+    let ortho = json!({"projection": "orthographic"});
+    assert!(call("view.set_camera", ortho, &mut s).ok());
+    // The exact image of this view, made here as exports make it.
+    let d = s.sight_exact([64, 48]).unwrap();
+    let raw = d.image.unwrap();
+    assert!(raw.texels.iter().any(|t| t[3] < -0.5), "the cube's shadow");
+    assert!(raw.texels.iter().any(|t| t[3] > 0.5), "the flow");
+
+    // Alt + Shift + K: on the planes, and the perspective view is back.
+    let k = crate::commands::commands()
+        .into_iter()
+        .find(|c| c.id == "schlieren.set:line-of-sight")
+        .unwrap();
+    assert_eq!(k.keys, ["Alt+Shift+K"]);
+    let (tool, input) = k.input(&s).unwrap();
+    assert!(call(tool, input, &mut s).ok());
+    assert!(!s.sight_shown() && s.display.schlieren_shown());
+    assert_eq!(s.camera.projection, Projection::Perspective);
+    let (tool, input) = k.input(&s).unwrap();
+    assert!(call(tool, input, &mut s).ok());
+    assert!(s.sight_shown());
+    assert_eq!(s.camera.projection, Projection::Orthographic);
+    // Hidden: perspective again; shown: orthographic.
+    assert!(call("schlieren.set", json!({"enabled": false}), &mut s).ok());
+    assert_eq!(s.camera.projection, Projection::Perspective);
+    assert!(call("schlieren.set", json!({"enabled": true}), &mut s).ok());
+    assert_eq!(s.camera.projection, Projection::Orthographic);
+
+    // Another mesh: the projection before; a 2-D result on its plane.
+    let shock = root().join("test-fixtures/vtkhdf/shock_fields.vtkhdf");
+    assert!(call("mesh.open", json!({ "path": shock }), &mut s).ok());
+    assert_eq!(s.camera.projection, Projection::Perspective);
+    let e = call("schlieren.set", json!({}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["schlieren"]["line_of_sight"], false);
+    assert_eq!(s.camera.projection, Projection::Perspective);
+}
+
+/// Invariant: Prepare for meshing walks its steps on a surface model:
+/// the Patches step needs a look until every facet has a role, its Auto
+/// puts the rest into walls, one history undoes and redoes that, Edges
+/// and Small features are open and their Auto needs a cell size first
+/// (PREP001), Save needs a path the first time (PREP002) and then writes
+/// the same file again, and the status follows the unsaved changes.
+/// Breaks if Auto proposes without the engineer's cell size, if redo
+/// stops bringing an undone edit back, or if the status misses an edit
+/// after a save. The patch tool test covers the picks, the edge tool
+/// test the lines; this covers the panel.
+#[test]
+fn prepare_steps_on_a_surface() {
+    let dir = scratch("prepare-steps");
+    let mut s = session();
+    let path = duct_surface(&dir, 2);
+    assert!(call("mesh.open", json!({"path": path}), &mut s).ok());
+    let run = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(e.ok(), "{id}: {:?}", e.diagnostics);
+        e.result
+    };
+    let code = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(!e.ok(), "{id} should fail");
+        e.diagnostics[0].code
+    };
+    let state = |st: &serde_json::Value, i: usize| st["steps"][i]["state"].clone();
+    let st = run(&mut s, "prepare.status", json!({}));
+    assert_eq!(st["surface"], true);
+    assert_eq!(state(&st, 1), "look", "one patch without a role");
+    assert_eq!(state(&st, 2), "open");
+    assert_eq!(state(&st, 3), "open");
+    assert_eq!(st["file"]["path"], serde_json::Value::Null);
+    assert_eq!(
+        code(&mut s, "prepare.auto", json!({"step": "edges"})),
+        "PREP001"
+    );
+    assert_eq!(
+        code(&mut s, "prepare.auto", json!({"step": "small_features"})),
+        "PREP001"
+    );
+    assert_eq!(code(&mut s, "prepare.redo", json!({})), "PATCH009");
+    let r = run(&mut s, "prepare.auto", json!({"step": "patches"}));
+    assert_eq!(r["auto"]["ran"][0]["changed"], true);
+    assert_eq!(state(&r["status"], 1), "done");
+    assert_eq!(r["status"]["file"]["unsaved_changes"], true);
+    assert_eq!(
+        run(&mut s, "patch.list", json!({}))["patches"][0]["name"],
+        "walls"
+    );
+    // Nothing left: Auto again changes nothing and is no error.
+    let r = run(&mut s, "prepare.auto", json!({"step": "all"}));
+    assert_eq!(r["auto"]["ran"][0]["changed"], false);
+    assert_eq!(
+        r["auto"]["waiting"],
+        json!([{"step": "edges", "needs": "cell_size"}])
+    );
+    // One history: undo, then redo brings the walls back.
+    let r = run(&mut s, "prepare.undo", json!({}));
+    assert_eq!(r["undone"], "patch.rest");
+    assert_eq!(state(&r["status"], 1), "look");
+    assert_eq!(r["status"]["redo"], 1);
+    let r = run(&mut s, "prepare.redo", json!({}));
+    assert_eq!(r["redone"], "patch.rest");
+    assert_eq!(state(&r["status"], 1), "done");
+    assert_eq!(r["status"]["redo"], 0);
+    // Save: a path the first time, then the same file.
+    assert_eq!(code(&mut s, "prepare.save", json!({})), "PREP002");
+    let file = dir.join("duct-prepared.vtkhdf");
+    let r = run(&mut s, "prepare.save", json!({"path": file}));
+    assert_eq!(r["format"], "1.0");
+    assert_eq!(r["status"]["file"]["unsaved_changes"], false);
+    // Check still needs a look: no feature lines yet
+    assert_eq!(state(&r["status"], 4), "look");
+    assert!(file.is_file());
+    run(&mut s, "prepare.undo", json!({}));
+    let st = run(&mut s, "prepare.status", json!({}));
+    assert_eq!(st["file"]["unsaved_changes"], true);
+    assert_eq!(state(&st, 4), "look");
+    let r = run(&mut s, "prepare.save", json!({}));
+    assert_eq!(r["files"][0], json!(file));
+    // The surface file opens with its file known and nothing unsaved.
+    let mut t = session();
+    assert!(call("mesh.open", json!({"path": file}), &mut t).ok());
+    let st = run(&mut t, "prepare.status", json!({}));
+    assert_eq!(st["file"]["path"], json!(file));
+    assert_eq!(st["file"]["unsaved_changes"], false);
+}
+
+/// The T-junction surface fixtures: MurmelCraft's file of the public
+/// T-junction, and KoflCraft's proposal and hand-marked file of it.
+fn tjunction(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/surface")
+        .join(name)
+}
+
+/// The feature lines a surface file holds, read as MurmelCraft reads it.
+fn stored_lines(path: &Path) -> murmel_mesh::surface_file::FeatureLines {
+    let (m, _) = murmel_mesh::read_results(path).unwrap();
+    m.features.expect("feature lines")
+}
+
+/// Invariant (the contract with KoflCraft, its docs/feature-lines.md):
+/// MurmelCraft opens the surface files 1.1 KoflCraft wrote
+/// (`edge.propose` with cell size 0.12, then `edge.set` relaxing line 1
+/// by hand, KoflCraft commit d7517e8), and the same steps in MurmelCraft
+/// give exactly the same arrays: lines, classes, origins, reasons, the
+/// settings JSON and the small features JSON, also after prepare.save
+/// writes and reads them back. Breaks if MurmelCraft's file layer or its
+/// steps around the shared crate drift from KoflCraft's (patch ids not
+/// passed to the detection, another default min size, the proposal not
+/// run again after a mark, hand actions lost, a line array or string
+/// written differently). The round-trip test in murmel-mesh checks the
+/// layout alone; only this test compares with KoflCraft's own output.
+#[test]
+fn koflcraft_contract_on_the_tjunction() {
+    let dir = scratch("kc-contract");
+    let proposed = stored_lines(&tjunction("tjunction-proposed.vtkhdf"));
+    let prepared = stored_lines(&tjunction("tjunction-prepared.vtkhdf"));
+    // what KoflCraft wrote, as MurmelCraft reads it
+    assert_eq!(proposed.lines.len(), 12);
+    assert_eq!(prepared.class.iter().filter(|&&c| c == 2).count(), 1);
+    assert_eq!(prepared.origin[1], 1);
+    assert_eq!(prepared.reason[1], 20);
+    assert!(prepared.settings.contains("\"cell_size\":0.12"));
+    // the same steps here
+    let mut s = session();
+    let src = tjunction("tjunction.vtkhdf");
+    assert!(call("mesh.open", json!({"path": src}), &mut s).ok());
+    let e = call("edge.propose", json!({"cell_size": 0.12}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let ours = s.patches.as_ref().unwrap().features().unwrap().clone();
+    assert_eq!(ours, proposed, "edge.propose differs from KoflCraft's");
+    let e = call("edge.set", json!({"class": "relax", "lines": [1]}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let ours = s.patches.as_ref().unwrap().features().unwrap().clone();
+    assert_eq!(ours, prepared, "edge.set differs from KoflCraft's");
+    // written and read back: the same arrays
+    let file = dir.join("tjunction-mc.vtkhdf");
+    let e = call("prepare.save", json!({"path": file}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["format"], "1.1");
+    assert_eq!(stored_lines(&file), prepared);
+}
+
+/// Invariant (the contract with KoflCraft for its FE-06, card "Cap the
+/// dead-end gaps" of 2026-12-11): on the made-up slotted, chamfered box,
+/// MurmelCraft's edge.propose with cell size 2 and min size 0.1 gives
+/// exactly the arrays KoflCraft wrote at commit d7517e8 (lines, classes,
+/// origins, reasons, the settings and the small features JSON), among
+/// them the blind slot as a thin gap with action cap and the chamfer as
+/// a narrow face resolved at its width; feature.small lists both so, and
+/// the file prepare.save writes reads back the same. Breaks if
+/// MurmelCraft stops asking the crate to resolve rings (the chamfer
+/// would be relaxed), loses the cap action, or writes it differently;
+/// the T-junction contract has neither a cap nor a ring.
+#[test]
+fn koflcraft_contract_on_a_cap_and_a_ring() {
+    let dir = scratch("kc-contract-cap");
+    let theirs = stored_lines(&tjunction("slotted-chamfered-box-proposed.vtkhdf"));
+    assert!(theirs.small_features.contains("\"cap\""));
+    let mut s = session();
+    let src = tjunction("slotted-chamfered-box.stl");
+    let e = call("mesh.open", json!({"path": src}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let e = call(
+        "edge.propose",
+        json!({"cell_size": 2.0, "min_size": 0.1}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["summary"]["capped"], 1);
+    assert_eq!(e.result["summary"]["resolved"], 1);
+    let ours = s.patches.as_ref().unwrap().features().unwrap().clone();
+    assert_eq!(ours, theirs, "edge.propose differs from KoflCraft's");
+    let list = call("feature.small", json!({}), &mut s);
+    assert!(list.ok(), "{:?}", list.diagnostics);
+    let small = list.result["small_features"].as_array().unwrap();
+    let gap = small.iter().find(|f| f["kind_key"] == "thin_gap").unwrap();
+    assert_eq!(gap["action"], "cap");
+    assert!((gap["size"].as_f64().unwrap() - 0.6).abs() < 1e-9);
+    let ring = small
+        .iter()
+        .find(|f| f["action"]["resolve"].is_number())
+        .unwrap();
+    assert_eq!(ring["kind_key"], "narrow_face");
+    // the chamfer is 0.4 * sqrt(2) = 0.566 wide; the crate measures its
+    // triangles' width
+    let width = ring["action"]["resolve"].as_f64().unwrap();
+    assert!((0.5..0.6).contains(&width), "{width}");
+    let file = dir.join("slotted-mc.vtkhdf");
+    let e = call("prepare.save", json!({"path": file}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(stored_lines(&file), theirs);
+}
+
+/// Invariant (PM-14 to PM-16): on the made-up slotted, chamfered box the
+/// problem zones are the crate's small features sorted into levels: the
+/// blind slot is a decided zone with the crate's cap preview (a cap of
+/// the slot's mouth, 0.6 x 6, and the facets it replaces hidden while the
+/// zones show, the cap's triangles drawn in their place), the chamfer a
+/// yellow zone; relax and auto walk a zone and back as undo steps;
+/// resolve and cad are refused (PREP009), a wrong number too (PREP010).
+/// With cells of 0.5 and a min size of 0.25 the slot is no dead end
+/// narrower than a cell, so it stops the mesh (red), and smaller_cells
+/// lowers the min size until it is resolved. Breaks when the zones drift
+/// from the stored actions, the preview is not the crate's cap, or the
+/// options act on the wrong feature; the contract test checks only the
+/// stored arrays.
+#[test]
+fn zones_show_caps_rings_and_stops_on_the_slotted_box() {
+    let mut s = session();
+    let src = tjunction("slotted-chamfered-box.stl");
+    assert!(call("mesh.open", json!({"path": src}), &mut s).ok());
+    let run = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(e.ok(), "{id}: {:?}", e.diagnostics);
+        e.result
+    };
+    let code = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(!e.ok(), "{id} should fail");
+        e.diagnostics[0].code
+    };
+    run(
+        &mut s,
+        "edge.propose",
+        json!({"cell_size": 2.0, "min_size": 0.1}),
+    );
+    let l = run(&mut s, "zone.list", json!({}));
+    assert_eq!(l["summary"]["stop"], 0);
+    assert_eq!(l["summary"]["poor"], 1);
+    assert_eq!(l["summary"]["decided"], 1);
+    let zones = l["zones"].as_array().unwrap();
+    let cap = zones.iter().find(|z| z["action"] == "cap").unwrap();
+    assert_eq!(cap["level"], "decided");
+    assert!(
+        (cap["cap"]["cap_area"].as_f64().unwrap() - 3.6).abs() < 1e-6,
+        "{cap}"
+    );
+    assert!(cap["cap"]["triangles"].as_u64().unwrap() > 0);
+    assert_eq!(cap["options"]["cap"]["available"], true);
+    let ring = zones.iter().find(|z| z["level"] == "poor").unwrap();
+    assert_eq!(ring["kind_key"], "narrow_face");
+    // the view: the facets the cap replaces are hidden, the preview drawn
+    s.redraw();
+    let paint = s.display.zones.paint.clone().expect("zone paint");
+    assert!(!paint.preview.replaced.is_empty());
+    let f = paint.preview.replaced[0] as usize;
+    let m = s.mesh.as_ref().unwrap();
+    assert!(!s.display.face_visible(&m.mesh, f));
+    assert!(paint.facet.contains(&2), "the ring is painted");
+    run(&mut s, "zone.show", json!({"on": false}));
+    let m = s.mesh.as_ref().unwrap();
+    assert!(s.display.face_visible(&m.mesh, f));
+    run(&mut s, "zone.show", json!({"on": true}));
+    // options
+    let n = cap["number"].clone();
+    assert_eq!(
+        code(
+            &mut s,
+            "zone.set",
+            json!({"number": n, "option": "resolve"})
+        ),
+        "PREP009"
+    );
+    assert_eq!(
+        code(&mut s, "zone.set", json!({"number": n, "option": "cad"})),
+        "PREP009"
+    );
+    assert_eq!(
+        code(&mut s, "zone.set", json!({"number": 99, "option": "relax"})),
+        "PREP010"
+    );
+    assert_eq!(
+        code(
+            &mut s,
+            "zone.set",
+            json!({"number": n, "option": "smaller_cells"})
+        ),
+        "PREP009"
+    );
+    let r = run(&mut s, "zone.set", json!({"number": n, "option": "relax"}));
+    let z = r["zones"].as_array().unwrap();
+    assert!(
+        z.iter()
+            .any(|z| z["action"] == "relax" && z["set"] == "by hand")
+    );
+    let r = run(&mut s, "zone.set", json!({"number": n, "option": "cap"}));
+    assert!(
+        r["zones"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|z| z["action"] == "cap")
+    );
+    // undo walks back the cap, then the relax
+    assert_eq!(
+        run(&mut s, "prepare.undo", json!({}))["step"],
+        "small_features"
+    );
+    assert_eq!(
+        run(&mut s, "prepare.undo", json!({}))["step"],
+        "small_features"
+    );
+    let l = run(&mut s, "zone.list", json!({}));
+    assert!(
+        l["zones"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|z| z["action"] == "cap" && z["set"] == "automatic")
+    );
+    // smaller cells: the slot stops the mesh at cells of 0.5, min 0.25
+    run(
+        &mut s,
+        "edge.propose",
+        json!({"cell_size": 0.5, "min_size": 0.25}),
+    );
+    let l = run(&mut s, "zone.list", json!({}));
+    let stop = l["zones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|z| z["level"] == "stop")
+        .unwrap_or_else(|| panic!("{l}"))
+        .clone();
+    assert_eq!(stop["kind_key"], "thin_gap");
+    assert_eq!(stop["options"]["smaller_cells"]["available"], true);
+    // close it in the CAD: the stop stays, Save lists it beside the file
+    assert_eq!(stop["options"]["cad"]["available"], true);
+    let r = run(
+        &mut s,
+        "zone.set",
+        json!({"number": stop["number"], "option": "cad"}),
+    );
+    let marked = r["zones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|z| z["fix_in_cad"] == true)
+        .unwrap()
+        .clone();
+    assert_eq!(marked["level"], "stop");
+    let dir = scratch("zones-cad");
+    let file = dir.join("slotted.vtkhdf");
+    let r = run(&mut s, "prepare.save", json!({"path": file}));
+    let todo = dir.join("slotted.cad-todo.toml");
+    assert_eq!(r["files"][1], json!(todo));
+    let t: toml::Value = toml::from_str(&std::fs::read_to_string(&todo).unwrap()).unwrap();
+    assert_eq!(t["places"].as_integer(), Some(1));
+    assert_eq!(t["place"][0]["kind"].as_str(), Some("thin gap"));
+    assert_eq!(t["place"][0]["now"].as_str(), Some("stops the mesh"));
+    // the mark survives the file and goes with auto; Save then removes
+    // the list
+    assert!(stored_lines(&file).small_features.contains("fix_in_cad"));
+    run(
+        &mut s,
+        "zone.set",
+        json!({"number": stop["number"], "option": "auto"}),
+    );
+    run(&mut s, "prepare.save", json!({}));
+    assert!(!todo.exists());
+    let r = run(
+        &mut s,
+        "zone.set",
+        json!({"number": stop["number"], "option": "smaller_cells"}),
+    );
+    let min = r["done"]["min_size"].as_f64().unwrap();
+    assert!((min - 0.999 * 0.2).abs() < 1e-9, "{min}");
+    assert_eq!(r["summary"]["stop"], 0);
+}
+
+/// Invariant: the edge tools walk the Edges and Small features steps on
+/// a surface: edge.detect stores unmarked lines (Edges needs a look),
+/// edge.propose with a cell size proposes (Edges done, Small features
+/// done or stop), a border cannot be relaxed (PREP006), edge.set by the
+/// selection marks by hand and prepare.undo takes it back as an Edges
+/// step, feature.small lets the mesh go over a feature and auto hands it
+/// back, edge.preview, edge.show, edge.hover and feature.go work, and
+/// the file saved is 1.1 and opens with its lines. Breaks if an edit of
+/// the lines leaves the panel's one history, or the status misses the
+/// lines. The contract test checks the arrays against KoflCraft's.
+#[test]
+fn edge_tools_prepare_the_tjunction() {
+    let dir = scratch("edge-tools");
+    let mut s = session();
+    assert!(
+        call(
+            "mesh.open",
+            json!({"path": tjunction("tjunction.vtkhdf")}),
+            &mut s
+        )
+        .ok()
+    );
+    let run = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(e.ok(), "{id}: {:?}", e.diagnostics);
+        e.result
+    };
+    let code = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(!e.ok(), "{id} should fail");
+        e.diagnostics[0].code
+    };
+    let state = |st: &serde_json::Value, i: usize| st["steps"][i]["state"].clone();
+    assert_eq!(
+        code(&mut s, "edge.set", json!({"class": "keep", "lines": [0]})),
+        "PREP003"
+    );
+    assert_eq!(
+        code(&mut s, "feature.small", json!({"relax": [0]})),
+        "PREP007"
+    );
+    let r = run(&mut s, "edge.detect", json!({}));
+    assert_eq!(r["summary"]["lines"], 12);
+    assert_eq!(r["summary"]["unmarked"]["lines"], 12);
+    assert_eq!(state(&r["status"], 2), "look");
+    assert_eq!(r["status"]["file"]["format"], "1.1");
+    // the slider's preview draws without storing
+    let r = run(&mut s, "edge.preview", json!({"strong_deg": 80}));
+    assert!(r["preview_lines"].as_u64().unwrap() > 0);
+    assert!(s.display.edge_lines.preview.is_some());
+    run(&mut s, "edge.preview", json!({"clear": true}));
+    assert!(s.display.edge_lines.preview.is_none());
+    assert_eq!(code(&mut s, "edge.propose", json!({})), "PREP005");
+    let r = run(&mut s, "edge.propose", json!({"cell_size": 0.12}));
+    assert_eq!(r["summary"]["keep"]["lines"], 12);
+    assert_eq!(state(&r["status"], 2), "done");
+    assert_eq!(state(&r["status"], 3), "done");
+    assert_eq!(r["status"]["small"]["features"], 1);
+    let list = run(&mut s, "edge.list", json!({}));
+    let lines = list["lines"].as_array().unwrap();
+    let border = lines.iter().find(|l| l["reason_code"] == 2).unwrap()["line"].clone();
+    let sharp = lines.iter().find(|l| l["reason_code"] == 3).unwrap()["line"].clone();
+    assert_eq!(
+        code(
+            &mut s,
+            "edge.set",
+            json!({"class": "relax", "lines": [border]})
+        ),
+        "PREP006"
+    );
+    // select, then relax the selection (the window's R)
+    let r = run(&mut s, "edge.select", json!({"lines": [sharp]}));
+    assert_eq!(r["selected"], json!([sharp]));
+    assert!(r["length"].as_f64().unwrap() > 0.0);
+    let r = run(
+        &mut s,
+        "edge.set",
+        json!({"class": "relax", "selected": true}),
+    );
+    assert_eq!(r["summary"]["relax"]["lines"], 1);
+    assert_eq!(r["summary"]["set_by_hand"], 1);
+    assert!(s.display.edge_lines.selected.is_empty());
+    let r = run(&mut s, "edge.list", json!({"class": "relax"}));
+    assert_eq!(r["lines"][0]["set"], "by hand");
+    assert_eq!(r["lines"][0]["reason"], "relaxed by hand");
+    // one history: undo takes the mark back as an Edges step
+    let r = run(&mut s, "prepare.undo", json!({}));
+    assert_eq!(r["undone"], "edge.set");
+    assert_eq!(r["step"], "edges");
+    assert_eq!(r["status"]["edges"]["relax"], 0);
+    let r = run(&mut s, "prepare.redo", json!({}));
+    assert_eq!(r["status"]["edges"]["relax"], 1);
+    // small features: let the mesh go over, then back to automatic
+    let r = run(&mut s, "feature.small", json!({}));
+    assert_eq!(r["small_features"][0]["kind"], "thin gap");
+    let r = run(&mut s, "feature.small", json!({"relax": [0]}));
+    assert_eq!(r["small_features"][0]["action"], "relax");
+    assert_eq!(r["small_features"][0]["set"], "by hand");
+    let r = run(&mut s, "feature.small", json!({"auto": [0]}));
+    assert_eq!(r["small_features"][0]["set"], "automatic");
+    assert!(r["small_features"][0]["action"]["resolve"].is_number());
+    // a stop names the cell size that would resolve it
+    let r = run(&mut s, "edge.propose", json!({"min_size": 0.1}));
+    assert_eq!(r["summary"]["stop_the_mesh"], 1);
+    assert_eq!(state(&r["status"], 3), "stop");
+    assert_eq!(state(&r["status"], 4), "stop");
+    let small = run(&mut s, "feature.small", json!({}));
+    let f = &small["small_features"][0];
+    let want = f["size"].as_f64().unwrap() / 3.0;
+    assert!((f["resolve_cell_size"].as_f64().unwrap() - want).abs() < 1e-12);
+    let r = run(&mut s, "feature.go", json!({"number": 0}));
+    assert_eq!(r["feature"]["number"], 0);
+    // the eyes
+    let r = run(&mut s, "edge.show", json!({"class": "keep", "on": false}));
+    assert_eq!(r["shown"]["keep"], false);
+    run(&mut s, "edge.show", json!({"class": "keep", "on": true}));
+    // hover over empty space outlines nothing
+    let r = run(
+        &mut s,
+        "edge.hover",
+        json!({"ndc": [0.99, 0.99], "tolerance": 0.0}),
+    );
+    assert_eq!(r["line"], serde_json::Value::Null);
+    // saved as 1.1 and opened again with its lines
+    let file = dir.join("tjunction-prepared.vtkhdf");
+    let r = run(&mut s, "prepare.save", json!({"path": file}));
+    assert_eq!(r["format"], "1.1");
+    let mut t = session();
+    assert!(call("mesh.open", json!({"path": file}), &mut t).ok());
+    let st = run(&mut t, "prepare.status", json!({}));
+    assert_eq!(st["edges"]["lines"], 12);
+    assert_eq!(st["edges"]["by_hand"], 1);
+    assert_eq!(st["file"]["unsaved_changes"], false);
+    let r = run(&mut t, "edge.list", json!({}));
+    assert_eq!(r["summary"]["stop_the_mesh"], 1);
+}
+
+/// Invariant: kept feature lines are drawn thick and every other line
+/// thin (card 3 of 2026-12-10): after a proposal on the box every line
+/// is a kept line in the keep colour among the thick lines; relaxed by
+/// hand, line 0 leaves them for the thin (dashed) lines. Breaks if the
+/// keep lines lose their own width or relaxed lines are drawn thick.
+#[test]
+fn kept_lines_draw_thick() {
+    let mut s = session();
+    let stl = root().join("test-fixtures/stl/box-binary.stl");
+    assert!(call("mesh.open", json!({"path": stl}), &mut s).ok());
+    let e = call("edge.propose", json!({"cell_size": 0.1}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let keep = s.tokens.mesh.field.edge_keep.linear();
+    let sf = &s.mesh.as_ref().unwrap().surface;
+    let thick = sf.thick_positions.len();
+    assert!(thick > 0, "kept lines draw thick");
+    assert_eq!(thick, sf.thick_colors.len());
+    assert!(sf.thick_colors.iter().all(|&c| c == keep));
+    let thin = sf.stream_positions.len();
+    let e = call("edge.set", json!({"class": "relax", "lines": [0]}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let sf = &s.mesh.as_ref().unwrap().surface;
+    assert!(
+        sf.thick_positions.len() < thick,
+        "a relaxed line is not thick"
+    );
+    assert!(sf.stream_positions.len() > thin, "it draws thin, dashed");
+}
+
+/// Invariant: a surface file with feature lines shows them as it opens,
+/// before any edit: kept lines thick, the relaxed one thin. Breaks if
+/// the lines only appear once the patch editor starts.
+#[test]
+fn opened_lines_draw_at_once() {
+    let mut s = session();
+    let f = root().join("test-fixtures/surface/tjunction-prepared.vtkhdf");
+    assert!(call("mesh.open", json!({"path": f}), &mut s).ok());
+    assert!(s.patches.is_none(), "no edit yet");
+    let n = s.display.edge_lines.lines.as_ref().map(|f| f.lines.len());
+    assert_eq!(n, Some(12));
+    let sf = &s.mesh.as_ref().unwrap().surface;
+    assert!(!sf.thick_positions.is_empty(), "the kept lines");
+    assert!(!sf.stream_positions.is_empty(), "the relaxed line");
+}
+
+/// Invariant (the maintainer's cards of 2026-12-13): display.handles is
+/// one switch for the dashed outline and the drag handles of every plane:
+/// it names the plane that carries them (the clip plane or slice
+/// selected last, else the slice added last); `plane` moves them to that
+/// plane by selecting it, and is refused for an item that is no plane or
+/// with show false (TOOL002); the switch is one undo step, a session
+/// file keeps it (1.30) and the view's default keeps it. Breaks if the
+/// Shift + H key or the tree's handle icon stop hiding the handles, the
+/// icon moves them to the wrong plane, or a reload brings them back; the
+/// window tests only look at the window's side.
+#[test]
+fn plane_handles_hide_show_and_move() {
+    let dir = scratch("handles");
+    let mesh = channel_case(&dir.join("case"));
+    let mut s = session();
+    s.config_dir = Some(dir.join("config"));
+    assert!(call("mesh.open", json!({"path": mesh}), &mut s).ok());
+    assert!(call("clip.set", json!({"axis": "x"}), &mut s).ok());
+    assert!(call("slice.set", json!({"axis": "z"}), &mut s).ok());
+    // the slice added last carries them
+    let e = call("display.handles", json!({"show": false}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["shown"], json!(false));
+    assert_eq!(e.result["plane"], json!("slice:1"));
+    assert!(s.display.hide_handles);
+    let e = call("journal.undo", json!({}), &mut s);
+    assert_eq!(e.result["undone"], "display.handles");
+    assert!(!s.display.hide_handles);
+
+    // moved to the clip plane: it is selected, and they show
+    assert!(call("display.handles", json!({"show": false}), &mut s).ok());
+    let e = call(
+        "display.handles",
+        json!({"show": true, "plane": "clip:1"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["shown"], json!(true));
+    assert_eq!(e.result["plane"], json!("clip:1"));
+    assert_eq!(s.display.selection, vec![murmel_engine::Item::Clip(0)]);
+
+    for bad in [
+        json!({"show": true, "plane": "mesh"}),
+        json!({"show": false, "plane": "slice:1"}),
+    ] {
+        let e = call("display.handles", bad.clone(), &mut s);
+        assert_eq!(e.diagnostics[0].code, "TOOL002", "{bad}");
+    }
+    let e = call(
+        "display.handles",
+        json!({"show": true, "plane": "slice:9"}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "VIEW002");
+
+    // a session file keeps them hidden
+    assert!(call("display.handles", json!({"show": false}), &mut s).ok());
+    let file = dir.join("case/handles.murmel");
+    assert!(call("session.save", json!({"path": file}), &mut s).ok());
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(saved["display"]["hide_handles"], json!(true));
+    let mut t = session();
+    let e = call("session.load", json!({"path": file}), &mut t);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(t.display.hide_handles);
+
+    // and the view's default
+    let e = call("settings.set_default", json!({"kind": "view"}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(
+        e.result["saved"]["hide_handles"],
+        json!(true),
+        "{}",
+        e.result
+    );
+    assert!(call("display.handles", json!({"show": true}), &mut s).ok());
+    murmel_engine::defaults::start_view(&mut s);
+    assert!(s.display.hide_handles);
+}
+
+/// Invariant (the slice menu, the maintainer's card of 2026-12-13): the
+/// calls the menu of a slice makes do what it says. Duplicate adds a
+/// slice on the same plane with the same series; "Show only this slice"
+/// (display.visibility isolate) switches the other results off and
+/// keeps the geometry; the offset and the normal fields move and turn
+/// the slice. Breaks if isolating a result only shows it again (as
+/// before) or a duplicate lands elsewhere; the window test only clicks.
+#[test]
+fn slice_menu_duplicate_isolate_and_numbers() {
+    let mut s = session();
+    let mesh = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": mesh}), &mut s).ok());
+    assert!(call("slice.set", json!({"axis": "x", "count": 3}), &mut s).ok());
+    assert!(call("slice.set", json!({"new": true, "axis": "z"}), &mut s).ok());
+    let first = s.display.slices[0];
+    let dup = json!({
+        "new": true, "normal": first.normal, "origin": first.origin,
+        "count": first.count, "spacing": first.spacing,
+    });
+    let e = call("slice.set", dup, &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let copy = s.display.slices[2];
+    assert_eq!(
+        (copy.normal, copy.origin, copy.count, copy.spacing),
+        (first.normal, first.origin, first.count, first.spacing)
+    );
+
+    let e = call(
+        "display.visibility",
+        json!({"action": "isolate", "items": ["slice:2"]}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let on: Vec<bool> = s.display.slices.iter().map(|x| x.enabled).collect();
+    assert_eq!(on, [false, true, false]);
+    assert!(s.display.geometry.shown, "the geometry stays");
+
+    let b = s.mesh.as_ref().unwrap().mesh.bounds();
+    let e = call("slice.set", json!({"slice": 2, "offset": 0.0}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(s.display.slices[1].plane().offset(&b).0.abs() < 1e-9);
+    let e = call(
+        "slice.set",
+        json!({"slice": 2, "normal": [1.0, 0.0, 1.0]}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let n = s.display.slices[1].normal;
+    assert!((n[0] - n[2]).abs() < 1e-12 && (n[0] - 0.5f64.sqrt()).abs() < 1e-12);
+}
+
+/// Invariant (the slice menu's results, the maintainer's card of
+/// 2026-12-13): slice.set arrows false keeps the vector arrows off that
+/// slice only, and arrows true with no arrows shown adds them (a mesh
+/// without vectors refuses before anything changes); a session keeps
+/// the switch (1.30); stream.set seeds a plane on the slice; slice.export
+/// writes a line per cell section with its centroid on the plane, an
+/// area, and the cell fields' columns (vectors as _x, _y, _z); an
+/// unknown field is FIELD002, an unwritable path SLICE004. Breaks if the
+/// arrows ignore the switch, the table's points leave the plane, or the
+/// columns lose a component; no other test reads these.
+#[test]
+fn slice_arrows_streams_and_csv() {
+    let dir = scratch("slice-csv");
+    let mut s = session();
+    let path = root().join("test-fixtures/vtkhdf/channel_fields.vtkhdf");
+    assert!(call("mesh.open", json!({ "path": path }), &mut s).ok());
+    assert!(call("slice.set", json!({"axis": "x"}), &mut s).ok());
+    assert!(call("slice.set", json!({"new": true, "axis": "z"}), &mut s).ok());
+    let e = call("slice.set", json!({"slice": 1, "arrows": true}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(s.display.arrows_shown(), "arrows added");
+    let both = s.mesh.as_ref().unwrap().surface.arrow_faces.len();
+    assert!(both > 0);
+    let e = call("slice.set", json!({"slice": 2, "arrows": false}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(s.display.slices[1].no_arrows && !s.display.slices[0].no_arrows);
+    let one = s.mesh.as_ref().unwrap().surface.arrow_faces.len();
+    assert!(one > 0 && one < both, "{one} of {both}");
+
+    let file = dir.join("arrows.murmel");
+    assert!(call("session.save", json!({"path": file}), &mut s).ok());
+    let mut t = session();
+    assert!(call("session.load", json!({"path": file}), &mut t).ok());
+    assert!(t.display.slices[1].no_arrows);
+
+    let c = s.display.slices[0];
+    let seed = json!({"new": true, "seed": "plane", "origin": c.origin, "normal": c.normal});
+    let e = call("stream.set", seed, &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(s.display.streams.len(), 1);
+
+    let csv = dir.join("slice.csv");
+    let e = call("slice.export", json!({"slice": 1, "path": csv}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let text = std::fs::read_to_string(&csv).unwrap();
+    let mut lines = text.lines();
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    assert_eq!(&head[..6], ["plane", "cell", "x", "y", "z", "area"]);
+    assert!(head.iter().any(|h| h.starts_with("velocity_z")), "{head:?}");
+    let rows: Vec<Vec<f64>> = lines
+        .map(|l| l.split(',').map(|v| v.parse().unwrap()).collect())
+        .collect();
+    assert_eq!(rows.len() as u64, e.result["rows"].as_u64().unwrap());
+    assert!(!rows.is_empty());
+    let plane = c.plane();
+    for r in &rows {
+        assert_eq!(r.len(), head.len());
+        assert!(plane.distance([r[2], r[3], r[4]]).abs() < 1e-9, "{r:?}");
+        assert!(r[5] > 0.0);
+    }
+
+    let e = call(
+        "slice.export",
+        json!({"slice": 1, "path": csv, "fields": ["nope"]}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "FIELD002");
+    let e = call(
+        "slice.export",
+        json!({"slice": 1, "path": dir.join("no/such/dir/x.csv")}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "SLICE004");
+
+    // a mesh without vectors refuses arrows and changes nothing
+    let mut u = session();
+    let mesh = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": mesh}), &mut u).ok());
+    assert!(call("slice.set", json!({"axis": "x", "arrows": false}), &mut u).ok());
+    let e = call("slice.set", json!({"slice": 1, "arrows": true}), &mut u);
+    assert!(!e.ok());
+    assert!(u.display.slices[0].no_arrows, "unchanged");
+}
+
+/// Invariant (export.image texts and anchors; the maintainer's cards of
+/// 2026-12-13, "Title + text with fields", "Export time, formats" and
+/// "Anchors, legend turn, size"): a text of your own lands in the quarter
+/// its anchor names and nowhere else, a larger overlay_scale draws it
+/// larger, a timestamp adds ink, and a custom timestamp pattern jiff
+/// cannot write says EXPORT001 before anything renders. Breaks if the
+/// tool dropped `texts`, ignored an anchor or overlay_scale, or wrote a
+/// picture with a broken pattern; the render test checks the layout's
+/// pixels, picture_text's own tests the placeholders.
+#[test]
+fn export_texts_land_at_their_anchor() {
+    let dir = std::env::temp_dir().join(format!("murmel-export-texts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    s.viewport = [320.0, 200.0];
+    // Ink: pixels darker than the mesh's shading can be, in a quarter
+    // of the picture (0 top left, 1 top right, 2 bottom left, 3 bottom
+    // right), on a white background with the mesh hidden.
+    let e = call(
+        "display.visibility",
+        json!({"action": "hide", "items": ["mesh"]}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let mut ink = |name: &str, extra: serde_json::Value| {
+        let path = dir.join(format!("{name}.png"));
+        let mut v = json!({"legend": false, "axes": false, "background": "solid", "path": path});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k.as_str()] = x.clone();
+        }
+        let e = call("export.image", v, &mut s);
+        assert!(e.ok(), "{:?}", e.diagnostics);
+        let (w, h, img) = murmel_render::read_png(&path).unwrap();
+        let mut q = [0usize; 4];
+        for y in 0..h {
+            for x in 0..w {
+                let i = 4 * (y * w + x) as usize;
+                if img[i] < 128 {
+                    q[(x >= w / 2) as usize + 2 * (y >= h / 2) as usize] += 1;
+                }
+            }
+        }
+        q
+    };
+    let text = |at: &str| json!({"texts": [{"text": "Re 167 {file}", "at": at, "color": "#000000", "panel": false}]});
+    let br = ink("br", text("bottom_right"));
+    assert!(br[3] > 50 && br[0] + br[1] + br[2] == 0, "{br:?}");
+    let tl = ink("tl", text("top_left"));
+    assert!(tl[0] > 50 && tl[1] + tl[2] + tl[3] == 0, "{tl:?}");
+    // The same text: the same ink, give or take antialiasing at another
+    // subpixel position.
+    assert!(tl[0].abs_diff(br[3]) * 10 < br[3], "{tl:?} {br:?}");
+    let mut big = text("top_left");
+    big["overlay_scale"] = json!(2);
+    let b = ink("big", big);
+    assert!(
+        b.iter().sum::<usize>() > 3 * tl[0] && b[2] + b[3] == 0,
+        "{b:?} vs {tl:?}"
+    );
+    let none = ink("none", json!({}));
+    assert_eq!(none, [0, 0, 0, 0]);
+    let stamped = ink("stamp", json!({"timestamp": true, "theme": "light"}));
+    assert!(stamped[3] > 50, "{stamped:?}");
+
+    let e = call(
+        "export.image",
+        json!({"timestamp": true, "timestamp_format": "custom", "timestamp_pattern": "%Y-%", "path": dir.join("bad.png")}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "EXPORT001");
+    assert!(!dir.join("bad.png").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant (logo and watermark; the maintainer's cards of 2026-12-13,
+/// "PNG and SVG" and "Corner, diagonal choice"): an SVG logo is drawn
+/// at its anchor at logo_size percent of the picture's width, a PNG logo
+/// too; the logo as the watermark leaves its own corner empty; a
+/// diagonal text watermark reaches all four quarters, a corner one only
+/// its own; a missing logo file says EXPORT010. Breaks if the tool lost
+/// a value on the way to the overlay or read the logo at the wrong
+/// size; the render test checks the drawing of ready pictures.
+#[test]
+fn export_logo_and_watermark() {
+    let dir = std::env::temp_dir().join(format!("murmel-export-logo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    s.viewport = [400.0, 200.0];
+    let e = call(
+        "display.visibility",
+        json!({"action": "hide", "items": ["mesh"]}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let svg = dir.join("logo.svg");
+    std::fs::write(
+        &svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="5"><rect width="10" height="5" fill="#E6007E"/></svg>"##,
+    )
+    .unwrap();
+    let png = dir.join("logo.png");
+    murmel_render::write_png(&png, 4, 2, &[0u8, 0, 255, 255].repeat(8)).unwrap();
+    // White background, no legend or triad: anything not white is ours.
+    let mut shot = |name: &str, extra: serde_json::Value| {
+        let path = dir.join(format!("{name}.png"));
+        let mut v = json!({"legend": false, "axes": false, "background": "solid", "path": path});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k.as_str()] = x.clone();
+        }
+        let e = call("export.image", v, &mut s);
+        assert!(e.ok(), "{name}: {:?}", e.diagnostics);
+        let (w, _, img) = murmel_render::read_png(&path).unwrap();
+        move |x: u32, y: u32| {
+            let i = 4 * (y * w + x) as usize;
+            [img[i], img[i + 1], img[i + 2]]
+        }
+    };
+    // 10 % of 400 px: 40 x 20 px, 16 px in from the top right corner.
+    let px = shot("svg", json!({"logo": svg, "logo_size": 10}));
+    assert_eq!(px(400 - 16 - 20, 16 + 10), [0xE6, 0x00, 0x7E]);
+    assert_eq!(px(400 - 16 - 41, 16 + 10), [255, 255, 255], "40 px wide");
+    assert_eq!(px(400 - 16 - 20, 16 + 21), [255, 255, 255], "20 px high");
+    let px = shot(
+        "png",
+        json!({"logo": png, "logo_size": 10, "logo_at": "bottom_left"}),
+    );
+    assert_eq!(px(16 + 20, 200 - 16 - 10), [0, 0, 255]);
+    let px = shot(
+        "mark-logo",
+        json!({"logo": svg, "watermark_logo": true, "watermark_mode": "corner", "watermark_at": "bottom_right", "watermark_opacity": 1.0}),
+    );
+    assert_eq!(
+        px(400 - 16 - 20, 16 + 2),
+        [255, 255, 255],
+        "no logo at its own corner"
+    );
+    assert_eq!(px(400 - 16 - 20, 200 - 16 - 2), [0xE6, 0x00, 0x7E]);
+
+    let quarters = |name: &str, extra: serde_json::Value, s: &mut Session| {
+        let path = dir.join(format!("{name}.png"));
+        let mut v = json!({"legend": false, "axes": false, "background": "solid", "theme": "light", "path": path});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k.as_str()] = x.clone();
+        }
+        assert!(call("export.image", v, s).ok());
+        let (w, h, img) = murmel_render::read_png(&path).unwrap();
+        let mut q = [0usize; 4];
+        for y in 0..h {
+            for x in 0..w {
+                let i = 4 * (y * w + x) as usize;
+                if img[i] < 250 {
+                    q[(x >= w / 2) as usize + 2 * (y >= h / 2) as usize] += 1;
+                }
+            }
+        }
+        q
+    };
+    let d = quarters(
+        "diag",
+        json!({"watermark": "DRAFT", "watermark_opacity": 0.5}),
+        &mut s,
+    );
+    assert!(d.iter().all(|&n| n > 100), "{d:?}");
+    let c = quarters(
+        "corner",
+        json!({"watermark": "DRAFT", "watermark_mode": "corner", "watermark_at": "top_left", "watermark_size": 24}),
+        &mut s,
+    );
+    assert!(c[0] > 50 && c[1] + c[2] + c[3] == 0, "{c:?}");
+
+    let e = call(
+        "export.image",
+        json!({"logo": dir.join("missing.svg"), "path": dir.join("x.png")}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "EXPORT010");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant (big, sharp and print pictures; the maintainer's cards of
+/// 2026-12-13, "Tiles up to 32768 px", "1x, 2x, 3x choice" and "Print
+/// size plus presets"): a picture past one render (9000 px wide) is
+/// written whole from tiles; a picture made in small tiles and bands is
+/// the picture made in one piece; supersampling keeps the size and
+/// smooths edges (more in-between pixels); a print size sets the pixels
+/// at its dpi (A5 at 50 dpi) and stores the dpi; a movie's frames past
+/// one render are refused. Breaks if tiles framed their own view, a band
+/// lost its overlays, or print sizes ignored the dpi; the render test
+/// checks tiles drawn by hand.
+#[test]
+fn export_big_sharp_and_print() {
+    let dir = std::env::temp_dir().join(format!("murmel-export-big-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    s.viewport = [300.0, 200.0];
+    let e = call(
+        "export.image",
+        json!({"width": 9000, "height": 120, "legend": false, "path": dir.join("wide.png")}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["tiles"], 2);
+    let (w, h, _) = murmel_render::read_png(&dir.join("wide.png")).unwrap();
+    assert_eq!((w, h), (9000, 120));
+
+    // The same picture whole and in 7 x 3 tiles of at most 64 x 80.
+    let look = |extra: serde_json::Value, s: &Session| {
+        let mut v = json!({"title": "Tiles {file}", "timestamp": false, "watermark": "DRAFT"});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k.as_str()] = x.clone();
+        }
+        let x = murmel_engine::export_look::layered(&[v.as_object().unwrap()]).unwrap();
+        crate::export::Look::of(&x, s).unwrap()
+    };
+    let i18n = crate::export::i18n().unwrap();
+    let l = look(json!({}), &s);
+    let one = dir.join("one.png");
+    let parts = dir.join("parts.png");
+    let made = crate::picture_file::write_in(&s, &l, &i18n, &one, 8192, 8192).unwrap();
+    assert_eq!(made.tiles, 1);
+    let made = crate::picture_file::write_in(&s, &l, &i18n, &parts, 64, 80).unwrap();
+    assert_eq!(made.tiles, 5 * 3);
+    let (_, _, a) = murmel_render::read_png(&one).unwrap();
+    let (_, _, b) = murmel_render::read_png(&parts).unwrap();
+    assert!(murmel_render::diff_share(&a, &b, 24) < 0.001);
+
+    // Supersampled: the same size, more in-between shades on edges.
+    let shades = |path: &Path| {
+        let (_, _, img) = murmel_render::read_png(path).unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for p in img.as_chunks::<4>().0 {
+            seen.insert([p[0], p[1], p[2]]);
+        }
+        seen.len()
+    };
+    let l3 = look(json!({"supersample": 3}), &s);
+    let sharp = dir.join("sharp.png");
+    crate::picture_file::write(&s, &l3, &i18n, &sharp).unwrap();
+    let (w, h, _) = murmel_render::read_png(&sharp).unwrap();
+    assert_eq!((w, h), (300, 200));
+    assert!(
+        shades(&sharp) > shades(&one),
+        "{} vs {}",
+        shades(&sharp),
+        shades(&one)
+    );
+
+    let e = call(
+        "export.image",
+        json!({"paper": "a5", "dpi": 50, "path": dir.join("a5.png")}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(
+        (e.result["width"].as_u64(), e.result["height"].as_u64()),
+        (Some(291), Some(413))
+    );
+    let bytes = std::fs::read(dir.join("a5.png")).unwrap();
+    let phys = bytes.windows(4).position(|w| w == b"pHYs").unwrap();
+    let ppm = u32::from_be_bytes(bytes[phys + 4..phys + 8].try_into().unwrap());
+    assert_eq!(ppm, (50.0f64 / 0.0254).round() as u32);
+
+    let e = call(
+        "export.movie",
+        json!({"motion": "orbit", "width": 4000, "height": 100, "supersample": 3, "seconds": 0.1, "fps": 10, "format": "png", "path": dir.join("frames")}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "EXPORT001");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant (file types and the recipe; the maintainer's cards of
+/// 2026-12-13, "PNG, JPEG, TIFF, WebP" and "Recipe + restore view"):
+/// the extension picks the type and each file holds the same picture
+/// (TIFF and WebP exactly, JPEG within its loss); a path without a
+/// picture extension gets `format`'s added; a transparent JPEG and a JPEG
+/// past 16383 px are refused before anything is drawn; every type keeps
+/// the recipe with the look and the camera and no folder of the logo;
+/// export.restore_view brings the camera back from each and says
+/// EXPORT011 for a picture without a recipe. Breaks if a writer swapped
+/// channels, dropped alpha of a transparent TIFF, lost the recipe or
+/// kept a path; the unit test checks only the carriers.
+#[test]
+fn export_formats_and_recipe() {
+    let dir = std::env::temp_dir().join(format!("murmel-export-formats-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let logo = dir.join("brand").join("logo.svg");
+    std::fs::create_dir_all(logo.parent().unwrap()).unwrap();
+    std::fs::write(
+        &logo,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#0a0"/></svg>"##,
+    )
+    .unwrap();
+    let mut s = session();
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    s.viewport = [160.0, 100.0];
+    let set = json!({"yaw_deg": 33.0, "pitch_deg": 21.0, "roll_deg": 4.0, "distance": 7.5});
+    assert!(call("view.set_camera", set, &mut s).ok());
+    let base = json!({"scale": 1, "title": "Ä {file}", "logo": logo, "timestamp": false});
+    let export = |name: &str, extra: serde_json::Value, s: &mut Session| {
+        let mut v = base.clone();
+        for (k, x) in extra.as_object().unwrap() {
+            v[k.as_str()] = x.clone();
+        }
+        v["path"] = json!(dir.join(name));
+        call("export.image", v, s)
+    };
+    let e = export("a.png", json!({}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["format"], "png");
+    let (w, h, png) = murmel_render::read_png(&dir.join("a.png")).unwrap();
+    assert_eq!((w, h), (160, 100));
+
+    let e = export("a.webp", json!({}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let webp = image_webp_rgba(&dir.join("a.webp"));
+    same_pixels(&webp, &png, "a.webp");
+
+    let e = export("a.tif", json!({}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let (tw, th, tif) = tiff_rgba(&dir.join("a.tif"));
+    assert_eq!((tw, th), (160, 100));
+    // An opaque TIFF is RGB: the few pixels the overlays leave at alpha
+    // 254 in the PNG read back as 255.
+    let opaque: Vec<u8> = png
+        .chunks(4)
+        .flat_map(|p| [p[0], p[1], p[2], 255])
+        .collect();
+    same_pixels(&tif, &opaque, "a.tif");
+
+    let e = export(
+        "clear",
+        json!({"background": "transparent", "format": "tiff", "dpi": 300}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["files"][0], json!(dir.join("clear.tif")));
+    let clear_png = export("clear.png", json!({"background": "transparent"}), &mut s);
+    assert!(clear_png.ok());
+    let (_, _, want) = murmel_render::read_png(&dir.join("clear.png")).unwrap();
+    let (_, _, got) = tiff_rgba(&dir.join("clear.tif"));
+    same_pixels(&got, &want, "clear.tif");
+    assert!(got.chunks(4).any(|p| p[3] == 0));
+
+    let e = export("a.JPG", json!({"jpeg_quality": 95}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let jpg = image::load_from_memory(&std::fs::read(dir.join("a.JPG")).unwrap())
+        .unwrap()
+        .to_rgb8();
+    assert_eq!(jpg.dimensions(), (160, 100));
+    let mean: f64 = jpg
+        .as_raw()
+        .iter()
+        .zip(png.chunks(4).flat_map(|p| [p[0], p[1], p[2]]))
+        .map(|(a, b)| (*a as f64 - b as f64).abs())
+        .sum::<f64>()
+        / jpg.as_raw().len() as f64;
+    assert!(mean < 4.0, "mean error {mean}");
+    let low = export("low.jpg", json!({"jpeg_quality": 5}), &mut s);
+    assert!(low.ok());
+    assert!(
+        std::fs::metadata(dir.join("low.jpg")).unwrap().len()
+            < std::fs::metadata(dir.join("a.JPG")).unwrap().len()
+    );
+
+    for (name, extra) in [
+        ("t.jpg", json!({"background": "transparent"})),
+        ("big.jpg", json!({"width": 16384, "height": 16})),
+        ("big.webp", json!({"width": 16, "height": 16384})),
+    ] {
+        let e = export(name, extra, &mut s);
+        assert_eq!(e.diagnostics[0].code, "EXPORT001", "{name}");
+        assert!(!dir.join(name).exists(), "{name}");
+    }
+    // Another extension is kept and the type's added.
+    let e = export("a.v2", json!({"format": "webp"}), &mut s);
+    assert_eq!(e.result["files"][0], json!(dir.join("a.v2.webp")));
+
+    // Every type keeps the recipe; the logo by its file name only.
+    let shown = s.camera.clone();
+    for name in ["a.png", "a.webp", "a.tif", "clear.tif", "a.JPG"] {
+        let r = crate::picture_file::read_recipe(&dir.join(name)).unwrap();
+        assert_eq!(r["camera"]["yaw_deg"], 33.0, "{name}");
+        assert_eq!(r["look"]["title"], "Ä {file}", "{name}");
+        assert_eq!(r["look"]["logo"], "logo.svg", "{name}");
+        assert_eq!(r["mesh"], "foehncraft.vtu", "{name}");
+        let text = r.to_string();
+        assert!(!text.contains("brand"), "{name}: {text}");
+        assert!(!text.contains(&*dir.to_string_lossy()), "{name}");
+        assert!(
+            call(
+                "view.set_camera",
+                json!({"yaw_deg": 0.0, "roll_deg": 0.0, "distance": 2.0}),
+                &mut s
+            )
+            .ok()
+        );
+        let e = call(
+            "export.restore_view",
+            json!({"path": dir.join(name)}),
+            &mut s,
+        );
+        assert!(e.ok(), "{name}: {:?}", e.diagnostics);
+        assert_eq!(s.camera, shown, "{name}");
+        assert_eq!(e.result["logo"], "logo.svg");
+        assert_eq!(e.result["same_mesh"], true);
+        assert!(e.result["look"].get("logo").is_none());
+        assert_eq!(e.result["look"]["title"], "Ä {file}");
+    }
+    let e = export("plain.png", json!({"recipe": false}), &mut s);
+    assert!(e.ok());
+    let e = call(
+        "export.restore_view",
+        json!({"path": dir.join("plain.png")}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "EXPORT011");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Assert two pictures are the same, naming the first pixel that is not
+/// (tests; the whole pictures would flood the output).
+fn same_pixels(a: &[u8], b: &[u8], what: &str) {
+    assert_eq!(a.len(), b.len(), "{what}: sizes");
+    if let Some(i) = a.iter().zip(b).position(|(x, y)| x != y) {
+        let p = i / 4 * 4;
+        let n = a.iter().zip(b).filter(|(x, y)| x != y).count();
+        panic!(
+            "{what}: {n} bytes differ, first at pixel {}: {:?} != {:?}",
+            i / 4,
+            &a[p..p + 4],
+            &b[p..p + 4]
+        );
+    }
+}
+
+/// The pixels of a WebP (tests).
+fn image_webp_rgba(path: &Path) -> Vec<u8> {
+    let f = std::io::BufReader::new(std::fs::File::open(path).unwrap());
+    let mut d = image_webp::WebPDecoder::new(f).unwrap();
+    let mut buf = vec![0; d.output_buffer_size().unwrap()];
+    d.read_image(&mut buf).unwrap();
+    if d.has_alpha() {
+        buf
+    } else {
+        buf.chunks(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect()
+    }
+}
+
+/// The size and RGBA pixels of a TIFF (tests).
+fn tiff_rgba(path: &Path) -> (u32, u32, Vec<u8>) {
+    let f = std::io::BufReader::new(std::fs::File::open(path).unwrap());
+    let mut d = tiff::decoder::Decoder::new(f).unwrap();
+    let (w, h) = d.dimensions().unwrap();
+    let alpha = matches!(d.colortype().unwrap(), tiff::ColorType::RGBA(8));
+    let tiff::decoder::DecodingResult::U8(px) = d.read_image().unwrap() else {
+        panic!("not 8 bits");
+    };
+    let px = if alpha {
+        px
+    } else {
+        px.chunks(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect()
+    };
+    (w, h, px)
+}
+
+/// Invariant (preview and copy, the maintainer's cards of 2026-12-13,
+/// "Frame guide + thumbnail" and "Both commands"): export.preview gives a
+/// picture of the look at most max_side a side with the aspect and the
+/// full size of the export, as a PNG that decodes; the same look at full
+/// size (the clipboard's copy) is the exported picture pixel for pixel;
+/// the theme of the look does not stay. Breaks if the preview framed
+/// another view or size than the export, or the copy drew another look;
+/// the window test only shows the thumbnail.
+#[test]
+fn export_preview_and_full_copy() {
+    let dir = std::env::temp_dir().join(format!("murmel-export-preview-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    s.viewport = [300.0, 200.0];
+    let theme = s.theme;
+    let look = json!({"scale": 2, "title": "Preview", "background": "solid", "theme": "light"});
+    let mut v = look.clone();
+    v["max_side"] = json!(100);
+    let e = call("export.preview", v, &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(
+        (e.result["width"].clone(), e.result["height"].clone()),
+        (json!(100), json!(67))
+    );
+    assert_eq!(e.result["picture"], json!({"width": 600, "height": 400}));
+    use base64::Engine;
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(e.result["png_base64"].as_str().unwrap())
+        .unwrap();
+    let thumb = dir.join("thumb.png");
+    std::fs::write(&thumb, png).unwrap();
+    assert_eq!(murmel_render::read_png(&thumb).unwrap().0, 100);
+    assert_eq!(s.theme, theme);
+    let mut v = look.clone();
+    v["max_side"] = json!(8);
+    assert_eq!(
+        call("export.preview", v, &mut s).diagnostics[0].code,
+        "EXPORT001"
+    );
+
+    let (x, _) = crate::export::look_of_input(look.clone(), &s).unwrap();
+    let full = crate::export::picture_of(&x, &mut s, murmel_render::MAX_SIDE).unwrap();
+    assert_eq!((full.width, full.height), (600, 400));
+    let mut v = look.clone();
+    v["path"] = json!(dir.join("full.png"));
+    v["timestamp"] = json!(false);
+    assert!(call("export.image", v, &mut s).ok());
+    let (_, _, want) = murmel_render::read_png(&dir.join("full.png")).unwrap();
+    same_pixels(&full.rgba, &want, "copy");
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -171,7 +171,23 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   (its shape then unused). One whose shape is unusable, or whose
   geometry is not there, is skipped as `datum:<n>`; their opacity is in
   `display.opacity` as `datum:1`.
-- **Chats** (format 1.28) are `chats`: each chat's `id`, `title`,
+- **Schlieren image** (format 1.28) is `display.schlieren`:
+  `{"image": {"look": "exponential", "sensitivity": 3.0, "angle": 0.0,
+  "light": [0, 0, -1], "up": [0, 1, 0]}}`, with `source` written when a
+  field is named and `before` (the colouring to go back to) while it is
+  shown. Its field `schlieren` is in the list of made fields, so loading
+  makes it again; an image whose field cannot be made is skipped as
+  `schlieren`. Since format 1.29 the image holds `line_of_sight`
+  (`true`: along the line of sight through the volume) and the
+  schlieren image holds `projection_before`, the view's projection to go
+  back to, while the image along the line of sight keeps the view
+  orthographic.
+- **Plane handles** (format 1.30): `display.hide_handles` is `true`
+  while the dashed outline and the drag handles of the clip planes and
+  slices are hidden (`display.handles`); left out when they show.
+  A slice holds `"no_arrows": true` (also 1.30) when the vector arrows
+  are kept off it (`slice.set` `arrows`).
+- **Chats** (format 1.31) are `chats`: each chat's `id`, `title`,
   `provider`, the tokens counted and its `entries` in order: `{"entry":
   "user", "text": "view top"}`, `{"entry": "assistant", "text": …}`,
   `{"entry": "call", "id": "c1", "tool": "view.standard", "input": {…},

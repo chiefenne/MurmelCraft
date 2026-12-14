@@ -562,7 +562,7 @@ impl FieldSet {
     pub fn recipe(&self, name: &str) -> Option<&Recipe> {
         match self.maker(name)? {
             Made::Quantity(r) => Some(r),
-            Made::Formula(_) => None,
+            Made::Formula(_) | Made::Schlieren(_) => None,
         }
     }
 
@@ -570,7 +570,7 @@ impl FieldSet {
     pub fn formula(&self, name: &str) -> Option<&Formula> {
         match self.maker(name)? {
             Made::Formula(f) => Some(f),
-            Made::Quantity(_) => None,
+            Made::Quantity(_) | Made::Schlieren(_) => None,
         }
     }
 
@@ -744,6 +744,14 @@ impl FieldSet {
         )
     }
 
+    /// [`FieldSet::cell_gradient`] of each of `values` (cell fields
+    /// without boundary values), the cells around each found once.
+    pub(crate) fn cell_gradients_many(&self, mesh: &Mesh, values: &[&[f64]]) -> Vec<Vec<[f64; 3]>> {
+        let t = self.topology(mesh);
+        let inputs: Vec<crate::gradient::Input<'_>> = values.iter().map(|v| (*v, None)).collect();
+        crate::gradient::cell_gradients_many(mesh, &t.centre, &inputs, &|c, out| t.near(c, out))
+    }
+
     /// The gradient in every cell of `values` (one per node): each
     /// cell's own least-squares fit to its nodes about their mean, exact
     /// for a field linear in space.
@@ -907,6 +915,11 @@ impl FieldSet {
         } else {
             [0.0; 3]
         }
+    }
+
+    /// The volume centroids of the cells.
+    pub(crate) fn centroids(&self, mesh: &Mesh) -> &[[f64; 3]] {
+        &self.topology(mesh).centre
     }
 
     /// The volume centroid of cell `c`.

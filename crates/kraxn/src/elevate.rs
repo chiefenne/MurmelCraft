@@ -1,7 +1,8 @@
 //! Administrator rights for the steps that need them, and only for those:
 //! the steps go as a file to `kraxn admin-run`, started with the system's
 //! own prompt (sudo in a terminal, pkexec on a Linux desktop, the macOS
-//! password dialog, Windows UAC). The rest of Kraxn runs as you.
+//! password dialog, Windows UAC through ShellExecuteEx in winadmin.rs).
+//! The rest of Kraxn runs as you.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -28,6 +29,7 @@ fn private_dir() -> Res<PathBuf> {
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     ));
+    #[allow(unused_mut)]
     let mut b = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -57,18 +59,6 @@ fn command(os: Os, gui: bool, exe: &Path, input: &Path, output: &Path) -> Comman
         output.display().to_string(),
     );
     match os {
-        Os::Windows => {
-            let mut c = kraxn_core::proc::command("powershell");
-            c.args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "Start-Process -FilePath $env:KRAXN_EXE -ArgumentList $env:KRAXN_ARGS -Verb RunAs -Wait -WindowStyle Hidden",
-            ]);
-            c.env("KRAXN_EXE", &e);
-            c.env("KRAXN_ARGS", format!("admin-run \"{i}\" \"{o}\""));
-            c
-        }
         Os::Macos if gui => {
             let script = format!(
                 "do shell script quoted form of {} & \" admin-run \" & quoted form of {} & \" \" & quoted form of {} with administrator privileges",
@@ -98,6 +88,34 @@ fn command(os: Os, gui: bool, exe: &Path, input: &Path, output: &Path) -> Comman
 /// make folders nobody else can enter and a result file the user's Kraxn
 /// cannot read.
 const UMASK_SH: [&str; 3] = ["/bin/sh", "-c", "umask 022 && exec \"$0\" \"$@\""];
+
+/// The arguments of `kraxn admin-run` for the Windows prompt (a Windows
+/// path cannot hold a double quote, so quoting each is enough).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_params(input: &Path, output: &Path) -> String {
+    format!("admin-run \"{}\" \"{}\"", input.display(), output.display())
+}
+
+/// What to do when the Windows prompt did not give the rights.
+#[cfg_attr(not(windows), allow(dead_code))]
+const WINDOWS_WAY_OUT: &str = "Choose \"Only for you\" on the page For whom: Kraxn then \
+     installs into your own folder and needs no administrator rights. Or start Kraxn \
+     with right click > Run as administrator";
+
+/// Why the Windows prompt for administrator rights did not run the steps,
+/// in words, with the way out.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_failure(code: Option<i32>, err: &str) -> String {
+    match code {
+        // ERROR_CANCELLED
+        Some(1223) => format!(
+            "you answered No to the Windows prompt for administrator rights. {WINDOWS_WAY_OUT}."
+        ),
+        _ => format!(
+            "Windows could not show its prompt for administrator rights ({err}). {WINDOWS_WAY_OUT}."
+        ),
+    }
+}
 
 /// What pkexec's exit status means, in words.
 fn pkexec_failure(code: Option<i32>, stderr: &str, exe: &Path) -> String {
@@ -133,6 +151,28 @@ impl Elevator for SystemElevator {
             serde_json::to_string(steps).map_err(|e| diag("KRX007", format!("steps: {e}")))?;
         std::fs::write(&input, text)
             .map_err(|e| diag("KRX007", format!("{}: {e}", input.display())))?;
+        #[cfg(windows)]
+        if self.os == Os::Windows {
+            let ran = crate::winadmin::run_as(&exe, &windows_params(&input, &output));
+            let read = std::fs::read_to_string(&output)
+                .ok()
+                .and_then(|t| serde_json::from_str::<Vec<Outcome>>(&t).ok());
+            let _ = std::fs::remove_dir_all(&dir);
+            return match (read, ran) {
+                (Some(o), _) => Ok(o),
+                (None, Ok(code)) => Err(diag(
+                    "KRX008",
+                    format!(
+                        "the steps that need administrator rights did not run (Kraxn as \
+                         administrator ended with exit code {code}). {WINDOWS_WAY_OUT}."
+                    ),
+                )),
+                (None, Err(e)) => Err(diag(
+                    "KRX008",
+                    windows_failure(e.raw_os_error(), &e.to_string()),
+                )),
+            };
+        }
         let mut cmd = command(self.os, self.gui, &exe, &input, &output);
         let mut asked = None;
         // pkexec has no terminal to explain itself on: keep what it says
@@ -197,8 +237,8 @@ mod tests {
 
     /// Invariant: the elevated command passes the steps file to
     /// `admin-run` through each system's own prompt: sudo in a terminal,
-    /// the macOS dialog with every path quoted, Windows' RunAs with the
-    /// paths in environment variables (never in the script text). Breaks
+    /// the macOS dialog with every path quoted, the Windows prompt with
+    /// each path in double quotes. Breaks
     /// if a path with a quote or a space could change the command run as
     /// administrator.
     #[test]
@@ -219,11 +259,27 @@ mod tests {
             "{script}"
         );
         assert!(script.ends_with("with administrator privileges"));
-        let c = command(Os::Windows, true, exe, i, o);
-        let script = c.get_args().nth(3).unwrap().to_string_lossy().to_string();
+        let p = windows_params(Path::new(r"C:\T m\in.json"), Path::new(r"C:\T m\out.json"));
+        assert_eq!(p, r#"admin-run "C:\T m\in.json" "C:\T m\out.json""#);
+    }
+
+    /// Invariant: when the Windows prompt does not run the steps (No, or
+    /// Windows cannot show it: os error 50 of issue #408), the message
+    /// says why and names the install for you alone, which needs no
+    /// administrator rights. Breaks if it only says "could not ask".
+    #[test]
+    fn windows_failures_name_the_way_out() {
+        let m = windows_failure(Some(1223), "cancelled");
         assert!(
-            !script.contains("kraxn") && script.contains("-Verb RunAs"),
-            "{script}"
+            m.contains("answered No") && m.contains("Only for you"),
+            "{m}"
+        );
+        let m = windows_failure(Some(50), "The request is not supported. (os error 50)");
+        assert!(
+            m.contains("os error 50")
+                && m.contains("Only for you")
+                && m.contains("Run as administrator"),
+            "{m}"
         );
     }
 

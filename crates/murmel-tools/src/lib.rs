@@ -14,6 +14,7 @@
 //! paths the call reads, so the MCP server can confine both.
 
 pub mod bench;
+mod big;
 mod blocks;
 pub mod charts;
 pub mod chat;
@@ -24,11 +25,13 @@ mod defaults;
 mod derive;
 mod device;
 mod diag;
+mod edge;
 pub mod export;
 mod extract;
 pub mod foehn;
 mod geometry;
 pub mod live;
+mod logo;
 mod markdown;
 pub mod menus;
 pub mod movie;
@@ -36,9 +39,13 @@ mod parcel;
 mod patch;
 pub mod pdf;
 pub mod phrase;
+pub mod picture_file;
+pub mod picture_text;
+mod prepare;
 pub mod probe;
 mod region;
 pub mod runs;
+mod schlieren;
 pub mod search;
 pub mod series;
 pub mod shots;
@@ -46,6 +53,7 @@ mod spacemouse;
 mod stream;
 mod surface_values;
 mod tools;
+mod zone;
 
 use std::time::Instant;
 

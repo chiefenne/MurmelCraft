@@ -372,6 +372,8 @@ pub(crate) fn same_display(a: &Display, b: &Display) -> bool {
         parcel_data: None,
         device_data: None,
         block_cuts: None,
+        // The plane handles are painted by the window over the picture.
+        hide_handles: false,
         ..d.clone()
     };
     same(&a.quality, &b.quality)
@@ -861,6 +863,15 @@ fn display_for_new_mesh(
     d.isolated.clear();
     d.colors.clear();
     d.patch_colors = crate::patch_colors::assign(mesh, tokens, memory);
+    // The feature lines a surface file brought; the eyes stay as set.
+    d.edge_lines.lines = mesh
+        .features
+        .as_ref()
+        .filter(|_| mesh.cell_count() == 0 && !mesh.boundary.is_empty())
+        .map(|f| std::sync::Arc::new(f.clone()));
+    d.edge_lines.preview = None;
+    d.edge_lines.selected.clear();
+    d.edge_lines.hover = None;
     d.color_off.clear();
     d.clips.clear();
     d.threshold = None;
@@ -877,6 +888,7 @@ fn display_for_new_mesh(
     d.added.clear();
     d.cutouts.clear();
     d.datums.clear();
+    d.schlieren = None;
     d.parcels = None;
     d.parcel_data = None;
     d.devices = None;
@@ -924,6 +936,14 @@ fn prepare(
     crate::region::ensure(&mut base, mesh);
     ensure_quality(&mut base, mesh);
     crate::field::ensure_field(&mut base, mesh, fields);
+    // A surface file with small features shows its problem zones (and
+    // its caps as a preview) at once, as its lines do.
+    if crate::zones::stale(&base) {
+        let surface = crate::zones::wanted(&base)
+            .then(|| crate::features::surface_of(mesh).ok().map(Arc::new))
+            .flatten();
+        crate::zones::ensure(&mut base, surface.as_ref(), mesh.boundary.len());
+    }
     let _t = murmel_mesh::profile::span("open.surface");
     let surface = Surface::build_with(mesh, Some(fields), tokens, &base);
     (base, surface)
@@ -1315,6 +1335,9 @@ pub struct Session {
     pub defaults: crate::defaults::Defaults,
     /// Your formulas (`settings.keep_formula`, settings.toml).
     pub formulas: Vec<crate::calc::Formula>,
+    /// Your named export looks (`export.preset_save`,
+    /// `[export_presets.<name>]` in settings.toml).
+    pub export_presets: crate::export_look::Presets,
     /// Your keyboard shortcuts (`settings.set_keys`, `[keys]` in
     /// settings.toml): the keys of the commands you changed.
     pub keys: crate::keys::KeyMap,
@@ -1382,6 +1405,9 @@ pub struct Session {
     pub extras_preview: Option<ExtrasPreview>,
     /// The preview grid of the field shown, kept for the next drag.
     slice_grid: Option<GridSlot<SliceGrid>>,
+    /// The line-of-sight schlieren image's work between frames
+    /// ([`crate::sight`]).
+    pub(crate) sight: crate::sight::SightSlot,
     /// The grid of the last iso-surface previewed, kept for the next.
     iso_grid: Option<GridSlot<IsoGrid>>,
     /// Build the preview grids before a change returns (benches and
@@ -1451,7 +1477,7 @@ pub struct Session {
     /// the chat may use ([`Session::chat_roots`]).
     pub session_path: Option<PathBuf>,
     /// The chats with an assistant and the answer under way (`chat.*`,
-    /// crate murmel-chat), kept in the session file (1.28).
+    /// crate murmel-chat), kept in the session file (1.31).
     pub chat: murmel_chat::Conversation,
 }
 
@@ -1499,6 +1525,7 @@ impl Session {
             config_dir: crate::settings::config_dir(),
             defaults: crate::defaults::Defaults::default(),
             formulas: Vec::new(),
+            export_presets: Default::default(),
             keys: crate::keys::KeyMap::new(),
             help: crate::settings::Help::default(),
             tree: crate::settings::Tree::default(),
@@ -1517,6 +1544,7 @@ impl Session {
             built_from: None,
             extras_preview: None,
             slice_grid: None,
+            sight: crate::sight::SightSlot::default(),
             preview_grids_wait: false,
             iso_grid: None,
             series: None,
@@ -1803,6 +1831,7 @@ impl Session {
     /// display and the tokens are still the ones it was built for.
     fn install(&mut self, mut l: Loaded) -> &OpenMesh {
         self.journal.clear();
+        self.sight.clear();
         self.patches = None;
         if let Some(h) = self.hashing.take() {
             h.stop();
@@ -1823,6 +1852,16 @@ impl Session {
             Some(p) if p.base == base && p.tokens == self.tokens => (p.display, p.surface),
             _ => prepare(base, &l.mesh, &l.fields, l.overview.as_ref(), &self.tokens),
         };
+        // The projection the image along the line of sight kept
+        // orthographic comes back with the new mesh.
+        if let Some(p) = self
+            .display
+            .schlieren
+            .as_ref()
+            .and_then(|x| x.projection_before)
+        {
+            self.camera.projection = p;
+        }
         self.display = display;
         if let Some(b) = &surface.bounds {
             self.camera.fit(b, self.aspect());
@@ -1956,6 +1995,8 @@ impl Session {
     /// [`Session::defer_clips`], a change that only moves or turns clip
     /// planes starts a [`ClipPreview`] instead and returns at once.
     pub fn redraw(&mut self) {
+        // The line-of-sight image's view is orthographic while it shows.
+        self.settle_sight();
         // The first results shown set the geometry's look, once
         // ([`crate::geometry`]).
         let results = self.display.extracts_shown();
@@ -2058,6 +2099,23 @@ impl Session {
             return;
         };
         crate::block_boxes::ensure(&mut self.display, m.overview.as_deref());
+        crate::features::ensure(
+            &mut self.display,
+            self.patches.as_ref(),
+            m.mesh.features.as_ref(),
+            crate::patches::editable(m),
+        );
+        if crate::zones::stale(&self.display) {
+            let surface = if crate::zones::wanted(&self.display) {
+                match self.patches.as_mut() {
+                    Some(e) => crate::features::lines_surface(&m.mesh, e).ok(),
+                    None => crate::features::surface_of(&m.mesh).ok().map(Arc::new),
+                }
+            } else {
+                None
+            };
+            crate::zones::ensure(&mut self.display, surface.as_ref(), m.mesh.boundary.len());
+        }
         find_regions(&mut self.display, m);
         ensure_quality(&mut self.display, &m.mesh);
         crate::field::ensure_field(&mut self.display, &m.mesh, &m.fields);
@@ -2829,6 +2887,14 @@ impl Session {
     /// set or another made field is made from it (their ids and names
     /// are given); colouring by it moves on to the result's first field.
     pub fn underive(&mut self, name: &str) -> Result<(), crate::derive::Refusal> {
+        if name == crate::schlieren::FIELD && self.display.schlieren.is_some() {
+            return self.clear_schlieren();
+        }
+        self.unmake(name)
+    }
+
+    /// [`Session::underive`], the schlieren image's field too.
+    pub(crate) fn unmake(&mut self, name: &str) -> Result<(), crate::derive::Refusal> {
         use crate::derive::Refusal;
         let Some(m) = &self.mesh else {
             return Err(Refusal::NotDerived(name.into()));

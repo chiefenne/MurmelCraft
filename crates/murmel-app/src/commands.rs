@@ -90,6 +90,14 @@ fn widget_key(s: &KeyboardShortcut) -> bool {
 impl MurmelApp {
     /// Run a command: call its tool, or do its window action.
     pub(crate) fn run_command(&mut self, ctx: &egui::Context, c: &Command) {
+        // While Prepare for meshing is open on a surface model, Save
+        // writes its surface file (the maintainer's card 8 of
+        // 2026-12-10), not the session.
+        if c.id == "window.session_save" && self.show_prepare && self.patch_surface() {
+            self.prepare_save();
+            ctx.request_repaint();
+            return;
+        }
         if let Run::Window(_) = c.run {
             match c.id.as_str() {
                 "window.open" => self.open_dialog(),
@@ -107,7 +115,10 @@ impl MurmelApp {
                 "window.runs_open" => self.runs_open_dialog(),
                 "window.runs_export" => self.runs_export_dialog(),
                 "window.screenshot" => self.screenshot_dialog(),
+                "window.slice_export" => self.slice_export_dialog(None),
                 "window.export_image" => self.export.open = true,
+                "window.restore_view" => self.restore_view_dialog(),
+                "window.export_again" => self.export_again(),
                 "window.export_movie" => self.movie.open = true,
                 "window.derived" => self.open_derived(),
                 "window.probe_history" => self.open_probe_history(),
@@ -134,12 +145,19 @@ impl MurmelApp {
                 "window.measure_angle" => self.toggle_measuring(crate::measure::Mode::Angle),
                 "window.probe" => self.toggle_measuring(crate::measure::Mode::Probe),
                 "window.define_patches" => self.toggle_patching(),
-                "window.patch_panel" => {
-                    self.show_patches = !self.show_patches;
-                    if !self.show_patches {
-                        self.patching = None;
+                "window.prepare" => self.toggle_prepare(),
+                id if id.starts_with("window.prepare_step:") => {
+                    if let Some(step) = id
+                        .strip_prefix("window.prepare_step:")
+                        .and_then(murmel_engine::prepare::Step::from_key)
+                    {
+                        self.open_prepare(step);
                     }
                 }
+                "window.prepare_save" => self.prepare_save(),
+                "feature.small" => self.open_prepare(murmel_engine::prepare::Step::SmallFeatures),
+                "window.feature_next" => self.feature_step(true),
+                "window.feature_previous" => self.feature_step(false),
                 id if id.starts_with("window.patch_tool:") => {
                     if let Some(t) = id
                         .strip_prefix("window.patch_tool:")
@@ -161,6 +179,7 @@ impl MurmelApp {
                 }
                 "window.undo_history" => self.history_open = !self.history_open,
                 "window.copy_image" => self.copy_image(ctx),
+                "window.copy_export_look" => self.copy_export_look(ctx),
                 "window.about" => self.about_open = true,
                 "window.export_pdf" => self.export_pdf_dialog(),
                 "window.print" => self.print_page(),
@@ -193,10 +212,18 @@ impl MurmelApp {
             ctx.request_repaint();
             return;
         }
-        // While the patch editor is open, Undo steps back the last patch
-        // edit: the journal never undoes the model.
-        if c.id == "journal.undo" && self.patch_editing() {
-            if let Some(u) = self.commands.iter().find(|c| c.id == "patch.undo").cloned()
+        // While the patch editor or Prepare for meshing is open, Undo and
+        // Redo walk the panel's own history: the journal never undoes
+        // the model.
+        let routed = match c.id.as_str() {
+            "journal.undo" => Some("prepare.undo"),
+            "journal.redo" => Some("prepare.redo"),
+            _ => None,
+        };
+        if let Some(id) = routed
+            && self.patch_editing()
+        {
+            if let Some(u) = self.commands.iter().find(|c| c.id == id).cloned()
                 && let Some((tool, input)) = u.input(&self.session)
             {
                 self.call(tool, input);
@@ -465,6 +492,39 @@ impl MurmelApp {
             self.open_bindings(crate::shortcuts::Tab::Keys);
         }
         self.shortcuts_open &= open;
+    }
+
+    /// Ask for a CSV file and write slice `slice`'s values (the current
+    /// slice when `None`; its menu's "Export values to CSV…").
+    pub(crate) fn slice_export_dialog(&mut self, slice: Option<u64>) {
+        let Some(k) = slice
+            .map(|n| n as usize)
+            .or_else(|| self.session.display.current_slice().map(|k| k + 1))
+        else {
+            return;
+        };
+        let picked = rfd::FileDialog::new()
+            .set_title(self.i18n.tr("cmd-slice-export"))
+            .add_filter("CSV", &["csv"])
+            .set_file_name(format!("slice-{k}.csv"))
+            .save_file();
+        if let Some(path) = picked {
+            self.call(
+                "slice.export",
+                serde_json::json!({"slice": k, "path": path}),
+            );
+        }
+    }
+
+    /// Run a call a menu picked: the windows' own (`window.*`) here, the
+    /// rest through the registry.
+    pub(crate) fn picked_call(&mut self, tool: &str, input: serde_json::Value) {
+        match tool {
+            "window.slice_export" => self.slice_export_dialog(input["slice"].as_u64()),
+            _ => {
+                self.call(tool, input);
+            }
+        }
     }
 
     pub(crate) fn screenshot_dialog(&mut self) {

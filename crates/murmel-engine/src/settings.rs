@@ -83,6 +83,10 @@ pub struct Settings {
     /// every result.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub formulas: Vec<Formula>,
+    /// Your named export looks (`[export_presets.<name>]`,
+    /// [`crate::export_look`]).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub export_presets: crate::export_look::Presets,
     /// The memory budget (`[memory]`, [`crate::memory`]).
     #[serde(default, skip_serializing_if = "Memory::is_default")]
     pub memory: Memory,
@@ -376,6 +380,7 @@ impl Default for Settings {
             agents: Agents::default(),
             defaults: Defaults::default(),
             formulas: Vec::new(),
+            export_presets: Default::default(),
             memory: Memory::default(),
             keys: KeyMap::new(),
             help: Help::default(),

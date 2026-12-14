@@ -20,11 +20,11 @@ AI assistant set-up follow in the next pull requests.
 ## Start it
 
 Every release of MurmelCraft, KoflCraft and FoehnCraft carries Kraxn, one
-file per system (each also without the version in its name, such as
-`kraxn-macos-universal.dmg`, so that the download links above always point
-at the newest release): `Kraxn.app` in `kraxn-<v>-macos-universal.dmg`,
-`kraxn-<v>-windows-x86_64.exe`, and `kraxn` in
-`kraxn-<v>-linux-x86_64.tar.gz` or `…-linux-aarch64.tar.gz`. It needs
+file per system, without the version in its name so that the download
+links above always point at the newest release (`kraxn --version` and the
+release notes say which Kraxn it is): `Kraxn.app` in
+`kraxn-macos-universal.dmg`, `kraxn-windows-x86_64.exe`, and `kraxn` in
+`kraxn-linux-x86_64.tar.gz` or `kraxn-linux-aarch64.tar.gz`. It needs
 nothing else on the computer: no Rust, no Python, no package manager
 (downloads, SHA-256 checks and unpacking are built in; on Windows the C
 runtime is linked in). From v0.9.2 on, the Mac

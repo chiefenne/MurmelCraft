@@ -11,9 +11,11 @@
 
 use std::path::{Path, PathBuf};
 
+use murmel_engine::export_look::ExportLook;
 use murmel_engine::settings::{DPI, MAX_MARGIN_MM, Orientation, PageSetup, Paper};
 use murmel_engine::{Session, Theme};
 use murmel_render::MAX_SIDE;
+use murmel_render::overlay::Placement;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -105,10 +107,18 @@ pub fn export_pdf(input: Value, s: &mut Session) -> Run {
         // prints at the size it has on screen.
         scale: dpi / 72.0,
         transparent: false,
+        backdrop: None,
         legend: i.legend,
         axes: i.axes,
         time: s.series.is_some(),
         line_width: (dpi / 72.0).max(1.0),
+        place: Placement::default(),
+        overlay_scale: 1.0,
+        words: ExportLook::default(),
+        now: jiff::ZonedDateTime::now(),
+        logo: None,
+        supersample: 1,
+        dpi: Some(dpi),
     };
     let i18n = i18n()?;
     let keep = s.theme;

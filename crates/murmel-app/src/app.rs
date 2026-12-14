@@ -126,6 +126,13 @@ pub struct MurmelApp {
     pub(crate) clip_drag: Option<crate::clip_handle::ClipDrag>,
     /// Where the clip plane's handles were drawn last frame.
     pub(crate) clip_spots: Vec<crate::clip_handle::Spot>,
+    /// The dashed outline of the plane that carries the handles, on
+    /// screen as last drawn (empty while hidden): a right-click inside it
+    /// opens that plane's menu.
+    pub(crate) handle_outline: Vec<egui::Pos2>,
+    /// The plane whose menu the viewport's right-click menu starts with
+    /// (the click was inside its outline).
+    pub(crate) menu_plane: Option<crate::clip_handle::Target>,
     /// The tilt arc whose rotation plane is drawn this frame (hovered or
     /// dragged), for the window tests.
     #[cfg_attr(not(test), allow(dead_code))]
@@ -190,8 +197,16 @@ pub struct MurmelApp {
     pub(crate) measure_edit: Option<(String, String)>,
     /// The patch pick mode ("Define patches") while it is on.
     pub(crate) patching: Option<crate::patching::Patching>,
-    /// The patch panel shows (right of the viewport).
-    pub(crate) show_patches: bool,
+    /// The Prepare for meshing panel shows (right of the viewport).
+    pub(crate) show_prepare: bool,
+    /// The step of the panel that shows.
+    pub(crate) prepare_step: murmel_engine::prepare::Step,
+    /// The panel's status as last read, and for what.
+    pub(crate) prepare_cache: Option<crate::prepare::StatusCache>,
+    /// The Edges and Small features steps' own state.
+    pub(crate) lines: crate::lines_step::LinesUi,
+    /// `zone.list` as last read, and for which state ([`crate::zones_ui`]).
+    pub(crate) zone_list: Option<(u64, serde_json::Value)>,
     /// The chat panel is open (Shift + S).
     pub(crate) show_chat: bool,
     /// The chat is in a window of its own, not docked.
@@ -280,6 +295,7 @@ impl MurmelApp {
             session.agents = st.agents.enabled;
             session.defaults = st.defaults;
             session.formulas = st.formulas;
+            session.export_presets = st.export_presets;
             session.keys = st.keys;
             session.help = st.help;
             session.tree = st.tree;
@@ -363,6 +379,8 @@ impl MurmelApp {
             puck: crate::puck::Puck::default(),
             clip_drag: None,
             clip_spots: Vec::new(),
+            handle_outline: Vec::new(),
+            menu_plane: None,
             rotation_plane: None,
             stream_drag: None,
             stream_spots: Vec::new(),
@@ -393,7 +411,11 @@ impl MurmelApp {
             measure_labels: Vec::new(),
             measure_edit: None,
             patching: None,
-            show_patches: false,
+            show_prepare: false,
+            prepare_step: murmel_engine::prepare::Step::Patches,
+            prepare_cache: None,
+            lines: Default::default(),
+            zone_list: None,
             show_chat: false,
             chat_own: false,
             chat_state: Default::default(),
@@ -446,6 +468,7 @@ impl MurmelApp {
                     | "view.rotate"
                     | "view.fit"
                     | "views.go"
+                    | "feature.go"
                     | "journal.undo"
                     | "journal.redo"
             )
@@ -474,6 +497,37 @@ impl MurmelApp {
                 self.measure_edit = None;
                 self.patching = None;
                 self.patch_rename = None;
+            }
+            // Prepare for meshing opens by itself on an STL or a surface
+            // file (the maintainer's card 10 of 2026-12-10) and closes on
+            // a volume mesh.
+            if matches!(id, "mesh.open" | "mesh.close" | "session.load") {
+                self.show_prepare = id != "mesh.close" && self.patch_surface();
+                // at Heal while the import found something to heal, else
+                // straight at Patches (the maintainer's card of
+                // 2026-12-11)
+                let st = murmel_engine::prepare::status(&self.session);
+                self.prepare_step = if st.state(murmel_engine::prepare::Step::Heal)
+                    == murmel_engine::prepare::State::Done
+                    || !st.surface
+                {
+                    murmel_engine::prepare::Step::Patches
+                } else {
+                    murmel_engine::prepare::Step::Heal
+                };
+            }
+            if matches!(id, "mesh.open" | "mesh.close" | "session.load") {
+                self.lines = Default::default();
+            }
+            // Undo and Redo of the panel go to the step of the edit.
+            if matches!(id, "prepare.undo" | "prepare.redo")
+                && self.show_prepare
+                && let Some(step) = e.result["step"]
+                    .as_str()
+                    .and_then(murmel_engine::prepare::Step::from_key)
+                && step != self.prepare_step
+            {
+                self.open_prepare(step);
             }
             if id == "session.load" || id == "mesh.open" {
                 // The first warning (a changed mesh, skipped items; what
@@ -982,9 +1036,18 @@ impl MurmelApp {
         };
         let short = self.i18n.tr(&format!("projection-short-{}", proj.key()));
         let long = self.i18n.tr(&format!("projection-{}", proj.key()));
-        let b = ui.add(egui::Button::new(RichText::new(format!(
-            "{glyph}  {short}"
-        ))));
+        // The schlieren image along the line of sight keeps the view
+        // orthographic (parallel light) while it shows.
+        let sight = self.session.sight_shown();
+        let b = ui.add_enabled(
+            !sight,
+            egui::Button::new(RichText::new(format!("{glyph}  {short}"))),
+        );
+        let b = if sight {
+            b.on_disabled_hover_text(self.i18n.tr("toolbar-projection-sight"))
+        } else {
+            b
+        };
         let line = self.i18n.tr("toolbar-projection-tip");
         let b = self.tip_as(b, "view.projection:next", Some(long.clone()), Some(line));
         let name = self
@@ -1916,8 +1979,8 @@ impl eframe::App for MurmelApp {
         } else {
             self.chat_rect = None;
         }
-        if self.show_patches {
-            egui::Panel::right("patches")
+        if self.show_prepare {
+            egui::Panel::right("prepare")
                 .default_size(300.0)
                 .size_range(240.0..=520.0)
                 .resizable(true)
@@ -1929,7 +1992,7 @@ impl eframe::App for MurmelApp {
                 )
                 .show(ui, |ui| {
                     self.region(ui, Region::Patches);
-                    self.patch_panel(ui)
+                    self.prepare_panel(ui)
                 });
         }
         if self.show_props {

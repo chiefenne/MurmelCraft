@@ -87,6 +87,12 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "SLICE004",
+        severity: Severity::Error,
+        meaning: "The slice's table could not be written to the file given.",
+        fix: Some("Give a path in a folder that exists and can be written."),
+    },
+    Code {
         code: "SLICE003",
         severity: Severity::Error,
         meaning: "A series has a count outside 1 to 64 or a spacing that is not positive.",
@@ -195,6 +201,36 @@ const OWN: &[Code] = &[
         severity: Severity::Error,
         meaning: "The datum surface's size or axis makes no shape.",
         fix: Some("Give sizes above zero and an axis that is not zero."),
+    },
+    Code {
+        code: "SCHL001",
+        severity: Severity::Error,
+        meaning: "The schlieren image cannot be made: the result has no density or temperature field, the field named in source is not a scalar in the cells or at the nodes, or a value is out of range.",
+        fix: Some(
+            "Name the field to make it from with source (field.list lists the fields), or open a result with a density.",
+        ),
+    },
+    Code {
+        code: "SCHL002",
+        severity: Severity::Error,
+        meaning: "A setting of the schlieren image makes no sense: an unknown look, a sensitivity outside 0.001 to 1000, an angle outside -360 to 360, or a light without a direction.",
+        fix: Some(
+            "Give a look exponential, knife_edge, colour or shadowgraph, and the values in range.",
+        ),
+    },
+    Code {
+        code: "SCHL003",
+        severity: Severity::Error,
+        meaning: "There is no schlieren image to change or take away.",
+        fix: Some("Make one with schlieren.set."),
+    },
+    Code {
+        code: "SCHL004",
+        severity: Severity::Error,
+        meaning: "The schlieren image along the line of sight cannot be made here: the mesh is a surface without cells, it is open as an overview of a larger mesh, or a perspective view was asked for while the image shows (it is made with parallel light).",
+        fix: Some(
+            "Open the volume mesh (or a region of an overview), or show the image on planes with schlieren.set line_of_sight false.",
+        ),
     },
     Code {
         code: "GEOM004",
@@ -551,6 +587,26 @@ const OWN: &[Code] = &[
         fix: Some("Wait for the movie, or cancel it in the Export movie window."),
     },
     Code {
+        code: "EXPORT009",
+        severity: Severity::Error,
+        meaning: "No export preset has this name.",
+        fix: Some("export.preset_list names your presets; export.preset_save keeps one."),
+    },
+    Code {
+        code: "EXPORT010",
+        severity: Severity::Error,
+        meaning: "The logo file could not be read (missing, larger than 64 MB, not a PNG or SVG).",
+        fix: Some("Name a PNG or SVG file in logo; text in an SVG must be converted to paths."),
+    },
+    Code {
+        code: "EXPORT011",
+        severity: Severity::Error,
+        meaning: "The picture holds no MurmelCraft recipe (not exported by MurmelCraft, exported with recipe off, or changed by another program that dropped it).",
+        fix: Some(
+            "Pick a PNG, JPEG, TIFF or WebP picture exported by MurmelCraft with recipe on (the default).",
+        ),
+    },
+    Code {
         code: "MEAS001",
         severity: Severity::Error,
         meaning: "Nothing of the mesh lies under the screen point, so there is no point to measure from.",
@@ -819,6 +875,86 @@ const OWN: &[Code] = &[
         severity: Severity::Error,
         meaning: "The patch file cannot be written or read (missing folder, no room, read-only), or the STL and its map were given the same path.",
         fix: Some("Write to another path; the patch map needs its own file beside the STL."),
+    },
+    Code {
+        code: "PATCH009",
+        severity: Severity::Error,
+        meaning: "There is no undone patch edit to redo: nothing was undone, or an edit since then dropped the undone steps.",
+        fix: Some("prepare.status gives the redo steps left."),
+    },
+    Code {
+        code: "PREP001",
+        severity: Severity::Error,
+        meaning: "Auto of the Edges or Small features step needs the cell size the mesh will have, and none is stored yet.",
+        fix: Some(
+            "Give it once: edge.propose with cell_size (the Edges step's Cell size box); later Autos use the stored one.",
+        ),
+    },
+    Code {
+        code: "PREP002",
+        severity: Severity::Error,
+        meaning: "The surface model has no surface file yet, so prepare.save needs a path.",
+        fix: Some("Give path, a .vtkhdf file; later saves go to it."),
+    },
+    Code {
+        code: "PREP003",
+        severity: Severity::Error,
+        meaning: "The surface has no feature lines yet, so no line can be marked.",
+        fix: Some("Find them first: edge.detect, or edge.propose with the cell size."),
+    },
+    Code {
+        code: "PREP004",
+        severity: Severity::Error,
+        meaning: "The surface cannot carry feature lines: a facet is not a triangle, or an edge has more than two facets (not manifold).",
+        fix: Some(
+            "Repair the STL so every edge has one or two triangles; mesh.info lists its warnings (MESH023 non-manifold).",
+        ),
+    },
+    Code {
+        code: "PREP005",
+        severity: Severity::Error,
+        meaning: "A value for the feature lines is out of range: a cell size or min size that is not positive (or a min size above the cell size), an angle not between 0 and 180 degrees (or a weak angle above the strong one), a line or small feature number that does not exist, or a selection that holds no line.",
+        fix: Some(
+            "edge.list gives the line and small feature numbers; feature.small the small features.",
+        ),
+    },
+    Code {
+        code: "PREP006",
+        severity: Severity::Error,
+        meaning: "The line is an open border of the surface or a border between two patches: such lines are always kept and cannot be relaxed (requirement PM-02).",
+        fix: Some("Merge the two patches (patch.merge) to give the border up."),
+    },
+    Code {
+        code: "PREP007",
+        severity: Severity::Error,
+        meaning: "The surface lists no small features: no proposal has run yet.",
+        fix: Some("Run edge.propose with the cell size first."),
+    },
+    Code {
+        code: "PREP008",
+        severity: Severity::Error,
+        meaning: "The feature settings or the small features stored in the surface file cannot be read (their JSON is broken).",
+        fix: Some("Find the lines again (edge.detect) and propose again (edge.propose)."),
+    },
+    Code {
+        code: "PREP009",
+        severity: Severity::Error,
+        meaning: "The option cannot be taken for this problem zone now: the crate does not cap the gap (it caps only dead-end gaps narrower than one cell), smaller cells are offered only for a gap that stops the mesh, or the option (resolve with a size of your own, close it in the CAD) has not arrived yet.",
+        fix: Some("zone.list gives each zone's options with a note on why one is not available."),
+    },
+    Code {
+        code: "PREP010",
+        severity: Severity::Error,
+        meaning: "There is no small feature with that number, so no problem zone either.",
+        fix: Some("zone.list gives the zones by number; numbers change after a proposal."),
+    },
+    Code {
+        code: "PREP011",
+        severity: Severity::Error,
+        meaning: "The Heal step's checks and repairs (and its Auto: weld, remove duplicate and zero-area triangles, flip outward) arrive with the heal module of KoflCraft's shared crate; MurmelCraft writes no repair of its own (PM-18).",
+        fix: Some(
+            "heal.check shows what the STL import found meanwhile; repair the STL in the CAD tool, or wait for the heal module.",
+        ),
     },
 ];
 

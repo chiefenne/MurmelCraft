@@ -7,10 +7,12 @@
 use std::path::PathBuf;
 
 use egui::{Key, Modifiers, RichText};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::app::MurmelApp;
+use crate::export_look_ui::{LookEdit, PresetAction, size_of};
 use crate::style::color;
+use murmel_engine::defaults::Kind;
 
 /// The picture's size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,12 +51,17 @@ impl SizeChoice {
         v: &Value,
         viewport: [f64; 2],
     ) -> Result<(u32, u32, f64), murmel_tools::Diagnostic> {
-        murmel_tools::export::picture_size(
-            viewport,
-            v["width"].as_u64().map(|w| w as u32),
-            v["height"].as_u64().map(|h| h as u32),
-            v["scale"].as_f64(),
-        )
+        // Only the look's values: a movie's input holds its motion too.
+        let m: serde_json::Map<String, Value> = v
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(k, _)| murmel_engine::export_look::KEYS.contains(&k.as_str()))
+            .map(|(k, x)| (k.clone(), x.clone()))
+            .collect();
+        let look = murmel_engine::export_look::layered(&[&m])
+            .map_err(|e| murmel_tools::Diagnostic::new("EXPORT001", e))?;
+        murmel_tools::export::look_size(&look, viewport).map(|(w, h, s, _)| (w, h, s))
     }
 
     pub const ALL: [SizeChoice; 6] = [
@@ -68,7 +75,7 @@ impl SizeChoice {
 }
 
 /// The export window's settings, kept while the window is closed.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ExportDialog {
     pub open: bool,
     pub size: SizeChoice,
@@ -77,13 +84,30 @@ pub struct ExportDialog {
     pub axes: bool,
     /// The time and step of the open series, bottom right.
     pub time: bool,
-    pub transparent: bool,
+    /// The background and theme.
+    pub look: LookEdit,
     /// Resolution stored in the PNG; `None` stores none (screen).
     pub dpi: Option<u32>,
+    /// The preset last picked or saved, and the name typed for a new one.
+    pub preset: Option<String>,
+    pub preset_name: String,
+    /// Whether the window has taken your defaults (once, when it first
+    /// opens).
+    pub started: bool,
     /// What the last export did, shown in the window.
     pub last: Option<String>,
     /// Write here instead of asking with the file dialog (window tests).
     pub path: Option<PathBuf>,
+    /// Restore the view from this picture instead of asking (window
+    /// tests).
+    pub restore_from: Option<PathBuf>,
+    /// The last picture exported from the window (its input with the
+    /// file written), for Export again.
+    pub again: Option<Value>,
+    /// The thumbnail, what it was drawn for and when.
+    pub preview: Option<egui::TextureHandle>,
+    pub preview_for: Option<Value>,
+    pub preview_at: f64,
 }
 
 impl Default for ExportDialog {
@@ -95,10 +119,18 @@ impl Default for ExportDialog {
             legend: true,
             axes: true,
             time: true,
-            transparent: false,
+            look: LookEdit::default(),
             dpi: None,
+            preset: None,
+            preset_name: String::new(),
+            started: false,
             last: None,
             path: None,
+            restore_from: None,
+            again: None,
+            preview: None,
+            preview_for: None,
+            preview_at: f64::NEG_INFINITY,
         }
     }
 }
@@ -110,13 +142,42 @@ impl ExportDialog {
             "legend": self.legend,
             "axes": self.axes,
             "time": self.time,
-            "transparent": self.transparent,
         });
+        self.look.put(&mut v, true);
         self.size.put(&mut v, self.custom);
         if let Some(d) = self.dpi {
             v["dpi"] = json!(d);
         }
         v
+    }
+
+    /// Take the values `m` sets (a preset or your defaults); values it
+    /// leaves out stay as they are.
+    pub fn apply(&mut self, m: &Map<String, Value>) {
+        if let Some(c) = size_of(m) {
+            self.size = c;
+            if c == SizeChoice::Custom
+                && let (Some(w), Some(h)) = (
+                    m.get("width").and_then(Value::as_u64),
+                    m.get("height").and_then(Value::as_u64),
+                )
+            {
+                self.custom = [w as u32, h as u32];
+            }
+        }
+        if let Some(d) = m.get("dpi").and_then(Value::as_f64) {
+            self.dpi = Some(d.round() as u32);
+        }
+        for (key, flag) in [
+            ("legend", &mut self.legend),
+            ("axes", &mut self.axes),
+            ("time", &mut self.time),
+        ] {
+            if let Some(b) = m.get(key).and_then(Value::as_bool) {
+                *flag = b;
+            }
+        }
+        self.look.apply(m);
     }
 }
 
@@ -146,10 +207,29 @@ impl MurmelApp {
             return;
         }
         let p = self.palette(ctx).clone();
+        let dark = self.dark(ctx);
+        if !self.export.started {
+            self.export.started = true;
+            if let Some(d) = self.session.defaults.of(Kind::Export) {
+                let d = d.clone();
+                self.export.apply(&d);
+            }
+        }
         let mut ed = self.export.clone();
         let mut open = true;
         let mut go = false;
-        let pixels = SizeChoice::pixels(&ed.input(), self.session.viewport);
+        let mut action = None;
+        let mut calls: Vec<(&'static str, Value)> = Vec::new();
+        let pixels =
+            SizeChoice::pixels(&ed.input(), self.session.viewport).and_then(|(w, h, k)| {
+                murmel_tools::picture_file::check(
+                    ed.look.words.format,
+                    w,
+                    h,
+                    ed.look.background == murmel_engine::export_look::Background::Transparent,
+                )
+                .map(|_| (w, h, k))
+            });
         egui::Window::new(self.i18n.tr("export-title"))
             .id(egui::Id::unique("export-image"))
             .open(&mut open)
@@ -157,13 +237,15 @@ impl MurmelApp {
             .resizable(false)
             .default_width(320.0)
             .show(ctx, |ui| {
+                let mut responses = Vec::new();
                 egui::Grid::new("export-grid")
                     .num_columns(2)
                     .spacing([10.0, 8.0])
                     .show(ui, |ui| {
+                        action = self.preset_rows(ui, &mut ed.preset, &mut ed.preset_name);
                         let name = self.i18n.tr("export-size");
                         let label = ui.label(&name);
-                        egui::ComboBox::from_id_salt("export-size")
+                        let r = egui::ComboBox::from_id_salt("export-size")
                             .selected_text(self.size_name(ed.size))
                             .width(190.0)
                             .show_ui(ui, |ui| {
@@ -173,17 +255,22 @@ impl MurmelApp {
                             })
                             .response
                             .labelled_by(label.id);
+                        responses.push(r);
                         ui.end_row();
                         if ed.size == SizeChoice::Custom {
                             for (k, key) in [(0, "export-width"), (1, "export-height")] {
                                 let name = self.i18n.tr(key);
                                 let label = ui.label(&name);
-                                ui.add(
-                                    egui::DragValue::new(&mut ed.custom[k])
-                                        .range(16..=murmel_render::MAX_SIDE)
-                                        .suffix(" px"),
-                                )
-                                .labelled_by(label.id);
+                                let r = ui
+                                    .add(
+                                        egui::DragValue::new(&mut ed.custom[k])
+                                            .range(
+                                                16..=murmel_engine::export_look::MAX_PICTURE_SIDE,
+                                            )
+                                            .suffix(" px"),
+                                    )
+                                    .labelled_by(label.id);
+                                responses.push(r);
                                 ui.end_row();
                             }
                         }
@@ -199,7 +286,7 @@ impl MurmelApp {
                         ui.end_row();
                         let name = self.i18n.tr("export-dpi");
                         let label = ui.label(&name);
-                        egui::ComboBox::from_id_salt("export-dpi")
+                        let r = egui::ComboBox::from_id_salt("export-dpi")
                             .selected_text(self.dpi_name(ed.dpi))
                             .width(190.0)
                             .show_ui(ui, |ui| {
@@ -209,15 +296,39 @@ impl MurmelApp {
                             })
                             .response
                             .labelled_by(label.id);
+                        responses.push(r);
                         ui.end_row();
+                        responses.extend(self.file_rows(ui, &mut ed.look));
+                        responses.extend(self.print_rows(ui, &mut ed.look, true));
+                        responses.extend(self.look_rows(ui, &mut ed.look, true, dark));
                     });
                 ui.add_space(4.0);
-                ui.checkbox(&mut ed.legend, self.i18n.tr("export-legend"));
-                ui.checkbox(&mut ed.axes, self.i18n.tr("export-axes"));
+                responses.extend(self.words_rows(ui, &mut ed.look, dark));
+                responses.extend(self.mark_rows(ui, &mut ed.look, dark));
+                responses.push(ui.checkbox(&mut ed.legend, self.i18n.tr("export-legend")));
+                responses.push(ui.checkbox(&mut ed.axes, self.i18n.tr("export-axes")));
                 if self.session.series.is_some() {
-                    ui.checkbox(&mut ed.time, self.i18n.tr("export-time"));
+                    responses.push(ui.checkbox(&mut ed.time, self.i18n.tr("export-time")));
                 }
-                ui.checkbox(&mut ed.transparent, self.i18n.tr("export-transparent"));
+                if let Some(t) = &ed.preview {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(self.i18n.tr("export-preview")).small());
+                    let size = t.size_vec2();
+                    let k = (PREVIEW_SHOWN / size.x.max(size.y)).min(1.0);
+                    ui.add(
+                        egui::Image::new(t)
+                            .fit_to_exact_size(size * k)
+                            .alt_text(self.i18n.tr("export-preview")),
+                    );
+                }
+                // Right-click any value: keep the window's look as your
+                // default (the card of 2026-12-13).
+                let values = ed.input();
+                for r in &responses {
+                    if let Some(c) = self.export_default_menu(r, &values) {
+                        calls.push(c);
+                    }
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let ok = pixels.is_ok() && self.session.mesh.is_some();
@@ -235,7 +346,26 @@ impl MurmelApp {
         let esc = !ctx.text_edit_focused()
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         ed.open = open && !esc;
+        match action {
+            Some(PresetAction::Apply(n)) => {
+                if let Some(m) = self.session.export_presets.get(&n).cloned() {
+                    ed.apply(&m);
+                }
+            }
+            Some(PresetAction::Save(n)) => {
+                let values = ed.input();
+                calls.push(("export.preset_save", json!({"name": n, "values": values})));
+            }
+            Some(PresetAction::Delete(n)) => {
+                calls.push(("export.preset_delete", json!({"name": n})));
+            }
+            None => {}
+        }
         self.export = ed;
+        self.refresh_preview(ctx);
+        for (tool, input) in calls {
+            self.call(tool, input);
+        }
         if go {
             self.export_image();
         }
@@ -243,21 +373,27 @@ impl MurmelApp {
 
     /// Ask for the file (unless the window test set one) and export.
     fn export_image(&mut self) {
+        let format = self.export.look.words.format;
         let path = match self.export.path.clone() {
             Some(p) => Some(p),
             None => rfd::FileDialog::new()
                 .set_title(self.i18n.tr("export-file-title"))
-                .add_filter("PNG", &["png"])
-                .set_file_name("murmelcraft.png")
+                .add_filter(format.name(), format.exts())
+                .set_file_name(format!("murmelcraft.{}", format.ext()))
                 .save_file(),
         };
         let Some(path) = path else { return };
         let mut input = self.export.input();
         input["path"] = json!(path);
-        let file = path
-            .file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        self.export.last = self.call("export.image", input).map(|r| {
+        self.export.last = self.call("export.image", input.clone()).map(|r| {
+            // The file written: an extension may have been added.
+            let mut again = input;
+            again["path"] = r["files"][0].clone();
+            self.export.again = Some(again);
+            let file = r["files"][0]
+                .as_str()
+                .and_then(|p| std::path::Path::new(p).file_name())
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             self.i18n.tr_args(
                 "export-done",
                 &[
@@ -267,6 +403,250 @@ impl MurmelApp {
                 ],
             )
         });
+    }
+}
+
+/// The thumbnail's longest side in the window, points.
+const PREVIEW_SHOWN: f32 = 240.0;
+
+/// `path` if no file is there, else the first of name-2.ext, name-3.ext,
+/// … that is free (Export again never writes over a picture).
+pub fn free_path(path: &std::path::Path) -> PathBuf {
+    if !path.exists() {
+        return path.to_path_buf();
+    }
+    let stem = path
+        .file_stem()
+        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    // name-3 goes on as name-4, not name-3-2.
+    let (base, from) = match stem.rsplit_once('-') {
+        Some((b, n)) if !b.is_empty() && n.parse::<u32>().is_ok_and(|n| n >= 2) => {
+            (b.to_string(), n.parse::<u32>().unwrap_or(2) + 1)
+        }
+        _ => (stem, 2),
+    };
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    (from..)
+        .map(|n| path.with_file_name(format!("{base}-{n}{ext}")))
+        .find(|p| !p.exists())
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
+impl MurmelApp {
+    /// Draw the thumbnail again when the look, the view or the size of
+    /// the viewport changed (at most five times a second), and every two
+    /// seconds for what else may change what is shown.
+    fn refresh_preview(&mut self, ctx: &egui::Context) {
+        if !self.export.open || self.session.mesh.is_none() {
+            return;
+        }
+        let input = self.export.input();
+        let key = json!([
+            input,
+            self.session.camera,
+            self.session.viewport,
+            self.session.theme
+        ]);
+        let now = ctx.input(|i| i.time);
+        let changed = self.export.preview_for.as_ref() != Some(&key);
+        let age = now - self.export.preview_at;
+        if !(changed && age >= 0.2 || age >= 2.0) {
+            if changed {
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+            }
+            return;
+        }
+        self.export.preview_for = Some(key);
+        self.export.preview_at = now;
+        let side = (PREVIEW_SHOWN * ctx.pixels_per_point()).round() as u32;
+        let picture = murmel_tools::export::look_of_input(input, &self.session)
+            .and_then(|(look, _)| murmel_tools::export::picture_of(&look, &mut self.session, side));
+        self.export.preview = picture.ok().map(|p| {
+            ctx.load_texture(
+                "export-preview",
+                egui::ColorImage::from_rgba_unmultiplied(
+                    [p.width as usize, p.height as usize],
+                    &p.rgba,
+                ),
+                egui::TextureOptions::LINEAR,
+            )
+        });
+        ctx.request_repaint_after(std::time::Duration::from_secs(2));
+    }
+
+    /// The frame guide while the Export image window is open (the
+    /// maintainer's card of 2026-12-13, "Frame guide + thumbnail"): the
+    /// part of the view the picture shows, outlined, the rest dimmed. A
+    /// picture frames the view by its height, as the viewport does, so a
+    /// narrower picture shows a middle strip; a wider one shows more at
+    /// the sides than the viewport, said in a note.
+    pub(crate) fn frame_guide(&self, ui: &egui::Ui, rect: egui::Rect) {
+        let Ok((w, h, _)) = SizeChoice::pixels(&self.export.input(), self.session.viewport) else {
+            return;
+        };
+        let p = self.palette(ui.ctx());
+        let painter = ui.painter_at(rect);
+        let accent = color(p.accent);
+        let aspect = w as f32 / h.max(1) as f32;
+        let width = rect.height() * aspect;
+        let stroke = egui::Stroke::new(1.5, accent);
+        if width <= rect.width() {
+            let frame =
+                egui::Rect::from_center_size(rect.center(), egui::vec2(width, rect.height()));
+            let dim = color(p.bg_panel).gamma_multiply(0.55);
+            painter.rect_filled(
+                egui::Rect::from_min_max(rect.min, egui::pos2(frame.left(), rect.bottom())),
+                0.0,
+                dim,
+            );
+            painter.rect_filled(
+                egui::Rect::from_min_max(egui::pos2(frame.right(), rect.top()), rect.max),
+                0.0,
+                dim,
+            );
+            painter.rect_stroke(frame.shrink(1.0), 0.0, stroke, egui::StrokeKind::Middle);
+        } else {
+            painter.rect_stroke(rect.shrink(1.0), 0.0, stroke, egui::StrokeKind::Middle);
+            let note = self.i18n.tr("export-guide-wider");
+            let at = egui::pos2(rect.center().x, rect.top() + 10.0);
+            let galley = painter.layout_no_wrap(
+                note,
+                egui::FontId::proportional(12.0),
+                color(p.text_primary),
+            );
+            let bg = egui::Rect::from_center_size(
+                at + egui::vec2(0.0, galley.size().y / 2.0 + 4.0),
+                galley.size() + egui::vec2(16.0, 8.0),
+            );
+            painter.rect_filled(bg, 6.0, color(p.bg_panel).gamma_multiply(0.92));
+            painter.galley(bg.min + egui::vec2(8.0, 4.0), galley, color(p.text_primary));
+        }
+    }
+
+    /// The export window's look, your defaults taken first if the window
+    /// has not opened yet.
+    fn export_look_now(&mut self) -> Value {
+        if !self.export.started {
+            self.export.started = true;
+            if let Some(d) = self.session.defaults.of(Kind::Export) {
+                let d = d.clone();
+                self.export.apply(&d);
+            }
+        }
+        self.export.input()
+    }
+
+    /// Edit, "Copy the view with the export look" (Ctrl + Alt + C): the
+    /// picture of the export window's look on the clipboard, at its size
+    /// up to one render (the maintainer's card of 2026-12-13, "Both
+    /// commands").
+    pub(crate) fn copy_export_look(&mut self, ctx: &egui::Context) {
+        let input = self.export_look_now();
+        let picture =
+            murmel_tools::export::look_of_input(input, &self.session).and_then(|(look, _)| {
+                murmel_tools::export::picture_of(&look, &mut self.session, murmel_render::MAX_SIDE)
+            });
+        match picture {
+            Ok(p) => {
+                ctx.copy_image(egui::ColorImage::from_rgba_unmultiplied(
+                    [p.width as usize, p.height as usize],
+                    &p.rgba,
+                ));
+                self.export.last = Some(self.i18n.tr_args(
+                    "export-copied",
+                    &[
+                        ("w", (p.width as i64).into()),
+                        ("h", (p.height as i64).into()),
+                    ],
+                ));
+            }
+            Err(d) => self.set_error(Some(d)),
+        }
+    }
+
+    /// File ▸ Export, "Export again" (Ctrl + Alt + E): the last picture
+    /// exported from the window once more, with the window's look as it
+    /// is now, beside the last file (name-2.png, …; never over it). Opens
+    /// the window when nothing was exported yet.
+    pub(crate) fn export_again(&mut self) {
+        let Some(last) = self.export.again.clone() else {
+            self.export.open = true;
+            return;
+        };
+        let Some(path) = last["path"].as_str().map(PathBuf::from) else {
+            self.export.open = true;
+            return;
+        };
+        let mut input = self.export_look_now();
+        input["path"] = json!(free_path(&path));
+        let file_of = |r: &Value| {
+            r["files"][0]
+                .as_str()
+                .and_then(|p| std::path::Path::new(p).file_name())
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+        };
+        if let Some(r) = self.call("export.image", input.clone()) {
+            input["path"] = r["files"][0].clone();
+            self.export.again = Some(input);
+            self.export.last = Some(self.i18n.tr_args(
+                "export-done",
+                &[
+                    ("file", file_of(&r).into()),
+                    ("w", r["width"].as_i64().unwrap_or(0).into()),
+                    ("h", r["height"].as_i64().unwrap_or(0).into()),
+                ],
+            ));
+        }
+    }
+
+    /// File, "Restore view from picture…": pick a picture exported with
+    /// its recipe, bring its view back and open the Export image window
+    /// with its look (`export.restore_view`).
+    pub(crate) fn restore_view_dialog(&mut self) {
+        let exts: Vec<&str> = murmel_tools::picture_file::Format::ALL
+            .iter()
+            .flat_map(|f| f.exts().iter().copied())
+            .collect();
+        let path = match self.export.restore_from.take() {
+            Some(p) => Some(p),
+            None => rfd::FileDialog::new()
+                .set_title(self.i18n.tr("restore-view-title"))
+                .add_filter(self.i18n.tr("restore-view-filter"), &exts)
+                .pick_file(),
+        };
+        let Some(path) = path else { return };
+        let Some(r) = self.call("export.restore_view", json!({"path": path})) else {
+            return;
+        };
+        if !self.export.started {
+            self.export.started = true;
+            if let Some(d) = self.session.defaults.of(Kind::Export) {
+                let d = d.clone();
+                self.export.apply(&d);
+            }
+        }
+        if let Some(m) = r["look"].as_object() {
+            self.export.apply(m);
+        }
+        let file = path
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let mut note = self
+            .i18n
+            .tr_args("export-restored", &[("file", file.into())]);
+        if let Some(logo) = r["logo"].as_str() {
+            note.push(' ');
+            note.push_str(
+                &self
+                    .i18n
+                    .tr_args("export-restored-logo", &[("logo", logo.to_string().into())]),
+            );
+        }
+        self.export.last = Some(note);
+        self.export.open = true;
     }
 }
 
@@ -285,14 +665,14 @@ mod tests {
         assert!(d.input().get("dpi").is_none());
         d.size = SizeChoice::Uhd;
         d.dpi = Some(300);
-        d.transparent = true;
+        d.look.background = murmel_engine::export_look::Background::Transparent;
         let v = d.input();
         assert_eq!(
             (v["width"].clone(), v["height"].clone()),
             (json!(3840), json!(2160))
         );
         assert_eq!(v["dpi"], 300);
-        assert_eq!(v["transparent"], true);
+        assert_eq!(v["background"], "transparent");
         assert!(v.get("scale").is_none());
         d.size = SizeChoice::Custom;
         d.custom = [800, 600];

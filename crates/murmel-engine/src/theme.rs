@@ -132,6 +132,21 @@ pub struct FieldTokens {
     pub geometry: Rgb,
     /// Datum surfaces without a field to show.
     pub datum: Rgb,
+    /// A body's shadow in the line-of-sight schlieren image.
+    pub schlieren_body: Rgb,
+    /// Feature lines of a surface prepared for meshing: kept, relaxed,
+    /// unmarked, and the ring at a loose end.
+    pub edge_keep: Rgb,
+    pub edge_relax: Rgb,
+    pub edge_unmarked: Rgb,
+    pub edge_loose: Rgb,
+    /// Problem zones of a surface prepared for meshing: where KoflCraft
+    /// stops, where poor cells are likely, the cap a dead-end gap gets
+    /// (its preview), and the ghost of what the cap removes.
+    pub zone_stop: Rgb,
+    pub zone_poor: Rgb,
+    pub zone_cap: Rgb,
+    pub zone_ghost: Rgb,
 }
 
 /// Colours of the patch roles.
@@ -163,6 +178,17 @@ pub struct Tokens {
     pub gizmo: GizmoTokens,
     pub measure: MeasureTokens,
     pub chart: ChartTokens,
+    /// The colours exported pictures start from ([`ExportTokens`]).
+    pub export: ExportTokens,
+}
+
+/// The colours an exported picture's background starts from when none
+/// is picked (the maintainer's card of 2026-12-13, "All four modes"):
+/// the solid colour; a gradient without colours takes the theme's
+/// viewport gradient.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ExportTokens {
+    pub solid: Rgb,
 }
 
 /// The colours of charts (D268): the series hues per theme, in order.
@@ -346,8 +372,9 @@ pub struct MeshColors {
     pub measure: UserGizmo,
     /// Field colouring and the colours of what draws inside the mesh
     /// (`none`, `edge`, `line`, `outline`, `arrow`, `stream`, `parcel`,
-    /// `device`, `device_line`, `block`, `block_read`, `geometry`, `datum`) to a
-    /// colour.
+    /// `device`, `device_line`, `block`, `block_read`, `geometry`, `datum`,
+    /// `edge_keep`, `edge_relax`, `edge_unmarked`, `edge_loose`,
+    /// `zone_stop`, `zone_poor`, `zone_cap`, `zone_ghost`) to a colour.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub field: BTreeMap<String, Rgb>,
 }
@@ -483,6 +510,14 @@ impl Tokens {
                 "block_read" => &mut f.block_read,
                 "geometry" => &mut f.geometry,
                 "datum" => &mut f.datum,
+                "edge_keep" => &mut f.edge_keep,
+                "edge_relax" => &mut f.edge_relax,
+                "edge_unmarked" => &mut f.edge_unmarked,
+                "edge_loose" => &mut f.edge_loose,
+                "zone_stop" => &mut f.zone_stop,
+                "zone_poor" => &mut f.zone_poor,
+                "zone_cap" => &mut f.zone_cap,
+                "zone_ghost" => &mut f.zone_ghost,
                 _ => return Err(format!("unknown field colour {name}")),
             } = rgb;
         }

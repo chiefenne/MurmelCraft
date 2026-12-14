@@ -93,7 +93,7 @@ impl MurmelApp {
                             .find(|(o, _)| matches!(o, Owner::Streams(sets) if sets.contains(&k)))
                             .and_then(|(_, l)| match &l.body {
                                 Body::Ramp(r) => Some((r.sample(0.15), r.sample(0.85))),
-                                Body::Categories(_) => None,
+                                Body::Categories(_) | Body::Hue => None,
                             })
                             .or(main_ramp)
                             .unwrap_or((none, none));

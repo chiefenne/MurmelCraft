@@ -27,7 +27,12 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `views.delete` | 1 | read | Delete a saved view (undo brings it back). |
 | `views.list` | 1 | read | The saved views of the open mesh, in the order they were saved, with their cameras. |
 | `view.screenshot` | 1 | write-files | Render the current view offscreen (wgpu) to a PNG at path; mesh and view set up the session first for one-shot use. |
-| `export.image` | 1 | write-files | Export the view as a PNG at path for reports and posters: the viewport's size times scale (or width and height in pixels), lines, legend and text grown with the scale so the picture looks like the window, the colour legend (top left) and the axis triad (bottom left) each optional, the background transparent if asked, the resolution (dpi) stored for print. |
+| `export.image` | 1 | write-files | Export the view as a picture at path (PNG, JPEG, TIFF or WebP by its extension, the recipe kept in the file) for reports and posters: the viewport's size times scale (or width and height in pixels), lines, legend and text grown with the scale so the picture looks like the window, the colour legend (top left) and the axis triad (bottom left) each optional, the background transparent if asked, the resolution (dpi) stored for print. |
+| `export.preset_save` | 1 | write-files | Keep a named export look (name, values: export.image's size, background, colours, overlays, theme, dpi, line width) in settings.toml as [export_presets.<name>]; export.image and export.movie take it with preset, laid over your defaults and under the call's own values. A preset of the same name is replaced; at most 64. |
+| `export.preset_list` | 1 | read | List your export presets with the values each sets. |
+| `export.preset_delete` | 1 | write-files | Delete one of your export presets, by name (EXPORT009 when there is none). Writes settings.toml. |
+| `export.preview` | 1 | read | A small picture (max_side pixels, 320 by default) of what export.image would write with the same look: the view, background, legend, texts, logo and watermark scaled down with the picture, as a PNG in base64 (png_base64), with the full picture's size. Print size and supersampling are left out. Writes nothing. |
+| `export.restore_view` | 1 | read | Bring back the view a picture was exported with (camera target, distance, angles, roll, projection, field of view) from the recipe MurmelCraft keeps in its PNG, JPEG, TIFF or WebP file, and give the picture's look (export.image's values; the logo by file name only, pick it again), the mesh's file name and whether it is the mesh open now. EXPORT011 when the file holds no recipe. |
 | `export.pdf` | 1 | write-files | Export the view as a one-page PDF at path for reports and for print: the view rendered to fill the page inside its margins (with the legend and axes of export.image, and the time of an open series), and above it a title (the mesh's file name unless given) and a line naming MurmelCraft, the date and the file. paper, orientation, margin_mm, header, dpi and theme come from [page] in settings.toml (settings.set_page: A4 landscape, 12 mm, header, 200 dpi, light) unless given. A page that would need more than the renderer's largest picture gets a lower resolution (dpi in the result). The text is Helvetica; characters outside Latin-1 print as ?. |
 | `export.movie` | 1 | write-files | Export a movie at path (.mp4, .gif, or a folder of PNG frames) with the look of export.image (size, scale, legend, axes, lines): the camera turning about its target (orbit; a whole turn loops), a clip plane sweeping through the mesh (clip), or a flight through saved views that eases into each and holds there (views). MP4 is H.264 made by the ffmpeg installed on the machine (EXPORT002 without one); GIF and PNG are written by MurmelCraft. The view stays as it was. |
 | `display.render_mode` | 1 | read | Draw the mesh shaded with edges (the default), shaded, as a wireframe of every edge, or as feature edges only (creases over 30 degrees, patch borders, open borders). |
@@ -43,11 +48,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `display.set_color` | 1 | read | Set the colour (#RRGGBB) of an item of the open mesh (mesh, zone:<name>, kind:<cell type>, patch:<name>, iso:<n>, arrows, stream:<n>, an added geometry:<n>), or null to go back to the colour mode's own; the mesh and zone colours show in solid, a zone colour also in zone, a patch colour in solid and patch, a cell-type colour in cell_type, an iso-surface's, the arrows' and a streamline set's colours when they are solid, an added geometry's always. |
 | `display.opacity` | 1 | read | Set how opaque a result is drawn, 0.05 to 1 (1 opaque, the default): slice:<n>, iso:<n>, surface:<n>, arrows, stream:<n> (its tubes and arrowheads; lines stay opaque), parcels or devices; geometry:case (or mesh) sets the geometry's see-through opacity (geometry.set). See-through results and the see-through geometry are blended without sorting (weighted blended order-independent transparency), so any number of them overlap. |
 | `display.color_switch` | 1 | read | Switch the colours of patches off or on, so large patches such as the walls do not hide the small ones: a patch whose colour is off is drawn in the plain mesh colour (the mesh's own colour, else the solid colour) in colour modes patch and solid, and leaves the legend. Name the patches one way: items (patch:<name> ids), role (wall, inlet, outlet, symmetry, interface, unspecified: every patch of that role) or all; on true switches them on, false off, left out each one flips. Returns the display with color_off (the patches switched off) and patch_colors (each patch's colour in colour mode patch: its own, else the one it started from, by name from the surface or remembered, else the palette's). |
-| `display.visibility` | 1 | read | Show, hide or isolate items by id (mesh, zone:<name>, kind:<cell type>, patch:<name>, cell:<n>, face:<n>; on an overview, blocks: the boxes of its blocks), or show all; isolating cells or faces shows only them. Returns the hidden and isolated items and the visible counts. |
+| `display.visibility` | 1 | read | Show, hide or isolate items by id (mesh, zone:<name>, kind:<cell type>, patch:<name>, cell:<n>, face:<n>; on an overview, blocks: the boxes of its blocks), or show all; isolating cells or faces shows only them, and isolating results (slice:<n>, iso:<n>, stream:<n>, surface:<n>, datum:<n>, arrows, parcels, devices) switches the other results off while the geometry stays. Returns the hidden and isolated items and the visible counts. |
 | `clip.set` | 2 | read | Set a clip plane (plane: its number, clip:1 is the first; left out: the current plane, the one selected last or else added last; new: add one, up to 8): its normal by axis (x, y, z or view; the half nearer the eye is cut away, so the cut faces the camera) or as a vector, its place by origin or by offset along the normal from the centre of the mesh, the mode (crinkle keeps whole cells, flat slices them), flip (swap the side cut away) and enabled, and what it cuts (targets: all, the default; geometry, the case's and the added geometries; results, slices, iso-surfaces, surface values, arrows, streamlines, parcels and devices; or a list of ids such as ["geometry:case", "slice:2"]; arrows on a slice are cut as the slice). The side the normal points to is cut away; fields left out keep their value (a new plane: x through the centre, crinkle). A cell shows when every enabled plane keeps it; flat planes slice in the order they were added. |
 | `clip.rotate` | 1 | read | Tilt a clip plane (plane: its number; left out: the current plane) by deg degrees about an axis through pivot (right-hand rule). The axis is a screen axis (x right, y up, z towards the viewer, as in view.rotate) or a world vector; the pivot defaults to the centre of the plane inside the mesh's box, so the plane stays in the mesh. The window's tilt arcs and Alt + arrow keys call it. |
 | `clip.clear` | 2 | read | Remove a clip plane (plane: its number; left out: the current plane), or all of them (all); the planes after it move up one. |
-| `slice.set` | 1 | read | Add or change a slice (slice: its number, slice:1 is the first; left out: the current slice, the one selected last or else added last; new: add one, up to 8): a plane through the cells shown that cuts nothing away and draws their sections in the colours of the mesh (the field shown in its style, or the colour mode's cell colours). Its normal by axis (x, y, z or view) or as a vector, its place by origin or by offset along the normal from the centre of the mesh, flip and enabled, as for clip.set. A series: count planes (1 to 64) spacing apart along the normal, the middle one at the origin; a count without spacing spreads them evenly through the mesh. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). Clip planes cut slices too. |
+| `slice.set` | 1 | read | Add or change a slice (slice: its number, slice:1 is the first; left out: the current slice, the one selected last or else added last; new: add one, up to 8): a plane through the cells shown that cuts nothing away and draws their sections in the colours of the mesh (the field shown in its style, or the colour mode's cell colours). Its normal by axis (x, y, z or view) or as a vector, its place by origin or by offset along the normal from the centre of the mesh, flip and enabled, as for clip.set; arrows false keeps the vector arrows off this slice (true puts them back, adding or switching on arrows.set's arrows when none show). A series: count planes (1 to 64) spacing apart along the normal, the middle one at the origin; a count without spacing spreads them evenly through the mesh. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). Clip planes cut slices too. |
 | `slice.rotate` | 1 | read | Tilt a slice (slice: its number; left out: the current slice) by deg degrees about an axis through pivot, as clip.rotate tilts a clip plane: a screen axis (x right, y up, z towards the viewer) or a world vector; the pivot defaults to the centre of the plane inside the mesh's box. The window's tilt arcs call it. |
 | `slice.clear` | 1 | read | Remove a slice (slice: its number; left out: the current slice), or all of them (all); the slices after it move up one. |
 | `iso.set` | 1 | read | Add or change an iso-surface (iso: its number, iso:1 is the first; left out: the current one; new: add one, up to 8): the surface where field (with component for a vector; left out: its own field, else the field shown, else the file's first) takes value (left out: its own value, or the middle of the field's range for a new one or a new field). color solid gives it a colour of its own (the patch hues in turn, or display.set_color on iso:<n>); field colours it by the field on the colour bar in that field's style. Made by marching tetrahedra in every cell shown (cell centroid, face centres and nodes), so it closes across cells; clip planes cut it. |
@@ -85,6 +90,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `region.list` | 1 | read | The regions of interest: each with its shape, whether it is enabled, and what it takes (cells, halo cells, points and the size of that part of the mesh model in MiB); shown is what the enabled regions take together (null while none is enabled and the whole mesh shows). |
 | `blocks.make` | 1 | write-files | Write a mesh and its fields as a blocked VTKHDF file (docs/blocked-vtkhdf.md, layout 1), the layout from which MurmelCraft reads a region of a large mesh without reading it all: the cells sorted along a 3-D Hilbert curve and cut into blocks of block_cells owned cells (default 65536, 16384 to 1048576), each block a partition with its own points and one layer of ghost cells (the point neighbours), global point and cell ids, the bounds and field ranges of every block, and the boundary patches as PolyData with their owner cells. mesh: the mesh to convert (a .vtu, an OpenFOAM case or polyMesh folder, or a VTKHDF file; it is read, not opened); left out, the open mesh and its fields. The file is an ordinary VTKHDF 2.4 file that VTK 9.6 and later open (9.4 and 9.5, as in ParaView 6.0 and earlier, crash on its polyhedra); it opens whole with mesh.open. The result counts the blocks, ghost cells, linear cells and polyhedra written. |
 | `display.mesh_look` | 2 | read | The look the case's geometry takes the first time results (slices, iso-surfaces, streamlines, parcels, devices, block boxes) show: see_through (the default: its faces at the geometry's opacity, 25 % unless changed, with its feature edges, blended without sorting), outline (its feature edges only, faint; a click then picks the results) or faces (as the render mode says). It switches the geometry once; after that only geometry.set changes it, also when the results go away. While results show, the geometry takes this look at once too. A view default (settings.set_default kind view). |
+| `slice.export` | 1 | write-files | Write a slice's values as CSV at path (slice: its number, the current slice when left out): a line per section of a cell shown (not hidden, kept by the clip planes) by each plane of the slice, with plane (1 to the series' count), cell, x, y, z (the section's centroid) and area, then a column per field and component (velocity_x, velocity_y, velocity_z) named "<field> [unit]" with the cell's value (node fields: the mean of its nodes); fields picks the columns. Values in full precision. Returns the rows and fields written. |
+| `display.handles` | 1 | read | Show or hide the dashed outline and the drag handles (slide arrow, tilt arcs) of the clip plane or slice that carries them: the one selected last, else the slice added last, else the current clip plane. plane (a slice or clip plane id, with show true) selects that plane first, so the handles move to it. One switch for all planes; the window's Shift + H and the lit handle icon in the model tree call it. Nothing in the picture changes (exports never show them). Returns whether they show and the plane (null when none is on). A view default (settings.set_default kind view, key hide_handles). |
 | `geometry.set` | 1 | read | Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's) or one added beside it (geometry:1 on, geometry.add). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: see_through (its faces at its opacity with its feature edges, so the results inside show), faces (as the render mode says) or outline (its feature edges, faint). opacity: how opaque its faces are while see-through, 0.05 to 1 (0.25 unless changed). A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye, look and opacity. |
 | `geometry.list` | 1 | read | List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces; then each geometry added beside it (geometry:1 on) with its name, file, eye, look, opacity, cells, boundary faces, triangles, feature edges and box. |
 | `geometry.add` | 1 | read | Add a geometry beside the case's, for display only: any mesh MurmelCraft reads (an STL, a surface .vtkhdf, a .vtu or .vtkhdf volume mesh, an OpenFOAM case), drawn by its boundary faces, lit, in its own colour (field colour geometry unless display.set_color gives it one), with its feature edges (faces meeting at more than 35 degrees, and open borders) while it is see-through or an outline or the render mode draws edges. A mesh must be open; up to 8 geometries. look: faces (the default), see_through or outline; opacity: while see-through, 0.05 to 1 (0.25 unless given). It gives no results and no cells, but clicks and measurements land on it, and the clip planes cut it as they cut the case. Its id is geometry:<n> in the order added; the result's added lists it. Saved in session files (1.25) and read again on loading. |
@@ -92,6 +99,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `cutout.clear` | 1 | read | Remove a cutout (cutout: its number; left out, the one selected last, else added last) or all of them (all); the ones after it move up one. |
 | `datum.set` | 1 | read | Add or change a datum surface (datum: its number, datum:1 is the first; left out: the one selected last, else added last; new: add one, up to 8): the field shown drawn on a shape, the way a slice draws it on a plane, or on a geometry added beside the case. shape: sphere (a new one's default), box or cylinder, with centre, size (one number or three: a box's lengths across its axis and along it; a sphere's diameter; a cylinder's diameter and, third, its length), or radius and length, and axis (z unless given): cut through the cells' tetrahedra where the shape's signed distance is zero, by the marching tetrahedra slices use, so its values match theirs. geometry: an added geometry's id (geometry:<n>) to draw the field on its faces instead, each point with the field of the case's cell holding it (inverse distance weighted node values, as a probe reads them; points outside the case have none), or null for the shape again; giving a shape, centre or size goes back to the shape too. A new one is a sphere a quarter of the mesh's smallest side across, about its centre. Flat clip planes cut it as they cut slices; it is a result for the clip planes' and cutouts' targets. Coloured by the field shown on its colour bar, else in its own colour (display.set_color on datum:<n>, field colour datum); display.opacity sees through it. enabled: its eye. Not drawn on a mesh open as an overview yet. The result's datum lists it with its triangles. |
 | `datum.clear` | 1 | read | Remove a datum surface (datum: its number; left out, the one selected last, else added last) or all of them (all); the ones after it move up one. |
+| `schlieren.set` | 1 | read | Make or change the schlieren image of the result and show it on the slices, the walls and a 2-D result (the field schlieren, coloured grey from black 0 to white 1; the colour look colours by hue). look: exponential (exp(-k |g| / g_ref), Quirk and Karni 1996: every density gradient dark), knife_edge (1/2 + 1/2 tanh(k g.d / g_ref), the gradient's component along angle in the image), colour (hue the gradient's direction in the image, brightness 1 - exp(-k |g| / g_ref)) or shadowgraph (1/2 - 1/2 tanh(k lap / s_ref), the Laplacian across the light). g is the gradient of n - 1 across the light (its part along the light left out), g_ref and s_ref the 99th percentile over the cells (at least a thousandth of the largest). n - 1 is K rho by Gladstone-Dale (air's K, or the mixture's from the Y_ species), else from the temperature at 1 atm (rho = p0 / (R T)), else the field named in source as it is. sensitivity: k (0.001 to 1000, a new image's from your defaults, else 3). angle: the knife edge's angle (degrees; 0 the image's right, 90 its up). light: view (the view's direction now; on a 2-D mesh its thin axis from the side the view looks from), an axis (x, -y, +z) or a vector; up: the image's up. Fields left out keep the image's; a new one starts from your defaults and the view. enabled: its eye (colouring by it, or back to the colouring before); left out, a new one shows and a hidden one stays hidden. The field is made again at each step of a series and kept in session files. The result's schlieren lists it and what n was made from. |
+| `schlieren.clear` | 1 | read | Take the schlieren image away: the colouring goes back to what it was before, the field schlieren goes. Refused while an iso-surface, the arrows or a streamline set is made from it. |
 | `datum.list` | 1 | read | List the datum surfaces: id, shape, centre, size and axis (or the geometry it lies on), enabled, opacity and triangles drawn. |
 | `cutout.list` | 1 | read | List the cutouts: id, shape, centre, size, axis, invert, targets and enabled. |
 | `geometry.remove` | 1 | read | Remove an added geometry (geometry: geometry:<n>; left out, the one selected last, else the one added last), or all of them (all). The ones after it move up one, their ids with them. The case's geometry stays with its mesh (hide it with geometry.set). |
@@ -168,6 +177,26 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `patch.load` | 1 | read | Read the patches of the open surface model from path: a KoflCraft patch map (koflcraft.patch-map 1.0, .json) whose source_sha256 is the model's STL and whose facet_count is its facets, or a MurmelCraft surface file (.vtkhdf) of the same STL; every facet one patch, names FoehnCraft boundary names (PATCH001 otherwise, and nothing changes). An undo step of patch.undo. |
 | `patch.save` | 1 | write-files | Write the open surface model with its patches to path as a MurmelCraft surface file (VTKHDF PolyData, .vtkhdf, docs/surface-file.md): points, triangles, a patch per facet, the patch names and roles and the source STL's SHA-256; mesh.open reads it back as it was. |
 | `patch.export_stl` | 1 | write-files | Write the open surface model to path as an ASCII STL with one named solid per patch (its facets grouped by patch), and beside it (map_path, default <name>.patches.json) the KoflCraft patch map 1.0 of that STL: its SHA-256, the facet count, the patches with their roles and the patch of each facet; what kofl generate-stl --patches and generate-duct read. |
+| `prepare.status` | 1 | read | The state of Prepare for meshing on the open surface model (docs/prepare-for-meshing.md): each step (patches, edges, small_features, check) done, look, stop, waits (for the feature-edge crate shared with KoflCraft) or none; the patches (count, facets, facets without a role); the surface file (path, format, unsaved changes); the undo and redo steps left. |
+| `prepare.auto` | 1 | read | The Auto button of a Prepare for meshing step: patches puts every facet without a role into the patch walls (patch.rest; nothing to do when every facet has a role); check and all run Auto of every step not done, in order. Edges and small_features arrive with the feature-edge crate shared with KoflCraft and are refused until then (PREP001). An undo step of prepare.undo. |
+| `prepare.undo` | 1 | read | Step back the last edit of Prepare for meshing, whatever step made it: one history for the whole panel (today the patch edits, as patch.undo). Gives the edit undone, its step and the status. |
+| `prepare.redo` | 1 | read | Take the last undone edit of Prepare for meshing again (PATCH009 when there is none; a new edit drops the undone ones). Gives the edit redone, its step and the status. |
+| `prepare.save` | 1 | write-files | Write the work of Prepare for meshing to the surface file (VTKHDF PolyData, docs/surface-file.md): path, else the file written last or opened (PREP002 when there is none). Format 1.1 with the feature lines and small features when the surface has them, else 1.0 (the patches, as patch.save). When places are marked to be closed in the CAD (zone.set cad), also writes the CAD to-do list <stem>.cad-todo.toml beside it (number, kind, size, cell, place; TOML), and removes an old one when none is marked. Clears the unsaved-changes mark. |
+| `edge.detect` | 1 | read | Prepare for meshing, Edges step 1 (KoflCraft's tool of the same name, on the open surface model): find the feature lines, chains of sharp edges open or closed, with the crate shared with KoflCraft, and keep them unmarked; borders between patches are lines. strong_deg (default 40) and weak_deg (default 20, or half a strong angle given alone) replace the stored angles. Marks set by hand stay; an earlier proposal is dropped (run edge.propose). An undo step of prepare.undo; prepare.save writes the surface file 1.1. |
+| `edge.propose` | 1 | read | Prepare for meshing, Edges step 2 (KoflCraft's tool): propose keep or relax for every feature line for the cell size of the mesh (kept: sharp, long and connected; borders always) and find the small features, as KoflCraft does; detects first with strong_deg and weak_deg when given (the slider), else with the stored angles. cell_size is stored; min_size defaults to a sixth of it. Marks and small-feature actions set by hand stay. An undo step of prepare.undo. |
+| `edge.set` | 1 | read | Mark feature lines by hand (KoflCraft's tool): class keep, relax or auto (back to the proposal), for lines (numbers from edge.list), every line inside a box, every line with a reason code, or the lines selected (selected true; the window's K, R, U). Borders are always kept (PREP006). A mark by hand is never changed by the proposal; the lines that depend on it are proposed again, so line numbers can change. An undo step of prepare.undo. |
+| `edge.list` | 1 | read | List the feature lines of the open surface model (KoflCraft's tool and fields): class (keep, relax, unmarked), set automatically or by hand, the reason in words and its code, length, mean turn, closed, middle point and loose ends; a summary, the settings used and the small features. |
+| `feature.small` | 1 | read | The small features of the open surface model (KoflCraft's tool): short lines, sharp lines with a loose end, narrow faces, thin gaps and thin walls, each with size, local cell, place and what the mesh does (relax, resolve with a cell size, or stop: the mesh stops there; resolve_cell_size, a third of its size, would resolve it). relax lets the mesh go over features (by number), so a thin gap no longer stops it; auto hands them back to the rule. An undo step of prepare.undo. |
+| `edge.preview` | 1 | read | Draw the lines a detection at strong_deg finds (weak angle half of it), unmarked, in place of the stored ones: the Edges step's slider while it moves (detection only, fast). clear true draws the stored lines again. Stores nothing. |
+| `edge.hover` | 1 | read | Outline the feature line under a screen point (ndc, -1..1, y up; the line seen nearest within tolerance) and give it with class, who set it, reason, length and mean turn, as the window's tip shows it; without ndc no line is outlined. |
+| `edge.select` | 1 | read | Select feature lines: by number, the line under a screen point (ndc, a click) or every line with a point seen inside a screen box (box, a drag); mode set (default), add (Shift) or remove (Ctrl, Cmd). Gives the selection, its length and its reason codes; edge.set with selected true marks it. |
+| `edge.show` | 1 | read | Show or hide the feature lines of a class (keep, relax, unmarked) or the rings at loose ends: the eyes of the Edges step. |
+| `feature.go` | 1 | read | Frame a small feature (by number, feature.small): the view centres on it and shows a box of six times its size or cell around it. A camera step of journal.undo. |
+| `heal.check` | 1 | read | The Heal step of the open surface model (Prepare for meshing, step 1): its checks (near-equal points, duplicate and sliver triangles, winding, holes, non-manifold edges, loose pieces, self-intersections, almost planar openings), each with the count MurmelCraft's STL import found (import_count, from its warning import_code; null where the import does not look), the options per item with the pre-selected first, and active false: the checks and repairs arrive with the heal module of KoflCraft's shared crate. Also the weld tolerance (a millionth of the model's size) and refused: KoflCraft would refuse the surface as it is (open or not manifold). Changes nothing. |
+| `zone.list` | 1 | read | The problem zones of the open surface model (Prepare for meshing): the small features where KoflCraft stops the mesh (level stop, red), where poor cells are likely (poor, yellow: resolved rings whose wall layers thin out, gaps narrower than a cell) and those a decision changed (decided: caps, features let go by hand), red first. Each zone has its small feature's number, kind, size, cell, place, a line of why, its options (cap, resolve, relax, smaller_cells, cad, auto: available or not, with a note) and for a cap the crate's preview (cap and removed area) or why the crate could not cap it. Changes nothing. |
+| `zone.set` | 1 | read | Take an option for a problem zone (by number, zone.list): cap (a dead-end gap narrower than a cell is closed at its mouth; the crate decides whether it can, and the file keeps only the action, kofl mesh caps again), relax (the mesh goes over it, as feature.small), smaller_cells (the min size of the whole surface becomes what resolves a gap that stops the mesh, and the proposal runs again; set the same min size for kofl mesh), cad (a place that stops the mesh is marked to be closed in the CAD: the run still stops there, and prepare.save lists it in the CAD to-do list beside the surface file), auto (back to the rule, the CAD mark too). resolve with a size of your own is refused with PREP009 until kofl mesh reads one. An undo step of prepare.undo; numbers can change after it. |
+| `zone.show` | 1 | read | The switch Problem zones: on colours the surface red where KoflCraft stops the mesh and yellow where poor cells are likely, and draws the caps' preview (the cap in teal, an outline where the cap removes the gap); off draws the surface as it is. |
+| `zone.go` | 1 | read | Frame a problem zone (by number, zone.list), as feature.go frames its small feature. A camera step of journal.undo. |
 | `view.move6` | 1 | read | One step of a SpaceMouse (the window calls it each frame the cap is moved): axes [tx, ty, tz, rx, ry, rz] from -1 to 1 in the puck frame (x right, y up, z towards you; turns by the right-hand rule about them), held for dt_s seconds (default 1/60, at most 0.1). With the SpaceMouse settings (settings.set_spacemouse): in object mode the model follows the cap (slide, pull closer, twist and tilt about pivot, default the target; a pull or push zooms towards cursor_ndc, -1..1 y up, when given), in camera mode the eye does. The window passes the point of the model under the cursor as the gesture starts (pivot cursor, the default) or the centre of the shown faces, and the cursor while Zoom to cursor is on. Speeds are per second, so the frame rate does not matter. Gives the camera and whether it moved. |
 | `spacemouse.status` | 1 | read | The SpaceMouse: the device the window reads now (source driver or hid, and its name; null in the CLI or with none), its settings, the buttons bound to commands (button n is the key SpaceMouse<n> of the command table, set with settings.set_keys), and link: how the window's connection went (attempts, source, heard: whether the device answered since the last one, problem). Changes nothing. |
 | `spacemouse.reconnect` | 1 | read | Connect to the SpaceMouse again, as switching it off and on in its settings does: the window unregisters from the 3Dconnexion driver and registers anew (or restarts the direct read) on its next frame. For a puck that does not answer, for example after another program took the driver. Gives requested (false, with the reason, while the SpaceMouse is off). The window also retries by itself when the driver names no device after a connection; spacemouse.status shows how the link went. |
@@ -682,27 +711,112 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 {
   "additionalProperties": false,
   "properties": {
+    "angle": {
+      "default": 0,
+      "description": "background gradient: its direction in degrees, clockwise from top to bottom (90: left to right)",
+      "maximum": 360,
+      "minimum": -360,
+      "type": "number"
+    },
     "axes": {
       "default": true,
       "description": "Draw the axis triad (bottom left)",
       "type": "boolean"
     },
+    "axes_at": {
+      "default": "bottom_left",
+      "description": "Where the axis triad sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "background": {
+      "default": "theme",
+      "description": "theme: the theme's viewport gradient; transparent: alpha 0; solid: one colour (color); gradient: your own (top, bottom, angle)",
+      "enum": [
+        "theme",
+        "transparent",
+        "solid",
+        "gradient"
+      ]
+    },
+    "bottom": {
+      "description": "background gradient: the last colour (default: the theme's viewport bottom)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "color": {
+      "description": "background solid: its colour (default white)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
     "dpi": {
-      "description": "Resolution stored in the PNG (pHYs), for print",
+      "description": "Resolution stored in the file (pHYs), for print",
       "maximum": 10000,
       "minimum": 1,
       "type": "number"
     },
+    "format": {
+      "default": "png",
+      "description": "The file type when path has no picture extension (its extension is added); the path's own extension wins",
+      "enum": [
+        "png",
+        "jpeg",
+        "tiff",
+        "webp"
+      ]
+    },
     "height": {
       "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)",
-      "maximum": 8192,
+      "maximum": 32768,
       "minimum": 1,
       "type": "integer"
+    },
+    "jpeg_quality": {
+      "default": 90,
+      "description": "The quality of a .jpg picture",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "landscape": {
+      "default": false,
+      "description": "paper turned, wider than high",
+      "type": "boolean"
     },
     "legend": {
       "default": true,
       "description": "Draw the colour legend (top left)",
       "type": "boolean"
+    },
+    "legend_at": {
+      "default": "top_left",
+      "description": "Where the colour legend sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "legend_orientation": {
+      "default": "vertical",
+      "description": "How the colour bars run; horizontal stacks them lying",
+      "enum": [
+        "vertical",
+        "horizontal"
+      ]
     },
     "line_width": {
       "description": "Edge width in pixels (default: the scale)",
@@ -710,9 +824,84 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "minimum": 1,
       "type": "number"
     },
-    "path": {
-      "description": "The PNG file to write",
+    "logo": {
+      "description": "A PNG or SVG file drawn as a logo (empty: none); text in an SVG is not drawn (convert it to paths)",
       "type": "string"
+    },
+    "logo_at": {
+      "default": "top_right",
+      "description": "Where the logo sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "logo_opacity": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "logo_size": {
+      "default": 12.0,
+      "description": "The logo's width, percent of the picture's width",
+      "maximum": 50.0,
+      "minimum": 1.0,
+      "type": "number"
+    },
+    "overlay_scale": {
+      "default": 1,
+      "description": "The size of legend, triad and texts, times the scale",
+      "maximum": 3.0,
+      "minimum": 0.5,
+      "type": "number"
+    },
+    "paper": {
+      "description": "A named print size in place of print_width and print_height: paper pages, or one (85 mm) or two (178 mm) journal columns wide with the view's aspect",
+      "enum": [
+        "a5",
+        "a4",
+        "a3",
+        "a2",
+        "letter",
+        "tabloid",
+        "column",
+        "two_columns"
+      ]
+    },
+    "path": {
+      "description": "The picture file to write; its extension picks the type: .png, .jpg or .jpeg, .tif or .tiff, .webp (JPEG and WebP at most 16383 px a side, JPEG never transparent); without one, format's extension is added",
+      "type": "string"
+    },
+    "preset": {
+      "description": "A saved export preset (export.preset_list) laid under this call's own values and over your defaults",
+      "type": "string"
+    },
+    "print_height": {
+      "description": "The picture's height on paper in print_unit; without it the view's aspect",
+      "type": "number"
+    },
+    "print_unit": {
+      "default": "mm",
+      "enum": [
+        "mm",
+        "in"
+      ]
+    },
+    "print_width": {
+      "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
+      "type": "number"
+    },
+    "recipe": {
+      "default": true,
+      "description": "Keep the recipe (this look, the view and the mesh's file name; no paths) in the picture file, so export.restore_view can bring the view back",
+      "type": "boolean"
     },
     "scale": {
       "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)",
@@ -720,7 +909,70 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "minimum": 0.25,
       "type": "number"
     },
+    "supersample": {
+      "default": 1,
+      "description": "Each pixel the mean of k x k rendered ones, in linear light: smoother edges and thin lines",
+      "maximum": 3,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "texts": {
+      "description": "Texts of your own, each one or more lines with the same placeholders as the title",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "default": "top_left",
+            "description": "Where the text sits",
+            "enum": [
+              "top_left",
+              "top",
+              "top_right",
+              "left",
+              "right",
+              "bottom_left",
+              "bottom",
+              "bottom_right"
+            ]
+          },
+          "color": {
+            "description": "Default: the theme's text colour",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "type": "string"
+          },
+          "opacity": {
+            "default": 1,
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "panel": {
+            "default": true,
+            "description": "On a panel like the legend's; false: bare text",
+            "type": "boolean"
+          },
+          "size": {
+            "default": 12.0,
+            "description": "Points (times the scale)",
+            "maximum": 96.0,
+            "minimum": 6.0,
+            "type": "number"
+          },
+          "text": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "maxItems": 16,
+      "type": "array"
+    },
     "theme": {
+      "description": "The picture's theme (default: the window's)",
       "enum": [
         "dark",
         "light",
@@ -732,16 +984,1044 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "Draw the time and step of the open time series (bottom right); nothing without a series",
       "type": "boolean"
     },
-    "transparent": {
+    "time_at": {
+      "default": "bottom_right",
+      "description": "Where the series' time sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "timestamp": {
       "default": false,
-      "description": "Leave the background out (alpha 0)",
+      "description": "Draw the date and time of the export (the computer's time zone)",
       "type": "boolean"
     },
+    "timestamp_at": {
+      "default": "bottom_right",
+      "description": "Where the timestamp sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "timestamp_format": {
+      "default": "iso",
+      "description": "iso: 2026-12-13 14:05; long: 13 December 2026, 14:05; date: 2026-12-13; custom: timestamp_pattern",
+      "enum": [
+        "iso",
+        "long",
+        "date",
+        "custom"
+      ]
+    },
+    "timestamp_pattern": {
+      "description": "timestamp_format custom: a strftime pattern such as %d.%m.%Y %H:%M",
+      "maxLength": 200,
+      "type": "string"
+    },
+    "title": {
+      "description": "A title over the picture (empty: none); placeholders {date} {time} {datetime} {file} {field} {step} {sim_time} are filled in",
+      "maxLength": 2000,
+      "type": "string"
+    },
+    "title_at": {
+      "default": "top",
+      "description": "Where the title sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "title_size": {
+      "default": 18.0,
+      "description": "The title's size in points (times the scale)",
+      "maximum": 96.0,
+      "minimum": 6.0,
+      "type": "number"
+    },
+    "top": {
+      "description": "background gradient: the first colour (default: the theme's viewport top)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "transparent": {
+      "description": "true: background transparent (older spelling); false: not transparent even if a default or preset says so",
+      "type": "boolean"
+    },
+    "watermark": {
+      "description": "A watermark's text (empty: none), with the title's placeholders",
+      "maxLength": 2000,
+      "type": "string"
+    },
+    "watermark_at": {
+      "default": "bottom_right",
+      "description": "watermark_mode corner: where the watermark sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "watermark_color": {
+      "description": "Default: the theme's text colour",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "watermark_logo": {
+      "default": false,
+      "description": "The logo is the watermark, not drawn at logo_at",
+      "type": "boolean"
+    },
+    "watermark_mode": {
+      "default": "diagonal",
+      "description": "diagonal: repeated across the picture, turned 30 degrees; corner: once at watermark_at",
+      "enum": [
+        "diagonal",
+        "corner"
+      ]
+    },
+    "watermark_opacity": {
+      "default": 0.15,
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "watermark_size": {
+      "default": 48.0,
+      "description": "The watermark text's size in points (times the scale)",
+      "maximum": 200.0,
+      "minimum": 6.0,
+      "type": "number"
+    },
     "width": {
-      "description": "Pixels; without it the viewport's width times the scale (or the height's aspect)",
-      "maximum": 8192,
+      "description": "Pixels; without it the viewport's width times the scale (or the height's aspect). Past 8192 the picture is drawn in tiles (export.image; a movie's frames stay within 8192)",
+      "maximum": 32768,
       "minimum": 1,
       "type": "integer"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `export.preset_save`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "description": "The preset's name, such as Paper 300 dpi; a preset of this name is replaced",
+      "maxLength": 64,
+      "minLength": 1,
+      "type": "string"
+    },
+    "values": {
+      "additionalProperties": false,
+      "description": "The look the preset sets (export.image's size, background, overlay and print values); values left out stay as your defaults or the call say",
+      "properties": {
+        "angle": {
+          "default": 0,
+          "description": "background gradient: its direction in degrees, clockwise from top to bottom (90: left to right)",
+          "maximum": 360,
+          "minimum": -360,
+          "type": "number"
+        },
+        "axes": {
+          "default": true,
+          "description": "Draw the axis triad (bottom left)",
+          "type": "boolean"
+        },
+        "axes_at": {
+          "default": "bottom_left",
+          "description": "Where the axis triad sits",
+          "enum": [
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "background": {
+          "default": "theme",
+          "description": "theme: the theme's viewport gradient; transparent: alpha 0; solid: one colour (color); gradient: your own (top, bottom, angle)",
+          "enum": [
+            "theme",
+            "transparent",
+            "solid",
+            "gradient"
+          ]
+        },
+        "bottom": {
+          "description": "background gradient: the last colour (default: the theme's viewport bottom)",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "type": "string"
+        },
+        "color": {
+          "description": "background solid: its colour (default white)",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "type": "string"
+        },
+        "dpi": {
+          "description": "Resolution stored in the file (pHYs), for print",
+          "maximum": 10000,
+          "minimum": 1,
+          "type": "number"
+        },
+        "format": {
+          "default": "png",
+          "description": "The file type when path has no picture extension (its extension is added); the path's own extension wins",
+          "enum": [
+            "png",
+            "jpeg",
+            "tiff",
+            "webp"
+          ]
+        },
+        "height": {
+          "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)",
+          "maximum": 32768,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "jpeg_quality": {
+          "default": 90,
+          "description": "The quality of a .jpg picture",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "landscape": {
+          "default": false,
+          "description": "paper turned, wider than high",
+          "type": "boolean"
+        },
+        "legend": {
+          "default": true,
+          "description": "Draw the colour legend (top left)",
+          "type": "boolean"
+        },
+        "legend_at": {
+          "default": "top_left",
+          "description": "Where the colour legend sits",
+          "enum": [
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "legend_orientation": {
+          "default": "vertical",
+          "description": "How the colour bars run; horizontal stacks them lying",
+          "enum": [
+            "vertical",
+            "horizontal"
+          ]
+        },
+        "line_width": {
+          "description": "Edge width in pixels (default: the scale)",
+          "maximum": 32,
+          "minimum": 1,
+          "type": "number"
+        },
+        "logo": {
+          "description": "A PNG or SVG file drawn as a logo (empty: none); text in an SVG is not drawn (convert it to paths)",
+          "type": "string"
+        },
+        "logo_at": {
+          "default": "top_right",
+          "description": "Where the logo sits",
+          "enum": [
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "logo_opacity": {
+          "default": 1,
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "logo_size": {
+          "default": 12.0,
+          "description": "The logo's width, percent of the picture's width",
+          "maximum": 50.0,
+          "minimum": 1.0,
+          "type": "number"
+        },
+        "overlay_scale": {
+          "default": 1,
+          "description": "The size of legend, triad and texts, times the scale",
+          "maximum": 3.0,
+          "minimum": 0.5,
+          "type": "number"
+        },
+        "paper": {
+          "description": "A named print size in place of print_width and print_height: paper pages, or one (85 mm) or two (178 mm) journal columns wide with the view's aspect",
+          "enum": [
+            "a5",
+            "a4",
+            "a3",
+            "a2",
+            "letter",
+            "tabloid",
+            "column",
+            "two_columns"
+          ]
+        },
+        "print_height": {
+          "description": "The picture's height on paper in print_unit; without it the view's aspect",
+          "type": "number"
+        },
+        "print_unit": {
+          "default": "mm",
+          "enum": [
+            "mm",
+            "in"
+          ]
+        },
+        "print_width": {
+          "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
+          "type": "number"
+        },
+        "recipe": {
+          "default": true,
+          "description": "Keep the recipe (this look, the view and the mesh's file name; no paths) in the picture file, so export.restore_view can bring the view back",
+          "type": "boolean"
+        },
+        "scale": {
+          "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)",
+          "maximum": 8.0,
+          "minimum": 0.25,
+          "type": "number"
+        },
+        "supersample": {
+          "default": 1,
+          "description": "Each pixel the mean of k x k rendered ones, in linear light: smoother edges and thin lines",
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "texts": {
+          "description": "Texts of your own, each one or more lines with the same placeholders as the title",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "default": "top_left",
+                "description": "Where the text sits",
+                "enum": [
+                  "top_left",
+                  "top",
+                  "top_right",
+                  "left",
+                  "right",
+                  "bottom_left",
+                  "bottom",
+                  "bottom_right"
+                ]
+              },
+              "color": {
+                "description": "Default: the theme's text colour",
+                "pattern": "^#[0-9A-Fa-f]{6}$",
+                "type": "string"
+              },
+              "opacity": {
+                "default": 1,
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "panel": {
+                "default": true,
+                "description": "On a panel like the legend's; false: bare text",
+                "type": "boolean"
+              },
+              "size": {
+                "default": 12.0,
+                "description": "Points (times the scale)",
+                "maximum": 96.0,
+                "minimum": 6.0,
+                "type": "number"
+              },
+              "text": {
+                "maxLength": 2000,
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "theme": {
+          "description": "The picture's theme (default: the window's)",
+          "enum": [
+            "dark",
+            "light",
+            "system"
+          ]
+        },
+        "time": {
+          "default": false,
+          "description": "Draw the time and step of the open time series (bottom right); nothing without a series",
+          "type": "boolean"
+        },
+        "time_at": {
+          "default": "bottom_right",
+          "description": "Where the series' time sits",
+          "enum": [
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "timestamp": {
+          "default": false,
+          "description": "Draw the date and time of the export (the computer's time zone)",
+          "type": "boolean"
+        },
+        "timestamp_at": {
+          "default": "bottom_right",
+          "description": "Where the timestamp sits",
+          "enum": [
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "timestamp_format": {
+          "default": "iso",
+          "description": "iso: 2026-12-13 14:05; long: 13 December 2026, 14:05; date: 2026-12-13; custom: timestamp_pattern",
+          "enum": [
+            "iso",
+            "long",
+            "date",
+            "custom"
+          ]
+        },
+        "timestamp_pattern": {
+          "description": "timestamp_format custom: a strftime pattern such as %d.%m.%Y %H:%M",
+          "maxLength": 200,
+          "type": "string"
+        },
+        "title": {
+          "description": "A title over the picture (empty: none); placeholders {date} {time} {datetime} {file} {field} {step} {sim_time} are filled in",
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "title_at": {
+          "default": "top",
+          "description": "Where the title sits",
+          "enum": [
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "title_size": {
+          "default": 18.0,
+          "description": "The title's size in points (times the scale)",
+          "maximum": 96.0,
+          "minimum": 6.0,
+          "type": "number"
+        },
+        "top": {
+          "description": "background gradient: the first colour (default: the theme's viewport top)",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "type": "string"
+        },
+        "watermark": {
+          "description": "A watermark's text (empty: none), with the title's placeholders",
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "watermark_at": {
+          "default": "bottom_right",
+          "description": "watermark_mode corner: where the watermark sits",
+          "enum": [
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "watermark_color": {
+          "description": "Default: the theme's text colour",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "type": "string"
+        },
+        "watermark_logo": {
+          "default": false,
+          "description": "The logo is the watermark, not drawn at logo_at",
+          "type": "boolean"
+        },
+        "watermark_mode": {
+          "default": "diagonal",
+          "description": "diagonal: repeated across the picture, turned 30 degrees; corner: once at watermark_at",
+          "enum": [
+            "diagonal",
+            "corner"
+          ]
+        },
+        "watermark_opacity": {
+          "default": 0.15,
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "watermark_size": {
+          "default": 48.0,
+          "description": "The watermark text's size in points (times the scale)",
+          "maximum": 200.0,
+          "minimum": 6.0,
+          "type": "number"
+        },
+        "width": {
+          "description": "Pixels; without it the viewport's width times the scale (or the height's aspect). Past 8192 the picture is drawn in tiles (export.image; a movie's frames stay within 8192)",
+          "maximum": 32768,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "type": "object"
+}
+```
+
+### `export.preset_list`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `export.preset_delete`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "type": "object"
+}
+```
+
+### `export.preview`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "angle": {
+      "default": 0,
+      "description": "background gradient: its direction in degrees, clockwise from top to bottom (90: left to right)",
+      "maximum": 360,
+      "minimum": -360,
+      "type": "number"
+    },
+    "axes": {
+      "default": true,
+      "description": "Draw the axis triad (bottom left)",
+      "type": "boolean"
+    },
+    "axes_at": {
+      "default": "bottom_left",
+      "description": "Where the axis triad sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "background": {
+      "default": "theme",
+      "description": "theme: the theme's viewport gradient; transparent: alpha 0; solid: one colour (color); gradient: your own (top, bottom, angle)",
+      "enum": [
+        "theme",
+        "transparent",
+        "solid",
+        "gradient"
+      ]
+    },
+    "bottom": {
+      "description": "background gradient: the last colour (default: the theme's viewport bottom)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "color": {
+      "description": "background solid: its colour (default white)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "dpi": {
+      "description": "Resolution stored in the file (pHYs), for print",
+      "maximum": 10000,
+      "minimum": 1,
+      "type": "number"
+    },
+    "format": {
+      "default": "png",
+      "description": "The file type when path has no picture extension (its extension is added); the path's own extension wins",
+      "enum": [
+        "png",
+        "jpeg",
+        "tiff",
+        "webp"
+      ]
+    },
+    "height": {
+      "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)",
+      "maximum": 32768,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "jpeg_quality": {
+      "default": 90,
+      "description": "The quality of a .jpg picture",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "landscape": {
+      "default": false,
+      "description": "paper turned, wider than high",
+      "type": "boolean"
+    },
+    "legend": {
+      "default": true,
+      "description": "Draw the colour legend (top left)",
+      "type": "boolean"
+    },
+    "legend_at": {
+      "default": "top_left",
+      "description": "Where the colour legend sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "legend_orientation": {
+      "default": "vertical",
+      "description": "How the colour bars run; horizontal stacks them lying",
+      "enum": [
+        "vertical",
+        "horizontal"
+      ]
+    },
+    "line_width": {
+      "description": "Edge width in pixels (default: the scale)",
+      "maximum": 32,
+      "minimum": 1,
+      "type": "number"
+    },
+    "logo": {
+      "description": "A PNG or SVG file drawn as a logo (empty: none); text in an SVG is not drawn (convert it to paths)",
+      "type": "string"
+    },
+    "logo_at": {
+      "default": "top_right",
+      "description": "Where the logo sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "logo_opacity": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "logo_size": {
+      "default": 12.0,
+      "description": "The logo's width, percent of the picture's width",
+      "maximum": 50.0,
+      "minimum": 1.0,
+      "type": "number"
+    },
+    "max_side": {
+      "default": 320,
+      "description": "The preview's longest side in pixels",
+      "maximum": 1024,
+      "minimum": 16,
+      "type": "integer"
+    },
+    "overlay_scale": {
+      "default": 1,
+      "description": "The size of legend, triad and texts, times the scale",
+      "maximum": 3.0,
+      "minimum": 0.5,
+      "type": "number"
+    },
+    "paper": {
+      "description": "A named print size in place of print_width and print_height: paper pages, or one (85 mm) or two (178 mm) journal columns wide with the view's aspect",
+      "enum": [
+        "a5",
+        "a4",
+        "a3",
+        "a2",
+        "letter",
+        "tabloid",
+        "column",
+        "two_columns"
+      ]
+    },
+    "preset": {
+      "description": "A saved export preset (export.preset_list) laid under this call's own values and over your defaults",
+      "type": "string"
+    },
+    "print_height": {
+      "description": "The picture's height on paper in print_unit; without it the view's aspect",
+      "type": "number"
+    },
+    "print_unit": {
+      "default": "mm",
+      "enum": [
+        "mm",
+        "in"
+      ]
+    },
+    "print_width": {
+      "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
+      "type": "number"
+    },
+    "recipe": {
+      "default": true,
+      "description": "Keep the recipe (this look, the view and the mesh's file name; no paths) in the picture file, so export.restore_view can bring the view back",
+      "type": "boolean"
+    },
+    "scale": {
+      "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)",
+      "maximum": 8.0,
+      "minimum": 0.25,
+      "type": "number"
+    },
+    "supersample": {
+      "default": 1,
+      "description": "Each pixel the mean of k x k rendered ones, in linear light: smoother edges and thin lines",
+      "maximum": 3,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "texts": {
+      "description": "Texts of your own, each one or more lines with the same placeholders as the title",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "default": "top_left",
+            "description": "Where the text sits",
+            "enum": [
+              "top_left",
+              "top",
+              "top_right",
+              "left",
+              "right",
+              "bottom_left",
+              "bottom",
+              "bottom_right"
+            ]
+          },
+          "color": {
+            "description": "Default: the theme's text colour",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "type": "string"
+          },
+          "opacity": {
+            "default": 1,
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "panel": {
+            "default": true,
+            "description": "On a panel like the legend's; false: bare text",
+            "type": "boolean"
+          },
+          "size": {
+            "default": 12.0,
+            "description": "Points (times the scale)",
+            "maximum": 96.0,
+            "minimum": 6.0,
+            "type": "number"
+          },
+          "text": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "maxItems": 16,
+      "type": "array"
+    },
+    "theme": {
+      "description": "The picture's theme (default: the window's)",
+      "enum": [
+        "dark",
+        "light",
+        "system"
+      ]
+    },
+    "time": {
+      "default": false,
+      "description": "Draw the time and step of the open time series (bottom right); nothing without a series",
+      "type": "boolean"
+    },
+    "time_at": {
+      "default": "bottom_right",
+      "description": "Where the series' time sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "timestamp": {
+      "default": false,
+      "description": "Draw the date and time of the export (the computer's time zone)",
+      "type": "boolean"
+    },
+    "timestamp_at": {
+      "default": "bottom_right",
+      "description": "Where the timestamp sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "timestamp_format": {
+      "default": "iso",
+      "description": "iso: 2026-12-13 14:05; long: 13 December 2026, 14:05; date: 2026-12-13; custom: timestamp_pattern",
+      "enum": [
+        "iso",
+        "long",
+        "date",
+        "custom"
+      ]
+    },
+    "timestamp_pattern": {
+      "description": "timestamp_format custom: a strftime pattern such as %d.%m.%Y %H:%M",
+      "maxLength": 200,
+      "type": "string"
+    },
+    "title": {
+      "description": "A title over the picture (empty: none); placeholders {date} {time} {datetime} {file} {field} {step} {sim_time} are filled in",
+      "maxLength": 2000,
+      "type": "string"
+    },
+    "title_at": {
+      "default": "top",
+      "description": "Where the title sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "title_size": {
+      "default": 18.0,
+      "description": "The title's size in points (times the scale)",
+      "maximum": 96.0,
+      "minimum": 6.0,
+      "type": "number"
+    },
+    "top": {
+      "description": "background gradient: the first colour (default: the theme's viewport top)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "transparent": {
+      "description": "true: background transparent (older spelling); false: not transparent even if a default or preset says so",
+      "type": "boolean"
+    },
+    "watermark": {
+      "description": "A watermark's text (empty: none), with the title's placeholders",
+      "maxLength": 2000,
+      "type": "string"
+    },
+    "watermark_at": {
+      "default": "bottom_right",
+      "description": "watermark_mode corner: where the watermark sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "watermark_color": {
+      "description": "Default: the theme's text colour",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "watermark_logo": {
+      "default": false,
+      "description": "The logo is the watermark, not drawn at logo_at",
+      "type": "boolean"
+    },
+    "watermark_mode": {
+      "default": "diagonal",
+      "description": "diagonal: repeated across the picture, turned 30 degrees; corner: once at watermark_at",
+      "enum": [
+        "diagonal",
+        "corner"
+      ]
+    },
+    "watermark_opacity": {
+      "default": 0.15,
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "watermark_size": {
+      "default": 48.0,
+      "description": "The watermark text's size in points (times the scale)",
+      "maximum": 200.0,
+      "minimum": 6.0,
+      "type": "number"
+    },
+    "width": {
+      "description": "Pixels; without it the viewport's width times the scale (or the height's aspect). Past 8192 the picture is drawn in tiles (export.image; a movie's frames stay within 8192)",
+      "maximum": 32768,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `export.restore_view`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "description": "A PNG, JPEG, TIFF or WebP picture exported by MurmelCraft with its recipe",
+      "type": "string"
     }
   },
   "required": [
@@ -826,16 +2106,63 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 {
   "additionalProperties": false,
   "properties": {
+    "angle": {
+      "default": 0,
+      "description": "background gradient: its direction in degrees, clockwise from top to bottom (90: left to right)",
+      "maximum": 360,
+      "minimum": -360,
+      "type": "number"
+    },
     "axes": {
       "default": true,
       "description": "Draw the axis triad (bottom left)",
       "type": "boolean"
+    },
+    "axes_at": {
+      "default": "bottom_left",
+      "description": "Where the axis triad sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "background": {
+      "default": "theme",
+      "description": "theme: the theme's viewport gradient; transparent: alpha 0; solid: one colour (color); gradient: your own (top, bottom, angle)",
+      "enum": [
+        "theme",
+        "transparent",
+        "solid",
+        "gradient"
+      ]
+    },
+    "bottom": {
+      "description": "background gradient: the last colour (default: the theme's viewport bottom)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "color": {
+      "description": "background solid: its colour (default white)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
     },
     "degrees": {
       "default": 360,
       "description": "orbit: the angle to turn; a whole turn loops without a stutter",
       "maximum": 3600,
       "minimum": -3600,
+      "type": "number"
+    },
+    "dpi": {
+      "description": "Resolution stored in the file (pHYs), for print",
+      "maximum": 10000,
+      "minimum": 1,
       "type": "number"
     },
     "format": {
@@ -858,8 +2185,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "type": "number"
     },
     "height": {
-      "description": "Pixels, as in export.image",
-      "maximum": 8192,
+      "description": "Pixels; without it the viewport's height times the scale (or the width's aspect)",
+      "maximum": 32768,
       "minimum": 1,
       "type": "integer"
     },
@@ -870,15 +2197,80 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "minimum": 0,
       "type": "number"
     },
+    "jpeg_quality": {
+      "default": 90,
+      "description": "The quality of a .jpg picture",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "landscape": {
+      "default": false,
+      "description": "paper turned, wider than high",
+      "type": "boolean"
+    },
     "legend": {
       "default": true,
       "description": "Draw the colour legend (top left)",
       "type": "boolean"
     },
+    "legend_at": {
+      "default": "top_left",
+      "description": "Where the colour legend sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "legend_orientation": {
+      "default": "vertical",
+      "description": "How the colour bars run; horizontal stacks them lying",
+      "enum": [
+        "vertical",
+        "horizontal"
+      ]
+    },
     "line_width": {
       "description": "Edge width in pixels (default: the scale)",
       "maximum": 32,
       "minimum": 1,
+      "type": "number"
+    },
+    "logo": {
+      "description": "A PNG or SVG file drawn as a logo (empty: none); text in an SVG is not drawn (convert it to paths)",
+      "type": "string"
+    },
+    "logo_at": {
+      "default": "top_right",
+      "description": "Where the logo sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "logo_opacity": {
+      "default": 1,
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "logo_size": {
+      "default": 12.0,
+      "description": "The logo's width, percent of the picture's width",
+      "maximum": 50.0,
+      "minimum": 1.0,
       "type": "number"
     },
     "motion": {
@@ -890,6 +2282,26 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "series"
       ]
     },
+    "overlay_scale": {
+      "default": 1,
+      "description": "The size of legend, triad and texts, times the scale",
+      "maximum": 3.0,
+      "minimum": 0.5,
+      "type": "number"
+    },
+    "paper": {
+      "description": "A named print size in place of print_width and print_height: paper pages, or one (85 mm) or two (178 mm) journal columns wide with the view's aspect",
+      "enum": [
+        "a5",
+        "a4",
+        "a3",
+        "a2",
+        "letter",
+        "tabloid",
+        "column",
+        "two_columns"
+      ]
+    },
     "path": {
       "description": "The movie to write: a .mp4 or .gif file, or a folder for PNG frames (frame-00001.png, …)",
       "type": "string"
@@ -899,8 +2311,32 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "minimum": 1,
       "type": "integer"
     },
+    "preset": {
+      "description": "A saved export preset (export.preset_list) laid under this call's own values and over your defaults",
+      "type": "string"
+    },
+    "print_height": {
+      "description": "The picture's height on paper in print_unit; without it the view's aspect",
+      "type": "number"
+    },
+    "print_unit": {
+      "default": "mm",
+      "enum": [
+        "mm",
+        "in"
+      ]
+    },
+    "print_width": {
+      "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
+      "type": "number"
+    },
+    "recipe": {
+      "default": true,
+      "description": "Keep the recipe (this look, the view and the mesh's file name; no paths) in the picture file, so export.restore_view can bring the view back",
+      "type": "boolean"
+    },
     "scale": {
-      "description": "Pixels per point of the window, as in export.image",
+      "description": "Pixels per point of the window: the size without width and height, and the size of lines, legend and text (default: 1, or the height over the viewport's height)",
       "maximum": 8.0,
       "minimum": 0.25,
       "type": "number"
@@ -912,7 +2348,70 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "maximum": 1200.0,
       "type": "number"
     },
+    "supersample": {
+      "default": 1,
+      "description": "Each pixel the mean of k x k rendered ones, in linear light: smoother edges and thin lines",
+      "maximum": 3,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "texts": {
+      "description": "Texts of your own, each one or more lines with the same placeholders as the title",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "default": "top_left",
+            "description": "Where the text sits",
+            "enum": [
+              "top_left",
+              "top",
+              "top_right",
+              "left",
+              "right",
+              "bottom_left",
+              "bottom",
+              "bottom_right"
+            ]
+          },
+          "color": {
+            "description": "Default: the theme's text colour",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "type": "string"
+          },
+          "opacity": {
+            "default": 1,
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "panel": {
+            "default": true,
+            "description": "On a panel like the legend's; false: bare text",
+            "type": "boolean"
+          },
+          "size": {
+            "default": 12.0,
+            "description": "Points (times the scale)",
+            "maximum": 96.0,
+            "minimum": 6.0,
+            "type": "number"
+          },
+          "text": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "maxItems": 16,
+      "type": "array"
+    },
     "theme": {
+      "description": "The picture's theme (default: the window's)",
       "enum": [
         "dark",
         "light",
@@ -923,13 +2422,91 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "Draw the time and step of the series' step shown, bottom right (default: on for motion series, else off; nothing without a series)",
       "type": "boolean"
     },
+    "time_at": {
+      "default": "bottom_right",
+      "description": "Where the series' time sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "timestamp": {
+      "default": false,
+      "description": "Draw the date and time of the export (the computer's time zone)",
+      "type": "boolean"
+    },
+    "timestamp_at": {
+      "default": "bottom_right",
+      "description": "Where the timestamp sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "timestamp_format": {
+      "default": "iso",
+      "description": "iso: 2026-12-13 14:05; long: 13 December 2026, 14:05; date: 2026-12-13; custom: timestamp_pattern",
+      "enum": [
+        "iso",
+        "long",
+        "date",
+        "custom"
+      ]
+    },
+    "timestamp_pattern": {
+      "description": "timestamp_format custom: a strftime pattern such as %d.%m.%Y %H:%M",
+      "maxLength": 200,
+      "type": "string"
+    },
+    "title": {
+      "description": "A title over the picture (empty: none); placeholders {date} {time} {datetime} {file} {field} {step} {sim_time} are filled in",
+      "maxLength": 2000,
+      "type": "string"
+    },
+    "title_at": {
+      "default": "top",
+      "description": "Where the title sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "title_size": {
+      "default": 18.0,
+      "description": "The title's size in points (times the scale)",
+      "maximum": 96.0,
+      "minimum": 6.0,
+      "type": "number"
+    },
     "to": {
       "description": "clip: the last offset (default: the end where the plane cuts everything); series: the last step (default: the series' last; before from plays backwards)",
       "type": "number"
     },
+    "top": {
+      "description": "background gradient: the first colour (default: the theme's viewport top)",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
     "transparent": {
-      "default": false,
-      "description": "Leave the background out (GIF and PNG frames only)",
+      "description": "true: background transparent (GIF and PNG frames only; older spelling); false: not transparent even if a default or preset says so",
       "type": "boolean"
     },
     "travel": {
@@ -947,9 +2524,59 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "minItems": 2,
       "type": "array"
     },
+    "watermark": {
+      "description": "A watermark's text (empty: none), with the title's placeholders",
+      "maxLength": 2000,
+      "type": "string"
+    },
+    "watermark_at": {
+      "default": "bottom_right",
+      "description": "watermark_mode corner: where the watermark sits",
+      "enum": [
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right"
+      ]
+    },
+    "watermark_color": {
+      "description": "Default: the theme's text colour",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "type": "string"
+    },
+    "watermark_logo": {
+      "default": false,
+      "description": "The logo is the watermark, not drawn at logo_at",
+      "type": "boolean"
+    },
+    "watermark_mode": {
+      "default": "diagonal",
+      "description": "diagonal: repeated across the picture, turned 30 degrees; corner: once at watermark_at",
+      "enum": [
+        "diagonal",
+        "corner"
+      ]
+    },
+    "watermark_opacity": {
+      "default": 0.15,
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "watermark_size": {
+      "default": 48.0,
+      "description": "The watermark text's size in points (times the scale)",
+      "maximum": 200.0,
+      "minimum": 6.0,
+      "type": "number"
+    },
     "width": {
-      "description": "Pixels, as in export.image (an MP4 makes odd sides even)",
-      "maximum": 8192,
+      "description": "Pixels; without it the viewport's width times the scale (or the height's aspect). Past 8192 the picture is drawn in tiles (export.image; a movie's frames stay within 8192)",
+      "maximum": 32768,
       "minimum": 1,
       "type": "integer"
     }
@@ -1086,6 +2713,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "<v'w'> (a scalar, covariance_velocity_yz); left out: found by its name",
       "type": "string"
     },
+    "density": {
+      "description": "the density field (a scalar; density gradient quantities); left out: found by its name",
+      "type": "string"
+    },
     "dissipation": {
       "description": "omega or epsilon (a scalar; epsilon by its name, else by the unit m2/s3); left out: found by its name",
       "type": "string"
@@ -1169,7 +2800,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "resolved-reynolds-stress-xz",
         "anisotropy-eta",
         "anisotropy-xi",
-        "turbulent-heat-flux"
+        "turbulent-heat-flux",
+        "density-gradient",
+        "density-gradient-magnitude",
+        "density-laplacian"
       ]
     },
     "reference": {
@@ -1716,6 +3350,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 {
   "additionalProperties": false,
   "properties": {
+    "arrows": {
+      "type": "boolean"
+    },
     "axis": {
       "enum": [
         "x",
@@ -3164,6 +4801,55 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `slice.export`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "fields": {
+      "description": "Cell field names; every field with cell values when left out",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "path": {
+      "description": "The CSV file to write",
+      "type": "string"
+    },
+    "slice": {
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `display.handles`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "plane": {
+      "type": "string"
+    },
+    "show": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "show"
+  ],
+  "type": "object"
+}
+```
+
 ### `geometry.set`
 
 ```json
@@ -3432,6 +5118,86 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "type": "integer"
     }
   },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `schlieren.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "angle": {
+      "description": "the knife edge's angle in the image (degrees): 0 shows the gradient along the image's right, 90 along its up",
+      "maximum": 360,
+      "minimum": -360,
+      "type": "number"
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "light": {
+      "oneOf": [
+        {
+          "description": "view (the view's direction; a 2-D mesh's thin axis) or an axis: x, -y, +z",
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      ]
+    },
+    "line_of_sight": {
+      "description": "true: the image along the line of sight through the whole volume, as an optical schlieren system sees it (parallel light along the view, which turns orthographic); false: on the planes shown (slices, walls, a 2-D mesh)",
+      "type": "boolean"
+    },
+    "look": {
+      "enum": [
+        "exponential",
+        "knife_edge",
+        "colour",
+        "shadowgraph"
+      ]
+    },
+    "sensitivity": {
+      "maximum": 1000.0,
+      "minimum": 0.001,
+      "type": "number"
+    },
+    "source": {
+      "description": "the field n is made from; null: the density, else the temperature",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "up": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `schlieren.clear`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
   "required": [],
   "type": "object"
 }
@@ -4384,7 +6150,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "player",
         "derived",
         "patches",
-        "monitor"
+        "prepare",
+        "monitor",
+        "schlieren",
+        "export"
       ]
     },
     "values": {
@@ -4421,7 +6190,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "player",
         "derived",
         "patches",
-        "monitor"
+        "prepare",
+        "monitor",
+        "schlieren",
+        "export"
       ]
     }
   },
@@ -6131,6 +7903,478 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `prepare.status`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `prepare.auto`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "step": {
+      "description": "the step whose Auto runs; check and all run every step that is not done, in order (Heal's Auto, the safe repairs, arrives with KoflCraft's heal module)",
+      "enum": [
+        "heal",
+        "patches",
+        "edges",
+        "small_features",
+        "check",
+        "all"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "step"
+  ],
+  "type": "object"
+}
+```
+
+### `prepare.undo`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `prepare.redo`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `prepare.save`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "description": "the surface file written (.vtkhdf); default the one written last or opened",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `edge.detect`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "strong_deg": {
+      "description": "an edge the surface turns this much across is a feature on its own (default 40, or the angle stored)",
+      "exclusiveMaximum": 180,
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "weak_deg": {
+      "description": "an edge from this angle may continue a strong line (default 20, or half of strong_deg given alone)",
+      "exclusiveMaximum": 180,
+      "exclusiveMinimum": 0,
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `edge.propose`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cell_size": {
+      "description": "the cell size the mesh will have (stored; default the one stored)",
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "min_size": {
+      "description": "the smallest cell allowed in thin gaps (default the one stored, else a sixth of cell_size)",
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "strong_deg": {
+      "description": "detect the lines with this strong angle first (the slider; default the stored detection)",
+      "exclusiveMaximum": 180,
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "weak_deg": {
+      "description": "and with this weak angle",
+      "exclusiveMaximum": 180,
+      "exclusiveMinimum": 0,
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `edge.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "class": {
+      "description": "keep or relax by hand, or auto: back to the proposal",
+      "enum": [
+        "keep",
+        "relax",
+        "auto"
+      ]
+    },
+    "inside": {
+      "description": "every line wholly inside this box (min, max)",
+      "items": {
+        "items": {
+          "type": "number"
+        },
+        "maxItems": 3,
+        "minItems": 3,
+        "type": "array"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "lines": {
+      "description": "line numbers from edge.list",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "reason": {
+      "description": "every line with this reason code",
+      "type": "integer"
+    },
+    "selected": {
+      "description": "the lines selected (edge.select; the window's K, R and U)",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "class"
+  ],
+  "type": "object"
+}
+```
+
+### `edge.list`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "class": {
+      "description": "only the lines of this class",
+      "enum": [
+        "keep",
+        "relax",
+        "unmarked"
+      ]
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `feature.small`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "auto": {
+      "description": "hand these back to the rule",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "relax": {
+      "description": "let the mesh go over these small features (by number); a thin gap then no longer stops the mesh",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `edge.preview`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "clear": {
+      "description": "draw the stored lines again",
+      "type": "boolean"
+    },
+    "strong_deg": {
+      "description": "draw the lines a detection at this angle finds (the weak angle half of it), unmarked, in place of the stored ones",
+      "exclusiveMaximum": 180,
+      "exclusiveMinimum": 0,
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `edge.hover`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "ndc": {
+      "description": "the screen point (-1..1, y up); without it no line is outlined",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "tolerance": {
+      "description": "how near a line must be, in units of the screen's height (-1..1 spans 2; default 0.02)",
+      "minimum": 0,
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `edge.select`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "box": {
+      "description": "every line with a point seen inside this screen box (two corners, -1..1, y up)",
+      "items": {
+        "items": {
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "lines": {
+      "description": "line numbers from edge.list",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "mode": {
+      "description": "the picked lines become the selection (default), join it (Shift) or leave it (Ctrl, Cmd)",
+      "enum": [
+        "set",
+        "add",
+        "remove"
+      ]
+    },
+    "ndc": {
+      "description": "the line under this screen point (-1..1, y up), as a click picks it",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "tolerance": {
+      "description": "for ndc: in units of the screen's height (default 0.02)",
+      "minimum": 0,
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `edge.show`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "class": {
+      "description": "the lines of a class, or the rings at loose ends",
+      "enum": [
+        "keep",
+        "relax",
+        "unmarked",
+        "loose_ends"
+      ]
+    },
+    "on": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "class",
+    "on"
+  ],
+  "type": "object"
+}
+```
+
+### `feature.go`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "number": {
+      "description": "the small feature's number (feature.small)",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "number"
+  ],
+  "type": "object"
+}
+```
+
+### `heal.check`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `zone.list`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `zone.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "number": {
+      "description": "the zone's number (its small feature's, zone.list)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "option": {
+      "description": "cap: close a dead-end gap at its mouth (the crate decides whether it can); relax: let the mesh go over it; smaller_cells: lower the min size of the whole surface to what resolves a gap that stops the mesh; cad: mark a place that stops the mesh to be closed in the CAD (listed by prepare.save in <stem>.cad-todo.toml); auto: back to the rule; resolve is not available yet",
+      "enum": [
+        "cap",
+        "resolve",
+        "relax",
+        "smaller_cells",
+        "cad",
+        "auto"
+      ]
+    }
+  },
+  "required": [
+    "number",
+    "option"
+  ],
+  "type": "object"
+}
+```
+
+### `zone.show`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "on": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "on"
+  ],
+  "type": "object"
+}
+```
+
+### `zone.go`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "number": {
+      "description": "the zone's number (zone.list)",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "number"
+  ],
+  "type": "object"
+}
+```
+
 ### `view.move6`
 
 ```json
@@ -6380,6 +8624,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `CLIP002` | error | The display has the most clip planes it holds (8). | Remove a clip plane with clip.clear, or change one with clip.set. |
 | `SLICE001` | error | No slice has this number. | Slices count from 1 (slice:1); the slices list of the result names them. |
 | `SLICE002` | error | The display has the most slices it holds (8; a series counts once). | Remove a slice with slice.clear, change one with slice.set, or make a series (count). |
+| `SLICE004` | error | The slice's table could not be written to the file given. | Give a path in a folder that exists and can be written. |
 | `SLICE003` | error | A series has a count outside 1 to 64 or a spacing that is not positive. | Give count 1 to 64, and a positive spacing or none (the planes then spread through the mesh). |
 | `ISO001` | error | No iso-surface has this number. | Iso-surfaces count from 1 (iso:1); the isos list of the result names them. |
 | `ISO002` | error | The display has the most iso-surfaces it holds (8). | Remove one with iso.clear, or change one with iso.set. |
@@ -6396,6 +8641,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `DATUM002` | error | As many datum surfaces as allowed are set already (8). | Remove one with datum.clear first. |
 | `DATUM003` | error | The geometry named is not one added beside the case. | Name one geometry.list lists as geometry:<n>, or add one with geometry.add. |
 | `DATUM004` | error | The datum surface's size or axis makes no shape. | Give sizes above zero and an axis that is not zero. |
+| `SCHL001` | error | The schlieren image cannot be made: the result has no density or temperature field, the field named in source is not a scalar in the cells or at the nodes, or a value is out of range. | Name the field to make it from with source (field.list lists the fields), or open a result with a density. |
+| `SCHL002` | error | A setting of the schlieren image makes no sense: an unknown look, a sensitivity outside 0.001 to 1000, an angle outside -360 to 360, or a light without a direction. | Give a look exponential, knife_edge, colour or shadowgraph, and the values in range. |
+| `SCHL003` | error | There is no schlieren image to change or take away. | Make one with schlieren.set. |
+| `SCHL004` | error | The schlieren image along the line of sight cannot be made here: the mesh is a surface without cells, it is open as an overview of a larger mesh, or a perspective view was asked for while the image shows (it is made with parallel light). | Open the volume mesh (or a region of an overview), or show the image on planes with schlieren.set line_of_sight false. |
 | `GEOM004` | error | The case's geometry cannot be removed: it is the open mesh. | Hide it with geometry.set shown false, or open another mesh. |
 | `ARROW001` | error | Arrows need a vector field (one with x, y and z components), and the field named or the open mesh has none. | Name a vector field (field.list shows each field's components), or open a result with velocity. |
 | `REGION001` | error | No region of interest has this number. | Regions count from 1 (region:1); region.list names them. |
@@ -6446,6 +8695,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `EXPORT005` | error | The movie has nothing to move: no clip plane to sweep, fewer than two saved views, or a view name that is not saved. | Add a clip plane (clip.set) or save views (views.save); views.list names them. |
 | `EXPORT006` | error | The movie was cancelled; a half-written MP4 or GIF is removed, PNG frames written stay. |  |
 | `EXPORT007` | error | The window is making a movie already; it makes one at a time. | Wait for the movie, or cancel it in the Export movie window. |
+| `EXPORT009` | error | No export preset has this name. | export.preset_list names your presets; export.preset_save keeps one. |
+| `EXPORT010` | error | The logo file could not be read (missing, larger than 64 MB, not a PNG or SVG). | Name a PNG or SVG file in logo; text in an SVG must be converted to paths. |
+| `EXPORT011` | error | The picture holds no MurmelCraft recipe (not exported by MurmelCraft, exported with recipe off, or changed by another program that dropped it). | Pick a PNG, JPEG, TIFF or WebP picture exported by MurmelCraft with recipe on (the default). |
 | `MEAS001` | error | Nothing of the mesh lies under the screen point, so there is no point to measure from. | Point at a face of the mesh, or give typed coordinates (point), a node, a face or a cell. |
 | `MEAS002` | error | The open mesh has no node, face or cell with this number. | mesh.info gives the counts; numbers start at 0. |
 | `MEAS003` | error | The name of a measurement or probe is empty, longer than 64 characters or holds control characters. |  |
@@ -6486,6 +8738,18 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `PATCH006` | error | There is no patch edit to undo. | patch.list gives the undo steps left. |
 | `PATCH007` | error | The selection's input is out of range: a facet past the last, a point or plane that is not finite, a zero normal, an angle outside 0 to 30 degrees, a negative tolerance, a screen point over no facet, or both or neither of seed and plane. | Give a seed (facet, point or ndc) or a plane (point and normal), with angle_deg 0 to 30 and a tolerance of 0 or more. |
 | `PATCH008` | error | The patch file cannot be written or read (missing folder, no room, read-only), or the STL and its map were given the same path. | Write to another path; the patch map needs its own file beside the STL. |
+| `PATCH009` | error | There is no undone patch edit to redo: nothing was undone, or an edit since then dropped the undone steps. | prepare.status gives the redo steps left. |
+| `PREP001` | error | Auto of the Edges or Small features step needs the cell size the mesh will have, and none is stored yet. | Give it once: edge.propose with cell_size (the Edges step's Cell size box); later Autos use the stored one. |
+| `PREP002` | error | The surface model has no surface file yet, so prepare.save needs a path. | Give path, a .vtkhdf file; later saves go to it. |
+| `PREP003` | error | The surface has no feature lines yet, so no line can be marked. | Find them first: edge.detect, or edge.propose with the cell size. |
+| `PREP004` | error | The surface cannot carry feature lines: a facet is not a triangle, or an edge has more than two facets (not manifold). | Repair the STL so every edge has one or two triangles; mesh.info lists its warnings (MESH023 non-manifold). |
+| `PREP005` | error | A value for the feature lines is out of range: a cell size or min size that is not positive (or a min size above the cell size), an angle not between 0 and 180 degrees (or a weak angle above the strong one), a line or small feature number that does not exist, or a selection that holds no line. | edge.list gives the line and small feature numbers; feature.small the small features. |
+| `PREP006` | error | The line is an open border of the surface or a border between two patches: such lines are always kept and cannot be relaxed (requirement PM-02). | Merge the two patches (patch.merge) to give the border up. |
+| `PREP007` | error | The surface lists no small features: no proposal has run yet. | Run edge.propose with the cell size first. |
+| `PREP008` | error | The feature settings or the small features stored in the surface file cannot be read (their JSON is broken). | Find the lines again (edge.detect) and propose again (edge.propose). |
+| `PREP009` | error | The option cannot be taken for this problem zone now: the crate does not cap the gap (it caps only dead-end gaps narrower than one cell), smaller cells are offered only for a gap that stops the mesh, or the option (resolve with a size of your own, close it in the CAD) has not arrived yet. | zone.list gives each zone's options with a note on why one is not available. |
+| `PREP010` | error | There is no small feature with that number, so no problem zone either. | zone.list gives the zones by number; numbers change after a proposal. |
+| `PREP011` | error | The Heal step's checks and repairs (and its Auto: weld, remove duplicate and zero-area triangles, flip outward) arrive with the heal module of KoflCraft's shared crate; MurmelCraft writes no repair of its own (PM-18). | heal.check shows what the STL import found meanwhile; repair the STL in the CAD tool, or wait for the heal module. |
 | `MESH001` | error | The mesh file cannot be read (missing, unreadable or not a file). | Check the path and the file permissions. |
 | `MESH002` | error | The file is not a VTK XML UnstructuredGrid. | Open a KoflCraft mesh or a FoehnCraft result (.vtu, .vtkhdf); other tools' meshes come in through File, Import (OpenFOAM polyMesh, VTK file). |
 | `MESH003` | error | The XML of the file is malformed or an expected element is missing. | Write the file again; it may be truncated. |

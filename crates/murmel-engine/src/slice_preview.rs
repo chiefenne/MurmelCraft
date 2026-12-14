@@ -46,11 +46,11 @@ pub const NO_VALUE: f32 = -3.0e38;
 /// The mesh cell each cell of a regular grid over the mesh's box shows.
 #[derive(Debug)]
 pub(crate) struct Voxels {
-    lo: [f64; 3],
-    side: [f64; 3],
-    dims: [usize; 3],
+    pub(crate) lo: [f64; 3],
+    pub(crate) side: [f64; 3],
+    pub(crate) dims: [usize; 3],
     /// By grid cell, x fastest; [`NO_CELL`] outside every cell's box.
-    cell: Vec<u32>,
+    pub(crate) cell: Vec<u32>,
 }
 
 impl Voxels {

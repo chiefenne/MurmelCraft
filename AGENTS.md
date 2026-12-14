@@ -132,6 +132,13 @@ The method is the ArtCraft Craft Anything method of KoflCraft and FoehnCraft:
 - **MUST** fill in "What ran and what did not, and why"; a check that did not
   run is never reported as passed.
 - **MUST** write a changelog fragment `changelog.d/<PR number>-<short-name>.md`.
+- **MUST** update [docs/guide.md](docs/guide.md) (the "which tool for what"
+  table, the how-to parts, the combination matrices, the typical
+  workflows, what does not work yet and the command card) in the same pull
+  request when a change adds, changes or removes a feature, a tool, a
+  setting or a combination; check a new "no" or "limited" cell by running
+  the tools, not only by reading the docs. Add a recipe to
+  [docs/recipes.md](docs/recipes.md) for a new everyday task.
 - **SHOULD** squash-merge when CI is green; merged branches are deleted.
 
 ## Checks to run before a pull request

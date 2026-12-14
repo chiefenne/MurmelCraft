@@ -27,9 +27,11 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Save session as… `Ctrl + Shift + S` → `session.save`
 - **Export** ▸
   - Export image… `Ctrl + Shift + E` → `export.image`
+  - Export again `Ctrl + Alt + E` → `export.image`
   - Export PDF page… → `export.pdf`
   - Export movie… `Ctrl + Shift + M` → `export.movie`
   - Save a screenshot… → `view.screenshot`
+  - Restore view from picture… → `export.restore_view`
   - Save the chart as a picture… → `charts.export`
   - Save the Run monitor's plots… → `runs.export`
 - Page setup… → `settings.set_page`
@@ -42,6 +44,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Redo `Ctrl + Shift + Z` → `journal.redo`
 - Undo history… → `journal.list`
 - Copy the view as an image `Ctrl + Shift + C`
+- Copy the view with the export look `Ctrl + Alt + C` → `export.preview`
 - Filter the model tree `Ctrl + F`
 - Clear the selection `Escape` → `select.clear`
 - Search `S`, `Ctrl + K`
@@ -117,6 +120,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Hide the selection `H` → `display.visibility`
 - Isolate the selection `I` → `display.visibility`
 - Show all `Alt + H` → `display.visibility`
+- Show or hide plane handles `Shift + H` → `display.handles`
 - **Region of interest** ▸
   - Region: show or hide (adds a box if there is none) `Alt + R` → `region.set`
   - Region: cut flat along its border, or whole cells `Alt + Shift + R` → `region.set`
@@ -223,6 +227,17 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Datum surface: show or hide → `datum.set`
   - Remove the datum surface → `datum.clear`
   - Remove all datum surfaces → `datum.clear`
+- **Schlieren** ▸
+  - Schlieren image: show or hide `Alt + K` → `schlieren.set`
+  - Schlieren image: exponential → `schlieren.set`
+  - Schlieren image: knife edge → `schlieren.set`
+  - Schlieren image: colour → `schlieren.set`
+  - Schlieren image: shadowgraph → `schlieren.set`
+  - Schlieren image: along the line of sight or on the planes `Alt + Shift + K` → `schlieren.set`
+  - Light along the view → `schlieren.set`
+  - Schlieren image: more sensitive → `schlieren.set`
+  - Schlieren image: less sensitive → `schlieren.set`
+  - Remove the schlieren image → `schlieren.clear`
 - **Vector arrows** ▸
   - Vector arrows: show or hide `Alt + V` → `arrows.set`
   - Vector arrows: on the surface too, or not → `arrows.set`
@@ -257,21 +272,36 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Last time step → `series.go`
   - Show or hide the charts → `charts.show`
 
-## Boundaries
+## Prepare
 
-- Define patches `Shift + B` → `patch.select_plane`
+- Prepare for meshing `Shift + B` → `prepare.status`
+- Prepare: Heal → `prepare.status`
+- Prepare: Patches → `prepare.status`
+- Prepare: Edges → `prepare.status`
+- Prepare: Small features → `prepare.status`
+- Prepare: Check → `prepare.status`
+- Define patches → `patch.select_plane`
 - **Pick tool** ▸
   - Pick a flat face → `patch.select_plane`
   - Pick a smooth surface → `patch.grow`
   - Pick by facing direction → `patch.select_normal`
   - Pick in a box → `patch.select_box`
   - Paint facets → `patch.brush`
-- Patch panel → `patch.list`
-- All the rest becomes walls → `patch.rest`
-- Undo the last patch edit → `patch.undo`
+- Auto: the rest becomes walls → `prepare.auto`
+- Auto: every step → `prepare.auto`
 - Clear all patches → `patch.clear`
+- Find feature lines → `edge.detect`
+- Propose keep or relax for the cell size → `edge.propose`
+- Keep the selected lines `K` → `edge.set`
+- Relax the selected lines `R` → `edge.set`
+- Selected lines back to automatic `U` → `edge.set`
+- Prepare: Small features → `feature.small`
+- Go to the next small feature `J` → `feature.go`
+- Undo the last preparing edit → `prepare.undo`
+- Redo the last preparing edit → `prepare.redo`
+- Save surface file → `prepare.save`
+- Save surface file as… → `patch.save`
 - Load patches… → `patch.load`
-- Save surface with patches… → `patch.save`
 - Export STL with named solids… → `patch.export_stl`
 
 ## Tools

@@ -1,0 +1,7 @@
+[
+  {"tool": "mesh.open", "input": {"path": "test-fixtures/vtkhdf/shock_fields.vtkhdf"}},
+  {"tool": "display.render_mode", "input": {"mode": "shaded"}},
+  {"tool": "view.standard", "input": {"view": "top"}},
+  {"tool": "schlieren.set", "input": {"look": "colour"}},
+  {"tool": "export.image", "input": {"legend": false, "axes": false}}
+]
