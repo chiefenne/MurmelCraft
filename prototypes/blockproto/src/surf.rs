@@ -259,9 +259,18 @@ fn box_dist2(p: V3, lo: V3, hi: V3) -> f64 {
     (0..3).map(|k| (lo[k] - p[k]).max(0.0).max(p[k] - hi[k]).powi(2)).sum()
 }
 
-fn ray_box(o: V3, inv: V3, lo: V3, hi: V3, tmax: f64) -> bool {
+fn ray_box(o: V3, d: V3, inv: V3, lo: V3, hi: V3, tmax: f64) -> bool {
     let (mut t0, mut t1) = (0.0f64, tmax);
     for k in 0..3 {
+        if d[k] == 0.0 {
+            // A ray that runs square to this axis: it meets the box only
+            // from between its two faces. (Zero times infinity is no
+            // number: a ray lying in a face of the box was lost.)
+            if o[k] < lo[k] || o[k] > hi[k] {
+                return false;
+            }
+            continue;
+        }
         let (a, b) = ((lo[k] - o[k]) * inv[k], (hi[k] - o[k]) * inv[k]);
         t0 = t0.max(a.min(b));
         t1 = t1.min(a.max(b));
@@ -273,6 +282,9 @@ fn ray_box(o: V3, inv: V3, lo: V3, hi: V3, tmax: f64) -> bool {
 pub struct Surf {
     pub pts: Vec<V3>,
     pub tris: Vec<[u32; 3]>,
+    /// The number each triangle had among the triangles it was made
+    /// from (a triangle with two corners in one place is left out).
+    pub source: Vec<u32>,
     /// The sharp lines: where two faces meet at more than the corner
     /// angle, and the rims of an open surface.
     pub lines: Vec<Line3>,
@@ -282,6 +294,9 @@ pub struct Surf {
     pub diag: f64,
     nodes: Vec<Node>,
     order: Vec<u32>,
+    /// The triangle across each side of a triangle (`u32::MAX`: none, or
+    /// more than one).
+    next: Vec<[u32; 3]>,
     /// Wall paths found so far, by their two ends: a blocking under edit
     /// asks for the same paths again and again.
     paths: std::cell::RefCell<HashMap<[u64; 6], Vec<V3>>>,
@@ -327,20 +342,24 @@ impl Surf {
                 pts.len() as u32 - 1
             })
         };
-        let tris: Vec<[u32; 3]> = soup
+        let (source, tris): (Vec<u32>, Vec<[u32; 3]>) = soup
             .iter()
             .map(|t| [weld(t[0]), weld(t[1]), weld(t[2])])
-            .filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2])
-            .collect();
+            .enumerate()
+            .filter(|(_, t)| t[0] != t[1] && t[1] != t[2] && t[0] != t[2])
+            .map(|(i, t)| (i as u32, t))
+            .unzip();
         let mut s = Self {
             pts,
             tris,
+            source,
             lines: Vec::new(),
             line_corners: Vec::new(),
             centre: lerp3(lo, hi, 0.5),
             diag,
             nodes: Vec::new(),
             order: Vec::new(),
+            next: Vec::new(),
             paths: std::cell::RefCell::new(HashMap::new()),
         };
         s.build_tree();
@@ -467,7 +486,7 @@ impl Surf {
         let mut stack = vec![0usize];
         while let Some(n) = stack.pop() {
             let node = &self.nodes[n];
-            if !ray_box(o, inv, node.lo, node.hi, best.map_or(f64::INFINITY, |b| b.0)) {
+            if !ray_box(o, d, inv, node.lo, node.hi, best.map_or(f64::INFINITY, |b| b.0)) {
                 continue;
             }
             if node.count == 0 {
@@ -496,20 +515,63 @@ impl Surf {
         best
     }
 
+    /// Calls `f` with every triangle whose box comes within `radius` of
+    /// `p`, by the tree.
+    pub fn near(&self, p: V3, radius: f64, mut f: impl FnMut(usize)) {
+        let r2 = radius * radius;
+        let mut stack = vec![0usize];
+        while let Some(n) = stack.pop() {
+            let node = &self.nodes[n];
+            if box_dist2(p, node.lo, node.hi) > r2 {
+                continue;
+            }
+            if node.count == 0 {
+                stack.push(node.start as usize);
+                stack.push(node.start as usize + 1);
+                continue;
+            }
+            for &t in &self.order[node.start as usize..(node.start + node.count) as usize] {
+                f(t as usize);
+            }
+        }
+    }
+
+    /// The triangle across each side of each triangle.
+    pub fn neighbours(&self) -> &[[u32; 3]] {
+        &self.next
+    }
+
     fn find_lines(&mut self, corner_deg: f64) {
-        let mut edges: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
+        // Every side of every triangle, sorted so that the two triangles
+        // of an edge come together (a sort, not a map: a surface of real
+        // size has millions of sides).
+        let mut sides: Vec<(u32, u32, u32, u8)> = Vec::with_capacity(3 * self.tris.len());
         for (t, tri) in self.tris.iter().enumerate() {
             for k in 0..3 {
                 let (a, b) = (tri[k], tri[(k + 1) % 3]);
-                edges.entry((a.min(b), a.max(b))).or_default().push(t);
+                sides.push((a.min(b), a.max(b), t as u32, k as u8));
             }
         }
+        sides.sort_unstable();
         let cos_limit = corner_deg.to_radians().cos();
-        let sharp: Vec<(u32, u32)> = edges
-            .iter()
-            .filter(|(_, ts)| ts.len() != 2 || dot3(self.normal(ts[0]), self.normal(ts[1])) < cos_limit)
-            .map(|(&e, _)| e)
-            .collect();
+        self.next = vec![[u32::MAX; 3]; self.tris.len()];
+        let mut sharp: Vec<(u32, u32)> = Vec::new();
+        let mut i = 0;
+        while i < sides.len() {
+            let mut j = i + 1;
+            while j < sides.len() && (sides[j].0, sides[j].1) == (sides[i].0, sides[i].1) {
+                j += 1;
+            }
+            let (x, y) = (sides[i], sides[j - 1]);
+            if j - i == 2 {
+                self.next[x.2 as usize][x.3 as usize] = y.2;
+                self.next[y.2 as usize][y.3 as usize] = x.2;
+            }
+            if j - i != 2 || dot3(self.normal(x.2 as usize), self.normal(y.2 as usize)) < cos_limit {
+                sharp.push((x.0, x.1));
+            }
+            i = j;
+        }
         let mut at: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
         for &(a, b) in &sharp {
             at.entry(a).or_default().push(b);
@@ -577,21 +639,40 @@ impl Surf {
     /// `normal` cuts the surface.
     pub fn cut(&self, origin: V3, normal: V3) -> Vec<Line3> {
         let n = unit3(normal);
-        let h: Vec<f64> = self.pts.iter().map(|&p| dot3(sub3(p, origin), n)).collect();
         let tol = 1e-9 * self.diag;
-        let side = |v: u32| h[v as usize] > tol;
+        let height = |p: V3| dot3(sub3(p, origin), n);
         let mut segments: Vec<(V3, V3)> = Vec::new();
-        for tri in &self.tris {
-            let mut cross = Vec::with_capacity(2);
-            for k in 0..3 {
-                let (a, b) = (tri[k], tri[(k + 1) % 3]);
-                if side(a) != side(b) {
-                    let (ha, hb) = (h[a as usize], h[b as usize]);
-                    cross.push(lerp3(self.pts[a as usize], self.pts[b as usize], ha / (ha - hb)));
-                }
+        // Down the tree: only the boxes the plane passes through (round 4;
+        // a surface of real size has a million triangles and the section
+        // tool cuts it some thirty times for one section).
+        let mut stack = vec![0usize];
+        while let Some(i) = stack.pop() {
+            let node = &self.nodes[i];
+            let (centre, half) = (lerp3(node.lo, node.hi, 0.5), mul3(sub3(node.hi, node.lo), 0.5));
+            let reach = half[0] * n[0].abs() + half[1] * n[1].abs() + half[2] * n[2].abs();
+            if height(centre).abs() > reach + tol {
+                continue;
             }
-            if cross.len() == 2 && dist3(cross[0], cross[1]) > tol {
-                segments.push((cross[0], cross[1]));
+            if node.count == 0 {
+                stack.push(node.start as usize);
+                stack.push(node.start as usize + 1);
+                continue;
+            }
+            for &t in &self.order[node.start as usize..(node.start + node.count) as usize] {
+                let p = self.corners(t as usize);
+                let h = p.map(height);
+                let mut cross = [[0.0; 3]; 2];
+                let mut found = 0;
+                for k in 0..3 {
+                    let (a, b) = (k, (k + 1) % 3);
+                    if (h[a] > tol) != (h[b] > tol) && found < 2 {
+                        cross[found] = lerp3(p[a], p[b], h[a] / (h[a] - h[b]));
+                        found += 1;
+                    }
+                }
+                if found == 2 && dist3(cross[0], cross[1]) > tol {
+                    segments.push((cross[0], cross[1]));
+                }
             }
         }
         chain3(&segments, 1e-7 * self.diag)
@@ -823,6 +904,73 @@ pub fn chain3(segments: &[(V3, V3)], tol: f64) -> Vec<Line3> {
 mod tests {
     use super::*;
     use crate::shapes3;
+
+    /// Invariant: a ray that lies in the plane of a seam of the wall (its
+    /// direction has no part along z, and the triangles on both sides of
+    /// the seam end at z = 0) hits the wall. Breaks if the box test
+    /// multiplies a zero distance by an infinite slope, which is no
+    /// number and threw the boxes on both sides away: found on the fine
+    /// pipe, where one ray in ten thousand ran along a seam. No other
+    /// test casts a ray exactly in an axis plane.
+    #[test]
+    fn a_ray_in_the_plane_of_a_seam_hits_the_wall() {
+        let s = Surf::new(&shapes3::pipe(48, 32), 30.0).unwrap();
+        let o = [-0.55, -shapes3::BEND_R, 0.0];
+        for d in [[0.0, -1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] {
+            let (reach, _) = s.ray(o, d).expect("the wall beside the centre line");
+            assert!((reach - shapes3::PIPE_R).abs() < 1e-3 * shapes3::PIPE_R, "{d:?}: {reach}");
+        }
+    }
+
+    /// Invariant: the tree gives every triangle whose middle lies within
+    /// reach of a point, as a walk over all triangles does. Breaks if a
+    /// box is thrown away that reaches into the ball, and with it part of
+    /// the wall a new corner's normal is averaged over. The sweeps test
+    /// the normal's use, not that no triangle is missed.
+    #[test]
+    fn the_tree_finds_every_triangle_within_reach() {
+        let s = Surf::new(&shapes3::pipe(48, 32), 30.0).unwrap();
+        let middle = |t: usize| mean3(&s.corners(t));
+        for (p, radius) in [([0.4, -1.1, 0.1], 0.35), ([-0.9, -1.3, 0.3], 0.1), ([1.3, 0.5, 0.0], 5.0)] {
+            let mut found = Vec::new();
+            s.near(p, radius, |t| {
+                if dist3(middle(t), p) < radius {
+                    found.push(t);
+                }
+            });
+            found.sort_unstable();
+            let all: Vec<usize> = (0..s.tris.len()).filter(|&t| dist3(middle(t), p) < radius).collect();
+            assert!(!all.is_empty());
+            assert_eq!(found, all);
+        }
+    }
+
+    /// Invariant: a shape of more than fifty thousand triangles is written
+    /// as a binary STL, and MurmelCraft's reader gives the same surface
+    /// back (to the seven digits a binary STL keeps). Breaks if the count,
+    /// the byte order or the fifty bytes per triangle are wrong. The small
+    /// shapes are written as text; nothing else writes the binary form.
+    #[test]
+    fn a_large_shape_is_written_as_a_binary_stl_and_read_back() {
+        let tris = shapes3::pipe(240, 120);
+        assert!(tris.len() > 50_000);
+        let dir = std::env::temp_dir().join(format!("blockproto-binary-stl-{}", std::process::id()));
+        let path = dir.join("pipe.stl");
+        shapes3::write_stl_sized(&path, "pipe", &tris).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 84 + 50 * tris.len() as u64);
+        let (made, read) = (Surf::new(&tris, 30.0).unwrap(), Surf::from_stl(&path, 30.0).unwrap());
+        assert_eq!(
+            (read.tris.len(), read.pts.len(), read.lines.len()),
+            (made.tris.len(), made.pts.len(), 2)
+        );
+        assert!((read.diag - made.diag).abs() < 1e-6 * made.diag);
+        for t in [0, 777, tris.len() - 1] {
+            for (a, b) in read.corners(t).iter().zip(made.corners(t)) {
+                assert!(dist3(*a, b) < 1e-6 * made.diag);
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn the_square_duct_has_its_long_lines_and_rims() {

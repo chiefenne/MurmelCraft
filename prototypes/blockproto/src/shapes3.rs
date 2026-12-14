@@ -117,15 +117,58 @@ pub fn tee() -> Vec<[V3; 3]> {
     t
 }
 
-pub const SHAPES: &str = "duct, pipe or tee";
+/// The round pipe at the size of a real surface: the same pipe, cut into
+/// about a million triangles (720 round it, 700 rings along it). Round 4
+/// times every step of the prototype on it.
+pub fn pipe_fine() -> Vec<[V3; 3]> {
+    let section: Vec<[f64; 2]> = (0..720)
+        .map(|k| {
+            let a = std::f64::consts::TAU * f64::from(k) / 720.0;
+            [PIPE_R * a.cos(), PIPE_R * a.sin()]
+        })
+        .collect();
+    tube(&section, 220, 260)
+}
+
+pub const SHAPES: &str = "duct, pipe, tee or finepipe";
 
 pub fn builtin(shape: &str) -> Option<Vec<[V3; 3]>> {
     match shape {
         "duct" => Some(duct(16)),
         "pipe" => Some(pipe(48, 32)),
         "tee" => Some(tee()),
+        "finepipe" => Some(pipe_fine()),
         _ => None,
     }
+}
+
+/// Writes triangles as an STL: as text up to fifty thousand triangles (a
+/// person can read it), as a binary file above (a million triangles are
+/// 50 MB binary and five times that as text).
+pub fn write_stl_sized(path: &Path, name: &str, tris: &[[V3; 3]]) -> Result<(), String> {
+    if tris.len() <= 50_000 {
+        return write_stl(path, name, tris);
+    }
+    let count = u32::try_from(tris.len()).map_err(|_| "too many triangles for an STL")?;
+    let mut bytes = Vec::with_capacity(84 + 50 * tris.len());
+    let mut header = [0u8; 80];
+    let title = format!("binary stl, made-up shape: {name}");
+    header[..title.len().min(80)].copy_from_slice(&title.as_bytes()[..title.len().min(80)]);
+    bytes.extend_from_slice(&header);
+    bytes.extend_from_slice(&count.to_le_bytes());
+    for t in tris {
+        let n = crate::surf::unit3(crate::surf::cross3(crate::surf::sub3(t[1], t[0]), crate::surf::sub3(t[2], t[0])));
+        for v in std::iter::once(&n).chain(t.iter()) {
+            for x in v {
+                bytes.extend_from_slice(&(*x as f32).to_le_bytes());
+            }
+        }
+        bytes.extend_from_slice(&[0, 0]);
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Writes triangles as an ASCII STL.

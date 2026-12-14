@@ -24,7 +24,7 @@ pub fn builtin(shape: &str) -> Result<(Surf, String), String> {
 /// Writes a built-in shape's STL into `dir`, where the topology names it.
 pub fn write_builtin(shape: &str, dir: &Path) -> Result<(), String> {
     let tris = crate::shapes3::builtin(shape).ok_or(format!("the shape is {}", crate::shapes3::SHAPES))?;
-    crate::shapes3::write_stl(&dir.join(format!("{shape}.stl")), shape, &tris)
+    crate::shapes3::write_stl_sized(&dir.join(format!("{shape}.stl")), shape, &tris)
 }
 
 /// A pick at a point of the surface: the block corner there, else a new
@@ -173,6 +173,7 @@ mod tests {
             surf,
             cells: 6,
             smart: true,
+            lenient: false,
         }
     }
 
