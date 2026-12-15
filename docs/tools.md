@@ -119,13 +119,16 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `block.undo` | 1 | read | Step back the last edit of the open blocking (the Blocking editor's own history: placed, moved, welded, removed and tied corners; one drag is one step). BLOCKING008 when there is none. |
 | `block.redo` | 1 | read | Take the last undone edit of the open blocking again. BLOCKING008 when there is none. |
 | `block.tool` | 1 | read | The tool the pointer works with in the Blocking editor: select (a click picks), corners (a click places a corner where it lands, or picks the corner there), move (a drag moves a corner; dropped on another corner it is welded). |
-| `block.hover` | 1 | read | What the pointer is over in the Blocking editor (ndc; left out: nothing): the target a click would land on (a corner, the work plane, the wall) for the snap marker, the corner there drawn larger; except leaves out the corner being dragged. With the Section tool the preview is the squared section of the duct under the pointer and its four corners, with Extrude the outside face under it (front: its whole front), with Split the cut through the edge under it at the nearest cell border. |
+| `block.hover` | 1 | read | What the pointer is over in the Blocking editor (ndc; left out: nothing): the target a click would land on (a corner, the work plane, the wall) for the snap marker, the corner there drawn larger; except leaves out the corner being dragged. With the Section tool the preview is the squared section of the duct under the pointer and its four corners, with Extrude the outside face under it (front: its whole front), with Split the cut through the edge under it at the nearest cell border, with Connect what a click on the outside face under it would do (pick, fill, bridge, corner, gap, weld with front = Shift, or refused with the reason) and the block it would build. |
 | `block.ring` | 1 | read | Set the ring of the next block of the open blocking: up to eight corners in the order picked (the Corners tool fills it click by click and builds the block at the eighth); empty or left out: clear it (Esc). Not an edit of the blocking. |
 | `block.add_block` | 1 | read | Build a block of the open blocking on eight corners (KoflCraft's block_of_corners, shared crate): the four of one face in any order, then the four across in any order; old corners by number, new ones by point and tie; left out: the ring of the Corners tool. The rings are ordered and paired and the block turned right-handed; it takes the cells of the chains it joins and the look's cells for the rest; its faces on a wall go to the patch named as the surface, the others to open. One step of block.undo; the new block is selected. |
 | `block.grow` | 1 | read | Grow a face of four corners that is no block's yet into a block (KoflCraft's block_on_face): pulled off the wall along its inset normal when it lies on the wall (wall quad and pull), swept along its duct when a section surrounds it (it stops where the duct ends or branches; built.stop says so), else or with straight (Alt) moved as it is. The face: face, else the squared section at the wall point section, else the ring of the Corners tool. How far: distance, or a drag from from to ndc read along the face's normal in space or along the duct. Inside a gesture (journal.group) every call builds again from where it began: one drag, one step. |
 | `block.section` | 1 | read | Place the four corners of the squared section of the duct under a click (ndc) or at a wall point (point), tied to its lines or the wall, as one step (KoflCraft's section_under); they become the ring of the next block, which block.grow sweeps along the duct. |
 | `block.extrude` | 1 | read | Grow outside faces of blocks into blocks, together, along their mean outward normal (KoflCraft's extrude): faces, else the outside face under from, else the selected faces; front (Shift) takes the whole front of one face; a face across a duct is swept along it unless straight (Alt). How far: distance, or a drag from from to ndc. The new blocks share the faces' corners and counts. Inside a gesture every call builds again from where it began. |
 | `block.split_block` | 1 | read | Split the chain of blocks through an edge of the open blocking at the cell border nearest at (0..1 along the edge from its first corner; default 0.5), or at the edge and place under a click (ndc); KoflCraft's split: every block on the chain is cut, new corners on a wall face's edge go onto the wall or its line, tied. A chain of one cell is refused (BLOCKING007). One step. |
+| `block.connect` | 1 | read | The Connect tool of the Blocking editor (KoflCraft's connect): the block that connects two outside faces of blocks, a bridge on the eight corners of two faces apart or a block in the corner between two faces that share an edge (its two far corners complete the parallelograms and settle on a corner, a line or the wall, tied). faces names both; a click (ndc) with no face picked picks the face under it (the answer names the closed gap behind it, if one), on the picked face again fills that gap (block.fill_gap), on another face connects the two; weld (Shift) welds the picked face onto the second (block.weld_faces). Answers what it did: pick, fill, bridge, corner, gap or weld. One step. |
+| `block.fill_gap` | 1 | read | Fill the closed gap behind an outside face of a block (face, else the selected face) with one block on its eight corners (KoflCraft's fill_gap): the gap's twelve edges must all be block edges already, else BLOCKING007 says so. The block's faces against blocks become shared, its counts come from its neighbours. One step. |
+| `block.weld_faces` | 1 | read | Weld the outside face from onto the outside face onto in one edit (KoflCraft's weld_faces; left out: the first of two selected faces onto the second): each corner of from goes onto the corner across, paired with the least twist, so the two blocks share the face; onto keeps its corners, places, ties and counts, from's corners go and the corners after them are numbered down. A face onto itself, two faces of one block or a face already shared are refused (BLOCKING007). One step. |
 | `block.remove_block` | 1 | read | Remove blocks of the open blocking together (blocks, else the selected blocks; KoflCraft's remove_blocks): their faces left outside go to the patch open; the corners stay. The last block may go too. One step. |
 | `block.delete` | 1 | read | Delete what is selected in the open blocking (Delete): the selected blocks together (as block.remove_block), else the selected corners that nothing uses (as block.remove_vertex). One step. |
 | `block.set_count` | 1 | read | Set the cells along the chain of an edge of the open blocking (edge, else the selected edge): cells, or by this many more or fewer (at least 1). Every block on the chain takes the count (KoflCraft's block.set_count). One step. |
@@ -5726,12 +5729,13 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   "additionalProperties": false,
   "properties": {
     "tool": {
-      "description": "select: a click picks; corners: a click places a corner where it lands (or picks the corner there) and puts it in the ring of the next block, built at the eighth, and a drag pulls a ring of four into a block; section: a click places the four corners of the duct's section under the pointer, a drag sweeps it into a block; extrude: a drag grows an outside face into a block (Shift its front, Alt straight); split: a click cuts the chain of the edge under the pointer at the nearest cell border; move: a drag moves a corner, dropped on another corner it is welded",
+      "description": "select: a click picks; corners: a click places a corner where it lands (or picks the corner there) and puts it in the ring of the next block, built at the eighth, and a drag pulls a ring of four into a block; section: a click places the four corners of the duct's section under the pointer, a drag sweeps it into a block; extrude: a drag grows an outside face into a block (Shift its front, Alt straight); connect: a click picks an outside face, a click on a second face builds the block that connects them (a bridge, or a block in their corner), a second click on the same face fills the closed gap behind it, Shift + click welds the first face onto the second; split: a click cuts the chain of the edge under the pointer at the nearest cell border; move: a drag moves a corner, dropped on another corner it is welded",
       "enum": [
         "select",
         "corners",
         "section",
         "extrude",
+        "connect",
         "split",
         "move"
       ],
@@ -5757,7 +5761,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "type": "integer"
     },
     "front": {
-      "description": "Shift held: the Extrude tool's preview takes the whole front of the face",
+      "description": "Shift held: the Extrude tool's preview takes the whole front of the face, the Connect tool's shows the weld onto the face",
       "type": "boolean"
     },
     "ndc": {
@@ -6080,6 +6084,110 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     "edge",
     "at",
     "ndc"
+  ],
+  "type": "object"
+}
+```
+
+### `block.connect`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "faces": {
+      "description": "The two faces to connect, first then second; left out: a click (ndc), else the two selected faces in the order picked",
+      "items": {
+        "description": "An outside face of a block by its four corners, any order",
+        "items": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxItems": 4,
+        "minItems": 4,
+        "type": "array"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "ndc": {
+      "description": "A click of the Connect tool in the view (-1..1, y up): with no face picked it picks the face under it; on the picked face again it fills the closed gap behind it; on another face it connects the two (weld: welds the picked face onto it)",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "weld": {
+      "description": "Shift held: weld the first face onto the second instead (block.weld_faces)",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "faces",
+    "ndc",
+    "weld"
+  ],
+  "type": "object"
+}
+```
+
+### `block.fill_gap`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "face": {
+      "description": "An outside face of a block at the gap, by its four corners; left out: the selected face",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    }
+  },
+  "required": [
+    "face"
+  ],
+  "type": "object"
+}
+```
+
+### `block.weld_faces`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "from": {
+      "description": "The outside face whose corners go, by its four corners; left out with onto: the first of two selected faces",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    },
+    "onto": {
+      "description": "The outside face it is welded onto, which keeps its corners, places, ties and counts; left out with from: the second selected face",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    }
+  },
+  "required": [
+    "from",
+    "onto"
   ],
   "type": "object"
 }

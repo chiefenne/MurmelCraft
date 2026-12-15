@@ -2895,6 +2895,7 @@ blocking-tool-corners = Corners
 blocking-tool-move = Move
 blocking-tool-section = Section
 blocking-tool-extrude = Extrude
+blocking-tool-connect = Connect
 blocking-tool-split = Split
 blocking-tool-select-hint = A click picks a corner, an edge, a face or a block.
 blocking-tool-corners-hint = A click places a corner on the work plane or the wall, or picks the corner there. Shift + click adds it to the selection.
@@ -2902,6 +2903,7 @@ blocking-tool-move-hint = Drag a corner to move it; drop it on another corner to
 blocking-tool-section-hint = The section of the duct under the pointer shows. A click places its four corners; a drag sweeps it along the duct into a block.
 blocking-tool-extrude-hint = Drag an outside face of a block to grow a block on it. Shift takes the whole front, Alt moves it straight.
 blocking-tool-split-hint = Point at an edge: the cut through its whole chain shows at the nearest cell border. A click cuts.
+blocking-tool-connect-hint = Click an outside face, then a second: faces apart get a block between them, faces that share an edge a block in their corner. Click the first face again to fill the closed gap behind it. Shift + click welds the first face onto the second.
 blocking-ring = Next block: { $count } of 8 corners
 blocking-ring-hint = Click four corners of a face, then four across, in any order; with four, drag to pull the face into a block. Esc clears.
 blocking-ring-clear = Clear
@@ -2924,6 +2926,21 @@ blocking-preview-faces = { $count ->
 blocking-preview-cut = Click to cut { $count ->
     [one] the block
    *[other] { $count } blocks
+}
+blocking-preview-connect-pick = Click: the first face
+blocking-preview-connect-pick-gap = Click: the first face (click it again to fill the gap behind it)
+blocking-preview-connect-fill = Click again: fill the closed gap
+blocking-preview-connect-bridge = Click: a block between the two faces
+blocking-preview-connect-corner = Click: a block in the corner
+blocking-preview-connect-gap = Click: fill the gap between the two faces
+blocking-preview-connect-weld = Shift + click: weld the first face onto this one
+blocking-preview-connect-refused = { $why }
+blocking-connect-first = First face: { $face }
+blocking-connect-none = Click an outside face to start.
+blocking-connect-gap = A closed gap lies behind it: click it again to fill it.
+blocking-connect-welded = { $count ->
+    [one] Welded: one corner went.
+   *[other] Welded: { $count } corners went.
 }
 blocking-work-plane-on = Work plane: the clip plane. A click lands on it.
 blocking-work-plane-off = No work plane: a click lands on the wall. A clip plane that cuts is the work plane.
@@ -2967,12 +2984,16 @@ cmd-block-tool-corners = Blocking: Corners tool
 cmd-block-tool-move = Blocking: Move tool
 cmd-block-tool-section = Blocking: Section tool
 cmd-block-tool-extrude = Blocking: Extrude tool
+cmd-block-tool-connect = Blocking: Connect tool
 cmd-block-tool-split = Blocking: Split tool
 cmd-block-delete = Blocking: delete the selected blocks or corners
 cmd-block-remove-block = Blocking: remove the selected blocks
 cmd-block-add-block = Blocking: build the block of the eight corners picked
 cmd-block-ring-clear = Blocking: clear the corners picked for the next block
 cmd-block-split-block = Blocking: split the chain of the selected edge in the middle
+cmd-block-connect = Blocking: connect the two selected faces with a block
+cmd-block-weld-faces = Blocking: weld the first selected face onto the second
+cmd-block-fill-gap = Blocking: fill the closed gap behind the selected face
 cmd-block-set-count-more = Blocking: one more cell along the selected edge's chain
 cmd-block-set-count-fewer = Blocking: one cell fewer along the selected edge's chain
 cmd-block-undo = Blocking: undo
@@ -2996,6 +3017,9 @@ tool-block-grow = Grow a face into a block
 tool-block-section = Place a duct's section
 tool-block-extrude = Extrude faces
 tool-block-split-block = Split a chain of blocks
+tool-block-connect = Connect two faces with a block
+tool-block-fill-gap = Fill a closed gap
+tool-block-weld-faces = Weld a face onto another
 tool-block-remove-block = Remove blocks
 tool-block-delete = Delete the selection
 tool-block-set-count = Cells along a chain

@@ -22,6 +22,7 @@ when it was written.
 | [Check a block topology for KoflCraft and see it](#check-blocking) |
 | [Start a blocking on an STL: corners tied to the wall](#blocking-corners) |
 | [Block a duct: a section swept along it, a face extruded](#blocking-build) |
+| [Connect blocks: a corner filled, arms bridged, a face welded](#blocking-connect) |
 
 ---
 
@@ -205,3 +206,33 @@ where the duct ends or branches (`built.stop`). Each call answers what it
 and the distance. `block.split_block` `{"edge": [a, b], "at": 0.5}` cuts
 the chain through an edge, `block.remove_block` takes blocks away. New
 faces on the wall get the wall's patch, the rest `open`.
+
+<a id="blocking-connect"></a>
+## Connect blocks: a corner filled, arms bridged, a face welded
+
+On the made-up tee of the blocking fixture (`test-fixtures/blocking/tee`):
+the junction block taken out and built again from the faces around it.
+The left arm's end face and the branch's bottom face share an edge, so
+they get the block in their corner; its two far corners settle on the
+right arm's corners, so the junction is whole again.
+
+```json
+[
+  {"tool": "block.open", "input": {"path": "topo.json"}},
+  {"tool": "block.remove_block", "input": {"blocks": [2]}},
+  {"tool": "block.connect", "input": {"faces": [[1, 3, 5, 7], [7, 5, 13, 15]]}},
+  {"tool": "block.check", "input": {}},
+  {"tool": "block.save", "input": {}}
+]
+```
+
+`block.connect` answers what it did (`connect.action`: `corner`; a
+`bridge` for faces apart, such as `[[1, 3, 5, 7], [9, 11, 13, 15]]`, the
+two arms' end faces; `gap` when the gap between them is closed on all
+sides) and what it `built`. Faces are given by their four corners in any
+order. With no faces it takes the two selected outside faces, or a click
+of the Connect tool (`ndc`). `block.fill_gap` `{"face": [...]}` fills the
+closed gap behind one face. `block.weld_faces` `{"from": [...], "onto":
+[...]}` (or `block.connect` with `"weld": true`) welds one face onto
+another in one step; a weld that would flatten a block is refused
+(BLOCKING007).

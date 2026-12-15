@@ -632,7 +632,7 @@ struct ToolInput {
 
 pub(crate) fn tool_schema() -> Value {
     object(
-        json!({"tool": {"type": "string", "enum": Tool::ALL.map(|t| t.key()), "description": "select: a click picks; corners: a click places a corner where it lands (or picks the corner there) and puts it in the ring of the next block, built at the eighth, and a drag pulls a ring of four into a block; section: a click places the four corners of the duct's section under the pointer, a drag sweeps it into a block; extrude: a drag grows an outside face into a block (Shift its front, Alt straight); split: a click cuts the chain of the edge under the pointer at the nearest cell border; move: a drag moves a corner, dropped on another corner it is welded"}}),
+        json!({"tool": {"type": "string", "enum": Tool::ALL.map(|t| t.key()), "description": "select: a click picks; corners: a click places a corner where it lands (or picks the corner there) and puts it in the ring of the next block, built at the eighth, and a drag pulls a ring of four into a block; section: a click places the four corners of the duct's section under the pointer, a drag sweeps it into a block; extrude: a drag grows an outside face into a block (Shift its front, Alt straight); connect: a click picks an outside face, a click on a second face builds the block that connects them (a bridge, or a block in their corner), a second click on the same face fills the closed gap behind it, Shift + click welds the first face onto the second; split: a click cuts the chain of the edge under the pointer at the nearest cell border; move: a drag moves a corner, dropped on another corner it is welded"}}),
         &["tool"],
     )
 }
@@ -665,7 +665,7 @@ pub(crate) fn hover_schema() -> Value {
             "ndc": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "The pointer, -1..1 each way, y up; left out: the pointer left the view"},
             "except": {"type": "integer", "minimum": 0, "description": "A corner left out (the one being dragged)"},
             "snap": snap_schema(),
-            "front": {"type": "boolean", "description": "Shift held: the Extrude tool's preview takes the whole front of the face"}
+            "front": {"type": "boolean", "description": "Shift held: the Extrude tool's preview takes the whole front of the face, the Connect tool's shows the weld onto the face"}
         }),
         &[],
     )
@@ -1090,6 +1090,179 @@ pub(crate) fn block_split_block(input: Value, s: &mut Session) -> Run {
     built(s, &g)
 }
 
+// ---- stage M4 "Connect": bridge, corner fill, closed gap, face weld -------
+
+fn face_schema(what: &str) -> Value {
+    json!({"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 4, "maxItems": 4, "description": what})
+}
+
+/// An outside face of a block given by its corners (any order), wound
+/// as its block has it.
+fn outside_of(
+    b: &murmel_engine::blocking::Blocking,
+    f: [usize; 4],
+) -> Result<[usize; 4], Diagnostic> {
+    b.outside_face(murmel_engine::blocking::face_key(f))
+        .ok_or_else(|| {
+            Diagnostic::new(
+                "BLOCKING004",
+                format!(
+                    "face:{}-{}-{}-{} is no outside face of a block",
+                    f[0], f[1], f[2], f[3]
+                ),
+            )
+        })
+}
+
+/// The outside face of a block under a click in the view.
+fn face_under(s: &Session, ndc: [f64; 2]) -> Result<[usize; 4], Diagnostic> {
+    s.block_outside_face(ndc_of(ndc)?).ok_or_else(|| {
+        Diagnostic::new(
+            "BLOCKING009",
+            "no outside face of a block under the pointer",
+        )
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConnectInput {
+    #[serde(default)]
+    faces: Option<[[usize; 4]; 2]>,
+    #[serde(default)]
+    ndc: Option<[f64; 2]>,
+    #[serde(default)]
+    weld: bool,
+}
+
+pub(crate) fn connect_schema() -> Value {
+    object(
+        json!({
+            "faces": {"type": "array", "items": face_schema("An outside face of a block by its four corners, any order"), "minItems": 2, "maxItems": 2,
+                      "description": "The two faces to connect, first then second; left out: a click (ndc), else the two selected faces in the order picked"},
+            "ndc": ndc_schema("A click of the Connect tool in the view (-1..1, y up): with no face picked it picks the face under it; on the picked face again it fills the closed gap behind it; on another face it connects the two (weld: welds the picked face onto it)"),
+            "weld": {"type": "boolean", "description": "Shift held: weld the first face onto the second instead (block.weld_faces)"}
+        }),
+        &["faces", "ndc", "weld"],
+    )
+}
+
+/// The Connect tool (KoflCraft's connect, fill_gap, weld_faces): two
+/// faces apart get a bridge, two that share an edge a block in their
+/// corner; a click picks the first face, a click on it again fills the
+/// closed gap behind it, Shift welds.
+pub(crate) fn block_connect(input: Value, s: &mut Session) -> Run {
+    let i: ConnectInput = parse(input)?;
+    let b = need_blocking(s)?;
+    let done = match (i.faces, i.ndc) {
+        (Some([a, c]), None) => {
+            let (a, c) = (outside_of(b, a)?, outside_of(b, c)?);
+            let b = need_blocking_mut(s)?;
+            b.pick_first(a);
+            b.connect_click(c, i.weld).map_err(mesh_err)?
+        }
+        (None, Some(n)) => {
+            let face = face_under(s, n)?;
+            need_blocking_mut(s)?
+                .connect_click(face, i.weld)
+                .map_err(mesh_err)?
+        }
+        (None, None) => {
+            let faces = selected_faces(b);
+            let [a, c] = faces[..] else {
+                return Err(Diagnostic::new(
+                    "TOOL002",
+                    "give faces or a click (ndc), or select two outside faces",
+                ));
+            };
+            let b = need_blocking_mut(s)?;
+            b.pick_first(a);
+            b.connect_click(c, i.weld).map_err(mesh_err)?
+        }
+        _ => return Err(Diagnostic::new("TOOL002", "give faces or ndc, not both")),
+    };
+    edited(s, json!({"connect": done}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FillGapInput {
+    #[serde(default)]
+    face: Option<[usize; 4]>,
+}
+
+pub(crate) fn fill_gap_schema() -> Value {
+    object(
+        json!({"face": face_schema("An outside face of a block at the gap, by its four corners; left out: the selected face")}),
+        &["face"],
+    )
+}
+
+/// Fill the closed gap behind an outside face with one block (KoflCraft's
+/// fill_gap): the gap's twelve edges must all be block edges already.
+pub(crate) fn block_fill_gap(input: Value, s: &mut Session) -> Run {
+    let i: FillGapInput = parse(input)?;
+    let b = need_blocking(s)?;
+    let face = match i.face {
+        Some(f) => outside_of(b, f)?,
+        None => b.first_face().ok_or_else(|| {
+            Diagnostic::new("TOOL002", "no face: give face or select an outside face")
+        })?,
+    };
+    let g = need_blocking_mut(s)?.fill_gap(face).map_err(mesh_err)?;
+    built(s, &g)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WeldFacesInput {
+    #[serde(default)]
+    from: Option<[usize; 4]>,
+    #[serde(default)]
+    onto: Option<[usize; 4]>,
+}
+
+pub(crate) fn weld_faces_schema() -> Value {
+    object(
+        json!({
+            "from": face_schema("The outside face whose corners go, by its four corners; left out with onto: the first of two selected faces"),
+            "onto": face_schema("The outside face it is welded onto, which keeps its corners, places, ties and counts; left out with from: the second selected face")
+        }),
+        &["from", "onto"],
+    )
+}
+
+/// Weld one outside face onto another in one edit (KoflCraft's
+/// weld_faces): the four corners of `from` go onto those across on
+/// `onto`, the two blocks share the face, the corners after them are
+/// numbered down.
+pub(crate) fn block_weld_faces(input: Value, s: &mut Session) -> Run {
+    let i: WeldFacesInput = parse(input)?;
+    let b = need_blocking(s)?;
+    let (from, onto) = match (i.from, i.onto) {
+        (Some(f), Some(o)) => (outside_of(b, f)?, outside_of(b, o)?),
+        (None, None) => match selected_faces(b)[..] {
+            [f, o] => (f, o),
+            _ => {
+                return Err(Diagnostic::new(
+                    "TOOL002",
+                    "give from and onto, or select two outside faces (the first is welded onto the second)",
+                ));
+            }
+        },
+        _ => {
+            return Err(Diagnostic::new(
+                "TOOL002",
+                "give both from and onto, or neither",
+            ));
+        }
+    };
+    let gone = need_blocking_mut(s)?
+        .weld_faces(from, onto)
+        .map_err(mesh_err)?;
+    edited(s, json!({"welded": gone}))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RemoveBlockInput {
@@ -1366,8 +1539,12 @@ mod tests {
         // The corner commands need corners selected or a step to take
         // back: corner_commands_follow_the_selection runs them.
         // The build commands need blocks, an edge or a ring:
-        // build_commands_follow_the_selection runs them.
+        // build_commands_follow_the_selection runs them; the connect
+        // commands need outside faces: connect_commands_follow_the_selection.
         let needs = [
+            "block.connect",
+            "block.weld_faces",
+            "block.fill_gap",
             "block.remove_vertex",
             "block.weld_vertices",
             "block.set_tie:free",
@@ -1933,6 +2110,107 @@ mod tests {
         );
     }
 
+    /// Invariant (BE-26, the Final design's M4 row, KoflCraft BS-41): the
+    /// Connect commands follow the selection (Connect and Weld need two
+    /// selected outside faces, Fill gap one with a closed gap behind it),
+    /// and the tools connect the tee's arms the editor's ways with its
+    /// junction removed: two faces given are bridged, two selected faces
+    /// that share an edge get the block in their corner, a weld that
+    /// would flatten the branch and a gap fill with no closed gap are
+    /// refused; each build is one step of the editor's history and none
+    /// lands in the view's journal. Breaks when a command runs without its
+    /// selection, a refusal leaves a step, or a tool's answer does not say
+    /// what it built.
+    #[test]
+    fn connect_commands_follow_the_selection() {
+        let path = tee("connect");
+        let mut s = session();
+        assert!(call("block.open", json!({"path": path}), &mut s).ok());
+        let journal = s.journal.undo.len();
+        let e = call("block.remove_block", json!({"blocks": [2]}), &mut s);
+        assert!(e.ok(), "{:?}", e.diagnostics);
+        let input = |s: &Session, id: &str| {
+            crate::commands::commands()
+                .into_iter()
+                .find(|c| c.id == id)
+                .and_then(|c| c.input(s))
+        };
+        for id in ["block.connect", "block.weld_faces", "block.fill_gap"] {
+            assert!(input(&s, id).is_none(), "{id} without its selection");
+        }
+        // two faces apart, given: a bridge
+        let e = call(
+            "block.connect",
+            json!({"faces": [[1, 3, 5, 7], [9, 11, 13, 15]]}),
+            &mut s,
+        );
+        assert!(e.ok(), "{:?}", e.diagnostics);
+        assert_eq!(e.result["connect"]["action"], "bridge", "{}", e.result);
+        assert_eq!(e.result["connect"]["built"]["blocks"], json!([4]));
+        let b = s.blocking.as_ref().expect("b");
+        assert!(b.check.passed, "{:?}", b.check.issues);
+        assert_eq!(
+            b.history.undo_steps().last().copied(),
+            Some("block.connect")
+        );
+        assert!(call("block.undo", json!({}), &mut s).ok());
+        // two selected faces that share an edge: the block in their corner
+        assert!(
+            call(
+                "block.select",
+                json!({"items": ["face:1-3-5-7", "face:7-5-13-15"]}),
+                &mut s
+            )
+            .ok()
+        );
+        assert!(input(&s, "block.weld_faces").is_some(), "two faces");
+        let (tool, i) = input(&s, "block.connect").expect("two faces");
+        let e = call(tool, i, &mut s);
+        assert!(e.ok(), "{:?}", e.diagnostics);
+        assert_eq!(e.result["connect"]["action"], "corner", "{}", e.result);
+        assert_eq!(
+            e.result["connect"]["built"]["corners"],
+            json!([]),
+            "settled"
+        );
+        let b = s.blocking.as_ref().expect("b");
+        assert_eq!(b.file.vertices.len(), 24);
+        assert!(b.check.passed, "{:?}", b.check.issues);
+        assert!(call("block.undo", json!({}), &mut s).ok());
+        // refusals: a weld that flattens the branch, a gap that is open
+        let steps = s.blocking.as_ref().expect("b").history.undo_steps().len();
+        let e = call(
+            "block.weld_faces",
+            json!({"from": [9, 11, 13, 15], "onto": [1, 3, 5, 7]}),
+            &mut s,
+        );
+        assert_eq!(e.diagnostics[0].code, "BLOCKING007", "{:?}", e.diagnostics);
+        let e = call("block.fill_gap", json!({"face": [1, 3, 5, 7]}), &mut s);
+        assert_eq!(e.diagnostics[0].code, "BLOCKING007", "{:?}", e.diagnostics);
+        let e = call("block.fill_gap", json!({"face": [0, 1, 20, 21]}), &mut s);
+        assert_eq!(e.diagnostics[0].code, "BLOCKING004", "no face of a block");
+        let e = call(
+            "block.connect",
+            json!({"faces": [[1, 3, 5, 7], [99, 3, 5, 7]]}),
+            &mut s,
+        );
+        assert_eq!(e.diagnostics[0].code, "BLOCKING004");
+        assert_eq!(
+            s.blocking.as_ref().expect("b").history.undo_steps().len(),
+            steps,
+            "a refusal is no step"
+        );
+        // a click on nothing
+        assert!(call("block.tool", json!({"tool": "connect"}), &mut s).ok());
+        let e = call("block.connect", json!({"ndc": [0.99, 0.99]}), &mut s);
+        assert_eq!(e.diagnostics[0].code, "BLOCKING009");
+        assert_eq!(
+            s.journal.undo.len(),
+            journal,
+            "the view's journal is untouched"
+        );
+    }
+
     /// Invariant (contract with KoflCraft, the plan's M3 row): a blocking
     /// built by the editor's ways (a section swept along the duct, its
     /// end face extruded, the chain split and counted) is saved as 1.1
@@ -1999,5 +2277,63 @@ mod tests {
         assert!(least > 0.2, "min scaled Jacobian {least}");
         assert_eq!(r["summary"]["tangled_cells"].as_u64(), Some(0), "{text}");
         assert_eq!(r["smoothing"]["converged"].as_bool(), Some(true), "{text}");
+    }
+
+    /// Invariant (contract with KoflCraft, the plan's M4 row): the tee
+    /// with its junction removed and filled again by the Connect tool's
+    /// corner fill (the left arm's end face, then the branch's bottom
+    /// face) is saved and gridded by `kofl mesh` of the pinned KoflCraft
+    /// commit with no tangled cells, settled smoothing and a smallest
+    /// scaled Jacobian above 0.2; so is the bridge between the two arms
+    /// under the branch. Breaks when a connecting block leaves a
+    /// topology KoflCraft grids otherwise than the editor's check passed
+    /// it. Needs the kofl program, so it runs in the check script
+    /// (tools/checks/blocking-m4.sh), not in CI.
+    #[test]
+    #[ignore = "contract: needs kofl of the pinned KoflCraft commit; KOFL=/path/to/kofl cargo test -p murmel-tools kofl_grids_a_connected -- --ignored"]
+    fn kofl_grids_a_connected_blocking() {
+        let kofl = std::env::var_os("KOFL").expect("KOFL names the kofl program");
+        for (name, second) in [("corner", [7, 5, 13, 15]), ("bridge", [9, 11, 13, 15])] {
+            let path = tee(&format!("kofl-connect-{name}"));
+            let mut s = session();
+            assert!(call("block.open", json!({"path": path}), &mut s).ok());
+            assert!(call("block.remove_block", json!({"blocks": [2]}), &mut s).ok());
+            let e = call(
+                "block.connect",
+                json!({"faces": [[1, 3, 5, 7], second]}),
+                &mut s,
+            );
+            assert!(e.ok(), "{:?}", e.diagnostics);
+            assert_eq!(e.result["connect"]["action"], name, "{}", e.result);
+            assert!(call("block.save", json!({}), &mut s).ok());
+            let out = path.with_file_name("mesh");
+            let run = std::process::Command::new(&kofl)
+                .arg("mesh")
+                .arg(&path)
+                .arg(&out)
+                .output()
+                .expect("kofl runs");
+            assert!(
+                run.status.success(),
+                "kofl mesh ({name}): {}",
+                String::from_utf8_lossy(&run.stderr)
+            );
+            let text = std::fs::read_to_string(out.join("report.json")).expect("report.json");
+            let r: serde_json::Value = serde_json::from_str(&text).expect("report");
+            let least = r["min_scaled_jacobian"]
+                .as_f64()
+                .expect("min_scaled_jacobian");
+            assert!(least > 0.2, "{name}: min scaled Jacobian {least}");
+            assert_eq!(
+                r["summary"]["tangled_cells"].as_u64(),
+                Some(0),
+                "{name}: {text}"
+            );
+            assert_eq!(
+                r["smoothing"]["converged"].as_bool(),
+                Some(true),
+                "{name}: {text}"
+            );
+        }
     }
 }

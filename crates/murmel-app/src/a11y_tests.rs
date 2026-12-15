@@ -890,6 +890,31 @@ fn click(h: &mut Harness<'_, MurmelApp>, at: egui::Pos2, mods: egui::Modifiers) 
     h.run_steps(2);
 }
 
+/// A click at `at` with `mods` held until after the button is let go
+/// (pressed and let go one frame apart: a frame is a quarter second here,
+/// and held longer it is no click), so the click itself sees them.
+fn click_holding(h: &mut Harness<'_, MurmelApp>, at: egui::Pos2, mods: egui::Modifiers) {
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: mods,
+    };
+    h.input_mut()
+        .events
+        .push(egui::Event::ModifiersChanged(mods));
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.run_steps(1);
+    h.input_mut().events.push(button(true));
+    h.run_steps(1);
+    h.input_mut().events.push(button(false));
+    h.run_steps(1);
+    h.input_mut()
+        .events
+        .push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    h.run_steps(2);
+}
+
 /// Invariant (measuring, decided 2026-11-24): M starts the measure mode,
 /// two clicks on the mesh add one distance from snapped points (Alt
 /// takes the plain surface point), the label drawn for it selects it on
@@ -5137,6 +5162,138 @@ fn blocking_blocks_are_swept_extruded_split_and_deleted() {
         (0, Some(Tool::Corners)),
         "Esc: the ring"
     );
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Select), "Esc again: Select");
+    assert_eq!(
+        h.state().session.journal.undo.len(),
+        journal,
+        "the view's journal is not walked"
+    );
+}
+
+/// Invariant (Blocking editor M4 "Connect", the card of 14 December
+/// 2026): while the Blocking panel is open B takes the Connect tool; with
+/// the tee's junction removed a click on the left arm's end face picks it
+/// (the panel names it, Esc forgets it before it leaves the tool), a
+/// click on the branch's bottom face then fills the corner between them
+/// in one step without moving the view, Ctrl + Z takes it back, and
+/// Shift + click welds the first face onto the second instead (the two
+/// corners off their shared edge go, one step, no block). Every control
+/// has a name. Breaks if B loses to
+/// MurmelCraft's own key, the second click orbits or picks instead of
+/// connecting, Shift is not passed on (the corner would be filled), or
+/// Esc forgets the tool before the face; the tool tests run the tools,
+/// not the pointer and the keys.
+#[test]
+fn blocking_faces_are_connected_with_two_clicks() {
+    use murmel_engine::blocking::Tool;
+    let mut h = blocking_harness();
+    h.state_mut()
+        .call("block.remove_block", serde_json::json!({"blocks": [2]}));
+    h.state_mut()
+        .call("view.standard", serde_json::json!({"view": "iso"}));
+    h.state_mut().call("view.fit", serde_json::json!({}));
+    h.run_steps(3);
+    let tool = |h: &Harness<'_, MurmelApp>| h.state().session.blocking.as_ref().map(|b| b.tool);
+    let count = |h: &Harness<'_, MurmelApp>| {
+        h.state().session.blocking.as_ref().map_or((0, 0), |b| {
+            (b.file.blocks.len(), b.history.undo_steps().len())
+        })
+    };
+    let first = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .blocking
+            .as_ref()
+            .and_then(|b| b.first_face())
+    };
+    let r = h.state().viewport_rect;
+    let screen = |h: &Harness<'_, MurmelApp>, p: [f64; 3]| {
+        let s = &h.state().session;
+        let (o, rad) = s
+            .mesh
+            .as_ref()
+            .map(|m| (m.surface.origin, m.surface.radius))
+            .expect("wall");
+        let n = s
+            .camera
+            .project(o, rad, (r.width() / r.height()) as f64, p)
+            .expect("in view");
+        egui::pos2(
+            r.left() + ((n[0] + 1.0) * 0.5) as f32 * r.width(),
+            r.top() + ((1.0 - n[1]) * 0.5) as f32 * r.height(),
+        )
+    };
+    let journal = h.state().session.journal.undo.len();
+    let cam = h.state().session.camera.clone();
+    let (blocks, steps) = count(&h);
+    assert_eq!(blocks, 4);
+    // B: the Connect tool; a click picks the left arm's end face
+    h.key_press(egui::Key::B);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Connect), "B, the editor's own");
+    assert!(named(&h, "Connect (B)"));
+    assert!(shows(&h, "Click an outside face to start."));
+    let left = screen(&h, [-0.25, 0.1, 0.0]);
+    let bottom = screen(&h, [-0.15, 0.25, -0.05]);
+    click(&mut h, left, egui::Modifiers::NONE);
+    let f = first(&h).expect("the first face");
+    let key = murmel_engine::blocking::face_key;
+    assert_eq!(key(f), key([1, 3, 5, 7]));
+    assert!(shows(
+        &h,
+        &format!("First face: {}-{}-{}-{}", f[0], f[1], f[2], f[3])
+    ));
+    assert_eq!(problems(&h), Vec::<String>::new(), "the first face's row");
+    // Esc forgets the face, not the tool
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(
+        (first(&h), tool(&h)),
+        (None, Some(Tool::Connect)),
+        "Esc: the face"
+    );
+    // pick it again, then the branch's bottom: the corner is filled
+    click(&mut h, left, egui::Modifiers::NONE);
+    assert!(first(&h).is_some());
+    click(&mut h, bottom, egui::Modifiers::NONE);
+    assert_eq!(h.state().session.camera, cam, "the view did not move");
+    assert_eq!(
+        count(&h),
+        (5, steps + 1),
+        "the corner filled: one block, one step"
+    );
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(count(&h).0, 4, "Ctrl + Z");
+    // Shift + click welds the first face onto the second: the two corners
+    // off the edge they share go, in one step
+    h.state_mut()
+        .call("block.select", serde_json::json!({"clear": true}));
+    h.run_steps(2);
+    click(&mut h, left, egui::Modifiers::NONE);
+    assert!(first(&h).is_some());
+    let corners = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .blocking
+            .as_ref()
+            .map_or(0, |b| b.file.vertices.len())
+    };
+    assert_eq!(corners(&h), 24);
+    click_holding(&mut h, bottom, egui::Modifiers::SHIFT);
+    assert_eq!(corners(&h), 22, "Shift: a weld, not a corner fill");
+    assert_eq!(count(&h), (4, steps + 1), "no block, one step");
+    assert_eq!(first(&h), None, "the corners are numbered anew");
+    assert_eq!(h.state().notice.as_deref(), Some("Welded: 2 corners went."));
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(corners(&h), 24, "Ctrl + Z");
+    assert!(first(&h).is_some(), "the undo brings the first face back");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Connect), "Esc: the face first");
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert_eq!(tool(&h), Some(Tool::Select), "Esc again: Select");

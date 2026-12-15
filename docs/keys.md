@@ -108,6 +108,7 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | `Q` | Blocking: Corners tool | `block.tool` (input from the session) |
 | `X` | Blocking: Section tool | `block.tool` (input from the session) |
 | `E` | Blocking: Extrude tool | `block.tool` (input from the session) |
+| `B` | Blocking: Connect tool | `block.tool` (input from the session) |
 | `S` | Blocking: Split tool | `block.tool` (input from the session) |
 | `V` | Blocking: Move tool | `block.tool` (input from the session) |
 | `Ctrl + Z` | Blocking: undo | `block.undo` (input from the session) |
@@ -416,6 +417,9 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Blocking: build the block of the eight corners picked | `block.add_block` (input from the session) |
 | palette | Blocking: clear the corners picked for the next block | `block.ring` (input from the session) |
 | palette | Blocking: split the chain of the selected edge in the middle | `block.split_block` (input from the session) |
+| palette | Blocking: connect the two selected faces with a block | `block.connect` (input from the session) |
+| palette | Blocking: weld the first selected face onto the second | `block.weld_faces` (input from the session) |
+| palette | Blocking: fill the closed gap behind the selected face | `block.fill_gap` (input from the session) |
 | palette | Blocking: one more cell along the selected edge's chain | `block.set_count` (input from the session) |
 | palette | Blocking: one cell fewer along the selected edge's chain | `block.set_count` (input from the session) |
 | palette | Blocking: weld the first selected corner onto the second | `block.weld_vertices` (input from the session) |

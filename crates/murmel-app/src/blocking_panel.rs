@@ -263,8 +263,8 @@ impl MurmelApp {
         );
     }
 
-    /// The tool strip (stage M2: Select, Corners, Move) with what the
-    /// tool does and where a click lands now.
+    /// The tool strip (Select, Corners, Move, Section, Extrude, Connect,
+    /// Split) with what the tool does and where a click lands now.
     fn blocking_tools(&self, ui: &mut Ui, calls: &mut Vec<(&'static str, Value)>) {
         let p = self.palette(ui.ctx()).clone();
         self.section(ui, "blocking-tools");
@@ -315,9 +315,52 @@ impl MurmelApp {
                     .color(color(p.text_secondary)),
             );
         }
+        // The Connect tool's first face (stage M4): which face, whether a
+        // closed gap lies behind it (a second click on it fills the gap),
+        // and Clear (Esc).
+        if now == Tool::Connect {
+            let first = self
+                .session
+                .blocking
+                .as_ref()
+                .and_then(|b| b.first_face().map(|f| (f, b.gap_behind(f).is_some())));
+            match first {
+                Some((f, gap)) => {
+                    ui.horizontal(|ui| {
+                        let face = format!("{}-{}-{}-{}", f[0], f[1], f[2], f[3]);
+                        let line = self
+                            .i18n
+                            .tr_args("blocking-connect-first", &[("face", face.into())]);
+                        let l = ui.label(RichText::new(line).small());
+                        self.tip(l, "block.connect");
+                        let r = ui.small_button(self.i18n.tr("blocking-ring-clear"));
+                        if self.tip(r, "block.select").clicked() {
+                            calls.push(("block.select", json!({"clear": true})));
+                        }
+                    });
+                    if gap {
+                        ui.label(
+                            RichText::new(self.i18n.tr("blocking-connect-gap"))
+                                .small()
+                                .color(color(p.text_secondary)),
+                        );
+                    }
+                }
+                None => {
+                    ui.label(
+                        RichText::new(self.i18n.tr("blocking-connect-none"))
+                            .small()
+                            .color(color(p.text_secondary)),
+                    );
+                }
+            }
+        }
         // The cells of a new block's edges that no neighbour counts,
         // while a tool builds; right-click keeps them as your default.
-        let builds = matches!(now, Tool::Corners | Tool::Section | Tool::Extrude);
+        let builds = matches!(
+            now,
+            Tool::Corners | Tool::Section | Tool::Extrude | Tool::Connect
+        );
         if let Some(cells) = self
             .session
             .blocking
