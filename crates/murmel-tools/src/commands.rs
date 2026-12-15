@@ -2668,7 +2668,9 @@ pub fn commands() -> Vec<Command> {
         "block.delete",
         "cmd-block-delete",
         EDITOR,
-        &["Delete"],
+        // Backspace too: the big delete key of a Mac keyboard is
+        // Backspace, its forward Delete needs fn (docs/pitfalls.md).
+        &["Delete", "Backspace"],
         Dynamic("block.delete", |s| {
             let b = s.blocking.as_ref()?;
             b.selection

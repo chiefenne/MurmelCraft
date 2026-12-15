@@ -244,6 +244,11 @@ with the names, so the volume mesh KoflCraft makes keeps them.
 The first MurmelCraft stage of the Blocking editor (M1; 18 stages in all): it shows a blocking,
 picks its parts and checks it; building and changing blocks follow.
 
+New to the editor? [The blocking tutorial](blocking-tutorial.md) walks
+through stages M1 to M4 on the tee of `test-fixtures/blocking/tee`, click
+by click, with the keys of a Mac, and lists what is not built yet; a
+window test walks it as written.
+
 1. Prepare ▸ Open blocking… (`block.open`) opens a `topo.json`
    (`koflcraft.block-topology` 1.0). Its STL wall opens as the mesh and
    turns 35 % see-through; without one, a mesh must be open already
@@ -631,7 +636,7 @@ murmel info                               # version and platform
 | Alt + L | streamlines | Alt + T, G | see-through, hide geometry |
 | Alt + U | surface values | Shift + B | Prepare for meshing (STL patches) |
 | Ctrl + S (Blocking panel open) | save the blocking | Q, X, E, B, S, V (Blocking panel open) | Corners, Section, Extrude, Connect, Split, Move |
-| Delete (Blocking panel open) | delete the selected blocks or corners | Esc (Blocking panel open) | clear the next block's corners or the first face, else Select |
+| Delete or Backspace (Blocking panel open; the Mac's delete key) | delete the selected blocks or corners | Esc (Blocking panel open) | clear the next block's corners or the first face, else Select |
 | Alt + K | schlieren | Shift + L | run monitor |
 | B, L | field colouring, contour lines | Space | play the series |
 | Ctrl + Shift + E | export image | Ctrl + Shift + M | export movie |
