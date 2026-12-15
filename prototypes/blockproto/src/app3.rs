@@ -1663,6 +1663,7 @@ impl App3 {
                     geometry_alpha: display.geometry_alpha(),
                     sight: None,
                     tile: None,
+                    blocks: None,
                 },
             );
             if let Some(view) = g.renderer.egui_view() {
