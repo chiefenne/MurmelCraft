@@ -113,7 +113,7 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | `V` | Blocking: Move tool | `block.tool` (input from the session) |
 | `Ctrl + Z` | Blocking: undo | `block.undo` (input from the session) |
 | `Ctrl + Shift + Z` | Blocking: redo | `block.redo` (input from the session) |
-| `Delete` | Blocking: delete the selected blocks or corners | `block.delete` (input from the session) |
+| `Delete`, `Backspace` | Blocking: delete the selected blocks or corners | `block.delete` (input from the session) |
 | `K` | Keep the selected lines | `edge.set` (input from the session) |
 | `R` | Relax the selected lines | `edge.set` (input from the session) |
 | `U` | Selected lines back to automatic | `edge.set` (input from the session) |

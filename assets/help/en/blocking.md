@@ -7,6 +7,8 @@ Open a block topology of KoflCraft's block mesher, or start a new one, and see i
 
 <!-- more -->
 
+New to the editor? [The blocking tutorial](https://github.com/chiefenne/MurmelCraft/blob/dev-integration/docs/blocking-tutorial.md) (`docs/blocking-tutorial.md` in the repository) walks through every tool on the made-up tee of `test-fixtures/blocking/tee`, step by step, with the keys of a Mac.
+
 ## Open and save
 
 **Prepare ▸ New blocking…** starts an empty blocking on the open geometry and writes it at once to the file you name. **Prepare ▸ Open blocking…** opens a `topo.json` (KoflCraft's `koflcraft.block-topology` 1.0 or 1.1). Its STL wall, beside it under the name the file gives, opens as the mesh and turns see-through, so the blocks inside show. Without an STL wall the blocking needs a mesh that is open already. **Prepare ▸ Save blocking** (or Save in the panel's foot row, or Ctrl + S while the panel is open) writes it back; a session file remembers the open blocking with its look. `kofl mesh topo.json out` grids it.
@@ -25,7 +27,7 @@ Esc clears the corners picked for the next block, else goes back to Select. **In
 
 The wall is KoflCraft's own: the curved surface its grid lies on, with its sharp lines numbered as KoflCraft's check lists them, from the crate both programs share. A new blocking on an STL names the STL as its surface `wall`.
 
-**Corners** in the panel lists every corner with its coordinates and its tie, and says which are in no block yet; a click selects one. The selected corner's x, y and z can be typed or dragged, and a new corner can be placed at typed coordinates (Add corner). Remove takes away the selected corners that no block, edge or face uses; with two corners selected, Weld puts the first onto the second. A tied corner can be freed. Delete removes the selected blocks, else the selected corners.
+**Corners** in the panel lists every corner with its coordinates and its tie, and says which are in no block yet; a click selects one. The selected corner's x, y and z can be typed or dragged, and a new corner can be placed at typed coordinates (Add corner). Remove takes away the selected corners that no block, edge or face uses; with two corners selected, Weld puts the first onto the second. A tied corner can be freed. Delete (the delete key, Backspace, on a Mac) removes the selected blocks, else the selected corners.
 
 Every edit is the shared crate's, and the check runs after each one: it warns and never takes an edit back. The check also lists every tied corner that lies off what it is tied to (moved by typed coordinates, say), and hints when a corner tied to the wall lies on a sharp line. **Undo** and **Redo** in the foot row (Ctrl + Z and Ctrl + Shift + Z while the panel is open) walk the blocking's own history: one drag is one step. Corner marks show the tie by their shape: a square is free, a dot on the wall, a diamond on a line, a triangle on a fixed point; a corner in no block yet is hollow.
 

@@ -5467,3 +5467,617 @@ fn blocking_corners_are_placed_dragged_welded_and_undone() {
         "no editor keys without the panel"
     );
 }
+
+/// Where a point of the model lies in the window's view.
+fn view_point(h: &Harness<'_, MurmelApp>, p: [f64; 3]) -> egui::Pos2 {
+    let r = h.state().viewport_rect;
+    let s = &h.state().session;
+    let (o, rad) = s
+        .mesh
+        .as_ref()
+        .map(|m| (m.surface.origin, m.surface.radius))
+        .expect("a wall");
+    let n = s
+        .camera
+        .project(o, rad, (r.width() / r.height()) as f64, p)
+        .expect("in view");
+    egui::pos2(
+        r.left() + ((n[0] + 1.0) * 0.5) as f32 * r.width(),
+        r.top() + ((1.0 - n[1]) * 0.5) as f32 * r.height(),
+    )
+}
+
+/// The tutorial docs/blocking-tutorial.md, walked step by step as it is
+/// written, with the keys and clicks a Mac user makes (Cmd is
+/// `Modifiers::COMMAND`, the delete key is Backspace). With
+/// `MURMEL_TUTORIAL_OUT` set (the ignored picture test) the window is
+/// drawn with wgpu, its pictures are written there and so is the blocking
+/// built from scratch, for `kofl mesh` (tools/checks/blocking-tutorial.sh).
+fn blocking_tutorial(out: Option<std::path::PathBuf>) {
+    use murmel_engine::blocking::{SnapMode, Target, Tool};
+    let dir = std::env::temp_dir().join(format!(
+        "murmel-tutorial-{}-{}",
+        std::process::id(),
+        out.is_some()
+    ));
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures/blocking/tee");
+    for sub in ["tee", "new"] {
+        std::fs::create_dir_all(dir.join(sub)).expect("folder");
+        std::fs::copy(fixture.join("tee.stl"), dir.join(sub).join("tee.stl")).expect("copy");
+    }
+    std::fs::copy(fixture.join("topo.json"), dir.join("tee/topo.json")).expect("copy");
+    let new = |cc: &mut eframe::CreationContext<'_>| {
+        let mut app = MurmelApp::new(cc, None).unwrap();
+        app.session.config_dir = None;
+        app.bridge_path = None;
+        app.session.spacemouse = Default::default();
+        app
+    };
+    let b = Harness::builder()
+        // tall enough for the whole Prepare menu
+        .with_size(egui::vec2(1440.0, 1020.0))
+        .with_pixels_per_point(1.0);
+    let mut h = if out.is_some() {
+        b.with_render_cursor(false).wgpu().build_eframe(new)
+    } else {
+        b.build_eframe(new)
+    };
+    h.run_steps(3);
+    // `settle` frames first; none right after a hover, so the wall's own
+    // tip (it comes after 0.4 s at rest) does not cover the preview
+    let shot_after = |h: &mut Harness<'_, MurmelApp>, name: &str, settle: usize| {
+        if let Some(out) = &out {
+            h.run_steps(settle);
+            let path = out.join(format!("{name}.png"));
+            h.render().expect("drawn").save(&path).expect("saved");
+            eprintln!("wrote {}", path.display());
+        }
+    };
+    let shot = |h: &mut Harness<'_, MurmelApp>, name: &str| shot_after(h, name, 4);
+    let shot_now = |h: &mut Harness<'_, MurmelApp>, name: &str| shot_after(h, name, 0);
+    let tool = |h: &Harness<'_, MurmelApp>| h.state().session.blocking.as_ref().map(|b| b.tool);
+    let blocks = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .blocking
+            .as_ref()
+            .map_or(0, |b| b.file.blocks.len())
+    };
+    let corners = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .blocking
+            .as_ref()
+            .map_or(0, |b| b.file.vertices.len())
+    };
+    let hover = |h: &mut Harness<'_, MurmelApp>, at: egui::Pos2| {
+        h.input_mut().events.push(egui::Event::PointerMoved(at));
+        h.run_steps(1);
+    };
+    let cmd = egui::Modifiers::COMMAND;
+    let iso = |h: &mut Harness<'_, MurmelApp>| {
+        h.state_mut()
+            .call("view.standard", serde_json::json!({"view": "iso"}));
+        h.state_mut().call("view.fit", serde_json::json!({}));
+        h.run_steps(3);
+    };
+
+    // Lesson 1: Prepare lists the five blocking entries; Open blocking…
+    // (its file dialog picks tee/topo.json) opens the tee.
+    h.get_by(|n| n.role() == Role::Button && n.label().as_deref() == Some("Prepare"))
+        .click();
+    h.run_steps(3);
+    for entry in [
+        "New blocking…",
+        "Open blocking…",
+        "Blocking panel",
+        "Save blocking",
+        "Close blocking",
+    ] {
+        assert!(
+            h.query_by(
+                |n| n.role() == Role::Button && n.label().is_some_and(|l| l.starts_with(entry))
+            )
+            .is_some(),
+            "Prepare ▸ {entry}"
+        );
+    }
+    shot(&mut h, "01-prepare-menu");
+    // the menu closes with a second click on its name
+    h.get_by(|n| n.role() == Role::Button && n.label().as_deref() == Some("Prepare"))
+        .click();
+    h.run_steps(3);
+    assert!(
+        h.query_by(|n| n.role() == Role::Button
+            && n.label().is_some_and(|l| l.starts_with("Open blocking…")))
+            .is_none(),
+        "the menu closed"
+    );
+    h.state_mut().call(
+        "block.open",
+        serde_json::json!({"path": dir.join("tee/topo.json")}),
+    );
+    h.run_steps(3);
+    assert!(h.state().show_blocking, "the panel opens");
+    assert!(shows(&h, "topo.json · 5 blocks · 24 corners"));
+    assert!(named_from(&h, "Passed: "));
+    iso(&mut h);
+    shot(&mut h, "02-the-tee-opened");
+    // Pick ▸ Blocks, a click in the middle picks a block
+    // the filter row's Blocks, not the Blocks list's heading
+    let filter = |n: &AccessKitNode<'_>| {
+        n.label().as_deref() == Some("Blocks") && !matches!(n.role(), Role::Label | Role::Heading)
+    };
+    h.get_by(filter).scroll_to_me();
+    h.run_steps(2);
+    h.get_by(filter).click();
+    h.run_steps(2);
+    assert_eq!(
+        h.state().session.blocking.as_ref().map(|b| b.filter),
+        Some(murmel_engine::blocking::Filter::Blocks),
+        "Pick: Blocks"
+    );
+    let mid = view_point(&h, [0.0, 0.0, 0.0]);
+    click(&mut h, mid, egui::Modifiers::NONE);
+    let picked = h
+        .state()
+        .session
+        .blocking
+        .as_ref()
+        .map(|b| b.selection.clone())
+        .unwrap_or_default();
+    assert!(
+        matches!(picked.as_slice(), [murmel_engine::blocking::Pick::Block(_)]),
+        "{picked:?}"
+    );
+    shot(&mut h, "03-a-block-picked");
+    h.get_by_role_and_label(Role::Button, "Close blocking")
+        .click();
+    h.run_steps(3);
+    assert!(h.state().session.blocking.is_none());
+
+    // Lesson 2: File ▸ Import ▸ STL surface… tee.stl, Prepare ▸ New
+    // blocking… new/topo.json; Q, a click on the wall places a tied
+    // corner, Option + click a free one, V drags one onto the other and
+    // welds it, Cmd + Z twice takes the weld and the free corner back.
+    h.state_mut().call(
+        "mesh.open",
+        serde_json::json!({"path": dir.join("new/tee.stl")}),
+    );
+    h.run_steps(3);
+    h.state_mut().call(
+        "block.new",
+        serde_json::json!({"path": dir.join("new/topo.json")}),
+    );
+    h.run_steps(3);
+    assert!(h.state().show_blocking, "New blocking opens the panel");
+    iso(&mut h);
+    h.key_press(egui::Key::Q);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Corners), "Q");
+    let r = h.state().viewport_rect;
+    let at_ndc = |n: [f64; 2]| {
+        egui::pos2(
+            r.left() + ((n[0] + 1.0) * 0.5) as f32 * r.width(),
+            r.top() + ((1.0 - n[1]) * 0.5) as f32 * r.height(),
+        )
+    };
+    let mut walls = Vec::new();
+    for i in -8..=8 {
+        for j in -8..=8 {
+            let n = [i as f64 / 20.0, j as f64 / 20.0];
+            if let Some(Target::Wall { .. }) =
+                h.state().session.block_target(n, None, SnapMode::All)
+            {
+                walls.push(n);
+            }
+        }
+    }
+    assert!(walls.len() > 4, "the wall shows");
+    let (a, z) = (walls[0], walls[walls.len() / 2]);
+    hover(&mut h, at_ndc(a));
+    shot_now(&mut h, "04-the-corner-marker");
+    click(&mut h, at_ndc(a), egui::Modifiers::NONE);
+    assert_eq!(corners(&h), 1, "a click places a corner");
+    let tied = |h: &Harness<'_, MurmelApp>, v: usize| {
+        h.state()
+            .session
+            .blocking
+            .as_ref()
+            .is_some_and(|b| b.file.ties.contains_key(&v))
+    };
+    assert!(tied(&h, 0), "on the wall: tied");
+    click_holding(&mut h, at_ndc(z), egui::Modifiers::ALT);
+    assert_eq!(corners(&h), 2, "Option + click places a corner");
+    assert!(!tied(&h, 1), "Option: free");
+    h.key_press(egui::Key::V);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Move), "V");
+    let vs = h
+        .state()
+        .session
+        .blocking
+        .as_ref()
+        .expect("b")
+        .file
+        .vertices
+        .clone();
+    let (from, onto) = (view_point(&h, vs[1]), view_point(&h, vs[0]));
+    drag(&mut h, from, onto - from, 8);
+    assert_eq!(corners(&h), 1, "dropped on a corner: welded");
+    for _ in 0..2 {
+        h.key_press_modifiers(cmd, egui::Key::Z);
+        h.run_steps(2);
+    }
+    assert_eq!(corners(&h), 1, "Cmd + Z twice: one corner left");
+    h.key_press_modifiers(cmd, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(corners(&h), 0, "and once more: none");
+
+    // Lesson 3: the tee from scratch. X sweeps a section of the left arm
+    // to its open end; E grows its inner face to the junction, where the
+    // sweep stops; the same on the right arm (its inner face is seen from
+    // View ▸ Standard views ▸ Back left top); Q and eight clicks on the
+    // two inner faces' corners build the junction; E grows its back face
+    // up the branch; S cuts a chain; delete and Cmd + Z.
+    let x_span = |h: &Harness<'_, MurmelApp>, k: usize, axis: usize| {
+        let b = h.state().session.blocking.as_ref().expect("b");
+        let xs: Vec<f64> = b.file.blocks[k]
+            .vertices
+            .iter()
+            .map(|i| b.file.vertices[*i][axis])
+            .collect();
+        (
+            xs.iter().copied().fold(f64::MAX, f64::min),
+            xs.iter().copied().fold(f64::MIN, f64::max),
+        )
+    };
+    h.key_press(egui::Key::X);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Section), "X");
+    let (a, z) = (
+        view_point(&h, [-0.6, -0.25, 0.0]),
+        view_point(&h, [-1.0, -0.25, 0.0]),
+    );
+    hover(&mut h, a);
+    shot_now(&mut h, "05-the-section-under-the-pointer");
+    drag(&mut h, a, z - a, 10);
+    assert_eq!(blocks(&h), 1, "the left arm's end swept");
+    let (lo, hi) = x_span(&h, 0, 0);
+    assert!(
+        (lo + 1.0).abs() < 0.05 && (hi + 0.6).abs() < 0.01,
+        "{lo} {hi}"
+    );
+    h.key_press(egui::Key::E);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Extrude), "E");
+    let (a, z) = (
+        view_point(&h, [-0.6, 0.0, 0.0]),
+        view_point(&h, [0.1, 0.0, 0.0]),
+    );
+    drag(&mut h, a, z - a, 10);
+    assert_eq!(blocks(&h), 2, "grown to the junction");
+    let (lo, hi) = x_span(&h, 1, 0);
+    assert!(
+        (lo + 0.6).abs() < 0.01 && (hi + 0.25).abs() < 0.02,
+        "stopped at the junction: {lo} {hi}"
+    );
+    shot(&mut h, "06-the-left-arm-grown-to-the-junction");
+    // the junction: E with Option moves the left arm's inner face straight
+    // across to the far side of the branch; then E sweeps the junction's
+    // right face along the right arm to its open end
+    let drag_holding =
+        |h: &mut Harness<'_, MurmelApp>, a: egui::Pos2, z: egui::Pos2, mods: egui::Modifiers| {
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: mods,
+            };
+            h.input_mut()
+                .events
+                .push(egui::Event::ModifiersChanged(mods));
+            h.input_mut().events.push(egui::Event::PointerMoved(a));
+            h.run_steps(2);
+            h.input_mut().events.push(button(a, true));
+            h.run_steps(1);
+            for i in 1..=10 {
+                let p = a + (z - a) * (i as f32 / 10.0);
+                h.input_mut().events.push(egui::Event::PointerMoved(p));
+                h.run_steps(1);
+            }
+            h.input_mut().events.push(button(z, false));
+            h.run_steps(1);
+            h.input_mut()
+                .events
+                .push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+            h.run_steps(2);
+        };
+    let (_, inner) = x_span(&h, 1, 0);
+    let (a, z) = (
+        view_point(&h, [inner, 0.0, 0.0]),
+        view_point(&h, [0.25, 0.0, 0.0]),
+    );
+    drag_holding(&mut h, a, z, egui::Modifiers::ALT);
+    assert_eq!(blocks(&h), 3, "the junction, straight");
+    let (lo, hi) = x_span(&h, 2, 0);
+    assert!(
+        (lo - inner).abs() < 0.01 && (hi - 0.25).abs() < 0.03,
+        "across the branch: {lo} {hi}"
+    );
+    let (a, z) = (
+        view_point(&h, [hi, 0.0, 0.0]),
+        view_point(&h, [1.0, 0.0, 0.0]),
+    );
+    drag(&mut h, a, z - a, 10);
+    assert_eq!(blocks(&h), 4, "the right arm swept");
+    let (lo2, hi2) = x_span(&h, 3, 0);
+    assert!(
+        (lo2 - hi).abs() < 0.01 && (hi2 - 1.0).abs() < 0.05,
+        "to the open end: {lo2} {hi2}"
+    );
+    shot(&mut h, "07-the-junction-and-the-right-arm");
+    let (lo, hi) = x_span(&h, 2, 0);
+    assert!(
+        (lo + 0.25).abs() < 0.03 && (hi - 0.25).abs() < 0.03,
+        "{lo} {hi}"
+    );
+    // E on the junction's back face, which looks at Back left top
+    h.state_mut().call(
+        "view.standard",
+        serde_json::json!({"view": "back_left_top"}),
+    );
+    h.state_mut().call("view.fit", serde_json::json!({}));
+    h.run_steps(3);
+    h.key_press(egui::Key::E);
+    h.run_steps(2);
+    let (a, z) = (
+        view_point(&h, [0.0, 0.25, 0.0]),
+        view_point(&h, [0.0, 1.25, 0.0]),
+    );
+    drag(&mut h, a, z - a, 10);
+    assert_eq!(blocks(&h), 5, "the branch extruded");
+    let (lo, hi) = x_span(&h, 4, 1);
+    assert!(
+        (lo - 0.25).abs() < 0.01 && (hi - 1.25).abs() < 0.05,
+        "up the branch to its open end: {lo} {hi}"
+    );
+    shot(&mut h, "08-the-branch-extruded");
+    iso(&mut h);
+    h.key_press(egui::Key::S);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Split), "S");
+    // the top front edge of the left arm's end block
+    let mid = {
+        let (lo, hi) = x_span(&h, 0, 0);
+        [(lo + hi) / 2.0, -0.25, 0.25]
+    };
+    let at = view_point(&h, mid);
+    hover(&mut h, at);
+    shot_now(&mut h, "09-a-cut-shown-before-the-click");
+    click(&mut h, at, egui::Modifiers::NONE);
+    assert_eq!(blocks(&h), 6, "the left arm's end cut in two");
+    // delete a block with the Mac's delete key, Cmd + Z brings it back
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(tool(&h), Some(Tool::Select));
+    h.state_mut()
+        .call("block.select", serde_json::json!({"items": ["block:4"]}));
+    assert!(
+        (x_span(&h, 4, 1).1 - 1.25).abs() < 0.05,
+        "block 4 is the branch's"
+    );
+    h.run_steps(2);
+    h.key_press(egui::Key::Backspace);
+    h.run_steps(2);
+    assert_eq!(blocks(&h), 5, "Backspace (the Mac's delete key) deletes it");
+    h.key_press_modifiers(cmd, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(blocks(&h), 6, "Cmd + Z brings it back");
+    // Cells along the chain: an edge selected, + adds one
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    let edge = {
+        let b = h.state().session.blocking.as_ref().expect("b");
+        let v = &b.file.blocks[0].vertices;
+        v.iter()
+            .flat_map(|a| v.iter().map(move |c| [*a, *c]))
+            .find(|e| e[0] < e[1] && b.chain_cells(*e).is_some())
+            .expect("an edge of the first block")
+    };
+    h.state_mut().call(
+        "block.select",
+        serde_json::json!({"items": [format!("edge:{}-{}", edge[0], edge[1])]}),
+    );
+    h.run_steps(2);
+    let cells = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .blocking
+            .as_ref()
+            .and_then(|b| b.chain_cells([edge[0], edge[1]]))
+    };
+    let before = cells(&h).expect("a chain");
+    h.get_by_role_and_label(Role::Button, "More cells")
+        .scroll_to_me();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "More cells").click();
+    h.run_steps(2);
+    assert_eq!(cells(&h), Some(before + 1), "+ adds a cell");
+    iso(&mut h);
+    shot(&mut h, "10-the-tee-built-by-hand");
+    assert!(named_from(&h, "Passed: "), "the check passes");
+    h.key_press_modifiers(cmd, egui::Key::S);
+    h.run_steps(2);
+    let saved = std::fs::read_to_string(dir.join("new/topo.json")).expect("saved");
+    assert!(saved.contains("koflcraft.block-topology"));
+    assert!(
+        !h.state().session.blocking.as_ref().expect("b").unsaved,
+        "Cmd + S saved it"
+    );
+    if let Some(out) = &out {
+        std::fs::copy(dir.join("new/topo.json"), out.join("tee-by-hand.json")).expect("copy");
+    }
+
+    let action = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .blocking
+            .as_ref()
+            .and_then(|b| b.preview.clone())
+            .map(|p| serde_json::to_value(p).expect("json")["action"].clone())
+    };
+    // Lesson 4: the fixture again; Block 2 deleted from the list; B, the
+    // left arm's end face twice fills the closed gap; then the corner
+    // fill and the weld (Shift + click), each taken back with Cmd + Z.
+    h.state_mut().call(
+        "block.open",
+        serde_json::json!({"path": dir.join("tee/topo.json")}),
+    );
+    h.run_steps(3);
+    iso(&mut h);
+    assert_eq!(blocks(&h), 5);
+    h.get_by_label("Block 2: 6 × 6 × 6 cells").scroll_to_me();
+    h.run_steps(3);
+    h.get_by_label("Block 2: 6 × 6 × 6 cells").click();
+    h.run_steps(3);
+    h.key_press(egui::Key::Backspace);
+    h.run_steps(2);
+    assert_eq!(blocks(&h), 4, "the junction deleted");
+    h.key_press(egui::Key::B);
+    h.run_steps(2);
+    let left = view_point(&h, [-0.25, 0.1, 0.0]);
+    let bottom = view_point(&h, [-0.15, 0.25, -0.05]);
+    click(&mut h, left, egui::Modifiers::NONE);
+    let first = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .blocking
+            .as_ref()
+            .and_then(|b| b.first_face())
+    };
+    assert!(first(&h).is_some(), "the first face");
+    assert!(named_from(&h, "First face: "));
+    assert!(
+        !shows(
+            &h,
+            "A closed gap lies behind it: click it again to fill it."
+        ),
+        "the tee's gap is open at its front and bottom: no closed gap"
+    );
+    shot(&mut h, "11-the-first-face-picked");
+    h.state_mut()
+        .call("block.select", serde_json::json!({"clear": true}));
+    h.run_steps(2);
+    click(&mut h, left, egui::Modifiers::NONE);
+    hover(&mut h, bottom);
+    assert_eq!(action(&h), Some(serde_json::json!("corner")));
+    shot_now(&mut h, "12-a-corner-fill-shown-before-the-click");
+    click(&mut h, bottom, egui::Modifiers::NONE);
+    assert_eq!(blocks(&h), 5, "the corner filled");
+    h.key_press_modifiers(cmd, egui::Key::Z);
+    h.run_steps(2);
+    h.state_mut()
+        .call("block.select", serde_json::json!({"clear": true}));
+    h.run_steps(2);
+    click(&mut h, left, egui::Modifiers::NONE);
+    click_holding(&mut h, bottom, egui::Modifiers::SHIFT);
+    assert_eq!(corners(&h), 22, "Shift + click: welded");
+    assert_eq!(h.state().notice.as_deref(), Some("Welded: 2 corners went."));
+    shot(&mut h, "13-the-face-welded");
+    h.key_press_modifiers(cmd, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(corners(&h), 24, "Cmd + Z");
+    // a bridge across the gap to the right arm's end face, which looks
+    // away from the Home view: View ▸ Standard views ▸ Front left top
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    click(&mut h, left, egui::Modifiers::NONE);
+    assert!(first(&h).is_some());
+    h.state_mut().call(
+        "view.standard",
+        serde_json::json!({"view": "front_left_top"}),
+    );
+    h.state_mut().call("view.fit", serde_json::json!({}));
+    h.run_steps(3);
+    let right = view_point(&h, [0.25, 0.1, 0.0]);
+    hover(&mut h, right);
+    assert_eq!(action(&h), Some(serde_json::json!("bridge")));
+    shot_now(&mut h, "14-a-bridge-shown-before-the-click");
+    click(&mut h, right, egui::Modifiers::NONE);
+    assert_eq!(blocks(&h), 5, "the junction bridged again");
+    assert_eq!(corners(&h), 24, "on the corners that were there");
+    h.key_press_modifiers(cmd, egui::Key::Z);
+    h.run_steps(2);
+    assert_eq!(blocks(&h), 4);
+    // Q and eight clicks: the corners of the two end faces at the gap
+    // (a click within 8 pixels of a corner picks it, wherever it lies). In
+    // the Home view two of them lie one behind the other, so the view is
+    // turned a little first (Cmd + drag)
+    iso(&mut h);
+    h.state_mut().call(
+        "view.orbit",
+        serde_json::json!({"yaw_deg": 20.0, "pitch_deg": 0.0}),
+    );
+    h.run_steps(3);
+    h.key_press(egui::Key::Q);
+    h.run_steps(2);
+    let ring = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .blocking
+            .as_ref()
+            .map_or(0, |b| b.ring.len())
+    };
+    let gap: Vec<[f64; 3]> = {
+        let b = h.state().session.blocking.as_ref().expect("b");
+        let mut f: Vec<[f64; 3]> = b
+            .file
+            .vertices
+            .iter()
+            .copied()
+            .filter(|p| (p[0].abs() - 0.25).abs() < 0.01 && p[1] < 0.3)
+            .collect();
+        f.sort_by(|a, b| a.partial_cmp(b).expect("numbers"));
+        f
+    };
+    assert_eq!(gap.len(), 8, "the two end faces' corners: {gap:?}");
+    for (n, p) in gap.iter().enumerate() {
+        let at = view_point(&h, *p);
+        click(&mut h, at, egui::Modifiers::NONE);
+        if n == 3 {
+            assert_eq!(ring(&h), 4, "four corners picked");
+            assert!(shows(&h, "Next block: 4 of 8 corners"));
+            shot(&mut h, "15-four-corners-picked");
+        }
+    }
+    assert_eq!(blocks(&h), 5, "the eighth click built the junction");
+    assert_eq!(ring(&h), 0, "the ring is cleared");
+    assert_eq!(corners(&h), 24, "of the corners that were there");
+    assert!(named_from(&h, "Passed: "), "the tee passes its check again");
+    assert_eq!(problems(&h), Vec::<String>::new(), "every control named");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant (the maintainer's ask of 15 December 2026 for a tutorial
+/// whose every step is checked): docs/blocking-tutorial.md works as
+/// written. Breaks if a menu entry, key, tool, fixture or message it
+/// names changes; change the tutorial with it.
+#[test]
+fn blocking_tutorial_works_as_written() {
+    blocking_tutorial(None);
+}
+
+/// The tutorial's pictures (not a check of its own):
+/// `MURMEL_TUTORIAL_OUT=DIR cargo test -p murmel-app --bin murmelcraft
+/// blocking_tutorial_pictures -- --ignored`.
+#[test]
+#[ignore = "tutorial pictures: needs MURMEL_TUTORIAL_OUT and a GPU or lavapipe"]
+fn blocking_tutorial_pictures() {
+    let out = std::path::PathBuf::from(
+        std::env::var("MURMEL_TUTORIAL_OUT").expect("MURMEL_TUTORIAL_OUT"),
+    );
+    std::fs::create_dir_all(&out).expect("folder");
+    blocking_tutorial(Some(out));
+}

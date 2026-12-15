@@ -51,6 +51,10 @@ problem took more than a few minutes to understand.
   Alt by the physical key too (`commands::consume`). Strings that name
   keys take `{ $ctrl }` and `{ $alt }`, which say Cmd and Option on
   macOS.
+- **The Mac's delete key is Backspace.** The big key labelled delete on
+  a Mac keyboard reports `Backspace`; egui's `Delete` is the forward
+  delete (fn + delete). A command that deletes binds both
+  (`measure.remove`, `block.delete`), or it does nothing on a Mac.
 - **A colour button inside a context menu.** egui's
   `color_edit_button_srgb` opens its picker as a popup of the menu; the
   click into the picker lands outside the menu, the menu closes and the
