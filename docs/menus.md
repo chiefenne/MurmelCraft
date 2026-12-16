@@ -18,10 +18,10 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Open the charts of a run… → `charts.open`
 - Open run… → `runs.open`
 - **Import** ▸
-  - OpenFOAM polyMesh… → `mesh.open`
-  - Fluent mesh… → `mesh.open`
-  - VTK file… → `mesh.open`
   - STL surface… → `mesh.open`
+  - VTK file… → `mesh.open`
+  - Fluent mesh… → `mesh.open`
+  - OpenFOAM polyMesh… → `mesh.open`
 - Close mesh `Ctrl + W` → `mesh.close`
 - Save session `Ctrl + S` → `session.save`
 - Save session as… `Ctrl + Shift + S` → `session.save`

@@ -61,10 +61,10 @@ pub fn menus() -> Vec<Menu> {
                 Sub(
                     "menu-import",
                     vec![
-                        C("window.import_openfoam"),
-                        C("window.import_fluent"),
-                        C("window.import_vtk"),
                         C("window.import_stl"),
+                        C("window.import_vtk"),
+                        C("window.import_fluent"),
+                        C("window.import_openfoam"),
                     ],
                 ),
                 S,
@@ -596,10 +596,10 @@ mod tests {
         assert_eq!(
             ids,
             [
-                "window.import_openfoam",
-                "window.import_fluent",
+                "window.import_stl",
                 "window.import_vtk",
-                "window.import_stl"
+                "window.import_fluent",
+                "window.import_openfoam"
             ]
         );
         let all = commands();
