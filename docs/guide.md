@@ -90,10 +90,10 @@ reference pages linked in each heading have the rest.
 | KoflCraft `foehncraft.vtu`, `foehncraft.vtkhdf` (+ `mesh-evidence.json`) | File ▸ Open | the mesh, zones, patches and roles, the evidence badge |
 | FoehnCraft `fields.vtkhdf`, `fields_<step>.vtkhdf`, `derived.vtkhdf`, `statistics.vtkhdf` | File ▸ Open | the mesh and its cell, point and boundary fields |
 | MurmelCraft session (`.murmel`), blocked mesh, surface file (`.vtkhdf`) | File ▸ Open | as saved |
-| OpenFOAM case, `constant` or `polyMesh` folder, `.foam` file | File ▸ Import ▸ OpenFOAM polyMesh… | the mesh with cell zones; no fields (time folders are not read) |
-| Fluent `.msh` (ASCII or binary, 3D, polyhedra too) | File ▸ Import ▸ Fluent mesh… | the mesh, face zones as patches, cell zones; no fields |
-| VTK `.vtu` / `.vtkhdf` of ParaView, VTK or others | File ▸ Import ▸ VTK file… | the mesh with its cell and point data |
 | STL (ASCII or binary) | File ▸ Import ▸ STL surface… | a surface model: named solids become patches |
+| VTK `.vtu` / `.vtkhdf` of ParaView, VTK or others | File ▸ Import ▸ VTK file… | the mesh with its cell and point data |
+| Fluent `.msh` (ASCII or binary, 3D, polyhedra too) | File ▸ Import ▸ Fluent mesh… | the mesh, face zones as patches, cell zones; no fields |
+| OpenFOAM case, `constant` or `polyMesh` folder, `.foam` file | File ▸ Import ▸ OpenFOAM polyMesh… | the mesh with cell zones; no fields (time folders are not read) |
 
 All of them are one tool, `mesh.open`; files of other tools are tagged
 "imported" in the title bar. A file that needs more memory than the
