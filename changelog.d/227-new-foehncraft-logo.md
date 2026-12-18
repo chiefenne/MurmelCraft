@@ -1,0 +1,1 @@
+- **New FoehnCraft logo** in Kraxn's window and the chat panels (`assets/logo/foehncraft-256.png`).
