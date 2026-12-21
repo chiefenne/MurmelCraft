@@ -4910,3 +4910,34 @@ fn slice_menu_results_entries() {
     assert_eq!(d.streams.len(), 1);
     assert_eq!(d.streams[0].seed.key(), "plane");
 }
+
+/// Invariant: the Porous structure window names every control, with and
+/// without a structure, for both families, and its buttons reach the
+/// tools: New TPMS lattice shows a gyroid, the family switch makes it a
+/// honeycomb, Close ends it. A slider or number box without its label's
+/// name, or a button that changes the session itself, fails here; the
+/// tool tests do not open the window.
+#[test]
+fn porous_structure_from_the_window() {
+    let mut h = harness();
+    h.state_mut().open_porous();
+    h.run_steps(3);
+    assert_eq!(problems(&h), Vec::<String>::new(), "no structure");
+    h.get_by_label("New TPMS lattice").click();
+    h.run_steps(3);
+    assert_eq!(
+        h.state().session.porous.as_ref().map(|p| p.family()),
+        Some("tpms")
+    );
+    assert_eq!(problems(&h), Vec::<String>::new(), "a gyroid sheet");
+    h.get_by_label("Honeycomb").click();
+    h.run_steps(3);
+    assert_eq!(
+        h.state().session.porous.as_ref().map(|p| p.family()),
+        Some("honeycomb")
+    );
+    assert_eq!(problems(&h), Vec::<String>::new(), "a honeycomb");
+    h.get_by_label("Close").click();
+    h.run_steps(3);
+    assert!(h.state().session.porous.is_none());
+}

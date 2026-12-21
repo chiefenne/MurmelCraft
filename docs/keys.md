@@ -318,6 +318,14 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Spray parcels: show or hide | `parcels.set` (input from the session) |
 | palette | Spray parcels: size by diameter, or all the same | `parcels.set` (input from the session) |
 | palette | Remove the spray parcels | `parcels.clear` (input from the session) |
+| palette | Porous structure… | window |
+| palette | New TPMS lattice | `porous.new` `{"family":"tpms"}` |
+| palette | New honeycomb | `porous.new` `{"family":"honeycomb"}` |
+| palette | Open porous structure… | window, then `porous.open` |
+| palette | Save porous structure as… | window, then `porous.save` |
+| palette | Exact porous surface… | window, then `porous.surface` |
+| palette | Show or hide the porous structure | `porous.set` (input from the session) |
+| palette | Close the porous structure | `porous.close` (input from the session) |
 | palette | Open injector devices… | window, then `devices.open` |
 | palette | Injector devices: show or hide | `devices.set` (input from the session) |
 | palette | Injector devices: tip surface on or off | `devices.set` (input from the session) |

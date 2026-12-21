@@ -90,6 +90,7 @@ pages!(
     "run-monitor",
     "regions",
     "geometry",
+    "porous",
     "surface-values",
     "cutout",
     "datum",

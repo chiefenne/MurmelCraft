@@ -145,6 +145,15 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Add geometry… `Shift + G` → `geometry.add`
 - Remove the added geometry → `geometry.remove`
 - Remove all added geometries → `geometry.remove`
+- **Porous structure** ▸
+  - Porous structure…
+  - New TPMS lattice → `porous.new`
+  - New honeycomb → `porous.new`
+  - Open porous structure… → `porous.open`
+  - Save porous structure as… → `porous.save`
+  - Exact porous surface… → `porous.surface`
+  - Show or hide the porous structure → `porous.set`
+  - Close the porous structure → `porous.close`
 - **Clip planes** ▸
   - Add a clip plane `Alt + C` → `clip.set`
   - Clip normal to X `X` → `clip.set`

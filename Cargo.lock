@@ -2439,6 +2439,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mesh-porous"
+version = "0.6.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=c0a3c434e7f8e0d7da413e1ea0707265389931ff#c0a3c434e7f8e0d7da413e1ea0707265389931ff"
+dependencies = [
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2520,6 +2529,7 @@ dependencies = [
  "fluent-bundle",
  "glam",
  "mesh-features",
+ "mesh-porous",
  "murmel-chat",
  "murmel-mesh",
  "serde",
@@ -2571,6 +2581,7 @@ dependencies = [
  "murmel-mesh",
  "png",
  "pollster",
+ "serde_json",
  "skrifa",
  "vello_cpu",
  "wgpu",
@@ -4405,9 +4416,9 @@ dependencies = [
 
 [[package]]
 name = "toml"
-version = "1.2.2+spec-1.1.0"
+version = "1.2.1+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5426cb1b964690d913f6c5c1a1ae0b42f428ec506bb4d452876d7a209c9bca3b"
+checksum = "d5755c51863cdac711f1956baf8eb9588e060755f7d3c4c979e70ea1e1f32cd7"
 dependencies = [
  "indexmap",
  "serde_core",

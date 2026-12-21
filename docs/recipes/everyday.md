@@ -19,6 +19,7 @@ when it was written.
 | [Name the patches of an STL for KoflCraft](#name-stl-patches) |
 | [Look into a large result through a region](#large-result) |
 | [Compare two solver runs and keep the numbers](#compare-runs) |
+| [A porous structure for KoflCraft, its picture and its unit cell](#porous-structure) |
 
 ---
 
@@ -120,3 +121,31 @@ A run is an output folder, one of its CSV tables or its `flow.log`; no
 mesh is needed. `runs.plot` chooses the columns, axes and log scales;
 `runs.open`'s result lists every table and column. In the window: File ▸
 Open run… and Shift + L.
+
+---
+
+<a id="porous-structure"></a>
+## A porous structure for KoflCraft, its picture and its unit cell
+
+A Schwarz D (diamond) sheet of 4 mm cells with a 0.5 mm wall: a picture
+of 3 × 3 × 2 cells, the file KoflCraft meshes, and the exact surface of
+one cell with KoflCraft's numbers. No mesh is needed.
+
+```json
+[
+  {"tool": "porous.new", "input": {"family": "tpms"}},
+  {"tool": "porous.set", "input": {"type": "schwarz_d", "cell": 4.0, "wall": 0.5, "cells": [3, 3, 2]}},
+  {"tool": "view.standard", "input": {"view": "iso"}},
+  {"tool": "view.fit", "input": {}},
+  {"tool": "export.image", "input": {"path": "diamond.png", "width": 1200, "height": 800}},
+  {"tool": "porous.save", "input": {"path": "diamond.toml"}},
+  {"tool": "porous.set", "input": {"cells": [1, 1, 1]}},
+  {"tool": "porous.surface", "input": {"path": "diamond-cell.stl", "show": false}}
+]
+```
+
+`porous.surface`'s report gives the porosity (0.571 here), the wetted
+area per volume and the hydraulic diameter, as `kofl porous cell` does.
+A honeycomb starts with `{"family": "honeycomb"}` and takes `shape`,
+`cpsi` or `pitch`, `wall_mil` or `wall`, and `fillet`. In the window:
+Geometry ▸ Porous structure.

@@ -66,6 +66,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | decide which feature lines the mesh keeps, and the small features | Prepare for meshing panel, Edges and Small features steps | `edge.*`, `feature.small` |
 | see what an STL needs healing before KoflCraft can mesh it | Prepare for meshing panel, Heal step (step 1) | `heal.check` |
 | see where KoflCraft will stop or make poor cells, and decide each place | Prepare for meshing panel, Check step, Problem zones | `zone.list`, `zone.set`, `zone.show`, `zone.go` |
+| show a TPMS lattice or a honeycomb (KoflCraft's porous file) and change it live | Geometry ▸ Porous structure ▸ … | `porous.new`, `porous.open`, `porous.set`, `porous.save`, `porous.surface` |
 | make a large mesh fast to open | the window offers it; or the command | `blocks.make`, `murmel blocks make` |
 | save a picture | Ctrl + Shift + E | `export.image` (`view.screenshot` for a quick one) |
 | save a movie | Ctrl + Shift + M | `export.movie` |
@@ -314,6 +315,31 @@ The window listens while Settings ▸ Agents ▸ *Let agents drive this
 window* is on (the default). [chats.md](chats.md) shows four recorded
 chats with every call.
 
+### 11. Porous structures ([KoflCraft's porous.md](https://github.com/chiefenne/KoflCraft/blob/main/docs/porous.md))
+
+1. Geometry ▸ Porous structure ▸ New TPMS lattice, New honeycomb, or
+   Open porous structure… (`porous.new`, `porous.open`): KoflCraft's
+   `koflcraft.porous` file, checked as KoflCraft checks it. A mesh need
+   not be open; without one the view frames the structure.
+2. The Porous structure window changes the type (nine TPMS or your
+   formula) or the honeycomb's shape, the form (sheet, network, surface
+   only), the cell size (one or each axis), the wall, the level, cpsi or
+   pitch, the fillet, and the cells shown (`porous.set`). The preview is
+   a ray cast of KoflCraft's own field on the GPU (the WGSL its crate
+   `mesh-porous` writes), so each change shows on the next frame; a
+   change KoflCraft refuses leaves the structure as it was and says why
+   (PORO001).
+3. Exact surface… (`porous.surface`) makes the triangles KoflCraft's
+   `kofl porous cell` makes, writes an STL with KoflCraft's report
+   (porosity, wetted area, hydraulic diameter), and shows it beside the
+   open mesh as a geometry, or opens it as the mesh.
+4. Save porous structure as… (`porous.save`) writes the file
+   `kofl porous inspect` and `kofl porous cell` read.
+
+The structure is drawn in the numbers of its file (a 5 mm cell spans 5
+units). Grading, housings and several zones come in the next stages of
+the porous plan.
+
 ## What works with what
 
 **yes**: works and is tested. **limited**: works with the limit in the
@@ -382,6 +408,7 @@ Overview: a blocked VTKHDF file beyond the memory budget, no region read.
 | spray parcels, devices | yes | yes | ? | yes | parcels on the cut-away side are left out |
 | schlieren along the line of sight | no | no | yes | ? | the image sums the whole volume; clip planes do not cut it |
 | movie, clip sweep | yes | yes | ? | ? | `export.movie` `motion: clip` |
+| porous structure preview | cut flat | cut flat | no | yes | planes and cutouts that cut geometries show the walls' section; a region does not cut it; its exact surface is a geometry, cut as one |
 
 A plane or cutout cuts everything unless its targets say otherwise
 (`targets: geometry`, `results` or a list of item ids).
@@ -469,6 +496,9 @@ settings (SET001). `--live` has no bridge on Windows yet (LIVE001).
 | a derived quantity of a calculated field found by name | not found (FIELD005) | name it: `field.derive` `{"velocity": "U2"}` |
 | SpaceMouse on Windows and Linux | not built | macOS through the 3Dconnexion driver |
 | MCP cancellation | not built | keep calls short; long movies headless |
+| a porous structure in a session file | not kept | save it (`porous.save`) and open it again (`porous.open`) |
+| clicks, measurements and probes on the porous preview | not built: they pass through it | make the exact surface (`porous.surface`): clicks land on it |
+| graded walls, a housing around the structure, several zones shown at once | later stages of the porous plan | the first zone of the file is shown |
 
 ## Coming next
 
@@ -491,6 +521,10 @@ tools share ([step-without-tessellation.md](step-without-tessellation.md)).
 murmel call mesh.open --input '{"path": "fields.vtkhdf"}'
 murmel call view.screenshot --input '{"mesh": "foehncraft.vtu", "view": "iso", "path": "shot.png"}'
 murmel run --script steps.json            # [{"tool": "...", "input": {...}}, ...] in one session
+
+# porous structures (no mesh needed)
+murmel call porous.new --input '{"family": "tpms"}'
+murmel run --script porous.json          # docs/recipes/everyday.md#porous-structure
 
 # large meshes
 murmel blocks make MESH --out FILE.vtkhdf [--block-cells N]

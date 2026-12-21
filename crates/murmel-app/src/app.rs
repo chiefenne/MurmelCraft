@@ -149,6 +149,8 @@ pub struct MurmelApp {
     pub(crate) movie: crate::movie_dialog::MovieDialog,
     /// The Derived fields window ("Derived fields…").
     pub(crate) derived: crate::derived::DerivedWindow,
+    /// The Porous structure window.
+    pub(crate) porous: crate::porous_panel::PorousWindow,
     /// The Probe history window and its reading.
     pub(crate) history: crate::probe_history::HistoryWindow,
     pub(crate) runs_ui: crate::run_monitor::RunMonitorWindow,
@@ -388,6 +390,7 @@ impl MurmelApp {
             export: Default::default(),
             movie: Default::default(),
             derived: Default::default(),
+            porous: Default::default(),
             movie_job: None,
             foehn_job: None,
             history: Default::default(),
@@ -483,6 +486,10 @@ impl MurmelApp {
                 None => before,
             };
             self.flight = Some((from, self.now));
+        }
+        // A new or opened porous structure shows its window.
+        if e.ok() && matches!(id, "porous.new" | "porous.open") {
+            self.porous.open = true;
         }
         if e.ok() {
             // The person (or an agent) moved on: an older message no
@@ -2028,6 +2035,7 @@ impl eframe::App for MurmelApp {
         self.color_window(&ctx);
         self.export_window(&ctx);
         self.derived_window(&ctx);
+        self.porous_window(&ctx);
         self.convert_window(&ctx);
         self.poll_movie(&ctx);
         self.poll_foehn(&ctx);

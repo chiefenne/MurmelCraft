@@ -956,6 +956,32 @@ const OWN: &[Code] = &[
             "heal.check shows what the STL import found meanwhile; repair the STL in the CAD tool, or wait for the heal module.",
         ),
     },
+    Code {
+        code: "PORO001",
+        severity: Severity::Error,
+        meaning: "The porous structure is refused: KoflCraft's check of the file (koflcraft.porous 1.0) found problems, listed with where they are.",
+        fix: Some(
+            "Change what the message names (docs/porous.md of KoflCraft); a change refused leaves the structure as it was.",
+        ),
+    },
+    Code {
+        code: "PORO002",
+        severity: Severity::Error,
+        meaning: "No porous structure is open.",
+        fix: Some("Start one with porous.new or open a file with porous.open."),
+    },
+    Code {
+        code: "PORO003",
+        severity: Severity::Error,
+        meaning: "The exact surface was not made: the grid would be too large, or a number is out of range.",
+        fix: Some("Lower the resolution or the cells shown."),
+    },
+    Code {
+        code: "PORO004",
+        severity: Severity::Error,
+        meaning: "A porous structure file could not be read or written.",
+        fix: Some("Check the path and that the folder exists and is writable."),
+    },
 ];
 
 /// Every code: the tools' own, then the mesh and render codes.

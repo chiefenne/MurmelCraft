@@ -7,6 +7,7 @@
 //! (legend and axis triad), drawn on the CPU.
 
 pub mod overlay;
+pub mod porous;
 mod sight;
 
 use std::fmt;
@@ -331,6 +332,9 @@ pub struct View<'a> {
     /// through its field's grid while its exact faces are built
     /// ([`murmel_engine::Session::iso_drawn`]).
     pub iso: Option<&'a murmel_engine::slice_preview::IsoDraw>,
+    /// The porous structure shown, ray cast through its solid field
+    /// ([`murmel_engine::Session::porous_drawn`]).
+    pub porous: Option<&'a murmel_engine::porous::PorousDraw>,
     /// How opaque the geometry's faces are drawn
     /// ([`murmel_engine::Display::geometry_alpha`]): below 1 they are
     /// blended, with the see-through results, by weighted blended
@@ -501,6 +505,8 @@ pub struct MeshRenderer {
     piece: u64,
     /// The schlieren image along the line of sight ([`View::sight`]).
     sight: sight::SightGpu,
+    /// The porous structure's preview ([`View::porous`]).
+    porous: porous::PorousGpu,
 }
 
 /// Which part of a surface a [`Geometry`] holds.
@@ -1628,6 +1634,7 @@ impl MeshRenderer {
             targets: None,
             piece: PIECE_BYTES.min(device.limits().max_buffer_size),
             sight: sight::SightGpu::new(device),
+            porous: porous::PorousGpu::new(device),
         }
     }
 
@@ -1797,6 +1804,13 @@ impl MeshRenderer {
         let (origin, radius) = view
             .surface
             .map_or(([0.0; 3], 1.0), |s| (s.origin, s.radius));
+        // The porous structure need not lie in the mesh: the depth range
+        // takes in its box too (its corners are relative to `origin`).
+        let radius = view.porous.map_or(radius, |d| {
+            d.corners.iter().fold(radius, |r, c| {
+                r.max(((c[0] * c[0] + c[1] * c[1] + c[2] * c[2]) as f64).sqrt())
+            })
+        });
         let frame = view.camera.frame(
             origin,
             radius,
@@ -1881,6 +1895,12 @@ impl MeshRenderer {
         if let Some(d) = sight {
             self.sight.prepare(device, queue, d, size);
         }
+        self.porous.prepare(
+            device,
+            queue,
+            &self.layout,
+            view.porous.filter(|_| sight.is_none()),
+        );
         // What the slice preview leaves out of the extras, as ranges of
         // their own buffers: the moving slices where they were built.
         let at = view.surface.map(|s| s.extras_at);
@@ -1980,6 +2000,8 @@ impl MeshRenderer {
                     pass.draw(0..*count, 0..1);
                 }
             }
+            // The porous structure is solid in every render mode.
+            self.porous.draw(&mut pass);
             let lines = |pass: &mut wgpu::RenderPass<'_>,
                          pieces: &[LinePiece],
                          count: std::ops::Range<u32>,
@@ -2362,6 +2384,7 @@ impl Offscreen<'_> {
         let cutouts: Vec<_> = session.display.active_cutouts().copied().collect();
         let slice = session.slice_drawn();
         let iso = session.iso_drawn();
+        let porous = session.porous_drawn();
         self.renderer.render(
             &self.gpu.device,
             &self.gpu.queue,
@@ -2388,6 +2411,7 @@ impl Offscreen<'_> {
                 layer,
                 slice: slice.as_ref(),
                 iso: iso.as_ref(),
+                porous: porous.as_ref(),
                 geometry_alpha: session.display.geometry_alpha(),
                 sight,
                 tile: shoot.tile,
