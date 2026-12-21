@@ -34,7 +34,7 @@
 //! plane handles and their outline are hidden (since 1.30), the chats
 //! (since 1.31), the render settings and the items' own materials
 //! (since 1.34; 1.32 and 1.33 are the blocking editor's, on its own
-//! branch), the user's mesh colours and the view cube
+//! branch), the sun, shadows and ambient occlusion (since 1.35), the user's mesh colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
@@ -66,7 +66,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.34";
+pub const SESSION_VERSION: &str = "1.35";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 

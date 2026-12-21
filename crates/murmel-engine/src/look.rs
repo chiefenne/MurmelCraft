@@ -16,6 +16,14 @@
 //!   reflection. Materials apply to the geometry and to surfaces in
 //!   one colour.
 //!
+//! - Shadows ([`Shadows`], card 4: "also real shadows"): the main
+//!   light is a sun that can be moved (azimuth and elevation); it casts
+//!   shadows between the parts (a shadow map, Williams 1978, with soft
+//!   edges by percentage-closer soft shadows, Fernando 2005), onto a
+//!   ground under the model, and the surround is shaded by ambient
+//!   occlusion from many directions (Pharr and Green, GPU Gems ch. 17,
+//!   2004). The head light has none of them.
+//!
 //! The metals' colours are their reflectance at normal incidence
 //! (Real-Time Rendering, 4th edition, table 9.2), stored in sRGB.
 
@@ -91,6 +99,62 @@ pub struct Look {
     pub follow_view: bool,
     /// The material of every surface without one of its own.
     pub material: Material,
+    /// The sun, its shadows, the ground and the ambient occlusion.
+    pub shadows: Shadows,
+}
+
+/// The sun's direction and what it and the surround darken. The sun is
+/// the main light of every environment (the studio's key light, the
+/// soft box, the sun outdoors).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Shadows {
+    /// Whether the sun casts shadows between the parts.
+    pub sun: bool,
+    /// Degrees round the up axis from the viewer (lights that follow
+    /// the view) or from -Y (lights that stay with the model); negative
+    /// to the left. -180 to 180.
+    pub azimuth: f32,
+    /// Degrees above the horizon, 5 to 90.
+    pub elevation: f32,
+    /// A shadow on a ground under the model (its lowest Z).
+    pub ground: bool,
+    /// How much the surround is darkened where it is hidden: 0 none, 1
+    /// fully.
+    pub occlusion: f32,
+}
+
+pub const MIN_ELEVATION: f32 = 5.0;
+
+impl Default for Shadows {
+    fn default() -> Self {
+        Shadows {
+            sun: true,
+            azimuth: -45.0,
+            elevation: 35.0,
+            ground: true,
+            occlusion: 0.6,
+        }
+    }
+}
+
+impl Shadows {
+    /// The shadows with every value in its limits.
+    pub fn checked(mut self) -> Shadows {
+        let or = |x: f32, d: f32| if x.is_finite() { x } else { d };
+        let d = Shadows::default();
+        self.azimuth = or(self.azimuth, d.azimuth).clamp(-180.0, 180.0);
+        self.elevation = or(self.elevation, d.elevation).clamp(MIN_ELEVATION, 90.0);
+        self.occlusion = or(self.occlusion, d.occlusion).clamp(0.0, 1.0);
+        self
+    }
+
+    /// The direction towards the sun in the light's frame (x right, y
+    /// up, z towards the viewer), as look.wgsl's lights are placed.
+    pub fn sun_dir(&self) -> [f32; 3] {
+        let (a, e) = (self.azimuth.to_radians(), self.elevation.to_radians());
+        [a.sin() * e.cos(), e.sin(), a.cos() * e.cos()]
+    }
 }
 
 impl Default for Look {
@@ -100,6 +164,7 @@ impl Default for Look {
             exposure: 0.0,
             follow_view: true,
             material: Material::default(),
+            shadows: Shadows::default(),
         }
     }
 }
@@ -113,6 +178,7 @@ impl Look {
             0.0
         };
         self.material = self.material.checked();
+        self.shadows = self.shadows.checked();
         self
     }
 
@@ -436,5 +502,28 @@ mod tests {
         .checked();
         assert_eq!(look.exposure, MAX_EXPOSURE);
         assert!(!Look::default().physical());
+        let low = Look {
+            shadows: Shadows {
+                elevation: -10.0,
+                occlusion: f32::NAN,
+                ..Shadows::default()
+            },
+            ..Look::default()
+        }
+        .checked();
+        assert_eq!(low.shadows.elevation, MIN_ELEVATION);
+        assert_eq!(low.shadows.occlusion, Shadows::default().occlusion);
+        // straight up at 90 degrees; from the viewer at azimuth 0
+        let up = Shadows {
+            elevation: 90.0,
+            ..Shadows::default()
+        };
+        assert!((up.sun_dir()[1] - 1.0).abs() < 1e-6);
+        let front = Shadows {
+            azimuth: 0.0,
+            elevation: 5.0,
+            ..Shadows::default()
+        };
+        assert!(front.sun_dir()[2] > 0.99);
     }
 }

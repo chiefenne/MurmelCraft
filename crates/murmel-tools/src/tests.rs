@@ -8043,3 +8043,42 @@ fn render_settings_set_undo_and_come_back_from_a_session() {
     assert_eq!(e.diagnostics[0].code, "LOOK002");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Invariant: render.set moves the sun and turns the shadows, the
+/// ground and the occlusion as the panel sends them, refuses an
+/// elevation or occlusion out of range (LOOK001) without changing
+/// anything, render.status reports them, undo takes them back and a
+/// session file keeps them (format 1.35). A field the tool drops, or a
+/// session that loses the shadows, fails here; the render tests set
+/// the look directly.
+#[test]
+fn render_set_moves_the_sun_and_its_shadows() {
+    let dir = std::env::temp_dir().join(format!("murmel-sun-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    let e = call(
+        "render.set",
+        json!({"environment": "outdoor", "azimuth": 120.0, "elevation": 60.0, "ground": false, "occlusion": 0.25}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["shadows"]["azimuth"], json!(120.0));
+    assert_eq!(e.result["shadows"]["ground"], false);
+    for bad in [json!({"elevation": 2.0}), json!({"occlusion": 1.5})] {
+        let e = call("render.set", bad, &mut s);
+        assert_eq!(e.diagnostics[0].code, "LOOK001");
+    }
+    assert_eq!(s.look.shadows.elevation, 60.0);
+    assert!(call("render.set", json!({"sun": false}), &mut s).ok());
+    assert!(!s.look.shadows.sun);
+    assert!(call("journal.undo", json!({}), &mut s).ok());
+    assert!(s.look.shadows.sun, "undo brings the sun's shadows back");
+    let file = dir.join("sun.murmel");
+    assert!(call("session.save", json!({"path": file}), &mut s).ok());
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("\"1.35\""), "format 1.35");
+    let mut t = session();
+    assert!(call("session.load", json!({"path": file}), &mut t).ok());
+    assert_eq!(t.look.shadows, s.look.shadows);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -50,6 +50,13 @@ pub(crate) fn status_json(s: &Session) -> Value {
         "exposure": l.exposure,
         "follow_view": l.follow_view,
         "physical": l.physical(),
+        "shadows": {
+            "sun": l.shadows.sun,
+            "azimuth": l.shadows.azimuth,
+            "elevation": l.shadows.elevation,
+            "ground": l.shadows.ground,
+            "occlusion": l.shadows.occlusion,
+        },
         "material": material_json(&l.material),
         "items": items,
         "presets": Preset::ALL.map(Preset::key),
@@ -70,7 +77,16 @@ pub(crate) fn set_schema() -> Value {
                 "minimum": murmel_engine::look::MIN_EXPOSURE,
                 "maximum": murmel_engine::look::MAX_EXPOSURE
             },
-            "follow_view": {"type": "boolean"}
+            "follow_view": {"type": "boolean"},
+            "sun": {"type": "boolean"},
+            "azimuth": {"type": "number", "minimum": -180.0, "maximum": 180.0},
+            "elevation": {
+                "type": "number",
+                "minimum": murmel_engine::look::MIN_ELEVATION,
+                "maximum": 90.0
+            },
+            "ground": {"type": "boolean"},
+            "occlusion": {"type": "number", "minimum": 0.0, "maximum": 1.0}
         }),
         &[],
     )
@@ -107,6 +123,16 @@ struct SetInput {
     exposure: Option<f32>,
     #[serde(default)]
     follow_view: Option<bool>,
+    #[serde(default)]
+    sun: Option<bool>,
+    #[serde(default)]
+    azimuth: Option<f32>,
+    #[serde(default)]
+    elevation: Option<f32>,
+    #[serde(default)]
+    ground: Option<bool>,
+    #[serde(default)]
+    occlusion: Option<f32>,
 }
 
 pub(crate) fn render_set(input: Value, s: &mut Session) -> Run {
@@ -132,6 +158,29 @@ pub(crate) fn render_set(input: Value, s: &mut Session) -> Run {
     }
     if let Some(f) = i.follow_view {
         l.follow_view = f;
+    }
+    let sh = &mut l.shadows;
+    let range = |what: &str, x: f32, lo: f32, hi: f32| {
+        if (lo..=hi).contains(&x) {
+            Ok(x)
+        } else {
+            Err(bad(format!("{what} {x} is outside {lo} to {hi}")))
+        }
+    };
+    if let Some(x) = i.azimuth {
+        sh.azimuth = range("azimuth", x, -180.0, 180.0)?;
+    }
+    if let Some(x) = i.elevation {
+        sh.elevation = range("elevation", x, murmel_engine::look::MIN_ELEVATION, 90.0)?;
+    }
+    if let Some(x) = i.occlusion {
+        sh.occlusion = range("occlusion", x, 0.0, 1.0)?;
+    }
+    if let Some(b) = i.sun {
+        sh.sun = b;
+    }
+    if let Some(b) = i.ground {
+        sh.ground = b;
     }
     s.look = l;
     Ok(status_json(s))

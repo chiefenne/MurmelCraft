@@ -2081,3 +2081,65 @@ fn look_porous_copper_studio() {
     s.porous_material = Some(murmel_engine::look::Preset::Copper.material());
     check_session("look-porous-copper-studio", &s);
 }
+
+/// Keep rule: the invariant is the picture of the sun's shadows (the
+/// maintainer's card of 2026-12-21, "also real shadows"): the T-junction
+/// in plastic in the studio seen from the top, the sun low in front and
+/// fixed to the model, so the main pipe throws its shadow over the
+/// branch and onto the ground, with the occlusion in the junction. A change of
+/// shadow.rs (the maps' matrices, the passes), of the soft filter, the
+/// ground or the occlusion in look.wgsl moves pixels here; the other
+/// look pictures keep the default sun, which throws little shadow on
+/// the parts.
+#[test]
+fn look_sun_shadows_between_parts_and_on_the_ground() {
+    let mut s = look_session(
+        murmel_engine::look::Environment::Studio,
+        murmel_engine::look::Preset::Plastic,
+    );
+    s.look.follow_view = false;
+    s.look.shadows.azimuth = 15.0;
+    s.look.shadows.elevation = 20.0;
+    s.camera.set_standard(StandardView::TOP);
+    s.fit();
+    check_session("look-sun-shadows", &s);
+}
+
+/// Invariant: the sun's shadows darken the parts themselves, not only
+/// the ground, and turning them off takes them away: with the ground
+/// and the occlusion off, the picture with the sun's shadows has a
+/// share of darker pixels on the mesh the one without has not, and the
+/// head light draws the same whatever the shadows are set to. Breaks
+/// when the shadow map is never drawn or never read (a wrong matrix, a
+/// pass skipped by its key), or when the head light starts reading the
+/// maps; the reference pictures would be blessed over such a slip.
+#[test]
+fn the_sun_shadows_the_parts_and_the_head_light_has_none() {
+    use murmel_engine::look::{Environment, Preset};
+    let mut s = look_session(Environment::Outdoor, Preset::Plastic);
+    s.look.follow_view = false;
+    s.look.shadows.azimuth = 15.0;
+    s.look.shadows.elevation = 20.0;
+    s.camera.set_standard(StandardView::TOP);
+    s.fit();
+    s.look.shadows.ground = false;
+    s.look.shadows.occlusion = 0.0;
+    let lit = render_session(&s, 480, 320).unwrap();
+    s.look.shadows.sun = false;
+    let unlit = render_session(&s, 480, 320).unwrap();
+    let darker = lit
+        .rgba
+        .chunks(4)
+        .zip(unlit.rgba.chunks(4))
+        .filter(|(a, b)| u32::from(a[1]) + 30 < u32::from(b[1]))
+        .count();
+    let share = darker as f64 / (480.0 * 320.0);
+    assert!(share > 0.005, "only {:.3} % darker", 100.0 * share);
+
+    let mut h = look_session(Environment::HeadLight, Preset::Matte);
+    let plain = render_session(&h, 480, 320).unwrap();
+    h.look.shadows.azimuth = 120.0;
+    h.look.shadows.occlusion = 1.0;
+    let again = render_session(&h, 480, 320).unwrap();
+    assert_eq!(plain.rgba, again.rgba);
+}

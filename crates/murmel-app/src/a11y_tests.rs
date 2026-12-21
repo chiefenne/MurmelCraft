@@ -4975,6 +4975,10 @@ fn render_settings_from_the_panel() {
     h.run_steps(3);
     assert_eq!(h.state().session.look.environment, Environment::Studio);
     assert_eq!(problems(&h), Vec::<String>::new(), "studio");
+    // the sun's rows show with a physical light (card 4)
+    h.get_by_label("Shadows between the parts").click();
+    h.run_steps(3);
+    assert!(!h.state().session.look.shadows.sun);
     h.get_by_label("Chrome").click();
     h.run_steps(3);
     assert_eq!(
