@@ -4930,6 +4930,17 @@ fn porous_structure_from_the_window() {
         Some("tpms")
     );
     assert_eq!(problems(&h), Vec::<String>::new(), "a gyroid sheet");
+    // docked at the right edge; Detach moves it into a window of its
+    // own and Dock brings it back (the maintainer's Mac test of
+    // 2026-12-21)
+    assert!(h.state().porous.open && !h.state().porous.own);
+    h.get_by_label("Detach").click();
+    h.run_steps(3);
+    assert!(h.state().porous.own);
+    assert_eq!(problems(&h), Vec::<String>::new(), "in its own window");
+    h.get_by_label("Dock").click();
+    h.run_steps(3);
+    assert!(!h.state().porous.own && h.state().porous.open);
     h.get_by_label("Honeycomb").click();
     h.run_steps(3);
     assert_eq!(
@@ -4940,4 +4951,7 @@ fn porous_structure_from_the_window() {
     h.get_by_label("Close").click();
     h.run_steps(3);
     assert!(h.state().session.porous.is_none());
+    h.get_by_label("Hide").click();
+    h.run_steps(3);
+    assert!(!h.state().porous.open);
 }

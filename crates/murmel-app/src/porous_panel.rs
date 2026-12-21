@@ -20,6 +20,10 @@ use crate::style::color;
 #[derive(Clone, Debug, Default)]
 pub struct PorousWindow {
     pub open: bool,
+    /// The panel is in a window of its own (detached), not docked at
+    /// the right edge (the maintainer's Mac test of 2026-12-21: docked
+    /// like the Blocking panel, but detachable).
+    pub own: bool,
     /// The formula being typed, and the structure's code it was taken
     /// from (taken again when another type or file comes).
     pub formula: String,
@@ -194,11 +198,49 @@ impl MurmelApp {
         }
     }
 
+    /// Dock the panel again, or move it into a window of its own.
+    pub(crate) fn porous_own_window(&mut self, own: bool) {
+        self.porous.own = own;
+        self.porous.open = true;
+    }
+
+    /// The panel in a window of its own: a native window where the
+    /// platform has several, else egui's window inside the main one.
     pub(crate) fn porous_window(&mut self, ctx: &egui::Context) {
-        if !self.porous.open {
+        if !(self.porous.open && self.porous.own) {
             return;
         }
         let p = self.palette(ctx).clone();
+        let builder = egui::ViewportBuilder::default()
+            .with_title(self.i18n.tr("porous-title"))
+            .with_inner_size([400.0, 640.0])
+            .with_min_inner_size([320.0, 320.0]);
+        let id = egui::ViewportId::from_hash_of("murmel-porous-window");
+        ctx.show_viewport_immediate(id, builder, |ui, class| {
+            let ctx = ui.ctx().clone();
+            if class == egui::ViewportClass::EmbeddedWindow {
+                ui.set_min_width(360.0);
+                self.porous_panel(ui);
+            } else {
+                egui::CentralPanel::default()
+                    .frame(
+                        egui::Frame::NONE
+                            .fill(color(p.bg_panel))
+                            .inner_margin(egui::Margin::symmetric(12, 6)),
+                    )
+                    .show(ui, |ui| self.porous_panel(ui));
+            }
+            if ctx.input(|i| i.viewport().close_requested()) {
+                // closing the own window docks the panel again
+                self.porous.own = false;
+            }
+        });
+    }
+
+    /// The Porous structure panel: docked at the right edge or in its
+    /// own window, the same rows in both.
+    pub(crate) fn porous_panel(&mut self, ui: &mut Ui) {
+        let p = self.palette(ui.ctx()).clone();
         let secondary = color(p.text_secondary);
         let error = color(p.status_error);
         let mut w = self.porous.clone();
@@ -214,15 +256,38 @@ impl MurmelApp {
             };
         }
         let mut open = true;
+        let mut own = w.own;
         let mut calls: Vec<(&'static str, Value)> = Vec::new();
         let mut dialogs: Vec<&'static str> = Vec::new();
-        egui::Window::new(self.i18n.tr("porous-title"))
-            .id(egui::Id::unique("porous-structure"))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .default_width(380.0)
-            .show(ctx, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(self.i18n.tr("porous-title")).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .small_button(self.i18n.tr("porous-hide"))
+                    .on_hover_text(self.i18n.tr("porous-hide-tip"))
+                    .clicked()
+                {
+                    open = false;
+                }
+                let (key, tip) = if own {
+                    ("porous-dock", "porous-dock-tip")
+                } else {
+                    ("porous-detach", "porous-detach-tip")
+                };
+                if ui
+                    .small_button(self.i18n.tr(key))
+                    .on_hover_text(self.i18n.tr(tip))
+                    .clicked()
+                {
+                    own = !own;
+                }
+            });
+        });
+        ui.separator();
+        egui::ScrollArea::vertical()
+            .id_salt("porous-rows")
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
                 let Some(s) = &self.session.porous else {
                     ui.label(self.i18n.tr("porous-none"));
                     ui.horizontal(|ui| {
@@ -332,9 +397,8 @@ impl MurmelApp {
                     }
                 });
             });
-        let esc = !ctx.text_edit_focused()
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        w.open = open && !esc;
+        w.open = open;
+        w.own = own;
         self.porous = w;
         for (tool, input) in calls {
             let e = self.call_envelope(tool, input);
