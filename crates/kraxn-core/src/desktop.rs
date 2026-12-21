@@ -540,4 +540,83 @@ mod tests {
             "{lines:?}"
         );
     }
+
+    /// Invariant: MurmelCraft's release carries a second window, Ratsch,
+    /// which gets a menu entry of its own (a desktop file on Linux,
+    /// `Ratsch.app` in Applications on macOS) starting `ratsch` under the
+    /// product's `current`, with no file types, and is taken away with the
+    /// product. Breaks if Ratsch's entry took MurmelCraft's name, id or
+    /// file types, or pointed into a folder named after Ratsch.
+    #[test]
+    fn ratsch_gets_a_menu_entry_of_its_own() {
+        let c = Catalogue::builtin().unwrap();
+        let m = c.get("murmelcraft").unwrap();
+        let entries = m.menu_entries();
+        let names: Vec<(&str, &str)> = entries
+            .iter()
+            .map(|(e, prog)| (e.title.as_str(), prog.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [("MurmelCraft", "murmelcraft"), ("Ratsch", "ratsch")]
+        );
+        assert!(m.programs.iter().any(|p| p == "ratsch"));
+        let (r, prog) = &entries[1];
+        assert_eq!(r.app_id, "io.github.chiefenne.ratsch");
+        assert!(r.file_types.is_empty() && r.apps.is_empty());
+
+        let env = Env {
+            home: Some("/home/ann".into()),
+            ..Env::default()
+        };
+        let linux = Platform::parse("linux", "x86_64").unwrap();
+        let l = Layout::new(Scope::User, linux, &env, None).unwrap();
+        let exe = crate::install::program_exe(&l, m, "0.12.0", prog);
+        assert_eq!(
+            exe,
+            std::path::Path::new("/home/ann/.local/opt/MurmelCraft/current/bin/ratsch")
+        );
+        let steps = menu_steps(&l, &env, r, &exe, true);
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].title, "Give Ratsch a menu entry");
+        let d = desktop_file(r, &exe, true);
+        assert!(d.contains("Name=Ratsch\n"), "{d}");
+        assert!(!d.contains("MimeType"), "{d}");
+        let wrote: Vec<String> = steps[0]
+            .actions
+            .iter()
+            .filter_map(|a| match a {
+                Action::Write { path, .. } => Some(path.display().to_string()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            wrote,
+            ["/home/ann/.local/share/applications/io.github.chiefenne.ratsch.desktop"]
+        );
+
+        let mac = Platform::parse("macos", "aarch64").unwrap();
+        let ml = Layout::new(Scope::User, mac, &env, None).unwrap();
+        let mexe = crate::install::program_exe(&ml, m, "0.12.0", prog);
+        let ms = menu_steps(&ml, &env, r, &mexe, true);
+        let linked: Vec<(String, String)> = ms[0]
+            .actions
+            .iter()
+            .filter_map(|a| match a {
+                Action::Link { target, link } => {
+                    Some((target.display().to_string(), link.display().to_string()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            linked,
+            [(
+                mexe.display().to_string(),
+                "/home/ann/Applications/Ratsch.app/Contents/MacOS/ratsch".to_string()
+            )]
+        );
+        assert!(mexe.ends_with("MurmelCraft/current/bin/ratsch"), "{mexe:?}");
+        assert!(info_plist(r, prog).contains("<string>io.github.chiefenne.ratsch</string>"));
+    }
 }

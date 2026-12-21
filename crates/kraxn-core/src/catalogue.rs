@@ -62,6 +62,20 @@ pub struct McpSpec {
     pub dir: String,
 }
 
+/// Another program with a window in a product's release, with a menu
+/// entry of its own and no file types.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct App {
+    /// The program in the release archive.
+    pub program: String,
+    /// The menu entry's name (and the macOS app's).
+    pub title: String,
+    /// The menu entry's id (desktop file, macOS bundle identifier).
+    pub app_id: String,
+    /// The menu entry's line.
+    pub summary: String,
+}
+
 /// One program of the family.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Product {
@@ -86,6 +100,10 @@ pub struct Product {
     /// The files the window opens.
     #[serde(default)]
     pub file_types: Vec<FileType>,
+    /// More programs with a window of their own in the same release
+    /// (Ratsch beside MurmelCraft): each gets its own menu entry.
+    #[serde(default)]
+    pub apps: Vec<App>,
     /// The smoke test after an install: program and arguments.
     pub check: Vec<String>,
     pub build_paths: Vec<String>,
@@ -109,6 +127,28 @@ pub struct Product {
 }
 
 impl Product {
+    /// The menu entries of the product, each with the program it starts:
+    /// its window first, then its other apps. An entry is shaped as a
+    /// product (title, id, line, file types) for the desktop module; its
+    /// folders are the product's, so ask the product for those.
+    pub fn menu_entries(&self) -> Vec<(Product, String)> {
+        let mut v = Vec::new();
+        if let Some(w) = &self.window {
+            v.push((self.clone(), w.clone()));
+        }
+        for a in &self.apps {
+            let mut e = self.clone();
+            e.title = a.title.clone();
+            e.app_id = a.app_id.clone();
+            e.summary = a.summary.clone();
+            e.window = Some(a.program.clone());
+            e.file_types = Vec::new();
+            e.apps = Vec::new();
+            v.push((e, a.program.clone()));
+        }
+        v
+    }
+
     /// The variable that names the install folder in env.sh and the module
     /// file, e.g. `FOEHNCRAFT_HOME` (install-shared.sh: `${TITLE^^}_HOME`).
     pub fn home_var(&self) -> String {

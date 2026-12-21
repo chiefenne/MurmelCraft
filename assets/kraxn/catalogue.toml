@@ -18,7 +18,7 @@ title = "MurmelCraft"
 archive = "murmelcraft"
 repo = "chiefenne/MurmelCraft"
 # the programs in the release archive's folder
-programs = ["murmelcraft", "murmel", "murmel-mcp"]
+programs = ["murmelcraft", "murmel", "murmel-mcp", "ratsch"]
 # the program with a window, if any (menu entries and file types)
 window = "murmelcraft"
 # the menu entry: its id (desktop file, macOS bundle) and its line
@@ -47,6 +47,14 @@ args = ["mcp", "--live", "--root", "{dir}"]
 windows_name = "murmelcraft"
 windows_args = ["mcp", "--root", "{dir}"]
 dir = "murmel-work"
+
+# more programs with a window of their own in the same release, each with
+# its own menu entry (from 0.12.0 on; older releases get none)
+[[product.apps]]
+program = "ratsch"
+title = "Ratsch"
+app_id = "io.github.chiefenne.ratsch"
+summary = "A chat that drives MurmelCraft, KoflCraft and FoehnCraft"
 
 # the files the window opens; `own` types become MurmelCraft's by
 # default, the others only offer it ("Open with")
