@@ -267,7 +267,9 @@ The programs of a [release](https://github.com/chiefenne/MurmelCraft/releases/la
 the programs `murmelcraft` (the window), `murmel` (the command line;
 `murmel mcp` is the MCP server), `murmel-mcp` and, from v0.12.0 on,
 `ratsch` (the chat window of its own, [chat.md](chat.md)). On the Mac they
-are inside the app, in `MurmelCraft.app/Contents/MacOS/`; the same
+are inside the app, in `MurmelCraft.app/Contents/MacOS/`, and the `.dmg`
+holds `Ratsch.app` beside it (from v0.12.0), the chat window that starts
+on a double click; the same
 programs without the app are in `murmelcraft-<version>-macos-universal.tar.gz`.
 
 **macOS.** From v0.9.2 on, the Mac app and the programs in it are signed

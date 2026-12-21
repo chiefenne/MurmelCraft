@@ -177,7 +177,7 @@ with `SHA256SUMS.txt` to check them:
 
 | System | File | Then |
 |---|---|---|
-| macOS 11 or newer, ARM and x86-64 | `murmelcraft-<version>-macos-universal.dmg` | drag MurmelCraft into Applications |
+| macOS 11 or newer, ARM and x86-64 | `murmelcraft-<version>-macos-universal.dmg` | drag MurmelCraft (and Ratsch, the chat window) into Applications |
 | Linux x86-64 (glibc 2.28 or newer: RHEL/Rocky/Alma 8 and 9, Debian 11-13, Ubuntu 20.04 and newer) | `murmelcraft-<version>-linux-x86_64.tar.gz` | unpack, run `./murmelcraft` |
 | Linux aarch64, 64-bit ARM (glibc 2.28 or newer) | `murmelcraft-<version>-linux-aarch64.tar.gz` | unpack, run `./murmelcraft` |
 | Windows 10 or 11, x86-64 | `murmelcraft-<version>-windows-x86_64.zip` | unpack, run `murmelcraft.exe` |

@@ -49,7 +49,7 @@ attaches them to the release in about 15 minutes:
 
 | File | Contents |
 |---|---|
-| `murmelcraft-<version>-macos-universal.dmg` | `MurmelCraft.app` (Apple silicon and Intel) with `murmel`, `murmel-mcp` and `ratsch` inside it |
+| `murmelcraft-<version>-macos-universal.dmg` | `MurmelCraft.app` (Apple silicon and Intel) with `murmel`, `murmel-mcp` and `ratsch` inside it, and `Ratsch.app`, the chat window of its own (from 0.12.0) |
 | `murmelcraft-<version>-macos-universal.tar.gz` | `murmelcraft`, `murmel`, `murmel-mcp`, `ratsch` |
 | `murmelcraft-<version>-linux-x86_64.tar.gz` | the same three programs |
 | `murmelcraft-<version>-linux-aarch64.tar.gz` | the same three programs for 64-bit ARM Linux |
