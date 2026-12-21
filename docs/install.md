@@ -264,10 +264,11 @@ A version is removed by deleting `/opt/foehncraft/MurmelCraft/<version>` and
 
 The programs of a [release](https://github.com/chiefenne/MurmelCraft/releases/latest)
 (README, "Download a release") start without a build. Each archive holds
-the three programs: `murmelcraft` (the window), `murmel` (the command line;
-`murmel mcp` is the MCP server) and `murmel-mcp`. On the Mac they are
-inside the app, in `MurmelCraft.app/Contents/MacOS/`; the same three
-without the app are in `murmelcraft-<version>-macos-universal.tar.gz`.
+the programs `murmelcraft` (the window), `murmel` (the command line;
+`murmel mcp` is the MCP server), `murmel-mcp` and, from v0.12.0 on,
+`ratsch` (the chat window of its own, [chat.md](chat.md)). On the Mac they
+are inside the app, in `MurmelCraft.app/Contents/MacOS/`; the same
+programs without the app are in `murmelcraft-<version>-macos-universal.tar.gz`.
 
 **macOS.** From v0.9.2 on, the Mac app and the programs in it are signed
 with an Apple Developer ID and notarized by Apple, so the app opens with a
