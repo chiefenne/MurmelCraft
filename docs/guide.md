@@ -321,7 +321,9 @@ chats with every call.
    Open porous structure… (`porous.new`, `porous.open`): KoflCraft's
    `koflcraft.porous` file, checked as KoflCraft checks it. A mesh need
    not be open; without one the view frames the structure.
-2. The Porous structure window changes the type (nine TPMS or your
+2. The Porous structure panel (docked at the right edge; Detach puts
+   it in a window of its own, Dock or closing that window brings it
+   back) changes the type (nine TPMS or your
    formula) or the honeycomb's shape, the form (sheet, network, surface
    only), the cell size (one or each axis), the wall, the level, cpsi or
    pitch, the fillet, and the cells shown (`porous.set`). The preview is

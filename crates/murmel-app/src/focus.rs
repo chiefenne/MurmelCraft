@@ -21,6 +21,8 @@ pub enum Region {
     Properties,
     /// The patch panel of the Boundaries menu, while open.
     Patches,
+    /// The Porous structure panel, while docked.
+    Porous,
     /// The Help panel (the manual), right of the properties while open.
     Help,
     /// The chat panel (Shift + S), at the right edge while open.
@@ -29,7 +31,7 @@ pub enum Region {
 }
 
 impl Region {
-    pub const ORDER: [Region; 11] = [
+    pub const ORDER: [Region; 12] = [
         Region::Title,
         Region::Toolbar,
         Region::Tree,
@@ -37,6 +39,7 @@ impl Region {
         Region::Player,
         Region::Charts,
         Region::Patches,
+        Region::Porous,
         Region::Properties,
         Region::Help,
         Region::Chat,
@@ -54,6 +57,7 @@ impl Region {
             Region::Charts => "region-charts",
             Region::Properties => "region-properties",
             Region::Patches => "region-patches",
+            Region::Porous => "region-porous",
             Region::Help => "region-help",
             Region::Chat => "region-chat",
             Region::Status => "region-status",
@@ -264,6 +268,7 @@ mod tests {
                 seen(r, 2),
                 Seen::default(),
                 seen(r, 4),
+                Seen::default(),
                 Seen::default(),
                 Seen::default(),
                 Seen::default(),

@@ -319,6 +319,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Spray parcels: size by diameter, or all the same | `parcels.set` (input from the session) |
 | palette | Remove the spray parcels | `parcels.clear` (input from the session) |
 | palette | Porous structure… | window |
+| palette | Porous structure in a window of its own | window |
 | palette | New TPMS lattice | `porous.new` `{"family":"tpms"}` |
 | palette | New honeycomb | `porous.new` `{"family":"honeycomb"}` |
 | palette | Open porous structure… | window, then `porous.open` |

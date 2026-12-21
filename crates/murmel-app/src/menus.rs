@@ -24,9 +24,9 @@ pub(crate) enum Picked {
 }
 
 /// Whether a command needs an open mesh: every tool but the settings,
-/// the journal, the charts, the Run monitor's and those that open
-/// something; of the window
-/// actions only the clipboard copy of the view.
+/// the journal, the charts, the Run monitor's, the porous structure's
+/// and those that open something; of the window actions only the
+/// clipboard copy of the view.
 pub(crate) fn needs_mesh(c: &Command) -> bool {
     match c.tool() {
         Some(t) => {
@@ -35,6 +35,7 @@ pub(crate) fn needs_mesh(c: &Command) -> bool {
                 || t.starts_with("charts.")
                 || t.starts_with("recent.")
                 || t.starts_with("runs.")
+                || t.starts_with("porous.")
                 || matches!(t, "mesh.open" | "session.load" | "series.open"))
         }
         None => matches!(c.id.as_str(), "window.copy_image" | "window.print"),
@@ -45,7 +46,7 @@ impl MurmelApp {
     /// Whether a command applies now, and if not, why (a translation
     /// key).
     pub(crate) fn applies(&self, c: &Command) -> Result<(), &'static str> {
-        if needs_mesh(c) && self.session.mesh.is_none() {
+        if needs_mesh(c) && self.session.mesh.is_none() && !self.on_porous(c) {
             return Err("menu-needs-mesh");
         }
         // The pick mode needs a surface model: an STL or a surface file.
@@ -67,6 +68,17 @@ impl MurmelApp {
             return Err("menu-not-now");
         }
         Ok(())
+    }
+
+    /// Whether `c` works on a porous structure shown without a mesh:
+    /// the view's moves and the pictures of it (the Mac test of
+    /// 2026-12-21 found them greyed out).
+    fn on_porous(&self, c: &Command) -> bool {
+        self.session.porous.is_some()
+            && (c
+                .tool()
+                .is_some_and(|t| t.starts_with("view.") && t != "view.screenshot")
+                || matches!(c.id.as_str(), "window.export_image" | "window.copy_image"))
     }
 
     /// The name of a menu item: Undo and Redo name the step they walk.
@@ -417,6 +429,13 @@ mod tests {
             "runs.refresh",
             "runs.plot:follow",
             "runs.close",
+            // A porous structure needs no mesh (the Mac test of
+            // 2026-12-21 found New TPMS lattice greyed out).
+            "porous.new:tpms",
+            "porous.new:honeycomb",
+            "window.porous",
+            "window.porous_open",
+            "porous.close",
         ] {
             assert!(!needs_mesh(by(id)), "{id}");
         }

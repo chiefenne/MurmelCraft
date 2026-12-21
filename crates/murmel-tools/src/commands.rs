@@ -1655,6 +1655,15 @@ pub fn commands() -> Vec<Command> {
         &[],
         Window(None),
     ));
+    // The panel in a window of its own; the same again docks it (the
+    // maintainer's Mac test of 2026-12-21).
+    v.push(cmd(
+        "window.porous_window",
+        "cmd-porous-window",
+        "geometry",
+        &[],
+        Window(None),
+    ));
     v.push(cmd(
         "porous.new:tpms",
         "cmd-porous-new-tpms",

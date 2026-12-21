@@ -147,6 +147,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Remove all added geometries → `geometry.remove`
 - **Porous structure** ▸
   - Porous structure…
+  - Porous structure in a window of its own
   - New TPMS lattice → `porous.new`
   - New honeycomb → `porous.new`
   - Open porous structure… → `porous.open`

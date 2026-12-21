@@ -206,6 +206,7 @@ pub fn menus() -> Vec<Menu> {
                     "menu-porous",
                     vec![
                         C("window.porous"),
+                        C("window.porous_window"),
                         C("porous.new:tpms"),
                         C("porous.new:honeycomb"),
                         C("window.porous_open"),

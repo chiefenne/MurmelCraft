@@ -768,7 +768,9 @@ impl MurmelApp {
         let p = self.session.tokens.palette(dark);
         let painter = ui.painter_at(rect);
         let body = egui::FontId::proportional(13.0);
-        if self.session.mesh.is_none() {
+        // The hint to open something, while nothing is shown (a porous
+        // structure needs no mesh, and the hint lay over it).
+        if self.session.mesh.is_none() && self.session.porous.is_none() {
             painter.text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
