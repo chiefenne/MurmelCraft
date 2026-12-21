@@ -3,7 +3,8 @@ name: Executables
 # Builds the ready-to-run programs of a release and attaches them, with
 # SHA256SUMS.txt, to its GitHub release (docs/release.md):
 # - macOS, one universal build for Apple silicon and Intel Macs:
-#   MurmelCraft.app in a .dmg, and the three programs in a .tar.gz;
+#   MurmelCraft.app and Ratsch.app (the chat window of its own, where the
+#   tag has it) in a .dmg, and the programs in a .tar.gz;
 # - Linux x86-64 and aarch64 (ARM): the three programs in a .tar.gz,
 #   built in the manylinux_2_28 container (glibc 2.28 or newer);
 # - Windows x86-64: the three programs in a .zip.
@@ -339,6 +340,39 @@ jobs:
           sign "$app"
           codesign --verify --deep --strict "$app"
 
+          # Ratsch.app, the chat window of its own, beside MurmelCraft.app in
+          # the same .dmg; murmel goes in beside ratsch, which starts the
+          # murmel beside it first (murmel_chat::hub), so the app needs
+          # nothing else installed. Its icon is MurmelCraft's, as its window's.
+          if [ -f universal/ratsch ]; then
+            rapp=stage/Ratsch.app
+            mkdir -p "$rapp/Contents/MacOS" "$rapp/Contents/Resources"
+            cp universal/ratsch universal/murmel "$rapp/Contents/MacOS/"
+            cp "$app/Contents/Resources/MurmelCraft.icns" "$rapp/Contents/Resources/Ratsch.icns"
+            cat > "$rapp/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>Ratsch</string>
+            <key>CFBundleDisplayName</key><string>Ratsch</string>
+            <key>CFBundleIdentifier</key><string>io.github.chiefenne.ratsch</string>
+            <key>CFBundleExecutable</key><string>ratsch</string>
+            <key>CFBundleIconFile</key><string>Ratsch</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$v</string>
+            <key>CFBundleVersion</key><string>$v</string>
+            <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSHumanReadableCopyright</key><string>Ratsch, part of MurmelCraft, MIT licence; logo all rights reserved by the maintainer</string>
+          </dict>
+          </plist>
+          PLIST
+            plutil -lint "$rapp/Contents/Info.plist"
+            sign "$rapp"
+            codesign --verify --deep --strict "$rapp"
+          fi
+
           # Kraxn.app, the installer, in a .dmg of its own
           if [ -f kuniversal/kraxn ]; then
             kv="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/kraxn/Cargo.toml | head -n1)"
@@ -385,12 +419,14 @@ jobs:
             printf %s "$API_KEY_P8" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
             mkdir -p notarize/programs
             cp -R stage/MurmelCraft.app notarize/
+            [ -d stage/Ratsch.app ] && cp -R stage/Ratsch.app notarize/
             [ -d kstage/Kraxn.app ] && cp -R kstage/Kraxn.app notarize/
             cp universal/* notarize/programs/
             [ -f kuniversal/kraxn ] && cp kuniversal/kraxn notarize/programs/
             ditto -c -k --keepParent notarize notarize.zip
             notarize notarize.zip
             xcrun stapler staple stage/MurmelCraft.app
+            [ -d stage/Ratsch.app ] && xcrun stapler staple stage/Ratsch.app
             [ -d kstage/Kraxn.app ] && xcrun stapler staple kstage/Kraxn.app
           fi
 
@@ -411,6 +447,10 @@ jobs:
           if [ -n "${SIGN_ID:-}" ]; then
             spctl --assess --type execute --verbose=2 stage/MurmelCraft.app
             xcrun stapler validate stage/MurmelCraft.app
+            if [ -d stage/Ratsch.app ]; then
+              spctl --assess --type execute --verbose=2 stage/Ratsch.app
+              xcrun stapler validate stage/Ratsch.app
+            fi
             if [ -d kstage/Kraxn.app ]; then
               spctl --assess --type execute --verbose=2 kstage/Kraxn.app
               xcrun stapler validate kstage/Kraxn.app
