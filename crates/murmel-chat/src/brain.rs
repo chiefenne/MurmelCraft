@@ -193,6 +193,9 @@ pub struct ScriptBrain {
     played: usize,
     /// The requests it was given, for tests.
     pub seen: Vec<TurnRequest>,
+    /// Tokens it reports after each turn; `None` reports none (the README
+    /// pictures, which must not show a made-up count).
+    pub usage: Option<(u64, u64)>,
 }
 
 impl ScriptBrain {
@@ -201,6 +204,7 @@ impl ScriptBrain {
             turns,
             played: 0,
             seen: Vec::new(),
+            usage: Some((10, 5)),
         }
     }
 }
@@ -230,7 +234,9 @@ impl Brain for ScriptBrain {
                 Step::Cost(usd) => link.cost(usd),
             }
         }
-        link.usage(10, 5);
+        if let Some((input, output)) = self.usage {
+            link.usage(input, output);
+        }
         Ok(())
     }
 }

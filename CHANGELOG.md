@@ -78,6 +78,8 @@ files open as before.
 - **Cmd/Ctrl + Enter sends a message, Enter starts a new line** (the maintainer's card of 2026-12-09).
 - **The chat in a window of its own**: a button in the chat's title row and Window ▸ *Chat in a window of its own* (`window.chat_window`) move MurmelCraft's docked chat into a second window and back.
 - **Text size of the chat**: Small, Normal, Large in *Chat settings* (`text_size` in `[chat]`, `settings.set_chat`, and in `ratsch.toml`).
+- **Paths of KoflCraft and FoehnCraft calls are the project's**: a relative path the assistant gives a KoflCraft or FoehnCraft tool (`manifold.stl`, `meshes/manifold`, a case's `manifold.toml`) is made absolute in the project folder before the call. KoflCraft looked for it below `meshes/` (IO003) and FoehnCraft below its own working folder (outside the read roots). Both programs now run in the project folder, so a case's relative `[output] directory` lands in the project's `runs/` instead of being refused (MCP003); their action tables and journals stay where they were. Found while making the Ratsch picture.
+- The message box shrinks back once a question above it is answered; it kept the question's height.
 - **Long chats**: past about 120,000 characters of history, tool results older than your last three messages go to the model as one-line summaries (API keys and local models); the chat itself keeps everything.
 - **New FoehnCraft logo** in Kraxn's window and the chat panels (`assets/logo/foehncraft-256.png`).
 

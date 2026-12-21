@@ -6,6 +6,7 @@
 //! tools/readme-patches/README.md.
 
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable as _;
 use murmel_input::{Event, Source};
 use serde_json::json;
 
@@ -326,4 +327,74 @@ fn readme_run_monitor() {
     }
     let name = std::env::var("MURMEL_README_NAME").unwrap_or_else(|_| "run-monitor.png".into());
     save(&mut h, &name);
+}
+
+/// The README picture of the chat in the window (not a check): the
+/// offline *Typed commands* assistant runs each line of
+/// `MURMEL_README_CHAT` (one message per line, `;` between commands in
+/// a message) as real tool calls on the open window, with the chat
+/// docked and the Properties panel hidden, after `MURMEL_README_MESH`
+/// opened as with File ▸ Open. `MURMEL_README_OUT` is the
+/// folder of `chat.png`; `MURMEL_README_THEME=light` draws it light.
+#[test]
+#[ignore = "README picture: needs MURMEL_README_CHAT, MURMEL_README_OUT and a GPU or lavapipe"]
+fn readme_chat() {
+    let out = env_path("MURMEL_README_OUT");
+    let lines = std::env::var("MURMEL_README_CHAT").expect("MURMEL_README_CHAT is not set");
+    let size = env_numbers("MURMEL_README_SIZE", &SIZE);
+    let light = std::env::var("MURMEL_README_THEME").is_ok_and(|t| t == "light");
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(size[0], size[1]))
+        .with_pixels_per_point(2.0)
+        .with_render_cursor(false)
+        .wgpu()
+        .build_eframe(move |cc| {
+            let mut app = MurmelApp::new(cc, None).unwrap();
+            app.session.config_dir = None;
+            app.bridge_path = None;
+            app
+        });
+    h.run_steps(2);
+    if light {
+        h.state_mut()
+            .call("settings.set_theme", json!({"theme": "light"}));
+    }
+    if let Ok(m) = std::env::var("MURMEL_README_MESH") {
+        // Opened as with File ▸ Open: the chat's project is its folder.
+        h.state_mut().open_path(std::path::PathBuf::from(m));
+        for _ in 0..12_000 {
+            h.run_steps(1);
+            if h.state().session.mesh.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(h.state().session.mesh.is_some(), "the result opened");
+        h.run_steps(3);
+    }
+    h.state_mut().show_props = false;
+    h.state_mut().show_tree = std::env::var("MURMEL_README_TREE").map_or(true, |t| t != "off");
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::S);
+    h.run_steps(3);
+    for line in lines.lines().filter(|l| !l.trim().is_empty()) {
+        h.get_by_label("Message").type_text(line.trim());
+        h.run_steps(1);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+        for _ in 0..2000 {
+            h.run_steps(1);
+            if !h.state().session.chat.busy() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run_steps(3);
+    }
+    call(&mut h, "select.clear", json!({}));
+    // The last answer's steps, opened as with a click.
+    if let Some(n) = h.query_all_by_label_contains(" steps").last() {
+        n.click();
+    }
+    h.run_steps(6);
+    std::fs::create_dir_all(&out).unwrap();
+    h.render().unwrap().save(out.join("chat.png")).unwrap();
 }

@@ -252,7 +252,12 @@ fn message_box(
             }
             let enter =
                 r.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.command);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            // a row of its own height: `with_layout` would take all the
+            // height left, so the foot measured once tall (a question
+            // pinned above the box) would never shrink again
+            let row_h = ui.spacing().interact_size.y.max(26.0) + 2.0;
+            let row = vec2(ui.available_width(), row_h);
+            ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
                 if busy {
                     let stop = ui
                         .add(

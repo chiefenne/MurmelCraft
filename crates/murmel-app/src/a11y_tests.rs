@@ -4500,9 +4500,11 @@ fn settle_chat(h: &mut Harness<'_, MurmelApp>) {
 /// Shift + S opens the Chat pane with its input focused; a typed line
 /// sent with Enter runs through the window as tool calls, each an undo
 /// step; closing the mesh asks with a card that Enter answers; every
-/// control keeps a clean name. Breaks if the key opens nothing, the
+/// control keeps a clean name; the message box is as high after the
+/// card as before it. Breaks if the key opens nothing, the
 /// panel's actions bypass the chat tools, the window never pumps the
-/// assistant's calls, or the card's keys go to the input; the tool tests
+/// assistant's calls, the card's keys go to the input, or the box keeps
+/// the card's height; the tool tests
 /// run headless, where every question is refused.
 #[test]
 fn chat_panel_runs_typed_lines() {
@@ -4537,6 +4539,8 @@ fn chat_panel_runs_typed_lines() {
     assert_eq!(tools, ["view.standard", "view.fit"]);
     assert!(h.state().session.journal.undo.len() > steps);
     // closing the mesh asks first; Enter allows it once
+    let send_bottom = |h: &Harness<'static, MurmelApp>| h.get_by_label("Send").rect().bottom();
+    let before = send_bottom(&h);
     h.get_by_label("Message").type_text("mesh.close");
     h.run_steps(1);
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
@@ -4555,6 +4559,15 @@ fn chat_panel_runs_typed_lines() {
     settle_chat(&mut h);
     assert!(h.state().session.mesh.is_none());
     assert!(!h.state().session.chat.busy());
+    // the message box shrinks back once the question is gone (its
+    // button row once took all the height left, so the foot measured
+    // with the question never shrank)
+    h.run_steps(4);
+    let after = send_bottom(&h);
+    assert!(
+        (after - before).abs() < 2.0,
+        "Send at {after} after the question, {before} before"
+    );
 }
 
 /// Invariant (the maintainer's card of 2026-12-09): the chat's title row
