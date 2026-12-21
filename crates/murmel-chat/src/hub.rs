@@ -181,9 +181,9 @@ pub fn write_kofl_policy(state: &Path) -> Result<PathBuf, String> {
 /// MurmelCraft reads and writes in the project (the chat asks before a
 /// write outside exports/, meshes/ and runs/) and drives the open window
 /// when `live`; KoflCraft writes meshes in `meshes/`, FoehnCraft runs in
-/// `runs/`; both read the whole project. FoehnCraft's action table and
-/// journal stay in `state` (outside the project, where no tool can
-/// rewrite them).
+/// `runs/`; both read the whole project and run in it. FoehnCraft's
+/// action table and journal stay in `state` (outside the project, where
+/// no tool can rewrite them).
 pub fn server_args(
     prefix: &str,
     home: &Path,
@@ -227,6 +227,9 @@ pub struct Server {
     /// The folders and files beside the project it started with as read
     /// roots.
     pub roots: Vec<PathBuf>,
+    /// The project folder: KoflCraft's and FoehnCraft's calls get its
+    /// relative paths as absolute ones ([`in_project`]).
+    pub home: Option<PathBuf>,
     child: Mutex<Child>,
     stdin: Arc<Mutex<ChildStdin>>,
     /// Requests waiting for their answer, by id.
@@ -338,6 +341,7 @@ impl Server {
             name: name.into(),
             live: false,
             roots: Vec::new(),
+            home: None,
             child: Mutex::new(child),
             stdin: stdin.clone(),
             waiting: waiting.clone(),
@@ -475,6 +479,10 @@ impl Server {
             p.insert(id, progress);
         }
         self.yours.store(yours, Ordering::Relaxed);
+        let arguments = match &self.home {
+            Some(home) if self.prefix != "murmel" => in_project(arguments, home),
+            _ => arguments,
+        };
         let fail = |m: String| Outcome {
             ok: false,
             result: json!({"error": m}),
@@ -678,6 +686,43 @@ pub struct Hub {
     state: Option<PathBuf>,
 }
 
+/// A call's input with its paths relative to the project folder `home`
+/// made absolute. The assistants are told that paths are relative to the
+/// project (`SYSTEM` of the window and Ratsch), but KoflCraft's server
+/// reads a relative path below its first write root (`meshes/`) and
+/// FoehnCraft's below its working folder (the programs' own folder), so
+/// `manifold.stl` was not found and `case.toml` was outside the read
+/// roots. A string counts as such a path when it names something in the
+/// project, or holds a `/` and its folder is there (a new output such as
+/// `meshes/duct`); words (`auto`), numbers, `key=value` settings and
+/// options stay as they are, and so does a bare new name, which the
+/// program puts below its write root as before.
+pub fn in_project(v: Value, home: &Path) -> Value {
+    match v {
+        Value::String(s) => {
+            let rel = Path::new(&s);
+            let plain = !s.is_empty()
+                && !rel.is_absolute()
+                && !s.starts_with('-')
+                && !s.contains(['=', '\n']);
+            let p = home.join(rel);
+            let named = p.exists() || (s.contains('/') && p.parent().is_some_and(Path::is_dir));
+            if plain && named {
+                Value::String(p.to_string_lossy().into_owned())
+            } else {
+                Value::String(s)
+            }
+        }
+        Value::Array(a) => Value::Array(a.into_iter().map(|x| in_project(x, home)).collect()),
+        Value::Object(o) => Value::Object(
+            o.into_iter()
+                .map(|(k, x)| (k, in_project(x, home)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
 /// The absolute paths named anywhere in a call's input.
 fn paths_in(v: &Value, out: &mut Vec<PathBuf>) {
     match v {
@@ -731,10 +776,16 @@ impl Hub {
             for d in ["meshes", "runs"] {
                 let _ = std::fs::create_dir_all(home.join(d));
             }
-            match Server::start(p.prefix, p.name, &p.exe, &args, state) {
+            // In the project folder: FoehnCraft takes a case's relative
+            // paths (its output directory) from the folder it runs in, so
+            // `runs/duct` of a case was outside its write roots (MCP003)
+            // while it ran in `state`; its action table and journal stay
+            // in `state` all the same (`--policy`).
+            match Server::start(p.prefix, p.name, &p.exe, &args, home) {
                 Ok(mut s) => {
                     s.live = p.prefix == "murmel" && live;
                     s.roots.clone_from(&wanted);
+                    s.home = Some(home.to_path_buf());
                     self.servers.push(Arc::new(s));
                 }
                 Err(e) => self.problems.push(e),
@@ -808,6 +859,46 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Invariant: the paths of a KoflCraft or FoehnCraft call that are
+    /// relative to the project folder reach the program as absolute
+    /// paths in the project, while words, numbers, settings and bare new
+    /// names stay as they are. Breaks when `manifold.stl` goes to KoflCraft
+    /// as it is (it looked in `meshes/manifold.stl`, IO003) or a case
+    /// file to FoehnCraft (outside its read roots), what Ratsch's README
+    /// picture found on 2026-12-21; no other test sends a relative path
+    /// through the hub.
+    #[test]
+    fn relative_paths_of_a_call_are_made_absolute_in_the_project() {
+        let home = std::env::temp_dir().join(format!("murmel-hub-paths-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join("meshes")).unwrap();
+        std::fs::write(home.join("duct.stl"), b"solid").unwrap();
+        std::fs::write(home.join("case.toml"), b"").unwrap();
+        let at = |p: &str| home.join(p).to_string_lossy().into_owned();
+        let input = json!({
+            "geometry": "duct.stl",
+            "output": "meshes/duct",
+            "case": "case.toml",
+            "mesher": "auto",
+            "name": "duct2",
+            "set": ["solver.max_iterations=10"],
+            "layers": 3,
+            "absolute": "/elsewhere/a.stl",
+            "parts": [{"file": "duct.stl"}],
+        });
+        let out = in_project(input, &home);
+        assert_eq!(out["geometry"], json!(at("duct.stl")));
+        assert_eq!(out["output"], json!(at("meshes/duct")));
+        assert_eq!(out["case"], json!(at("case.toml")));
+        assert_eq!(out["parts"][0]["file"], json!(at("duct.stl")));
+        assert_eq!(out["mesher"], json!("auto"));
+        assert_eq!(out["name"], json!("duct2"));
+        assert_eq!(out["set"], json!(["solver.max_iterations=10"]));
+        assert_eq!(out["layers"], json!(3));
+        assert_eq!(out["absolute"], json!("/elsewhere/a.stl"));
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     /// Invariant: a running program starts again only for a call that
     /// names a path it could not read when it started and may read now;

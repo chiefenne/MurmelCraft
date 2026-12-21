@@ -10,7 +10,9 @@ Every picture here was approved before it went public. The tour pictures
 are made by [tools/readme-tour](../tools/readme-tour/README.md) (only the
 slides in its `approved.txt`), the patch picking and SpaceMouse pictures by
 [tools/readme-patches](../tools/readme-patches/README.md), the Run monitor
-by [tools/readme-runs](../tools/readme-runs/README.md). The README's
+by [tools/readme-runs](../tools/readme-runs/README.md), the chat and Ratsch
+pictures by the ignored tests `readme_chat` (`crates/murmel-app`) and
+`readme_picture` (`crates/ratsch`). The README's
 picture grid uses the same pictures, scaled down
 (`assets/readme/grid/`).
 
@@ -29,7 +31,9 @@ Contents:
 [Spray series](#spray-series) ·
 [Spray device](#spray-device) ·
 [Spray charts](#spray-charts) ·
-[Run monitor](#run-monitor)
+[Run monitor](#run-monitor) ·
+[Chat in the window](#chat-in-the-window) ·
+[Ratsch](#ratsch)
 
 ## Slideshow
 
@@ -135,3 +139,15 @@ The Run monitor (Shift+L) comparing three FoehnCraft runs of the lid-driven cavi
 
 
 <p align="center"><a href="../assets/readme/run-monitor.png"><img src="../assets/readme/run-monitor.png" width="880" alt="The MurmelCraft Run monitor window with three runs of the lid-driven cavity, 32 by 32, 48 by 48 and 64 by 64 cells. The top plot shows the continuity residual falling on a log axis from 0.1 to below 1e-8, faster on the coarser meshes, and on the right axis the largest velocity settling at 0.90, 0.94 and 0.95; the lower plot shows the velocity at a probe in the corner vortex and the lowest pressure. Beside the window, the cavity's velocity magnitude from blue to red under the moving lid"></a></p>
+
+## Chat in the window
+
+The docked chat (Shift + S) with the offline typed commands on FoehnCraft's Manifold result: two typed lines hid the walls, cut the result at z, coloured the cut by speed, put arrows on it and turned to the top view, ten steps in two boxes. Made by the ignored test `readme_chat` in `crates/murmel-app/src/readme_pictures.rs`.
+
+<p align="center"><a href="../assets/readme/chats/chat-in-murmelcraft.png"><img src="../assets/readme/chats/chat-in-murmelcraft.png" width="880" alt="MurmelCraft with the chat docked on the right: two typed lines hid the walls, cut the Manifold result at z, coloured the cut by speed, put arrows on it and turned to the top view; each step is listed as done"></a></p>
+
+## Ratsch
+
+Ratsch, the standalone chat window, meshing the Manifold with KoflCraft 0.6.0, running the laminar case with FoehnCraft 2.2.0 and opening the result in MurmelCraft, each long job allowed once on its card. The steps and their numbers are real; no assistant could sign in where the picture was made, so the answer's sentences were written from those results. Made by the ignored test `readme_picture` in `crates/ratsch/src/window_tests.rs`.
+
+<p align="center"><a href="../assets/readme/chats/ratsch.png"><img src="../assets/readme/chats/ratsch.png" width="880" alt="Ratsch: the message asks to mesh manifold.stl, run the laminar case and report where the air goes and the pressure drop; three steps are done (mesh build 1 min 36 s, flow run 1 min 24 s, mesh open 2.6 s) and the answer gives 138,115 polyhedra, 148 iterations, a top speed of 0.088 m/s and a pressure drop of 0.017 Pa"></a></p>

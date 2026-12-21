@@ -444,3 +444,87 @@ fn pictures() {
         let _ = std::fs::remove_dir_all(&config);
     }
 }
+
+/// The README picture of Ratsch (not a check): in the project folder
+/// `RATSCH_README_PROJECT` the chat runs the real calls of
+/// `RATSCH_README_STEPS` (a JSON list of `[tool, input]`) through the
+/// installed programs (`MURMEL_KOFL`, `MURMEL_FOEHN`, `MURMEL_CLI`),
+/// each long job allowed once on its card, after the message
+/// `RATSCH_README_ASK` with `RATSCH_README_FILE` attached. No assistant
+/// can sign in where the pictures are made, so the sentences of the
+/// answer are `RATSCH_README_SAY`, written from the real results; the
+/// calls and what they return are the programs' own.
+/// `RATSCH_README_OUT` is the folder of `ratsch.png`.
+#[test]
+#[ignore = "README picture: needs RATSCH_README_PROJECT, RATSCH_README_OUT, the programs and a GPU or lavapipe"]
+fn readme_picture() {
+    let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} is not set"));
+    let project = PathBuf::from(env("RATSCH_README_PROJECT"));
+    let out = PathBuf::from(env("RATSCH_README_OUT"));
+    let file = env("RATSCH_README_FILE");
+    let ask = env("RATSCH_README_ASK");
+    let steps: Vec<(String, serde_json::Value)> =
+        serde_json::from_str(&env("RATSCH_README_STEPS")).unwrap();
+    let say = std::env::var("RATSCH_README_SAY").unwrap_or_else(|_| "(the answer)".into());
+    let size: Vec<f32> = std::env::var("RATSCH_README_SIZE")
+        .unwrap_or_else(|_| "1000,700".into())
+        .split(',')
+        .map(|x| x.trim().parse().unwrap())
+        .collect();
+    let config = tmp("config-readme");
+    let (c, p) = (config.clone(), project.clone());
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(size[0], size[1]))
+        .with_pixels_per_point(2.0)
+        .with_render_cursor(false)
+        .wgpu()
+        .build_eframe(move |cc| {
+            RatschApp::new(
+                cc,
+                Options {
+                    config: Some(c.clone()),
+                    project: Some(p.clone()),
+                },
+            )
+        });
+    h.state_mut().settings.dark =
+        std::env::var("RATSCH_README_THEME").map_or(true, |t| t != "light");
+    h.run_steps(3);
+    h.state_mut().test_brain = Some(Box::new(move || -> Box<dyn Brain> {
+        let mut script: Vec<Step> = steps
+            .iter()
+            .map(|(t, i)| Step::Call(t.clone(), i.clone()))
+            .collect();
+        script.push(Step::Say(say.clone()));
+        let mut brain = ScriptBrain::new(vec![script]);
+        brain.usage = None;
+        Box::new(brain)
+    }));
+    h.state_mut().panel.attach(project.join(&file));
+    h.get_by_label("Message").type_text(&ask);
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    // Up to an hour: each long job asks first, then runs.
+    for _ in 0..360_000 {
+        h.step();
+        let (busy, waiting) = {
+            let s = h.state();
+            (s.conv.busy(), s.conv.waiting().is_some())
+        };
+        if waiting {
+            h.run_steps(2);
+            h.get_by_label("Allow once").click();
+            h.run_steps(2);
+        } else if !busy {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    if let Some(n) = h.query_all_by_label_contains(" steps").last() {
+        n.click();
+    }
+    h.run_steps(6);
+    std::fs::create_dir_all(&out).unwrap();
+    h.render().unwrap().save(out.join("ratsch.png")).unwrap();
+    let _ = std::fs::remove_dir_all(&config);
+}
