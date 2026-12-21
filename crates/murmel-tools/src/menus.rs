@@ -139,6 +139,15 @@ pub fn menus() -> Vec<Menu> {
                 Sub("menu-projection", vec![Each("view.projection:")]),
                 Sub("menu-render-mode", vec![Each("display.render_mode:")]),
                 Sub(
+                    "menu-render",
+                    vec![
+                        C("window.render"),
+                        C("window.render_window"),
+                        S,
+                        Each("render.set:"),
+                    ],
+                ),
+                Sub(
                     "menu-saved-views",
                     vec![
                         C("window.save_view"),

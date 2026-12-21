@@ -1,0 +1,440 @@
+//! Render settings (the maintainer's cards of 2026-12-21): how surfaces
+//! are lit and what they are made of.
+//!
+//! - The light ([`Environment`]): the head light (the flat look
+//!   MurmelCraft always had), or a studio, a soft box or the outdoors,
+//!   each a lit surround the surfaces reflect, with an exposure and
+//!   lights that follow the view or stay with the model.
+//! - The materials ([`Material`]): physically based, metal and
+//!   roughness (Burley 2012, Karis 2013), with a clear coat and an
+//!   opacity; [`Preset`] gives the usual ones (matte, satin, plastic,
+//!   rubber, ceramic, chrome, steel, brushed steel, aluminium, titanium,
+//!   gold, copper, brass, glass). One material is the look of every
+//!   surface; any item can have its own ([`crate::display::Display::materials`]).
+//! - Results coloured by a field stay matte (card 5): the colours of a
+//!   field are drawn as the colour bar says, never tinted by a
+//!   reflection. Materials apply to the geometry and to surfaces in
+//!   one colour.
+//!
+//! The metals' colours are their reflectance at normal incidence
+//! (Real-Time Rendering, 4th edition, table 9.2), stored in sRGB.
+
+use serde::{Deserialize, Serialize};
+
+use crate::theme::Rgb;
+
+/// The light the surfaces are lit by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Environment {
+    /// One light at the eye with a fixed ambient part: the flat look,
+    /// for reading meshes and results. Materials show their colour and
+    /// opacity only.
+    #[default]
+    HeadLight,
+    /// A dark studio with three soft boxes (key, fill, rim) and a strip
+    /// light: metals and gloss read well.
+    Studio,
+    /// One large soft box above a light surround: an even product
+    /// shot.
+    SoftBox,
+    /// A blue sky over a warm ground, with the sun.
+    Outdoor,
+}
+
+impl Environment {
+    pub const ALL: [Environment; 4] = [
+        Environment::HeadLight,
+        Environment::Studio,
+        Environment::SoftBox,
+        Environment::Outdoor,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Environment::HeadLight => "head_light",
+            Environment::Studio => "studio",
+            Environment::SoftBox => "soft_box",
+            Environment::Outdoor => "outdoor",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<Environment> {
+        Environment::ALL.into_iter().find(|e| e.key() == k)
+    }
+
+    /// The shader's number for it.
+    pub fn code(self) -> f32 {
+        match self {
+            Environment::HeadLight => 0.0,
+            Environment::Studio => 1.0,
+            Environment::SoftBox => 2.0,
+            Environment::Outdoor => 3.0,
+        }
+    }
+}
+
+/// The smallest and largest exposure, in stops.
+pub const MIN_EXPOSURE: f32 = -3.0;
+pub const MAX_EXPOSURE: f32 = 3.0;
+
+/// The look of every surface: the light, its exposure and the material
+/// of the surfaces without one of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Look {
+    pub environment: Environment,
+    /// Brighter or darker, in stops (-3 to 3; 0 unless changed).
+    pub exposure: f32,
+    /// The lights turn with the view (the default: the side you look at
+    /// is always lit), or stay with the model as you orbit.
+    pub follow_view: bool,
+    /// The material of every surface without one of its own.
+    pub material: Material,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Look {
+            environment: Environment::HeadLight,
+            exposure: 0.0,
+            follow_view: true,
+            material: Material::default(),
+        }
+    }
+}
+
+impl Look {
+    /// The look with every value in its limits.
+    pub fn checked(mut self) -> Look {
+        self.exposure = if self.exposure.is_finite() {
+            self.exposure.clamp(MIN_EXPOSURE, MAX_EXPOSURE)
+        } else {
+            0.0
+        };
+        self.material = self.material.checked();
+        self
+    }
+
+    /// Whether surfaces are lit physically (any light but the head
+    /// light): the materials' metal, roughness and clear coat show.
+    pub fn physical(&self) -> bool {
+        self.environment != Environment::HeadLight
+    }
+}
+
+/// The lowest opacity a material takes (as a see-through result's).
+pub const MIN_OPACITY: f32 = crate::geometry::MIN_OPACITY;
+
+/// What a surface is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Material {
+    /// Its own colour; `None`: the item's colour (the mesh colour, the
+    /// patch's, the slice's, ...). A metal's colour is what it reflects.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<Rgb>,
+    /// 0 a dielectric (plastic, paint, ceramic), 1 a metal.
+    pub metallic: f32,
+    /// 0 a mirror, 1 fully rough.
+    pub roughness: f32,
+    /// A clear lacquer over it: 0 none, 1 full.
+    pub clearcoat: f32,
+    pub clearcoat_roughness: f32,
+    /// 1 opaque; below, see-through (blended as see-through results are).
+    pub opacity: f32,
+}
+
+impl Default for Material {
+    /// Matte, in the item's colour.
+    fn default() -> Self {
+        Preset::Matte.material()
+    }
+}
+
+impl Material {
+    /// The material with every value in its limits.
+    pub fn checked(mut self) -> Material {
+        let unit = |x: f32, or: f32| if x.is_finite() { x.clamp(0.0, 1.0) } else { or };
+        self.metallic = unit(self.metallic, 0.0);
+        self.roughness = unit(self.roughness, 1.0);
+        self.clearcoat = unit(self.clearcoat, 0.0);
+        self.clearcoat_roughness = unit(self.clearcoat_roughness, 0.1);
+        self.opacity = if self.opacity.is_finite() {
+            self.opacity.clamp(MIN_OPACITY, 1.0)
+        } else {
+            1.0
+        };
+        self
+    }
+
+    /// The preset this material is, if it is one unchanged.
+    pub fn preset(&self) -> Option<Preset> {
+        Preset::ALL.into_iter().find(|p| p.material() == *self)
+    }
+
+    /// The colour drawn from the item's own `item` (linear) and whether
+    /// the surface is see-through.
+    pub fn base(&self, item: [f32; 3]) -> [f32; 3] {
+        self.color.map_or(item, Rgb::linear)
+    }
+
+    /// As the shader takes it: two vectors, rgb the own colour (or -1
+    /// in r for the item's) with the metal in w, then roughness, clear
+    /// coat, its roughness and the opacity.
+    pub fn uniform(&self) -> [[f32; 4]; 2] {
+        let c = self.color.map_or([-1.0, 0.0, 0.0], Rgb::linear);
+        [
+            [c[0], c[1], c[2], self.metallic],
+            [
+                self.roughness,
+                self.clearcoat,
+                self.clearcoat_roughness,
+                self.opacity,
+            ],
+        ]
+    }
+}
+
+/// The usual materials, one click each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Preset {
+    Matte,
+    Satin,
+    Plastic,
+    Rubber,
+    Ceramic,
+    Chrome,
+    Steel,
+    BrushedSteel,
+    Aluminium,
+    Titanium,
+    Gold,
+    Copper,
+    Brass,
+    Glass,
+}
+
+impl Preset {
+    pub const ALL: [Preset; 14] = [
+        Preset::Matte,
+        Preset::Satin,
+        Preset::Plastic,
+        Preset::Rubber,
+        Preset::Ceramic,
+        Preset::Chrome,
+        Preset::Steel,
+        Preset::BrushedSteel,
+        Preset::Aluminium,
+        Preset::Titanium,
+        Preset::Gold,
+        Preset::Copper,
+        Preset::Brass,
+        Preset::Glass,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Preset::Matte => "matte",
+            Preset::Satin => "satin",
+            Preset::Plastic => "plastic",
+            Preset::Rubber => "rubber",
+            Preset::Ceramic => "ceramic",
+            Preset::Chrome => "chrome",
+            Preset::Steel => "steel",
+            Preset::BrushedSteel => "brushed_steel",
+            Preset::Aluminium => "aluminium",
+            Preset::Titanium => "titanium",
+            Preset::Gold => "gold",
+            Preset::Copper => "copper",
+            Preset::Brass => "brass",
+            Preset::Glass => "glass",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<Preset> {
+        Preset::ALL.into_iter().find(|p| p.key() == k)
+    }
+
+    /// Whether it is a metal (it brings its own colour).
+    pub fn metal(self) -> bool {
+        self.material().metallic > 0.5
+    }
+
+    pub fn material(self) -> Material {
+        // dielectrics in the item's colour, metals in their own
+        let d = |roughness: f32, clearcoat: f32, clearcoat_roughness: f32| Material {
+            color: None,
+            metallic: 0.0,
+            roughness,
+            clearcoat,
+            clearcoat_roughness,
+            opacity: 1.0,
+        };
+        let m = |hex: [u8; 3], roughness: f32| Material {
+            color: Some(Rgb(hex)),
+            metallic: 1.0,
+            roughness,
+            clearcoat: 0.0,
+            clearcoat_roughness: 0.1,
+            opacity: 1.0,
+        };
+        match self {
+            Preset::Matte => d(0.9, 0.0, 0.1),
+            Preset::Satin => d(0.5, 0.0, 0.1),
+            Preset::Plastic => d(0.3, 0.3, 0.1),
+            Preset::Rubber => d(0.8, 0.0, 0.1),
+            Preset::Ceramic => d(0.6, 0.0, 0.1),
+            Preset::Chrome => m([0xC4, 0xC5, 0xC4], 0.05),
+            Preset::Steel => m([0xC6, 0xC6, 0xC8], 0.25),
+            Preset::BrushedSteel => m([0xC6, 0xC6, 0xC8], 0.45),
+            Preset::Aluminium => m([0xF5, 0xF6, 0xF6], 0.3),
+            Preset::Titanium => m([0xC2, 0xBB, 0xB3], 0.35),
+            Preset::Gold => m([0xFF, 0xE3, 0x9D], 0.15),
+            Preset::Copper => m([0xFA, 0xD1, 0xC2], 0.25),
+            Preset::Brass => m([0xF5, 0xE4, 0xAE], 0.2),
+            Preset::Glass => Material {
+                opacity: 0.3,
+                ..d(0.05, 1.0, 0.02)
+            },
+        }
+    }
+}
+
+/// A change of a material (`render.material`): a preset first, then
+/// each value given over it.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MaterialChange {
+    #[serde(default)]
+    pub item: Option<String>,
+    #[serde(default)]
+    pub preset: Option<String>,
+    /// A colour (#rrggbb), or `"item"` for the item's own.
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub metallic: Option<f32>,
+    #[serde(default)]
+    pub roughness: Option<f32>,
+    #[serde(default)]
+    pub clearcoat: Option<f32>,
+    #[serde(default)]
+    pub clearcoat_roughness: Option<f32>,
+    #[serde(default)]
+    pub opacity: Option<f32>,
+    /// Back to the look of every surface (an item) or to matte (all).
+    #[serde(default)]
+    pub reset: bool,
+}
+
+impl MaterialChange {
+    /// `m` changed, or why not.
+    pub fn apply(&self, m: Material) -> Result<Material, String> {
+        let mut m = m;
+        if let Some(p) = &self.preset {
+            m = Preset::from_key(p)
+                .ok_or_else(|| {
+                    format!(
+                        "no preset {p}; there are {}",
+                        Preset::ALL.map(Preset::key).join(", ")
+                    )
+                })?
+                .material();
+        }
+        if let Some(c) = &self.color {
+            m.color = if c == "item" {
+                None
+            } else {
+                Some(
+                    Rgb::parse(c)
+                        .ok_or_else(|| format!("color {c}: a colour is #rrggbb, or item"))?,
+                )
+            };
+        }
+        let unit = |name: &str, v: Option<f32>, into: &mut f32| -> Result<(), String> {
+            if let Some(v) = v {
+                if !(0.0..=1.0).contains(&v) {
+                    return Err(format!("{name} {v} is outside 0 to 1"));
+                }
+                *into = v;
+            }
+            Ok(())
+        };
+        unit("metallic", self.metallic, &mut m.metallic)?;
+        unit("roughness", self.roughness, &mut m.roughness)?;
+        unit("clearcoat", self.clearcoat, &mut m.clearcoat)?;
+        unit(
+            "clearcoat_roughness",
+            self.clearcoat_roughness,
+            &mut m.clearcoat_roughness,
+        )?;
+        if let Some(a) = self.opacity {
+            if !(MIN_OPACITY..=1.0).contains(&a) {
+                return Err(format!("opacity {a} is outside {MIN_OPACITY} to 1"));
+            }
+            m.opacity = a;
+        }
+        Ok(m)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Invariant: each preset is its own (no two alike, so the panel
+    /// can name the preset a material is), metals bring their colour and
+    /// dielectrics take the item's. Breaks when a preset is copied
+    /// without changing it.
+    #[test]
+    fn presets_are_distinct_and_metals_have_colours() {
+        for (i, a) in Preset::ALL.iter().enumerate() {
+            assert_eq!(a.material().preset(), Some(*a), "{a:?}");
+            for b in &Preset::ALL[i + 1..] {
+                assert_ne!(a.material(), b.material(), "{a:?} {b:?}");
+            }
+            assert_eq!(a.metal(), a.material().color.is_some(), "{a:?}");
+            assert_eq!(Preset::from_key(a.key()), Some(*a));
+        }
+        assert_eq!(Material::default().preset(), Some(Preset::Matte));
+    }
+
+    /// Invariant: a change takes the preset first and each value over
+    /// it, refuses values outside their limits and names the presets.
+    #[test]
+    fn a_change_takes_the_preset_then_the_values() {
+        let c = MaterialChange {
+            preset: Some("chrome".into()),
+            roughness: Some(0.4),
+            ..Default::default()
+        };
+        let m = c.apply(Material::default()).unwrap();
+        assert_eq!(m.metallic, 1.0);
+        assert_eq!(m.roughness, 0.4);
+        assert_eq!(m.preset(), None);
+        let item = MaterialChange {
+            color: Some("item".into()),
+            ..Default::default()
+        };
+        assert_eq!(item.apply(m).unwrap().color, None);
+        let bad = MaterialChange {
+            metallic: Some(2.0),
+            ..Default::default()
+        };
+        assert!(bad.apply(m).unwrap_err().contains("outside"));
+        let none = MaterialChange {
+            preset: Some("wood".into()),
+            ..Default::default()
+        };
+        assert!(none.apply(m).unwrap_err().contains("brushed_steel"));
+        let look = Look {
+            exposure: 9.0,
+            ..Look::default()
+        }
+        .checked();
+        assert_eq!(look.exposure, MAX_EXPOSURE);
+        assert!(!Look::default().physical());
+    }
+}

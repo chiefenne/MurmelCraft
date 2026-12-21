@@ -163,6 +163,26 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Rotate −90° about the screen X axis | `view.rotate` `{"axis":"x","deg":-90.0}` |
 | palette | Rotate +90° about the screen Y axis | `view.rotate` `{"axis":"y","deg":90.0}` |
 | palette | Rotate −90° about the screen Y axis | `view.rotate` `{"axis":"y","deg":-90.0}` |
+| palette | Render settings… | window, then `render.set` |
+| palette | Render settings in a window of its own | window |
+| palette | Light: Head light | `render.set` `{"environment":"head_light"}` |
+| palette | Light: Studio | `render.set` `{"environment":"studio"}` |
+| palette | Light: Soft box | `render.set` `{"environment":"soft_box"}` |
+| palette | Light: Outdoor | `render.set` `{"environment":"outdoor"}` |
+| palette | Material of every surface: Matte | `render.material` `{"preset":"matte"}` |
+| palette | Material of every surface: Satin | `render.material` `{"preset":"satin"}` |
+| palette | Material of every surface: Plastic | `render.material` `{"preset":"plastic"}` |
+| palette | Material of every surface: Rubber | `render.material` `{"preset":"rubber"}` |
+| palette | Material of every surface: Ceramic | `render.material` `{"preset":"ceramic"}` |
+| palette | Material of every surface: Chrome | `render.material` `{"preset":"chrome"}` |
+| palette | Material of every surface: Steel | `render.material` `{"preset":"steel"}` |
+| palette | Material of every surface: Brushed steel | `render.material` `{"preset":"brushed_steel"}` |
+| palette | Material of every surface: Aluminium | `render.material` `{"preset":"aluminium"}` |
+| palette | Material of every surface: Titanium | `render.material` `{"preset":"titanium"}` |
+| palette | Material of every surface: Gold | `render.material` `{"preset":"gold"}` |
+| palette | Material of every surface: Copper | `render.material` `{"preset":"copper"}` |
+| palette | Material of every surface: Brass | `render.material` `{"preset":"brass"}` |
+| palette | Material of every surface: Glass | `render.material` `{"preset":"glass"}` |
 | palette | Geometry: see-through | `geometry.set` `{"look":"see_through"}` |
 | palette | Geometry: faint outline | `geometry.set` `{"look":"outline"}` |
 | palette | Geometry: faces | `geometry.set` `{"look":"faces"}` |

@@ -159,6 +159,10 @@ impl Kind {
                 "show_blocks",
                 "color_by",
                 "hide_handles",
+                "environment",
+                "exposure",
+                "follow_view",
+                "material",
             ],
             Kind::Reference => &crate::derive::REFERENCE_KEYS,
             Kind::Rotation => &["rpm", "axis"],
@@ -354,6 +358,19 @@ impl Kind {
             (Kind::Reference, _) => {
                 within(-crate::derive::MAX_REFERENCE, crate::derive::MAX_REFERENCE)
             }
+            (Kind::View, "exposure") => within(
+                f64::from(crate::look::MIN_EXPOSURE),
+                f64::from(crate::look::MAX_EXPOSURE),
+            ),
+            (Kind::View, "material") => {
+                match serde_json::from_value::<crate::look::Material>(value.clone()) {
+                    Ok(m) if m.checked() == m => Ok(()),
+                    _ => Err(format!(
+                        "view.material = {value}: metallic, roughness and the clear coat are 0 to 1, the opacity {} to 1",
+                        crate::look::MIN_OPACITY
+                    )),
+                }
+            }
             (Kind::View, "geometry_opacity") => {
                 within(f64::from(crate::geometry::MIN_OPACITY), 1.0)
             }
@@ -399,6 +416,19 @@ pub struct View {
     /// outline hidden (`display.handles`).
     #[serde(default)]
     pub hide_handles: bool,
+    /// The render settings the window starts with ([`crate::look`]).
+    #[serde(default)]
+    pub environment: crate::look::Environment,
+    #[serde(default)]
+    pub exposure: f32,
+    #[serde(default = "follows")]
+    pub follow_view: bool,
+    #[serde(default)]
+    pub material: crate::look::Material,
+}
+
+fn follows() -> bool {
+    true
 }
 
 impl Default for View {
@@ -411,6 +441,10 @@ impl Default for View {
             show_blocks: false,
             color_by: ColorBy::default(),
             hide_handles: false,
+            environment: crate::look::Environment::default(),
+            exposure: 0.0,
+            follow_view: true,
+            material: crate::look::Material::default(),
         }
     }
 }
@@ -438,6 +472,10 @@ impl View {
             projection: s.camera.projection,
             show_blocks: s.display.show_blocks,
             hide_handles: s.display.hide_handles,
+            environment: s.look.environment,
+            exposure: s.look.exposure,
+            follow_view: s.look.follow_view,
+            material: s.look.material,
             // A colouring of one mesh (quality, field, category) keeps
             // the start colouring as it is.
             color_by: if START_COLORS.contains(&s.display.color_by) {
@@ -456,6 +494,13 @@ impl View {
         s.camera.projection = self.projection;
         s.display.show_blocks = self.show_blocks;
         s.display.hide_handles = self.hide_handles;
+        s.look = crate::look::Look {
+            environment: self.environment,
+            exposure: self.exposure,
+            follow_view: self.follow_view,
+            material: self.material,
+        }
+        .checked();
         if START_COLORS.contains(&self.color_by) {
             s.display.color_by = self.color_by;
         }

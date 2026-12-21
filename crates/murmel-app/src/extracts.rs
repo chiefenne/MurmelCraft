@@ -64,6 +64,8 @@ impl MurmelApp {
                 ));
             }
         });
+        // its material in the Render settings panel
+        self.material_entry(ui, item);
         out
     }
 

@@ -384,6 +384,10 @@ pub struct Display {
     /// 2026-12-01). A see-through result is drawn by the order-independent
     /// blend, like the see-through geometry.
     pub opacity: BTreeMap<Item, f32>,
+    /// The materials set on items apart from the look of every surface
+    /// (`render.material`, the maintainer's card of 2026-12-21, "Global
+    /// look plus per-item"): the mesh, an added geometry or a result.
+    pub materials: BTreeMap<Item, crate::look::Material>,
     /// The colours the open mesh's patches start from in colour mode
     /// patch, under those of `colors`: the colour a patch of the same
     /// name had before (the surface file's, or the one remembered,
@@ -1220,6 +1224,15 @@ impl Display {
             })
             .collect();
         self.opacity = moved.into_iter().collect();
+        let moved: Vec<(Item, crate::look::Material)> = std::mem::take(&mut self.materials)
+            .into_iter()
+            .filter_map(|(i, m)| match index(i) {
+                Some(j) if j == k => None,
+                Some(j) if j > k => Some((make(j - 1), m)),
+                _ => Some((i, m)),
+            })
+            .collect();
+        self.materials = moved.into_iter().collect();
         let moved: Vec<(Item, Rgb)> = std::mem::take(&mut self.colors)
             .into_iter()
             .filter_map(|(i, c)| match index(i) {

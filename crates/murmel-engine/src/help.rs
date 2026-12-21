@@ -91,6 +91,7 @@ pages!(
     "regions",
     "geometry",
     "porous",
+    "render",
     "surface-values",
     "cutout",
     "datum",

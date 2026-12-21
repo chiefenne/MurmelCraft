@@ -20,6 +20,7 @@ when it was written.
 | [Look into a large result through a region](#large-result) |
 | [Compare two solver runs and keep the numbers](#compare-runs) |
 | [A porous structure for KoflCraft, its picture and its unit cell](#porous-structure) |
+| [A chrome picture in studio light](#chrome-picture) |
 
 ---
 
@@ -149,3 +150,29 @@ area per volume and the hydraulic diameter, as `kofl porous cell` does.
 A honeycomb starts with `{"family": "honeycomb"}` and takes `shape`,
 `cpsi` or `pitch`, `wall_mil` or `wall`, and `fillet`. In the window:
 Geometry ▸ Porous structure.
+
+---
+
+<a id="chrome-picture"></a>
+## A chrome picture in studio light
+
+The T-junction's surface in chrome under the studio light, a third of a
+stop brighter, written as a PNG. A result coloured by a field beside it
+would stay matte, so its colours match the colour bar.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "test-fixtures/surface/tjunction.vtkhdf"}},
+  {"tool": "display.render_mode", "input": {"mode": "shaded"}},
+  {"tool": "render.set", "input": {"environment": "studio", "exposure": 0.3}},
+  {"tool": "render.material", "input": {"preset": "chrome"}},
+  {"tool": "view.standard", "input": {"view": "iso"}},
+  {"tool": "view.fit", "input": {}},
+  {"tool": "export.image", "input": {"path": "chrome.png", "width": 1200, "height": 800}}
+]
+```
+
+`render.material` with `"item": "slice:1"` (or `geometry:1`, `iso:1`,
+`porous`) gives one item its own material on top; `"reset": true` takes
+it away. `render.status` lists the presets and the environments. In
+the window: View ▸ Render settings.

@@ -1,0 +1,221 @@
+//! The render settings' tools ([`murmel_engine::look`], the
+//! maintainer's cards of 2026-12-21): `render.set` (the light, its
+//! exposure, whether it follows the view), `render.material` (the
+//! material of every surface, or an item's own) and `render.status`.
+
+use murmel_engine::Session;
+use murmel_engine::display::Item;
+use murmel_engine::look::{Environment, Look, Material, MaterialChange, Preset};
+use murmel_engine::session::MAX_MATERIALS;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::tools::{object, parse};
+use crate::{Diagnostic, Run};
+
+fn bad(message: impl Into<String>) -> Diagnostic {
+    Diagnostic::new("LOOK001", message)
+}
+
+pub(crate) fn material_json(m: &Material) -> Value {
+    json!({
+        "preset": m.preset().map(Preset::key),
+        "color": m.color.map_or(json!("item"), |c| json!(c.hex())),
+        "metallic": m.metallic,
+        "roughness": m.roughness,
+        "clearcoat": m.clearcoat,
+        "clearcoat_roughness": m.clearcoat_roughness,
+        "opacity": m.opacity,
+    })
+}
+
+/// What the result says of the render settings.
+pub(crate) fn status_json(s: &Session) -> Value {
+    let l = &s.look;
+    let items: serde_json::Map<String, Value> = match &s.mesh {
+        Some(m) => s
+            .display
+            .materials
+            .iter()
+            .map(|(i, mat)| (i.id(&m.mesh), material_json(mat)))
+            .collect(),
+        None => serde_json::Map::new(),
+    };
+    let mut items = items;
+    if let Some(p) = &s.porous_material {
+        items.insert("porous".into(), material_json(p));
+    }
+    json!({
+        "environment": l.environment.key(),
+        "exposure": l.exposure,
+        "follow_view": l.follow_view,
+        "physical": l.physical(),
+        "material": material_json(&l.material),
+        "items": items,
+        "presets": Preset::ALL.map(Preset::key),
+        "environments": Environment::ALL.map(Environment::key),
+    })
+}
+
+pub(crate) fn empty_schema() -> Value {
+    object(json!({}), &[])
+}
+
+pub(crate) fn set_schema() -> Value {
+    object(
+        json!({
+            "environment": {"enum": Environment::ALL.map(Environment::key)},
+            "exposure": {
+                "type": "number",
+                "minimum": murmel_engine::look::MIN_EXPOSURE,
+                "maximum": murmel_engine::look::MAX_EXPOSURE
+            },
+            "follow_view": {"type": "boolean"}
+        }),
+        &[],
+    )
+}
+
+pub(crate) fn material_schema() -> Value {
+    let unit = json!({"type": "number", "minimum": 0.0, "maximum": 1.0});
+    object(
+        json!({
+            "item": {"type": "string"},
+            "preset": {"enum": Preset::ALL.map(Preset::key)},
+            "color": {"type": "string"},
+            "metallic": unit,
+            "roughness": unit,
+            "clearcoat": unit,
+            "clearcoat_roughness": unit,
+            "opacity": {
+                "type": "number",
+                "minimum": murmel_engine::look::MIN_OPACITY,
+                "maximum": 1.0
+            },
+            "reset": {"type": "boolean"}
+        }),
+        &[],
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetInput {
+    #[serde(default)]
+    environment: Option<String>,
+    #[serde(default)]
+    exposure: Option<f32>,
+    #[serde(default)]
+    follow_view: Option<bool>,
+}
+
+pub(crate) fn render_set(input: Value, s: &mut Session) -> Run {
+    let i: SetInput = parse(input)?;
+    let mut l: Look = s.look;
+    if let Some(e) = &i.environment {
+        l.environment = Environment::from_key(e).ok_or_else(|| {
+            bad(format!(
+                "no environment {e}; there are {}",
+                Environment::ALL.map(Environment::key).join(", ")
+            ))
+        })?;
+    }
+    if let Some(x) = i.exposure {
+        let (lo, hi) = (
+            murmel_engine::look::MIN_EXPOSURE,
+            murmel_engine::look::MAX_EXPOSURE,
+        );
+        if !(lo..=hi).contains(&x) {
+            return Err(bad(format!("exposure {x} is outside {lo} to {hi} stops")));
+        }
+        l.exposure = x;
+    }
+    if let Some(f) = i.follow_view {
+        l.follow_view = f;
+    }
+    s.look = l;
+    Ok(status_json(s))
+}
+
+/// What `render.material` changes: every surface's material, the
+/// porous structure's or an item's.
+enum Target {
+    All,
+    Porous,
+    Item(Item),
+}
+
+fn target(s: &Session, id: Option<&str>) -> Result<Target, Diagnostic> {
+    match id {
+        None | Some("all") => Ok(Target::All),
+        Some("porous") => Ok(Target::Porous),
+        Some(id) => {
+            let it = crate::tools::item(s, id)?;
+            match it {
+                Item::Mesh
+                | Item::Geometry(_)
+                | Item::Slice(_)
+                | Item::Iso(_)
+                | Item::Stream(_)
+                | Item::Surface(_)
+                | Item::Datum(_)
+                | Item::Arrows
+                | Item::Parcels
+                | Item::Devices => Ok(Target::Item(it)),
+                _ => Err(bad(format!(
+                    "{id} takes no material of its own: the mesh (geometry:case), the added geometries and the results with faces (slices, iso-surfaces, streamlines, surface values, datum surfaces, arrows, parcels, devices) do, and all and porous"
+                ))),
+            }
+        }
+    }
+}
+
+pub(crate) fn render_material(input: Value, s: &mut Session) -> Run {
+    let c: MaterialChange = parse(input)?;
+    let t = target(s, c.item.as_deref())?;
+    let now = match &t {
+        Target::All => s.look.material,
+        Target::Porous => s.porous_material.unwrap_or(s.look.material),
+        Target::Item(i) => s
+            .display
+            .materials
+            .get(i)
+            .copied()
+            .unwrap_or(s.look.material),
+    };
+    let m = if c.reset {
+        match &t {
+            Target::All => Material::default(),
+            _ => s.look.material,
+        }
+    } else {
+        c.apply(now).map_err(bad)?
+    };
+    match t {
+        Target::All => s.look.material = m,
+        Target::Porous => s.porous_material = (!c.reset).then_some(m),
+        Target::Item(i) => {
+            if c.reset {
+                s.display.materials.remove(&i);
+            } else {
+                let full = !s.display.materials.contains_key(&i)
+                    && s.display.materials.len() + 1 >= MAX_MATERIALS;
+                if full {
+                    return Err(Diagnostic::new(
+                        "LOOK002",
+                        format!(
+                            "{} items have materials of their own already, the most a picture draws; reset one first",
+                            MAX_MATERIALS - 1
+                        ),
+                    ));
+                }
+                s.display.materials.insert(i, m);
+            }
+        }
+    }
+    Ok(status_json(s))
+}
+
+pub(crate) fn render_status(_input: Value, s: &mut Session) -> Run {
+    Ok(status_json(s))
+}

@@ -240,6 +240,9 @@ pub struct Frame {
     /// Unit vector towards the key light: from the eye, a little above and
     /// to the left, so the faces of a box read in three tones.
     pub light: [f32; 3],
+    /// Screen right and up as world unit vectors.
+    pub right: [f32; 3],
+    pub up: [f32; 3],
     pub orthographic: bool,
 }
 
@@ -641,6 +644,8 @@ impl Camera {
             eye: eye.as_vec3().into(),
             to_eye: to_eye.as_vec3().into(),
             light: light.as_vec3().into(),
+            right: right.as_vec3().into(),
+            up: up.as_vec3().into(),
             orthographic: ortho,
         }
     }

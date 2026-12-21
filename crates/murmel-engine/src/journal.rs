@@ -22,6 +22,10 @@ pub const MAX_STEPS: usize = 200;
 pub struct Snapshot {
     pub camera: Camera,
     pub display: Display,
+    /// The render settings and the porous structure's own material
+    /// (`render.*`).
+    pub look: crate::look::Look,
+    pub porous_material: Option<crate::look::Material>,
 }
 
 impl Snapshot {
@@ -36,6 +40,8 @@ impl Snapshot {
         Self {
             camera: s.camera.clone(),
             display,
+            look: s.look,
+            porous_material: s.porous_material,
         }
     }
 
@@ -50,6 +56,8 @@ impl Snapshot {
         now.probes.clone_from(&self.display.probes);
         let redraw = now != self.display;
         s.camera = self.camera;
+        s.look = self.look;
+        s.porous_material = self.porous_material;
         let mut d = self.display;
         d.selection = std::mem::take(&mut s.display.selection);
         d.pick = s.display.pick;

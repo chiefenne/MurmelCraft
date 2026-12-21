@@ -151,6 +151,7 @@ pub struct MurmelApp {
     pub(crate) derived: crate::derived::DerivedWindow,
     /// The Porous structure window.
     pub(crate) porous: crate::porous_panel::PorousWindow,
+    pub(crate) render: crate::render_panel::RenderPanel,
     /// The Probe history window and its reading.
     pub(crate) history: crate::probe_history::HistoryWindow,
     pub(crate) runs_ui: crate::run_monitor::RunMonitorWindow,
@@ -391,6 +392,7 @@ impl MurmelApp {
             movie: Default::default(),
             derived: Default::default(),
             porous: Default::default(),
+            render: Default::default(),
             movie_job: None,
             foehn_job: None,
             history: Default::default(),
@@ -2002,6 +2004,23 @@ impl eframe::App for MurmelApp {
                     self.prepare_panel(ui)
                 });
         }
+        self.take_render_ask();
+        if self.render.open && !self.render.own {
+            egui::Panel::right("render")
+                .default_size(330.0)
+                .size_range(280.0..=560.0)
+                .resizable(true)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(color(p.bg_panel))
+                        .inner_margin(egui::Margin::symmetric(12, 6))
+                        .stroke(egui::Stroke::new(1.0, color(p.line))),
+                )
+                .show(ui, |ui| {
+                    self.region(ui, Region::Render);
+                    self.render_panel(ui)
+                });
+        }
         if self.porous.open && !self.porous.own {
             // docked like the Prepare and Blocking panels; its Detach
             // button moves it into a window of its own
@@ -2054,6 +2073,7 @@ impl eframe::App for MurmelApp {
         self.export_window(&ctx);
         self.derived_window(&ctx);
         self.porous_window(&ctx);
+        self.render_window(&ctx);
         self.convert_window(&ctx);
         self.poll_movie(&ctx);
         self.poll_foehn(&ctx);

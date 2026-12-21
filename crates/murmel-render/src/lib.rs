@@ -195,7 +195,21 @@ struct Globals {
     /// x, y its scale and z, w its centre in the whole picture's
     /// coordinates; (1, 1, 0, 0) for a whole picture.
     tile: [f32; 4],
+    /// The render settings ([`murmel_engine::look`]): x the environment
+    /// (0 the head light), y the exposure in stops, z 1 when the lights
+    /// follow the view.
+    look: [f32; 4],
+    /// The camera's right, up and towards-the-viewer axes.
+    cam_right: [f32; 4],
+    cam_up: [f32; 4],
+    cam_back: [f32; 4],
+    /// The materials drawn, two vectors each
+    /// ([`murmel_engine::look::Material::uniform`]).
+    materials: [[f32; 4]; 2 * MAX_MATERIALS],
 }
+
+/// The materials one frame draws ([`murmel_engine::session::MAX_MATERIALS`]).
+const MAX_MATERIALS: usize = murmel_engine::session::MAX_MATERIALS;
 
 /// A part of a picture larger than one render (an export past
 /// [`MAX_SIDE`], the maintainer's card of 2026-12-13, "Tiles up to 32768
@@ -346,6 +360,11 @@ pub struct View<'a> {
     pub sight: Option<&'a murmel_engine::sight::SightDraw>,
     /// The part of a larger picture this frame draws; `None`: all of it.
     pub tile: Option<Tile>,
+    /// The render settings ([`murmel_engine::Session::look`]).
+    pub look: murmel_engine::look::Look,
+    /// The materials and the faces each covers
+    /// ([`murmel_engine::Session::material_slots`]).
+    pub materials: &'a murmel_engine::session::MaterialSlots,
 }
 
 /// The iso preview's uniform (`IsoGrid` in the shader).
@@ -494,8 +513,11 @@ pub struct MeshRenderer {
     /// mesh's buffers as they are.
     geometry: [Option<Geometry>; 2],
     /// The build key of the mesh's faces uploaded.
-    mesh_key: Option<u64>,
+    mesh_key: Option<(u64, u8)>,
     revision: Option<u64>,
+    /// Which faces take which material ([`MaterialSlots::key`]) in the
+    /// buffers uploaded.
+    slots_key: Option<u64>,
     /// The thin layer of a clip drag ([`View::layer`]) and its revision.
     layer: Option<Geometry>,
     layer_revision: Option<u64>,
@@ -519,6 +541,16 @@ enum Part {
     Extras,
 }
 
+/// The shader of the faces, lines and previews: mesh.wgsl and the
+/// render settings' shading (look.wgsl).
+pub(crate) fn shader_source() -> String {
+    format!(
+        "{}\n{}",
+        include_str!("mesh.wgsl"),
+        include_str!("look.wgsl")
+    )
+}
+
 /// The most bytes one buffer of a [`Geometry`] takes: wgpu's default
 /// limit, which every device gives without asking (the window's device
 /// asks for no more).
@@ -526,7 +558,13 @@ const PIECE_BYTES: u64 = 1 << 28;
 
 /// The buffers of part `part` of `s`, none over `piece` bytes; `None`
 /// when it has nothing to draw.
-fn geometry(device: &wgpu::Device, s: &Surface, part: Part, piece: u64) -> Option<Geometry> {
+fn geometry(
+    device: &wgpu::Device,
+    s: &Surface,
+    part: Part,
+    piece: u64,
+    slots: &murmel_engine::session::MaterialSlots,
+) -> Option<Geometry> {
     let at = s.extras_at;
     // A surface built before the extras were marked holds them all in
     // the mesh's part.
@@ -547,7 +585,7 @@ fn geometry(device: &wgpu::Device, s: &Surface, part: Part, piece: u64) -> Optio
         e1.min(s.edge_positions.len()),
     );
     let (v0, i0, e0) = (v0.min(v1), i0.min(i1), e0.min(e1));
-    let faces = face_pieces(device, s, v0..v1, i0..i1, piece);
+    let faces = face_pieces(device, s, v0..v1, i0..i1, piece, slots);
     // The mesh's edges are the geometry's; the extras' are the results'
     // but for the added geometries' feature edges.
     let mesh = part == Part::Mesh;
@@ -657,6 +695,7 @@ fn face_pieces(
     verts: std::ops::Range<usize>,
     tris: std::ops::Range<usize>,
     piece: u64,
+    slots: &murmel_engine::session::MaterialSlots,
 ) -> Vec<FacePiece> {
     let indices = &s.indices[tris.start..tris.start + (tris.len() / 3) * 3];
     let (lo_ok, hi_ok) = (verts.start as u32, verts.end as u32);
@@ -688,6 +727,27 @@ fn face_pieces(
             .unwrap_or(false);
         if geo { 512.0 } else { 0.0 }
     };
+    // The material slot of each vertex: the mesh's for its own faces,
+    // else that of the item whose faces use it (look.wgsl).
+    let mut slot_of = vec![0u8; s.positions.len().saturating_sub(base)];
+    for (r, k) in &slots.ranges {
+        let r = (r.start as usize).min(s.indices.len())..(r.end as usize).min(s.indices.len());
+        for &i in &s.indices[r] {
+            if let Some(x) = (i as usize)
+                .checked_sub(base)
+                .and_then(|j| slot_of.get_mut(j))
+            {
+                *x = *k;
+            }
+        }
+    }
+    let slot = |i: usize| -> f32 {
+        if i < base {
+            f32::from(slots.mesh)
+        } else {
+            f32::from(slot_of.get(i - base).copied().unwrap_or(0))
+        }
+    };
     let transparency = |i: usize| -> f32 {
         let a = i
             .checked_sub(base)
@@ -717,7 +777,7 @@ fn face_pieces(
         }
         // Vertices outside the part's (a broken surface) are left out.
         let (lo, hi) = (lo.max(lo_ok), hi.min(hi_ok.saturating_sub(1)));
-        let mut data: Vec<f32> = Vec::with_capacity((hi + 1).saturating_sub(lo) as usize * 13);
+        let mut data: Vec<f32> = Vec::with_capacity((hi + 1).saturating_sub(lo) as usize * 14);
         for i in lo as usize..=hi as usize {
             if i >= hi_ok as usize {
                 break;
@@ -728,6 +788,7 @@ fn face_pieces(
             let mut v = *s.values.get(i).unwrap_or(&[0.0; 4]);
             v[3] = if v[3] > 0.5 { 1.0 } else { 0.0 } + transparency(i) + class(i);
             data.extend_from_slice(&v);
+            data.push(slot(i));
         }
         let local: Vec<u32> = indices[start..t]
             .iter()
@@ -804,8 +865,9 @@ fn line_pieces(
     pieces
 }
 
-/// Bytes per face vertex: position, normal, colour, field values.
-const FACE_STRIDE: u64 = 4 * (3 + 3 + 3 + 4);
+/// Bytes per face vertex: position, normal, colour, field values and
+/// the material's slot.
+const FACE_STRIDE: u64 = 4 * (3 + 3 + 3 + 4 + 1);
 /// Bytes per line vertex: position, colour.
 const LINE_STRIDE: u64 = 4 * (3 + 3);
 
@@ -951,7 +1013,7 @@ fn slice_vertices(d: &murmel_engine::slice_preview::SliceDraw) -> Vec<f32> {
                 out.extend_from_slice(&p);
                 out.extend_from_slice(n);
                 out.extend_from_slice(&d.color);
-                out.extend_from_slice(&[0.0, 0.0, d.selection_mix, 0.0]);
+                out.extend_from_slice(&[0.0, 0.0, d.selection_mix, 0.0, 0.0]);
             }
         }
     }
@@ -1056,7 +1118,7 @@ impl MeshRenderer {
                 (buf, (verts.len() / stride) as u32)
             })
         };
-        let planes = slice.and_then(|d| buffer("murmel-slice-planes", &slice_vertices(d), 13));
+        let planes = slice.and_then(|d| buffer("murmel-slice-planes", &slice_vertices(d), 14));
         let iso_box = iso
             .filter(|d| self.iso_id == Some(d.texels.id))
             .and_then(|d| {
@@ -1094,7 +1156,7 @@ impl MeshRenderer {
     pub fn new(device: &wgpu::Device) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("murmel-mesh"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("mesh.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(shader_source().into()),
         });
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("murmel-globals"),
@@ -1268,7 +1330,8 @@ impl MeshRenderer {
             0 => Float32x3,
             1 => Float32x3,
             2 => Float32x3,
-            3 => Float32x4
+            3 => Float32x4,
+            4 => Float32
         ];
         let line_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
         let face_pipeline = pipeline(
@@ -1628,6 +1691,7 @@ impl MeshRenderer {
             bg_pipeline,
             geometry: [None, None],
             mesh_key: None,
+            slots_key: None,
             layer: None,
             layer_revision: None,
             revision: None,
@@ -1641,17 +1705,22 @@ impl MeshRenderer {
     /// Upload `surface`: its extras alone when its own faces are those
     /// uploaded already (the same [`murmel_engine::surface::BuildKey`]),
     /// else both parts.
-    fn upload(&mut self, device: &wgpu::Device, surface: Option<&Surface>) {
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        surface: Option<&Surface>,
+        slots: &murmel_engine::session::MaterialSlots,
+    ) {
         let Some(s) = surface else {
             self.geometry = [None, None];
             self.mesh_key = None;
             return;
         };
-        if self.mesh_key != Some(s.key.0) {
-            self.geometry[0] = geometry(device, s, Part::Mesh, self.piece);
-            self.mesh_key = Some(s.key.0);
+        if self.mesh_key != Some((s.key.0, slots.mesh)) {
+            self.geometry[0] = geometry(device, s, Part::Mesh, self.piece, slots);
+            self.mesh_key = Some((s.key.0, slots.mesh));
         }
-        self.geometry[1] = geometry(device, s, Part::Extras, self.piece);
+        self.geometry[1] = geometry(device, s, Part::Extras, self.piece, slots);
     }
 
     fn ensure_targets(&mut self, device: &wgpu::Device, size: [u32; 2]) {
@@ -1768,13 +1837,15 @@ impl MeshRenderer {
     /// Draw `view` into the renderer's texture and submit the work.
     pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, view: &View<'_>) {
         let size = [view.size[0].max(1), view.size[1].max(1)];
-        if self.revision != Some(view.revision) {
-            self.upload(device, view.surface);
+        let slots_key = view.materials.key();
+        if self.revision != Some(view.revision) || self.slots_key != Some(slots_key) {
+            self.upload(device, view.surface, view.materials);
             self.revision = Some(view.revision);
+            self.slots_key = Some(slots_key);
         }
         match view.layer {
             Some((s, r)) if self.layer_revision != Some(r) => {
-                self.layer = geometry(device, s, Part::Mesh, self.piece);
+                self.layer = geometry(device, s, Part::Mesh, self.piece, view.materials);
                 self.layer_revision = Some(r);
             }
             None => {
@@ -1791,8 +1862,13 @@ impl MeshRenderer {
         } else {
             1.0
         };
-        let mesh_see_through = geometry_alpha < 1.0;
-        let extras_see_through = self.geometry[1].as_ref().is_some_and(|g| g.see_through);
+        // a material below opacity 1 makes its faces see-through too
+        let table = &view.materials.table;
+        let opacity = |k: usize| table.get(k).map_or(1.0, |m| m.opacity);
+        let mesh_see_through =
+            geometry_alpha < 1.0 || opacity(usize::from(view.materials.mesh)) < 1.0;
+        let extras_see_through = self.geometry[1].as_ref().is_some_and(|g| g.see_through)
+            || (self.geometry[1].is_some() && table.iter().any(|m| m.opacity < 1.0));
         // The line-of-sight image stands in for the faces, edges and lines.
         let sight = view.sight;
         let faces = view.faces && sight.is_none();
@@ -1862,7 +1938,12 @@ impl MeshRenderer {
                 })
             },
             contour: f.map_or([0.0; 4], |p| f32x3(p.line_color)),
-            selection: f.map_or([0.0; 4], |p| f32x3(p.selection)),
+            // the selection colour also for a surface in a material's own
+            // colour (look.wgsl)
+            selection: f.map_or(
+                view.surface.map_or([0.0; 4], |s| f32x3(s.outline_color)),
+                |p| f32x3(p.selection),
+            ),
             clip_planes: std::array::from_fn(|i| {
                 view.clip_planes.get(i).copied().unwrap_or([0.0; 4])
             }),
@@ -1889,6 +1970,24 @@ impl MeshRenderer {
             },
             cutout_count: [view.cutouts.len().min(MAX_CUTOUTS) as f32, 0.0, 0.0, 0.0],
             tile: view.tile.map_or([1.0, 1.0, 0.0, 0.0], |t| t.ndc(size)),
+            look: [
+                view.look.environment.code(),
+                view.look.exposure,
+                if view.look.follow_view { 1.0 } else { 0.0 },
+                0.0,
+            ],
+            cam_right: f32x3(frame.right),
+            cam_up: f32x3(frame.up),
+            cam_back: f32x3(frame.to_eye),
+            materials: {
+                let mut u = [[0.0; 4]; 2 * MAX_MATERIALS];
+                let fallback = murmel_engine::look::Material::default();
+                for k in 0..MAX_MATERIALS {
+                    let m = table.get(k).or(table.first()).unwrap_or(&fallback);
+                    u[2 * k..2 * k + 2].copy_from_slice(&m.uniform());
+                }
+                u
+            },
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
         let [planes, iso_box] = self.prepare_previews(device, queue, view, frame.to_eye);
@@ -2385,6 +2484,7 @@ impl Offscreen<'_> {
         let slice = session.slice_drawn();
         let iso = session.iso_drawn();
         let porous = session.porous_drawn();
+        let materials = session.material_slots();
         self.renderer.render(
             &self.gpu.device,
             &self.gpu.queue,
@@ -2415,6 +2515,8 @@ impl Offscreen<'_> {
                 geometry_alpha: session.display.geometry_alpha(),
                 sight,
                 tile: shoot.tile,
+                look: session.look,
+                materials: &materials,
             },
         );
         let mut rgba = self.renderer.read_rgba(&self.gpu.device, &self.gpu.queue)?;

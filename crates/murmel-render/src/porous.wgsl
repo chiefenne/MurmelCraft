@@ -15,7 +15,8 @@
 // between two steps, eight bisections find the wall. A clip plane or a
 // cutout that cuts geometries takes its side out of the walls, so the cut
 // shows the wall's section; the box closes the walls where it cuts them.
-// Shading is the iso preview's, with ambient occlusion from five field
+// Shading is the iso preview's under the head light and the walls'
+// material otherwise (look.wgsl), with ambient occlusion from five field
 // samples along the normal (Evans 2006, "Fast approximations for global
 // illumination on dynamic scenes", SIGGRAPH course notes).
 
@@ -28,6 +29,8 @@ struct PorousView {
     // rgb the walls' linear colour
     color: vec4<f32>,
     clips: array<vec4<f32>, 8>,
+    // the walls' material, as a slot of g.materials (look.wgsl)
+    material: array<vec4<f32>, 2>,
 };
 
 @group(1) @binding(0) var<uniform> pz: Porous;
@@ -169,8 +172,23 @@ fn fs_porous(f: BoxOut) -> IsoFrag {
         w = w * 0.5;
     }
     let ao = clamp(1.0 - 0.9 * occ, 0.45, 1.0);
+    var m: Mat;
+    let ma = pv.material[0];
+    let mb = pv.material[1];
+    m.own = ma.x >= 0.0;
+    m.base = max(ma.xyz, vec3<f32>(0.0));
+    m.metallic = ma.w;
+    m.roughness = mb.x;
+    m.clearcoat = mb.y;
+    m.clearcoat_roughness = mb.z;
+    m.opacity = 1.0;
+    let base = select(pv.color.rgb, m.base, m.own);
     var out: IsoFrag;
-    out.color = vec4<f32>(pv.color.rgb * shade * ao, 1.0);
+    if (look_physical()) {
+        out.color = vec4<f32>(shade_pbr(base, m, nrm, p, ao), 1.0);
+    } else {
+        out.color = vec4<f32>(base * shade * ao, 1.0);
+    }
     let c = g.view_proj * vec4<f32>(p, 1.0);
     out.depth = clamp(c.z / c.w, 0.0, 1.0);
     return out;

@@ -45,6 +45,17 @@ struct Globals {
     // The tile of a larger picture: xy its scale, zw its centre in the
     // whole picture's device coordinates; (1, 1, 0, 0) for all of it.
     tile: vec4<f32>,
+    // The render settings (look.wgsl): x the environment (0 the head
+    // light, 1 studio, 2 soft box, 3 outdoor), y the exposure in stops,
+    // z 1 when the lights follow the view.
+    look: vec4<f32>,
+    // The camera's axes: right, up and towards the viewer.
+    cam_right: vec4<f32>,
+    cam_up: vec4<f32>,
+    cam_back: vec4<f32>,
+    // The materials, two vectors each (murmel_engine::look::Material::
+    // uniform): slot 0 the look's, then the items' own.
+    materials: array<vec4<f32>, 32>,
 };
 
 // The kind of what is drawn, as the planes' and cutouts' kinds count
@@ -158,6 +169,8 @@ struct FaceIn {
     // twice the transparency in 255ths (a result's opacity, 0 when
     // opaque: murmel-render's face_pieces)
     @location(3) value: vec4<f32>,
+    // The slot of its material (look.wgsl).
+    @location(4) material: f32,
 };
 
 struct FaceOut {
@@ -175,6 +188,7 @@ struct FaceOut {
     // GEOMETRY or RESULT: the mesh's faces and the added geometries' (+
     // 512 in the values' w) are geometry.
     @location(6) @interpolate(flat) kind: u32,
+    @location(7) @interpolate(flat) slot: u32,
 };
 
 @vertex
@@ -189,7 +203,8 @@ fn vs_face(v: FaceIn, @builtin(instance_index) inst: u32) -> FaceOut {
     let vw = select(v.value.w, v.value.w - 512.0, geo);
     let q = floor(vw * 0.5);
     o.value = vec4<f32>(v.value.xyz, select(0.0, 1.0, vw - 2.0 * q > 0.5));
-    o.alpha = select(g.alpha.x, 1.0 - q / 255.0, inst == 2u);
+    o.slot = u32(v.material + 0.5);
+    o.alpha = select(g.alpha.x, 1.0 - q / 255.0, inst == 2u) * material_at(o.slot).opacity;
     o.kind = select(RESULT, GEOMETRY, inst != 2u || geo);
     return o;
 }
@@ -252,9 +267,18 @@ fn face_rgb(f: FaceOut) -> vec3<f32> {
     }
     var color = f.color;
     if (g.field_mode.x > 0.5 && f.value.w > 0.5) {
+        // a result coloured by a field stays matte (look.wgsl)
         color = field_color(f.value.x, tn, x, w, f.value.z);
+        return color * shade;
     }
-    return color * shade;
+    let m = material_at(f.slot);
+    if (m.own) {
+        color = mix(m.base, g.selection.xyz, f.value.z);
+    }
+    if (!look_physical()) {
+        return color * shade;
+    }
+    return shade_pbr(color, m, f.normal, f.world, 1.0);
 }
 
 // The colour of a field value: the cell value `cell` (colour mode flat)
