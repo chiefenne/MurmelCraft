@@ -18,7 +18,7 @@ use murmel_render::{MAX_SIDE, Shoot};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::tools::{camera_json, need_mesh, object, parse};
+use crate::tools::{camera_json, need_view, object, parse};
 use crate::{Diagnostic, Run};
 
 /// Smallest and largest export scale (pixels per point of the window).
@@ -397,7 +397,7 @@ pub fn i18n() -> Result<I18n, Diagnostic> {
 pub fn export_image(input: Value, s: &mut Session) -> Run {
     let r = resolve(input, s)?;
     let i: ExportImage = parse(r.rest)?;
-    need_mesh(s)?;
+    need_view(s)?;
     crate::series::ensure_steps_range(s)?;
     let x = r.look;
     let i18n = i18n()?;
@@ -651,7 +651,7 @@ pub struct Shown {
 /// copy) within one render. The theme is the look's, and the session is
 /// as it was after.
 pub fn picture_of(look: &ExportLook, s: &mut Session, side: u32) -> Result<Shown, Diagnostic> {
-    need_mesh(s)?;
+    need_view(s)?;
     let (w, h, scale, _) = look_size(look, s.viewport)?;
     let lw = line_width(look.line_width, scale)?;
     let f = (side as f64 / w.max(h) as f64).min(1.0);

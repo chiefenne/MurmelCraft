@@ -203,6 +203,20 @@ pub fn menus() -> Vec<Menu> {
                 C("geometry.remove:all"),
                 S,
                 Sub(
+                    "menu-porous",
+                    vec![
+                        C("window.porous"),
+                        C("porous.new:tpms"),
+                        C("porous.new:honeycomb"),
+                        C("window.porous_open"),
+                        C("window.porous_save"),
+                        S,
+                        C("window.porous_surface"),
+                        C("porous.set:toggle"),
+                        C("porous.close"),
+                    ],
+                ),
+                Sub(
                     "menu-clip",
                     vec![
                         C("clip.set:new"),

@@ -657,6 +657,12 @@ impl MurmelApp {
         // The schlieren image along the line of sight: rays through the
         // preview grid while the view moves, the exact image once it
         // rests (made on threads; draw again until it is in).
+        // The porous structure shown: its code by id, its numbers as they
+        // are (a change of a wall draws again with the same pipeline).
+        let porous = self.session.porous_drawn();
+        let porous_key = porous
+            .as_ref()
+            .map(|d| (d.code_id, d.params, d.corners, d.color, d.form, &d.clips));
         let sight = self.session.sight_drawn(px);
         let sight_key = sight.as_ref().map(|d| d.key());
         if sight.as_ref().is_some_and(|d| d.pending) {
@@ -681,7 +687,7 @@ impl MurmelApp {
         let edges = display.draw_edges() && !moving.hide;
         let cutouts: Vec<_> = display.active_cutouts().copied().collect();
         let key = format!(
-            "{cam:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{sight_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}",
+            "{cam:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{porous_key:?}|{sight_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}",
             display.render_mode,
             display.geometry_alpha()
         );
@@ -709,6 +715,7 @@ impl MurmelApp {
                     layer,
                     slice: slice.as_ref(),
                     iso: iso.as_ref(),
+                    porous: porous.as_ref(),
                     geometry_alpha: self.session.display.geometry_alpha(),
                     sight: sight.as_ref(),
                     tile: None,

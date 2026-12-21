@@ -63,6 +63,18 @@ pub(crate) fn need_mesh(s: &Session) -> Result<(), Diagnostic> {
     Ok(())
 }
 
+/// Something to look at: a mesh, or a porous structure without one
+/// (fitting the view and pictures work on it alone).
+pub(crate) fn need_view(s: &Session) -> Result<(), Diagnostic> {
+    if s.mesh.is_none() && s.porous.is_none() {
+        return Err(Diagnostic::new(
+            "VIEW001",
+            "no mesh is open (nor a porous structure)",
+        ));
+    }
+    Ok(())
+}
+
 // ---- system -------------------------------------------------------------
 
 fn system_info(_: Value, _: &mut Session) -> Run {
@@ -449,7 +461,7 @@ struct Fit {
 
 fn view_fit(input: Value, s: &mut Session) -> Run {
     let i: Fit = parse(input)?;
-    need_mesh(s)?;
+    need_view(s)?;
     match i.item {
         Some(id) => {
             let item = item(s, &id)?;
@@ -3070,6 +3082,28 @@ pub const JOURNALED: &[&str] = &[
 pub const NOT_JOURNALED: &[(&str, &str)] = &[
     ("system.info", READS_ONLY),
     ("geometry.list", READS_ONLY),
+    ("porous.status", READS_ONLY),
+    (
+        "porous.new",
+        "the structure is a file's content, not the display; porous.save keeps a version",
+    ),
+    (
+        "porous.open",
+        "the structure is a file's content, not the display; porous.save keeps a version",
+    ),
+    (
+        "porous.set",
+        "the structure is a file's content, not the display; porous.save keeps a version",
+    ),
+    ("porous.save", "writes a file; the view stays as it is"),
+    (
+        "porous.surface",
+        "writes a file; the geometry or mesh it shows is undone by its own tool",
+    ),
+    (
+        "porous.close",
+        "the structure is a file's content, not the display; porous.save keeps a version",
+    ),
     ("cutout.list", READS_ONLY),
     ("datum.list", READS_ONLY),
     ("system.commands", READS_ONLY),
@@ -3604,7 +3638,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-view-fit",
-        summary: "Frame the faces shown, or the shown faces of one item (mesh, zone:<name>, kind:<cell type>, patch:<name>), from the current direction.",
+        summary: "Frame the faces shown, or the shown faces of one item (mesh, zone:<name>, kind:<cell type>, patch:<name>), from the current direction; without a mesh, the porous structure shown (porous.new).",
         outputs: &[],
         reads: &[],
         input_schema: || object(json!({"item": {"type": "string"}}), &[]),
@@ -4589,6 +4623,83 @@ pub static TOOLS: &[Tool] = &[
         reads: &["path"],
         input_schema: crate::geometry::geometry_add_schema,
         run: crate::geometry::geometry_add,
+    },
+    Tool {
+        id: "porous.new",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-porous-new",
+        summary: "Start a porous structure from KoflCraft's starter file (koflcraft.porous 1.0, docs/porous.md of KoflCraft) and show it: family tpms (a gyroid sheet, 5 mm cells, 0.4 mm wall; two cells each way) or honeycomb (square channels, 400 cpsi, 4 mil wall; four pitches across, one long). It is drawn live by a ray cast of its solid field on the GPU, from the WGSL KoflCraft's crate mesh-porous writes for it, so the picture is the field KoflCraft meshes; in the numbers of the file (a 5 mm cell spans 5 units), with or without a mesh (without one the view frames it). It replaces the structure shown; porous.save keeps it. The result's porous says what is shown (as porous.status).",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::porous::new_schema,
+        run: crate::porous::porous_new,
+    },
+    Tool {
+        id: "porous.open",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-porous-open",
+        summary: "Open a porous structure file (koflcraft.porous 1.0: TOML with [[zone]] entries, each a TPMS lattice or a honeycomb in its frame) and show its first zone as porous.new does. The file is checked as KoflCraft checks it; a file it refuses opens nothing, and PORO001 lists each problem with where it is (zone[0].generator.wall, say).",
+        outputs: &[],
+        reads: &["path"],
+        input_schema: crate::porous::open_schema,
+        run: crate::porous::porous_open,
+    },
+    Tool {
+        id: "porous.set",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-porous-set",
+        summary: "Change the porous structure shown; what is left out stays. family: tpms or honeycomb (another family starts from its starter). TPMS: type (gyroid, schwarz_p, schwarz_d, iwp, neovius, fischer_koch_s, frd, lidinoid, split_p, or formula), formula (your own f(X, Y, Z), periodic in 2 pi; sets the type to formula), form (sheet: a wall of thickness wall between two fluids; network: the solid where f < level; surface: the zero set alone, no walls; switching keeps the wall and level aside), cell (one size or three), wall, level. Honeycomb: shape (square, rectangle, hexagon, triangle), cpsi or pitch (each replaces the other; a rectangle gets the second number it needs), aspect, wall or wall_mil (each replaces the other), fillet. cells: the unit cells shown along each lattice axis, 1 to 16 (honeycomb z: lengths of the longer pitch). shown: draw it or not. The changed file is checked as KoflCraft checks it: a change it refuses leaves the structure as it was (PORO001 says why). A new type or formula builds the preview's shader again; sizes and walls are uniforms, drawn the next frame.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::porous::set_schema,
+        run: crate::porous::porous_set,
+    },
+    Tool {
+        id: "porous.status",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-porous-status",
+        summary: "What porous structure is shown: open (false without one), path, changed (since read or saved), units, zone, family, generator (the zone's definition as in the file), cells, shown, and bounds (the box shown, in the file's coordinates).",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::porous::empty_schema,
+        run: crate::porous::porous_status,
+    },
+    Tool {
+        id: "porous.save",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-porous-save",
+        summary: "Write the porous structure shown to path as a koflcraft.porous 1.0 file, which KoflCraft reads (kofl porous inspect, kofl porous cell) and porous.open opens again; the comments of a starter are not kept.",
+        outputs: &["path"],
+        reads: &[],
+        input_schema: crate::porous::save_schema,
+        run: crate::porous::porous_save,
+    },
+    Tool {
+        id: "porous.surface",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-porous-surface",
+        summary: "Make the exact surface of the cells shown, with KoflCraft's code (the unit cell of kofl porous cell: marching tetrahedra on a grid of resolution cubes along the shortest period, 32 unless given, closed at the box for a sheet, a network and a honeycomb), and write it to path as a binary STL in the file's coordinates. show (true unless false) adds it beside an open mesh as a geometry (geometry.add), or opens it as the mesh without one (mesh.open), and hides the preview. The result's report is KoflCraft's (solid fraction, porosity, wetted area, hydraulic diameter; a sheet's measured wall, a honeycomb's numbers beside their closed forms). A grid of more than 16 M nodes is refused (PORO003).",
+        outputs: &["path"],
+        reads: &[],
+        input_schema: crate::porous::surface_schema,
+        run: crate::porous::porous_surface,
+    },
+    Tool {
+        id: "porous.close",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-porous-close",
+        summary: "Close the porous structure shown, saved or not (porous.save first keeps it).",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::porous::empty_schema,
+        run: crate::porous::porous_close,
     },
     Tool {
         id: "cutout.set",

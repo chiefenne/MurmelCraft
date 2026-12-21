@@ -1645,6 +1645,67 @@ pub fn commands() -> Vec<Command> {
             s.display.parcels.as_ref().map(|_| json!({}))
         }),
     ));
+    // Porous structures (plan "Porous structures in a housing", stage
+    // 2): the window, a new lattice or honeycomb, open, save, the exact
+    // surface, show or hide, close.
+    v.push(cmd(
+        "window.porous",
+        "cmd-porous",
+        "geometry",
+        &[],
+        Window(None),
+    ));
+    v.push(cmd(
+        "porous.new:tpms",
+        "cmd-porous-new-tpms",
+        "geometry",
+        &[],
+        Tool("porous.new", json!({"family": "tpms"})),
+    ));
+    v.push(cmd(
+        "porous.new:honeycomb",
+        "cmd-porous-new-honeycomb",
+        "geometry",
+        &[],
+        Tool("porous.new", json!({"family": "honeycomb"})),
+    ));
+    v.push(cmd(
+        "window.porous_open",
+        "cmd-porous-open",
+        "file",
+        &[],
+        Window(Some("porous.open")),
+    ));
+    v.push(cmd(
+        "window.porous_save",
+        "cmd-porous-save",
+        "file",
+        &[],
+        Window(Some("porous.save")),
+    ));
+    v.push(cmd(
+        "window.porous_surface",
+        "cmd-porous-surface",
+        "geometry",
+        &[],
+        Window(Some("porous.surface")),
+    ));
+    v.push(cmd(
+        "porous.set:toggle",
+        "cmd-porous-toggle",
+        "geometry",
+        &[],
+        Dynamic("porous.set", |s| {
+            s.porous.as_ref().map(|p| json!({"shown": !p.shown}))
+        }),
+    ));
+    v.push(cmd(
+        "porous.close",
+        "cmd-porous-close",
+        "geometry",
+        &[],
+        Dynamic("porous.close", |s| s.porous.as_ref().map(|_| json!({}))),
+    ));
     // Injector devices (FoehnCraft D345, ID2m): open a device file, show
     // or hide them or their parts, remove them.
     v.push(cmd(
@@ -2778,6 +2839,10 @@ fn cutout_targets(s: &Session, t: &str) -> Option<Value> {
 }
 
 pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
+    (
+        "porous.status",
+        "the Porous structure window shows the structure; agents ask for it",
+    ),
     ("chat.select", "the chat panel's list of chats picks one"),
     (
         "chat.answer",

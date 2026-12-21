@@ -44,6 +44,7 @@ fn ids_and_codes_are_unique() {
     for src in [
         include_str!("tools.rs"),
         include_str!("patch.rs"),
+        include_str!("porous.rs"),
         include_str!("../../murmel-engine/src/patches.rs"),
         include_str!("../../murmel-mesh/src/vtu.rs"),
         include_str!("../../murmel-mesh/src/vtkhdf.rs"),
@@ -7879,5 +7880,64 @@ fn export_preview_and_full_copy() {
     assert!(call("export.image", v, &mut s).ok());
     let (_, _, want) = murmel_render::read_png(&dir.join("full.png")).unwrap();
     same_pixels(&full.rgba, &want, "copy");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant: the porous tools work without a mesh and in order: a new
+/// structure shows and frames the view; a change the file's check
+/// refuses fails with PORO001 and changes nothing; save writes a file
+/// porous.open reads back as the same structure; the exact surface
+/// writes an STL, opens it as the mesh (no mesh was open) and hides the
+/// preview; close ends it, after which a change says PORO002. A tool
+/// that skipped KoflCraft's check, or a save that lost a field, fails
+/// here; the engine's tests do not go through the registry, the file or
+/// mesh.open.
+#[test]
+fn porous_tools_go_from_new_to_exact_surface() {
+    let dir = std::env::temp_dir().join(format!("murmel-porous-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    let e = call("porous.status", json!({}), &mut s);
+    assert_eq!(e.result["porous"]["open"], false);
+    let e = call("porous.new", json!({"family": "tpms"}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["porous"]["generator"]["type"], "gyroid");
+    assert_eq!(
+        e.result["porous"]["bounds"]["max"],
+        json!([10.0, 10.0, 10.0])
+    );
+    let e = call("porous.set", json!({"wall": 4.0}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "PORO001");
+    assert!(e.diagnostics[0].message.contains("wall"));
+    let e = call(
+        "porous.set",
+        json!({"type": "schwarz_d", "form": "network", "level": 0.3, "cells": [1, 1, 1]}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["porous"]["changed"], true);
+    let file = dir.join("lattice.toml");
+    let e = call("porous.save", json!({"path": file}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let saved = s.porous.as_ref().unwrap().structure.clone();
+    let e = call("porous.open", json!({"path": file}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(s.porous.as_ref().unwrap().structure, saved);
+    s.porous.as_mut().unwrap().cells = [1, 1, 1];
+    let stl = dir.join("lattice.stl");
+    let e = call(
+        "porous.surface",
+        json!({"path": stl, "resolution": 12}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["shown_by"], "mesh.open");
+    assert_eq!(e.result["report"]["closed"], true);
+    assert!(s.mesh.is_some());
+    assert_eq!(e.result["porous"]["shown"], false);
+    let e = call("porous.close", json!({}), &mut s);
+    assert!(e.ok());
+    let e = call("porous.set", json!({"shown": true}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "PORO002");
     let _ = std::fs::remove_dir_all(&dir);
 }

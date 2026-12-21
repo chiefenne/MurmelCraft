@@ -1416,6 +1416,10 @@ pub struct Session {
     /// The time series being walked (`series.open`), whose current entry
     /// is the open mesh and parcels; ended by opening another mesh.
     pub series: Option<crate::series::Series>,
+    /// The porous structure shown (`porous.*` tools, [`crate::porous`]):
+    /// drawn by a ray cast of its field, with or without a mesh; kept
+    /// when another mesh opens.
+    pub porous: Option<crate::porous::Porous>,
     /// The patch editor of the open surface model (`patch.*` tools),
     /// made on its first edit and ended by opening or closing a mesh.
     pub patches: Option<crate::patches::Editor>,
@@ -1518,6 +1522,7 @@ impl Session {
             spacemouse: Default::default(),
             spacemouse_device: None,
             spacemouse_reconnect: false,
+            porous: None,
             spacemouse_link: Default::default(),
             viewport: [1280.0, 720.0],
             surface_revision: 0,
@@ -3223,6 +3228,26 @@ impl Session {
         })
     }
 
+    /// The porous structure's preview ([`crate::porous`]), relative to
+    /// the open mesh's surface origin; `None` without one shown.
+    pub fn porous_drawn(&self) -> Option<crate::porous::PorousDraw> {
+        let p = self.porous.as_ref()?;
+        let shift = self.mesh.as_ref().map_or([0.0; 3], |m| m.surface.origin);
+        let d = &self.display;
+        let clips = d
+            .active_clips()
+            .filter(|c| c.targets.kinds().0)
+            .map(|c| {
+                let n = c.normal;
+                let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                let n = n.map(|x| x / len);
+                let dd: f64 = (0..3).map(|k| n[k] * (shift[k] - c.origin[k])).sum();
+                [n[0] as f32, n[1] as f32, n[2] as f32, dd as f32]
+            })
+            .collect();
+        p.drawn(shift, self.tokens.mesh.field.porous.linear(), clips)
+    }
+
     /// Put the exact surface of `display` in place now, waiting for the
     /// build of it already running or building it here; nothing to do
     /// without a preview. Tools call this first, so what they read or
@@ -3320,10 +3345,19 @@ impl Session {
     /// hidden).
     pub fn fit(&mut self) -> bool {
         let aspect = self.aspect();
+        // Without a mesh, the porous structure shown is what there is to
+        // frame (drawn relative to a zero origin then).
+        let porous = || {
+            self.porous
+                .as_ref()
+                .filter(|p| p.shown)
+                .and_then(|p| p.bounds())
+        };
         match self
             .mesh
             .as_ref()
             .and_then(|m| m.surface.visible_bounds.or(m.surface.bounds))
+            .or_else(porous)
         {
             Some(b) => {
                 self.camera.fit(&b, aspect);

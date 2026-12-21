@@ -18,7 +18,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `view.pan` | 1 | read | Move the view by a drag in pixels (x right, y down); the scene follows the pointer. |
 | `view.zoom` | 1 | read | Scale the camera distance by factor (below 1 zooms in), keeping the point under cursor_ndc (-1..1, y up) in place. |
 | `view.zoom_box` | 1 | read | Rubber-band zoom: the box between the corners from_ndc and to_ndc (-1..1, y up, in either order) moves to the centre and fills the view, kept whole. In perspective it zooms at the depth of the mesh inside the box (returned as surface_point), else at the target's depth. Returns the camera and the distance factor. |
-| `view.fit` | 1 | read | Frame the faces shown, or the shown faces of one item (mesh, zone:<name>, kind:<cell type>, patch:<name>), from the current direction. |
+| `view.fit` | 1 | read | Frame the faces shown, or the shown faces of one item (mesh, zone:<name>, kind:<cell type>, patch:<name>), from the current direction; without a mesh, the porous structure shown (porous.new). |
 | `view.standard` | 1 | read | Go to one of the 26 view-cube views (faces like front, edges like front_top, corners like front_right_top; parts in any order), iso or home, and fit; the roll is reset, and face views snap to orthographic in perspective_ortho_faces. |
 | `view.rotate` | 1 | read | Rotate the scene by deg degrees about a screen axis (x right, y up, z towards the viewer; right-hand rule, so +90 about z turns it counter-clockwise on screen). The view cube's roll arrows send z ±90. |
 | `views.save` | 1 | read | Save the camera as a named view of the open mesh (a bookmark in the model tree); name left out takes the first free "View N", a name that exists gets the current camera. Saved views go into session files; opening another mesh drops them. |
@@ -95,6 +95,13 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `geometry.set` | 1 | read | Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's) or one added beside it (geometry:1 on, geometry.add). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: see_through (its faces at its opacity with its feature edges, so the results inside show), faces (as the render mode says) or outline (its feature edges, faint). opacity: how opaque its faces are while see-through, 0.05 to 1 (0.25 unless changed). A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye, look and opacity. |
 | `geometry.list` | 1 | read | List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces; then each geometry added beside it (geometry:1 on) with its name, file, eye, look, opacity, cells, boundary faces, triangles, feature edges and box. |
 | `geometry.add` | 1 | read | Add a geometry beside the case's, for display only: any mesh MurmelCraft reads (an STL, a surface .vtkhdf, a .vtu or .vtkhdf volume mesh, an OpenFOAM case), drawn by its boundary faces, lit, in its own colour (field colour geometry unless display.set_color gives it one), with its feature edges (faces meeting at more than 35 degrees, and open borders) while it is see-through or an outline or the render mode draws edges. A mesh must be open; up to 8 geometries. look: faces (the default), see_through or outline; opacity: while see-through, 0.05 to 1 (0.25 unless given). It gives no results and no cells, but clicks and measurements land on it, and the clip planes cut it as they cut the case. Its id is geometry:<n> in the order added; the result's added lists it. Saved in session files (1.25) and read again on loading. |
+| `porous.new` | 1 | read | Start a porous structure from KoflCraft's starter file (koflcraft.porous 1.0, docs/porous.md of KoflCraft) and show it: family tpms (a gyroid sheet, 5 mm cells, 0.4 mm wall; two cells each way) or honeycomb (square channels, 400 cpsi, 4 mil wall; four pitches across, one long). It is drawn live by a ray cast of its solid field on the GPU, from the WGSL KoflCraft's crate mesh-porous writes for it, so the picture is the field KoflCraft meshes; in the numbers of the file (a 5 mm cell spans 5 units), with or without a mesh (without one the view frames it). It replaces the structure shown; porous.save keeps it. The result's porous says what is shown (as porous.status). |
+| `porous.open` | 1 | read | Open a porous structure file (koflcraft.porous 1.0: TOML with [[zone]] entries, each a TPMS lattice or a honeycomb in its frame) and show its first zone as porous.new does. The file is checked as KoflCraft checks it; a file it refuses opens nothing, and PORO001 lists each problem with where it is (zone[0].generator.wall, say). |
+| `porous.set` | 1 | read | Change the porous structure shown; what is left out stays. family: tpms or honeycomb (another family starts from its starter). TPMS: type (gyroid, schwarz_p, schwarz_d, iwp, neovius, fischer_koch_s, frd, lidinoid, split_p, or formula), formula (your own f(X, Y, Z), periodic in 2 pi; sets the type to formula), form (sheet: a wall of thickness wall between two fluids; network: the solid where f < level; surface: the zero set alone, no walls; switching keeps the wall and level aside), cell (one size or three), wall, level. Honeycomb: shape (square, rectangle, hexagon, triangle), cpsi or pitch (each replaces the other; a rectangle gets the second number it needs), aspect, wall or wall_mil (each replaces the other), fillet. cells: the unit cells shown along each lattice axis, 1 to 16 (honeycomb z: lengths of the longer pitch). shown: draw it or not. The changed file is checked as KoflCraft checks it: a change it refuses leaves the structure as it was (PORO001 says why). A new type or formula builds the preview's shader again; sizes and walls are uniforms, drawn the next frame. |
+| `porous.status` | 1 | read | What porous structure is shown: open (false without one), path, changed (since read or saved), units, zone, family, generator (the zone's definition as in the file), cells, shown, and bounds (the box shown, in the file's coordinates). |
+| `porous.save` | 1 | write-files | Write the porous structure shown to path as a koflcraft.porous 1.0 file, which KoflCraft reads (kofl porous inspect, kofl porous cell) and porous.open opens again; the comments of a starter are not kept. |
+| `porous.surface` | 1 | write-files | Make the exact surface of the cells shown, with KoflCraft's code (the unit cell of kofl porous cell: marching tetrahedra on a grid of resolution cubes along the shortest period, 32 unless given, closed at the box for a sheet, a network and a honeycomb), and write it to path as a binary STL in the file's coordinates. show (true unless false) adds it beside an open mesh as a geometry (geometry.add), or opens it as the mesh without one (mesh.open), and hides the preview. The result's report is KoflCraft's (solid fraction, porosity, wetted area, hydraulic diameter; a sheet's measured wall, a honeycomb's numbers beside their closed forms). A grid of more than 16 M nodes is refused (PORO003). |
+| `porous.close` | 1 | read | Close the porous structure shown, saved or not (porous.save first keeps it). |
 | `cutout.set` | 1 | read | Add or change a cutout (cutout: its number, cutout:1 is the first; left out: the one selected last, else added last; new: add one, up to 8): a box, sphere or cylinder that takes away what lies inside it, so you look into the domain onto the results. shape: box (the default), sphere or cylinder; centre; size: one number or three (a box's lengths across its axis and along it; a sphere's diameter; a cylinder's diameter and, third, its length), or radius and length; axis: a box's or cylinder's main axis (z unless given); invert: keep only the inside; targets: what it cuts, geometry (the default: the case's and the added geometries), results, all, or a list of ids (a list cuts the kinds it names); enabled: its eye. A new one is a box half the mesh's size about its centre. The cut is open and made on the GPU: moving it builds nothing again, clicks pass through its hole. The result's cutout lists it. |
 | `cutout.clear` | 1 | read | Remove a cutout (cutout: its number; left out, the one selected last, else added last) or all of them (all); the ones after it move up one. |
 | `datum.set` | 1 | read | Add or change a datum surface (datum: its number, datum:1 is the first; left out: the one selected last, else added last; new: add one, up to 8): the field shown drawn on a shape, the way a slice draws it on a plane, or on a geometry added beside the case. shape: sphere (a new one's default), box or cylinder, with centre, size (one number or three: a box's lengths across its axis and along it; a sphere's diameter; a cylinder's diameter and, third, its length), or radius and length, and axis (z unless given): cut through the cells' tetrahedra where the shape's signed distance is zero, by the marching tetrahedra slices use, so its values match theirs. geometry: an added geometry's id (geometry:<n>) to draw the field on its faces instead, each point with the field of the case's cell holding it (inverse distance weighted node values, as a probe reads them; points outside the case have none), or null for the shape again; giving a shape, centre or size goes back to the shape too. A new one is a sphere a quarter of the mesh's smallest side across, about its centre. Flat clip planes cut it as they cut slices; it is a result for the clip planes' and cutouts' targets. Coloured by the field shown on its colour bar, else in its own colour (display.set_color on datum:<n>, field colour datum); display.opacity sees through it. enabled: its eye. Not drawn on a mesh open as an overview yet. The result's datum lists it with its triangles. |
@@ -4920,6 +4927,225 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `porous.new`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "family": {
+      "enum": [
+        "tpms",
+        "honeycomb"
+      ]
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `porous.open`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `porous.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "aspect": {
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "cell": {
+      "oneOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        {
+          "items": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      ]
+    },
+    "cells": {
+      "items": {
+        "maximum": 16,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "cpsi": {
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "family": {
+      "enum": [
+        "tpms",
+        "honeycomb"
+      ]
+    },
+    "fillet": {
+      "minimum": 0,
+      "type": "number"
+    },
+    "form": {
+      "enum": [
+        "sheet",
+        "network",
+        "surface"
+      ]
+    },
+    "formula": {
+      "type": "string"
+    },
+    "level": {
+      "type": "number"
+    },
+    "pitch": {
+      "oneOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        {
+          "items": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      ]
+    },
+    "shape": {
+      "enum": [
+        "square",
+        "rectangle",
+        "hexagon",
+        "triangle"
+      ]
+    },
+    "shown": {
+      "type": "boolean"
+    },
+    "type": {
+      "enum": [
+        "gyroid",
+        "schwarz_p",
+        "schwarz_d",
+        "iwp",
+        "neovius",
+        "fischer_koch_s",
+        "frd",
+        "lidinoid",
+        "split_p",
+        "formula"
+      ]
+    },
+    "wall": {
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "wall_mil": {
+      "exclusiveMinimum": 0,
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `porous.status`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `porous.save`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `porous.surface`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "type": "string"
+    },
+    "resolution": {
+      "maximum": 512,
+      "minimum": 4,
+      "type": "integer"
+    },
+    "show": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `porous.close`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
 ### `cutout.set`
 
 ```json
@@ -8750,6 +8976,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `PREP009` | error | The option cannot be taken for this problem zone now: the crate does not cap the gap (it caps only dead-end gaps narrower than one cell), smaller cells are offered only for a gap that stops the mesh, or the option (resolve with a size of your own, close it in the CAD) has not arrived yet. | zone.list gives each zone's options with a note on why one is not available. |
 | `PREP010` | error | There is no small feature with that number, so no problem zone either. | zone.list gives the zones by number; numbers change after a proposal. |
 | `PREP011` | error | The Heal step's checks and repairs (and its Auto: weld, remove duplicate and zero-area triangles, flip outward) arrive with the heal module of KoflCraft's shared crate; MurmelCraft writes no repair of its own (PM-18). | heal.check shows what the STL import found meanwhile; repair the STL in the CAD tool, or wait for the heal module. |
+| `PORO001` | error | The porous structure is refused: KoflCraft's check of the file (koflcraft.porous 1.0) found problems, listed with where they are. | Change what the message names (docs/porous.md of KoflCraft); a change refused leaves the structure as it was. |
+| `PORO002` | error | No porous structure is open. | Start one with porous.new or open a file with porous.open. |
+| `PORO003` | error | The exact surface was not made: the grid would be too large, or a number is out of range. | Lower the resolution or the cells shown. |
+| `PORO004` | error | A porous structure file could not be read or written. | Check the path and that the folder exists and is writable. |
 | `MESH001` | error | The mesh file cannot be read (missing, unreadable or not a file). | Check the path and the file permissions. |
 | `MESH002` | error | The file is not a VTK XML UnstructuredGrid. | Open a KoflCraft mesh or a FoehnCraft result (.vtu, .vtkhdf); other tools' meshes come in through File, Import (OpenFOAM polyMesh, VTK file). |
 | `MESH003` | error | The XML of the file is malformed or an expected element is missing. | Write the file again; it may be truncated. |

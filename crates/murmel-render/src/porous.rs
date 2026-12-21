@@ -1,0 +1,355 @@
+//! The porous structure's preview on the GPU (`porous.wgsl`,
+//! [`murmel_engine::porous`]): the back faces of the box shown, each
+//! fragment a ray traced through the zone's solid field. The field's
+//! code comes from KoflCraft's crate `mesh-porous`, so the pipeline is
+//! built again only when that code changes (another type or formula);
+//! sizes, walls and frames are uniforms.
+
+use bytemuck::{Pod, Zeroable};
+use murmel_engine::porous::PorousDraw;
+use wgpu::util::DeviceExt;
+
+use crate::{DEPTH, FORMAT, MAX_PREVIEW_PLANES, SAMPLES};
+
+/// `PorousView` in the shader.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct ViewUniform {
+    lo: [f32; 4],
+    hi: [f32; 4],
+    color: [f32; 4],
+    clips: [[f32; 4]; MAX_PREVIEW_PLANES],
+}
+
+/// The pass: its pipeline for the code drawn last (by the code's id),
+/// the two uniforms and the box's triangles.
+pub(crate) struct PorousGpu {
+    layout: wgpu::BindGroupLayout,
+    pipeline: Option<(u64, wgpu::RenderPipeline)>,
+    params: wgpu::Buffer,
+    view: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+    vertices: Option<wgpu::Buffer>,
+}
+
+fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+/// The shader of `code`: mesh.wgsl (globals, clips, `vs_box`), the
+/// generated field and the preview's fragment.
+pub fn source(code: &str) -> String {
+    format!(
+        "{}\n{code}\n{}",
+        include_str!("mesh.wgsl"),
+        include_str!("porous.wgsl")
+    )
+}
+
+/// The box's twelve triangles from its corners (corner `i` has bit `k`
+/// set where it is at the high end of lattice axis `k`), wound outward
+/// when the frame is right-handed.
+fn box_vertices(c: &[[f32; 3]; 8]) -> Vec<f32> {
+    const FACES: [[usize; 4]; 6] = [
+        [0, 2, 6, 4],
+        [1, 5, 7, 3],
+        [0, 4, 5, 1],
+        [2, 3, 7, 6],
+        [0, 1, 3, 2],
+        [4, 6, 7, 5],
+    ];
+    let mut out = Vec::with_capacity(36 * 3);
+    for f in FACES {
+        for i in [f[0], f[1], f[2], f[0], f[2], f[3]] {
+            out.extend_from_slice(&c[i]);
+        }
+    }
+    out
+}
+
+impl PorousGpu {
+    pub(crate) fn new(device: &wgpu::Device) -> Self {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("murmel-porous"),
+            entries: &[uniform_entry(0), uniform_entry(1)],
+        });
+        let params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("murmel-porous-params"),
+            size: (4 * murmel_engine::porous::PARAMS) as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let view = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("murmel-porous-view"),
+            size: std::mem::size_of::<ViewUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("murmel-porous"),
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: view.as_entire_binding(),
+                },
+            ],
+        });
+        PorousGpu {
+            layout,
+            pipeline: None,
+            params,
+            view,
+            bind_group,
+            vertices: None,
+        }
+    }
+
+    fn pipeline(
+        &self,
+        device: &wgpu::Device,
+        globals: &wgpu::BindGroupLayout,
+        code: &str,
+    ) -> wgpu::RenderPipeline {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("murmel-porous"),
+            source: wgpu::ShaderSource::Wgsl(source(code).into()),
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("murmel-porous"),
+            bind_group_layouts: &[Some(globals), Some(&self.layout)],
+            immediate_size: 0,
+        });
+        let attrs = wgpu::vertex_attr_array![0 => Float32x3];
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("murmel-porous"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_box"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: 12,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &attrs,
+                })],
+            },
+            // The back faces, as the iso preview's (so the eye may be in
+            // the box); the frame turns without mirroring.
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: Some(wgpu::Face::Front),
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: SAMPLES,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_porous"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
+    /// Upload what `d` draws (and build its pipeline if its code is new);
+    /// without `d` nothing is drawn.
+    pub(crate) fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        globals: &wgpu::BindGroupLayout,
+        d: Option<&PorousDraw>,
+    ) {
+        let Some(d) = d else {
+            self.vertices = None;
+            return;
+        };
+        if self.pipeline.as_ref().map(|p| p.0) != Some(d.code_id) {
+            let p = self.pipeline(device, globals, &d.code);
+            self.pipeline = Some((d.code_id, p));
+        }
+        queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&d.params));
+        let mut clips = [[0.0; 4]; MAX_PREVIEW_PLANES];
+        for (c, x) in clips.iter_mut().zip(&d.clips) {
+            *c = *x;
+        }
+        let u = ViewUniform {
+            lo: [d.lo[0], d.lo[1], d.lo[2], d.form as f32],
+            hi: [
+                d.hi[0],
+                d.hi[1],
+                d.hi[2],
+                d.clips.len().min(MAX_PREVIEW_PLANES) as f32,
+            ],
+            color: [d.color[0], d.color[1], d.color[2], 1.0],
+            clips,
+        };
+        queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&u));
+        self.vertices = Some(
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("murmel-porous-box"),
+                contents: bytemuck::cast_slice(&box_vertices(&d.corners)),
+                usage: wgpu::BufferUsages::VERTEX,
+            }),
+        );
+    }
+
+    /// Draw the preview prepared; group 0 must be bound.
+    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if let (Some((_, p)), Some(v)) = (&self.pipeline, &self.vertices) {
+            pass.set_pipeline(p);
+            pass.set_bind_group(1, &self.bind_group, &[]);
+            pass.set_vertex_buffer(0, v.slice(..));
+            pass.draw(0..36, 0..1);
+        }
+    }
+}
+
+/// The compute pass of [`field_on_gpu`]: the generated field at points.
+const SAMPLE_WGSL: &str = r#"
+@group(0) @binding(0) var<uniform> pz: Porous;
+@group(0) @binding(1) var<storage, read> points: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read_write> values: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if (i >= arrayLength(&values)) {
+        return;
+    }
+    values[i] = porous_solid(points[i].xyz, pz);
+}
+"#;
+
+/// The solid field of `d` at `points` (relative to `d.shift`, as drawn),
+/// computed on the shared offscreen GPU by the code the preview draws:
+/// what PS-39 compares with the CPU's field (`Zone::solid_at`).
+pub fn field_on_gpu(d: &PorousDraw, points: &[[f32; 3]]) -> Result<Vec<f32>, crate::RenderError> {
+    use crate::RenderError;
+    if points.is_empty() {
+        return Ok(Vec::new());
+    }
+    let gpu = crate::Gpu::shared()?;
+    let gpu = gpu
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (device, queue) = (&gpu.device, &gpu.queue);
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("murmel-porous-samples"),
+        source: wgpu::ShaderSource::Wgsl(format!("{}\n{SAMPLE_WGSL}", d.code).into()),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("murmel-porous-samples"),
+        layout: None,
+        module: &shader,
+        entry_point: Some("main"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let init = |label: &str, contents: &[u8], usage: wgpu::BufferUsages| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(label),
+            contents,
+            usage,
+        })
+    };
+    let params = init(
+        "murmel-porous-samples-params",
+        bytemuck::cast_slice(&d.params),
+        wgpu::BufferUsages::UNIFORM,
+    );
+    let at: Vec<[f32; 4]> = points.iter().map(|p| [p[0], p[1], p[2], 0.0]).collect();
+    let input = init(
+        "murmel-porous-samples-points",
+        bytemuck::cast_slice(&at),
+        wgpu::BufferUsages::STORAGE,
+    );
+    let bytes = (4 * points.len()) as u64;
+    let values = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("murmel-porous-samples-values"),
+        size: bytes,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("murmel-porous-samples-readback"),
+        size: bytes,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("murmel-porous-samples"),
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: params.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: input.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: values.as_entire_binding(),
+            },
+        ],
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups((points.len() as u32).div_ceil(64), 1, 1);
+    }
+    encoder.copy_buffer_to_buffer(&values, 0, &readback, 0, bytes);
+    queue.submit([encoder.finish()]);
+    let slice = readback.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |r| {
+        let _ = tx.send(r);
+    });
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| RenderError::new("RENDER002", format!("poll: {e}")))?;
+    rx.recv()
+        .map_err(|e| RenderError::new("RENDER002", format!("map: {e}")))?
+        .map_err(|e| RenderError::new("RENDER002", format!("map: {e}")))?;
+    let data = slice
+        .get_mapped_range()
+        .map_err(|e| RenderError::new("RENDER002", format!("map: {e}")))?;
+    let out = bytemuck::cast_slice::<u8, f32>(&data).to_vec();
+    drop(data);
+    readback.unmap();
+    Ok(out)
+}

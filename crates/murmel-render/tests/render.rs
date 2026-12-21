@@ -1814,3 +1814,168 @@ fn surface_problem_zones_with_a_cap_preview() {
     s.fit();
     check_session("surface-problem-zones", &s);
 }
+
+/// A porous structure's starter shown alone (no mesh), framed in the
+/// iso view, changed by `change` (porous.set's fields).
+fn porous_session(family: &str, change: serde_json::Value) -> Session {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    let mut p = murmel_engine::porous::Porous::starter(family).unwrap();
+    p.apply(&serde_json::from_value(change).unwrap()).unwrap();
+    s.porous = Some(p);
+    s.camera.set_standard(StandardView::ISO);
+    s.fit();
+    s
+}
+
+/// Keep rule: the invariant is the picture of the porous preview, a
+/// gyroid sheet of 2 × 2 × 2 cells ray cast through KoflCraft's field
+/// with nothing else open: its walls, the box's caps where the walls meet
+/// it, the shading and the ambient occlusion. A change of the generated
+/// WGSL, of `porous.wgsl` (steps, bisection, caps, normals) or of the
+/// porous token moves pixels here and nowhere else; the engine's tests
+/// see only numbers.
+#[test]
+fn porous_gyroid_sheet_alone() {
+    check_session(
+        "porous_gyroid_sheet_alone",
+        &porous_session("tpms", serde_json::json!({})),
+    );
+}
+
+/// Keep rule: the invariant is the picture of a honeycomb preview
+/// turned by its frame (hexagonal channels with fillets along the
+/// lattice z axis, the lattice turned 20 degrees about z, seen in the iso
+/// view): the honeycomb half of the library, the box's caps over the
+/// channels and the frame's rotation of the ray. A slip in the folding
+/// of the cell or in the frame's rows shows here; the gyroid test does
+/// not reach the honeycomb code, nor a frame other than the identity.
+#[test]
+fn porous_hexagon_honeycomb_turned() {
+    let mut s = porous_session(
+        "honeycomb",
+        serde_json::json!({"shape": "hexagon", "fillet": 0.1}),
+    );
+    let p = s.porous.as_mut().unwrap();
+    let text = p.text().unwrap().replace(
+        "[zone.generator]",
+        "[zone.frame]\nrotate = { axis = [0.0, 0.0, 1.0], angle_deg = 20.0 }\n\n[zone.generator]",
+    );
+    *p = murmel_engine::porous::Porous::from_text(&text, None).unwrap();
+    p.apply(&serde_json::from_value(serde_json::json!({"cells": [4, 3, 2]})).unwrap())
+        .unwrap();
+    s.fit();
+    check_session("porous_hexagon_honeycomb_turned", &s);
+}
+
+/// The solid field of `s`'s structure on the CPU (KoflCraft's
+/// `Zone::solid_at`) and on the GPU (the code the preview draws) at
+/// points spread through the box shown; the largest difference and the
+/// smallest period.
+fn gpu_and_cpu(s: &Session) -> (f64, f64, usize) {
+    let p = s.porous.as_ref().unwrap();
+    let d = s.porous_drawn().unwrap();
+    let zone = p.zone().unwrap();
+    let mut points = Vec::new();
+    // A lattice of points that never lines up with the cells (steps of
+    // irrational fractions of the box).
+    let n = 1500;
+    for i in 0..n {
+        let f = |k: f64| ((i as f64 + 0.5) * k).fract();
+        let q = [f(0.618_034), f(0.414_214), f(0.732_051)];
+        let local: [f64; 3] =
+            std::array::from_fn(|k| d.lo[k] as f64 + q[k] * (d.hi[k] as f64 - d.lo[k] as f64));
+        points.push(zone.frame.to_world(local));
+    }
+    let drawn: Vec<[f32; 3]> = points
+        .iter()
+        .map(|p| std::array::from_fn(|k| (p[k] - d.shift[k] as f64) as f32))
+        .collect();
+    let gpu = murmel_render::porous::field_on_gpu(&d, &drawn).unwrap();
+    let period = zone
+        .generator
+        .period()
+        .iter()
+        .flatten()
+        .fold(f64::INFINITY, |a, &b| a.min(b));
+    let mut worst = 0.0_f64;
+    let mut near = 0;
+    for (p, g) in points.iter().zip(&gpu) {
+        let c = zone.solid_at(*p);
+        // Near the walls, where the preview finds them; far from them
+        // the TPMS forms' value is only a step size.
+        if c.abs() < 0.25 * period {
+            near += 1;
+            worst = worst.max((c - *g as f64).abs());
+        }
+    }
+    (worst, period, near)
+}
+
+/// Keep rule (PS-39): the preview's field is the CPU's. For each of the
+/// nine TPMS types in their three forms, a typed formula, and each
+/// honeycomb shape in a turned frame, the GPU's value of the generated
+/// WGSL at 1500 points matches `Zone::solid_at` within a thousandth of
+/// the smallest period near the walls. A coefficient changed in the CPU
+/// form only, a frame row transposed in the WGSL, or a honeycomb fold
+/// that differs shows the preview another surface than KoflCraft meshes;
+/// KoflCraft's own tests only parse and validate the WGSL, and the
+/// render tests compare pictures with pictures.
+#[test]
+fn the_preview_field_is_the_cpu_field() {
+    let types = [
+        "gyroid",
+        "schwarz_p",
+        "schwarz_d",
+        "iwp",
+        "neovius",
+        "fischer_koch_s",
+        "frd",
+        "lidinoid",
+        "split_p",
+    ];
+    let mut cases: Vec<(&str, serde_json::Value)> = Vec::new();
+    for t in types {
+        cases.push(("tpms", serde_json::json!({"type": t})));
+        cases.push((
+            "tpms",
+            serde_json::json!({"type": t, "form": "network", "level": 0.2}),
+        ));
+        cases.push((
+            "tpms",
+            serde_json::json!({"type": t, "form": "surface", "cell": [4.0, 5.0, 6.0]}),
+        ));
+    }
+    cases.push((
+        "tpms",
+        serde_json::json!({"formula": "sin(X)*cos(Y) + 0.5*cos(Z)^3 - 0.1"}),
+    ));
+    for shape in ["square", "rectangle", "hexagon", "triangle"] {
+        cases.push((
+            "honeycomb",
+            serde_json::json!({"shape": shape, "fillet": 0.05, "cells": [3, 3, 1]}),
+        ));
+    }
+    let tpms_text =
+        |s: &Session| format!("{:?}", s.porous.as_ref().unwrap().file.zones[0].generator);
+    for (family, change) in cases {
+        let mut s = porous_session(family, change.clone());
+        // A turned frame and a shift, so the frame's rows and origin
+        // count too.
+        {
+            let p = s.porous.as_mut().unwrap();
+            let text = p.text().unwrap().replace(
+                "[zone.generator]",
+                "[zone.frame]\norigin = [1.5, -2.0, 0.25]\nrotate = { axis = [1.0, 2.0, 3.0], angle_deg = 33.0 }\n\n[zone.generator]",
+            );
+            *p = murmel_engine::porous::Porous::from_text(&text, None).unwrap();
+        }
+        let (worst, period, near) = gpu_and_cpu(&s);
+        assert!(near > 100, "{change}: only {near} points near the walls");
+        assert!(
+            worst < 1e-3 * period,
+            "{change}: the GPU's field differs by {worst} (period {period}) in {}",
+            tpms_text(&s)
+        );
+    }
+}

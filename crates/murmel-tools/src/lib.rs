@@ -41,6 +41,7 @@ pub mod pdf;
 pub mod phrase;
 pub mod picture_file;
 pub mod picture_text;
+pub mod porous;
 mod prepare;
 pub mod probe;
 mod region;

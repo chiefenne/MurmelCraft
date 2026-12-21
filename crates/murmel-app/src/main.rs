@@ -47,6 +47,7 @@ mod panels;
 mod parcels;
 mod patching;
 mod player;
+mod porous_panel;
 mod prepare;
 mod print;
 mod probe_history;

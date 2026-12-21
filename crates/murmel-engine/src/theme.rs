@@ -132,6 +132,8 @@ pub struct FieldTokens {
     pub geometry: Rgb,
     /// Datum surfaces without a field to show.
     pub datum: Rgb,
+    /// The walls of a porous structure's preview.
+    pub porous: Rgb,
     /// A body's shadow in the line-of-sight schlieren image.
     pub schlieren_body: Rgb,
     /// Feature lines of a surface prepared for meshing: kept, relaxed,
@@ -373,7 +375,7 @@ pub struct MeshColors {
     /// Field colouring and the colours of what draws inside the mesh
     /// (`none`, `edge`, `line`, `outline`, `arrow`, `stream`, `parcel`,
     /// `device`, `device_line`, `block`, `block_read`, `geometry`, `datum`,
-    /// `edge_keep`, `edge_relax`, `edge_unmarked`, `edge_loose`,
+    /// `porous`, `edge_keep`, `edge_relax`, `edge_unmarked`, `edge_loose`,
     /// `zone_stop`, `zone_poor`, `zone_cap`, `zone_ghost`) to a colour.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub field: BTreeMap<String, Rgb>,
@@ -510,6 +512,7 @@ impl Tokens {
                 "block_read" => &mut f.block_read,
                 "geometry" => &mut f.geometry,
                 "datum" => &mut f.datum,
+                "porous" => &mut f.porous,
                 "edge_keep" => &mut f.edge_keep,
                 "edge_relax" => &mut f.edge_relax,
                 "edge_unmarked" => &mut f.edge_unmarked,
