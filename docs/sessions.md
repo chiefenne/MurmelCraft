@@ -196,6 +196,15 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   "note", "text": "stopped"}` ([chat.md](chat.md)). No key and no
   picture is ever written. Loading brings the chats back and shows the
   last one.
+- **Render settings** (format 1.34; 1.32 and 1.33 belong to the
+  blocking editor's branch) are `look`: `{"environment": "studio",
+  "exposure": 0.5, "follow_view": true, "material": {"color": "#c4c5c4",
+  "metallic": 1.0, "roughness": 0.05, "clearcoat": 0.0,
+  "clearcoat_roughness": 0.0, "opacity": 1.0}}`, written only when it
+  is not the head light with the matte material; `color` is left out
+  when the item keeps its own colour. An item's own material is in
+  `display.materials` by item id (`"slice:1": {…}`). A file without
+  `look` leaves the light as it is.
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the

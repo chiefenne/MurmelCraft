@@ -78,6 +78,8 @@ pub struct PorousDraw {
     pub form: u32,
     /// Clip planes that cut geometries (`[n, d]` relative to `shift`).
     pub clips: Vec<[f32; 4]>,
+    /// What the walls are made of ([`crate::look`]).
+    pub material: crate::look::Material,
 }
 
 /// Why a structure was not made or changed: the checked file's issues.
@@ -307,6 +309,7 @@ impl Porous {
             color,
             form,
             clips,
+            material: crate::look::Material::default(),
         })
     }
 

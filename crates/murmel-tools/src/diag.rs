@@ -957,6 +957,22 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "LOOK001",
+        severity: Severity::Error,
+        meaning: "A render setting or a material is refused: an environment, preset or colour that does not exist, a value outside its limits, or an item that takes no material of its own.",
+        fix: Some(
+            "render.status lists the environments and presets; values are 0 to 1, the opacity 0.05 to 1, the exposure -3 to 3 stops.",
+        ),
+    },
+    Code {
+        code: "LOOK002",
+        severity: Severity::Error,
+        meaning: "Fifteen items have materials of their own already, the most one picture draws.",
+        fix: Some(
+            "Reset one (render.material with reset true), or give several items the look of every surface.",
+        ),
+    },
+    Code {
         code: "PORO001",
         severity: Severity::Error,
         meaning: "The porous structure is refused: KoflCraft's check of the file (koflcraft.porous 1.0) found problems, listed with where they are.",

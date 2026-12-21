@@ -67,6 +67,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | see what an STL needs healing before KoflCraft can mesh it | Prepare for meshing panel, Heal step (step 1) | `heal.check` |
 | see where KoflCraft will stop or make poor cells, and decide each place | Prepare for meshing panel, Check step, Problem zones | `zone.list`, `zone.set`, `zone.show`, `zone.go` |
 | show a TPMS lattice or a honeycomb (KoflCraft's porous file) and change it live | Geometry ▸ Porous structure ▸ … | `porous.new`, `porous.open`, `porous.set`, `porous.save`, `porous.surface` |
+| make surfaces look like chrome, gold, plastic or glass, and light them like a studio | View ▸ Render settings ▸ Render settings…; Material… in an item's menu | `render.set`, `render.material`, `render.status` |
 | make a large mesh fast to open | the window offers it; or the command | `blocks.make`, `murmel blocks make` |
 | save a picture | Ctrl + Shift + E | `export.image` (`view.screenshot` for a quick one) |
 | save a movie | Ctrl + Shift + M | `export.movie` |
@@ -342,6 +343,40 @@ The structure is drawn in the numbers of its file (a 5 mm cell spans 5
 units). Grading, housings and several zones come in the next stages of
 the porous plan.
 
+### 12. Materials and light ([render.md](../assets/help/en/render.md))
+
+1. View ▸ Render settings ▸ Render settings… opens the Render settings
+   panel (docked at the right edge; Detach puts it in a window of its
+   own, Dock brings it back, Hide closes it; `window.render`).
+2. **Light** (`render.set`): Head light (the flat look of earlier
+   versions, for reading meshes and results), Studio (a key, a fill, a
+   rim and a strip light over a grey surround), Soft box (one large
+   soft light) or Outdoor (sun and sky). The exposure brightens or
+   darkens by stops (−3 to +3); *Lights follow the view* keeps them
+   where they are on the screen while you orbit, off fixes them to the
+   model (Z up).
+3. **Material** (`render.material`): for every surface, the porous
+   structure or one item (the mesh, an added geometry, a slice, an
+   iso-surface, streamlines, surface values, a datum surface, arrows,
+   parcels, devices). Fourteen presets (matte, satin, plastic, rubber,
+   ceramic, glass, chrome, steel, brushed steel, aluminium, titanium,
+   gold, copper, brass), then your own colour, metal, roughness, clear
+   coat and its roughness, and opacity. An item's menu in the model
+   tree has Material… for it. *Back to every surface's* takes an item's
+   own material away; the 15 items with their own are the most a
+   picture draws (LOOK002).
+4. *Save as my default* keeps the light and the material for new
+   sessions (`settings.set_default` kind `view`).
+
+The shading is the metal and roughness model of Burley (2012) and
+Karis (2013), lit by the environment with Karis's split sum and the
+Khronos PBR Neutral tone mapping. Faces coloured by a field always
+stay matte, so their colours read against the colour bar (the
+maintainer's card); a material still changes their opacity. The head
+light shows a material's colour and opacity only. Undo takes back each
+change, and session files keep the light and the items' materials
+(format 1.34).
+
 ## What works with what
 
 **yes**: works and is tested. **limited**: works with the limit in the
@@ -501,6 +536,10 @@ settings (SET001). `--live` has no bridge on Windows yet (LIVE001).
 | a porous structure in a session file | not kept | save it (`porous.save`) and open it again (`porous.open`) |
 | clicks, measurements and probes on the porous preview | not built: they pass through it | make the exact surface (`porous.surface`): clicks land on it |
 | graded walls, a housing around the structure, several zones shown at once | later stages of the porous plan | the first zone of the file is shown |
+| shadows between parts, a ground shadow, ambient occlusion | the next stage of the render settings | Studio or Soft box light from the side shows the shapes |
+| a material of their own for picked patches or zones | not built: the mesh takes one material | split the patches into a geometry (`patch.save`, `geometry.add`) and give it its own |
+| brushed steel with a direction (anisotropic) | not built: brushed steel is a rougher steel | — |
+| a see-through material on the porous preview | not built: the preview is opaque | the exact surface (`porous.surface`) as a geometry takes opacity |
 
 ## Coming next
 
@@ -527,6 +566,9 @@ murmel run --script steps.json            # [{"tool": "...", "input": {...}}, ..
 # porous structures (no mesh needed)
 murmel call porous.new --input '{"family": "tpms"}'
 murmel run --script porous.json          # docs/recipes/everyday.md#porous-structure
+
+# materials and light
+murmel run --script chrome.json          # docs/recipes/everyday.md#chrome-picture
 
 # large meshes
 murmel blocks make MESH --out FILE.vtkhdf [--block-cells N]

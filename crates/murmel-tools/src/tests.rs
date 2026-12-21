@@ -45,6 +45,7 @@ fn ids_and_codes_are_unique() {
         include_str!("tools.rs"),
         include_str!("patch.rs"),
         include_str!("porous.rs"),
+        include_str!("look.rs"),
         include_str!("../../murmel-engine/src/patches.rs"),
         include_str!("../../murmel-mesh/src/vtu.rs"),
         include_str!("../../murmel-mesh/src/vtkhdf.rs"),
@@ -7939,5 +7940,106 @@ fn porous_tools_go_from_new_to_exact_surface() {
     assert!(e.ok());
     let e = call("porous.set", json!({"shown": true}), &mut s);
     assert_eq!(e.diagnostics[0].code, "PORO002");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant: the render settings go through their tools as the panel
+/// sends them: render.set changes the light and refuses an unknown
+/// environment or an exposure out of range (LOOK001) without changing
+/// anything; render.material sets every surface's material from a
+/// preset, an item's own material on top, and a reset puts the item
+/// back on the global one; a 16th item material is refused (LOOK002);
+/// both are undo steps; and a saved session brings the look and the
+/// item materials back. A tool that skipped its check, an undo that
+/// lost the look, or a session file that dropped it fails here.
+#[test]
+fn render_settings_set_undo_and_come_back_from_a_session() {
+    use murmel_engine::display::Item;
+    use murmel_engine::look::{Environment, Preset};
+    let dir = std::env::temp_dir().join(format!("murmel-look-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    let path = root().join("test-fixtures/vtkhdf/channel_fields.vtkhdf");
+    assert!(call("mesh.open", json!({ "path": path }), &mut s).ok());
+    let e = call("render.status", json!({}), &mut s);
+    assert_eq!(e.result["environment"], "head_light");
+    assert_eq!(e.result["physical"], false);
+
+    let e = call(
+        "render.set",
+        json!({"environment": "studio", "exposure": 0.5}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(s.look.environment, Environment::Studio);
+    assert_eq!(e.result["physical"], true);
+    for bad in [json!({"environment": "moon"}), json!({"exposure": 9.0})] {
+        let e = call("render.set", bad, &mut s);
+        assert_eq!(e.diagnostics[0].code, "LOOK001");
+    }
+    assert_eq!(s.look.exposure, 0.5, "a refused change changes nothing");
+
+    let e = call("render.material", json!({"preset": "chrome"}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["material"]["preset"], "chrome");
+    assert!(call("slice.set", json!({"axis": "z"}), &mut s).ok());
+    let e = call(
+        "render.material",
+        json!({"item": "slice:1", "preset": "gold", "roughness": 0.4}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["items"]["slice:1"]["roughness"], json!(0.4f32));
+    assert_eq!(
+        e.result["items"]["slice:1"]["preset"],
+        serde_json::Value::Null
+    );
+    let e = call(
+        "render.material",
+        json!({"item": "slice:1", "color": "#zz0000"}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "LOOK001");
+
+    // Undo takes back the item's material, then the global one.
+    assert!(call("journal.undo", json!({}), &mut s).ok());
+    assert!(!s.display.materials.contains_key(&Item::Slice(0)));
+    let e = call(
+        "render.material",
+        json!({"item": "slice:1", "preset": "copper"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+
+    let file = dir.join("look.murmel");
+    assert!(call("session.save", json!({"path": file}), &mut s).ok());
+    let mut t = session();
+    let e = call("session.load", json!({"path": file}), &mut t);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(t.look, s.look, "the look comes back");
+    assert_eq!(t.display.materials, s.display.materials);
+    assert_eq!(
+        t.display.materials[&Item::Slice(0)].preset(),
+        Some(Preset::Copper)
+    );
+
+    let e = call(
+        "render.material",
+        json!({"item": "slice:1", "reset": true}),
+        &mut s,
+    );
+    assert!(e.ok());
+    assert!(s.display.materials.is_empty());
+    for g in 0..15 {
+        s.display
+            .materials
+            .insert(Item::Geometry(100 + g), s.look.material);
+    }
+    let e = call(
+        "render.material",
+        json!({"item": "slice:1", "preset": "steel"}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "LOOK002");
     let _ = std::fs::remove_dir_all(&dir);
 }

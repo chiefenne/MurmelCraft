@@ -19,6 +19,8 @@ struct ViewUniform {
     hi: [f32; 4],
     color: [f32; 4],
     clips: [[f32; 4]; MAX_PREVIEW_PLANES],
+    /// The walls' material ([`murmel_engine::look::Material::uniform`]).
+    material: [[f32; 4]; 2],
 }
 
 /// The pass: its pipeline for the code drawn last (by the code's id),
@@ -50,7 +52,7 @@ fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
 pub fn source(code: &str) -> String {
     format!(
         "{}\n{code}\n{}",
-        include_str!("mesh.wgsl"),
+        crate::shader_source(),
         include_str!("porous.wgsl")
     )
 }
@@ -213,6 +215,7 @@ impl PorousGpu {
             ],
             color: [d.color[0], d.color[1], d.color[2], 1.0],
             clips,
+            material: d.material.uniform(),
         };
         queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&u));
         self.vertices = Some(

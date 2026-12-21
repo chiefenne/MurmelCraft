@@ -83,7 +83,7 @@ fn form_name(f: FormName) -> &'static str {
 
 /// A labelled slider with its number box beside it, both named by the
 /// label; whether the value changed.
-fn slider(
+pub(crate) fn slider(
     ui: &mut Ui,
     label: String,
     x: &mut f64,

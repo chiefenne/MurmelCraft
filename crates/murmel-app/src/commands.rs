@@ -123,6 +123,8 @@ impl MurmelApp {
                 "window.derived" => self.open_derived(),
                 "window.porous" => self.open_porous(),
                 "window.porous_window" => self.porous_own_window(!self.porous.own),
+                "window.render" => self.open_render(),
+                "window.render_window" => self.render_own_window(!self.render.own),
                 "window.porous_open" => self.porous_open_dialog(),
                 "window.porous_save" => self.porous_save_dialog(),
                 "window.porous_surface" => self.porous_surface_dialog(),

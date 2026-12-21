@@ -38,6 +38,7 @@ pub mod inspect;
 pub mod journal;
 pub mod keys;
 pub mod legend;
+pub mod look;
 pub mod measure;
 pub mod memory;
 pub mod monitor;

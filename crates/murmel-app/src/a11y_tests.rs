@@ -4955,3 +4955,47 @@ fn porous_structure_from_the_window() {
     h.run_steps(3);
     assert!(!h.state().porous.open);
 }
+
+/// Invariant: the Render settings panel names every control and its
+/// buttons reach the tools: Studio sets the light, Chrome every
+/// surface's material, Back to matte resets it; it docks
+/// at the right, Detach moves it into a window of its own, Dock brings
+/// it back and Hide closes it (the maintainer's cards of 2026-12-21). A
+/// slider, colour button or list without its label's name, or a button
+/// that changes the session itself, fails here; the tool tests do not
+/// open the panel.
+#[test]
+fn render_settings_from_the_panel() {
+    use murmel_engine::look::{Environment, Preset};
+    let mut h = harness();
+    h.state_mut().open_render();
+    h.run_steps(3);
+    assert_eq!(problems(&h), Vec::<String>::new(), "head light");
+    h.get_by_label("Studio").click();
+    h.run_steps(3);
+    assert_eq!(h.state().session.look.environment, Environment::Studio);
+    assert_eq!(problems(&h), Vec::<String>::new(), "studio");
+    h.get_by_label("Chrome").click();
+    h.run_steps(3);
+    assert_eq!(
+        h.state().session.look.material.preset(),
+        Some(Preset::Chrome)
+    );
+    assert!(h.state().render.open && !h.state().render.own);
+    h.get_by_label("Detach").click();
+    h.run_steps(3);
+    assert!(h.state().render.own);
+    assert_eq!(problems(&h), Vec::<String>::new(), "in its own window");
+    h.get_by_label("Dock").click();
+    h.run_steps(3);
+    assert!(!h.state().render.own && h.state().render.open);
+    h.get_by_label("Back to matte").click();
+    h.run_steps(3);
+    assert_eq!(
+        h.state().session.look.material.preset(),
+        Some(Preset::Matte)
+    );
+    h.get_by_label("Hide").click();
+    h.run_steps(3);
+    assert!(!h.state().render.open);
+}

@@ -32,6 +32,7 @@ pub mod foehn;
 mod geometry;
 pub mod live;
 mod logo;
+mod look;
 mod markdown;
 pub mod menus;
 pub mod movie;

@@ -1310,6 +1310,37 @@ impl BuiltFrom {
     }
 }
 
+/// The most materials drawn at once: the look's and fifteen items' own.
+pub const MAX_MATERIALS: usize = 16;
+
+/// The materials a frame draws and where ([`Session::material_slots`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MaterialSlots {
+    /// Slot 0 the look of every surface, then the items' own.
+    pub table: Vec<crate::look::Material>,
+    /// The slot of the mesh's own faces.
+    pub mesh: u8,
+    /// Faces (ranges of the surface's `indices`) of the extras and their
+    /// slot; faces in none take slot 0.
+    pub ranges: Vec<(std::ops::Range<u32>, u8)>,
+}
+
+impl MaterialSlots {
+    /// Which faces take which slot, apart from the values (a renderer
+    /// builds its buffers again only when this changes).
+    pub fn key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.mesh.hash(&mut h);
+        for (r, k) in &self.ranges {
+            r.start.hash(&mut h);
+            r.end.hash(&mut h);
+            k.hash(&mut h);
+        }
+        h.finish()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Session {
     pub tokens: Tokens,
@@ -1420,6 +1451,13 @@ pub struct Session {
     /// drawn by a ray cast of its field, with or without a mesh; kept
     /// when another mesh opens.
     pub porous: Option<crate::porous::Porous>,
+    /// The render settings (`render.set`, `render.material`,
+    /// [`crate::look`]): the light, its exposure and the material of
+    /// every surface; kept when another mesh opens.
+    pub look: crate::look::Look,
+    /// The porous structure's own material (`render.material` with item
+    /// porous); `None`: the look's.
+    pub porous_material: Option<crate::look::Material>,
     /// The patch editor of the open surface model (`patch.*` tools),
     /// made on its first edit and ended by opening or closing a mesh.
     pub patches: Option<crate::patches::Editor>,
@@ -1523,6 +1561,8 @@ impl Session {
             spacemouse_device: None,
             spacemouse_reconnect: false,
             porous: None,
+            look: crate::look::Look::default(),
+            porous_material: None,
             spacemouse_link: Default::default(),
             viewport: [1280.0, 720.0],
             surface_revision: 0,
@@ -3245,7 +3285,57 @@ impl Session {
                 [n[0] as f32, n[1] as f32, n[2] as f32, dd as f32]
             })
             .collect();
-        p.drawn(shift, self.tokens.mesh.field.porous.linear(), clips)
+        let mut d = p.drawn(shift, self.tokens.mesh.field.porous.linear(), clips)?;
+        d.material = self.porous_material.unwrap_or(self.look.material);
+        Some(d)
+    }
+
+    /// The materials drawn ([`crate::look`]): slot 0 the look of every
+    /// surface, then each item's own, at most [`MAX_MATERIALS`] in all
+    /// (items past that take the look's), with the faces each covers in
+    /// the surface's `indices` (the mesh's own faces are every face
+    /// before the extras).
+    pub fn material_slots(&self) -> MaterialSlots {
+        let mut out = MaterialSlots {
+            table: vec![self.look.material],
+            mesh: 0,
+            ranges: Vec::new(),
+        };
+        let Some(m) = &self.mesh else {
+            return out;
+        };
+        let s = &m.surface;
+        for (item, mat) in &self.display.materials {
+            if out.table.len() >= MAX_MATERIALS {
+                break;
+            }
+            let slot = out.table.len() as u8;
+            let mut covers: Vec<std::ops::Range<u32>> = Vec::new();
+            match *item {
+                Item::Mesh => out.mesh = slot,
+                Item::Slice(k) => covers.extend(
+                    s.slice_parts
+                        .iter()
+                        .filter(|p| p.slice == k)
+                        .map(|p| p.faces.clone()),
+                ),
+                Item::Iso(k) => covers.extend(
+                    s.iso_parts
+                        .iter()
+                        .filter(|p| p.iso == k)
+                        .map(|p| p.faces.clone()),
+                ),
+                other => covers.extend(
+                    s.item_faces
+                        .iter()
+                        .filter(|(i, _)| *i == other)
+                        .map(|(_, r)| r.clone()),
+                ),
+            }
+            out.table.push(*mat);
+            out.ranges.extend(covers.into_iter().map(|r| (r, slot)));
+        }
+        out
     }
 
     /// Put the exact surface of `display` in place now, waiting for the

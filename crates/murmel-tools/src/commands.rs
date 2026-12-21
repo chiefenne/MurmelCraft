@@ -696,6 +696,41 @@ pub fn commands() -> Vec<Command> {
             Tool("view.rotate", json!({"axis": axis, "deg": deg})),
         ));
     }
+    // Render settings (the maintainer's cards of 2026-12-21): the panel,
+    // in a window of its own, each light and each material preset for
+    // every surface.
+    v.push(cmd(
+        "window.render",
+        "cmd-render",
+        "view",
+        &[],
+        Window(Some("render.set")),
+    ));
+    v.push(cmd(
+        "window.render_window",
+        "cmd-render-window",
+        "view",
+        &[],
+        Window(None),
+    ));
+    for e in murmel_engine::look::Environment::ALL {
+        v.push(cmd(
+            format!("render.set:{}", e.key()),
+            format!("cmd-render-env-{}", e.key()),
+            "view",
+            &[],
+            Tool("render.set", json!({"environment": e.key()})),
+        ));
+    }
+    for p in murmel_engine::look::Preset::ALL {
+        v.push(cmd(
+            format!("render.material:{}", p.key()),
+            format!("cmd-render-preset-{}", p.key()),
+            "view",
+            &[],
+            Tool("render.material", json!({"preset": p.key()})),
+        ));
+    }
     for (i, m) in RenderMode::ALL.into_iter().enumerate() {
         const DIGITS: [&str; 4] = ["1", "2", "3", "4"];
         v.push(cmd(
@@ -2848,6 +2883,10 @@ fn cutout_targets(s: &Session, t: &str) -> Option<Value> {
 }
 
 pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
+    (
+        "render.status",
+        "the Render settings panel shows them; agents ask for it",
+    ),
     (
         "porous.status",
         "the Porous structure window shows the structure; agents ask for it",

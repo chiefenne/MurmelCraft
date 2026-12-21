@@ -769,6 +769,8 @@ fn field_added_geometries() {
     let mut s = field_session("pressure", murmel_mesh::Component::Magnitude);
     s.display.geometry.look = murmel_engine::MeshLook::SeeThrough;
     s.display.geometry.switched = true;
+    s.display.geometry.opacity = 0.35;
+    s.display.geometry.switched = true;
     let stl = |name: &str| {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../test-fixtures/stl")
@@ -1978,4 +1980,104 @@ fn the_preview_field_is_the_cpu_field() {
             tpms_text(&s)
         );
     }
+}
+
+/// The T-junction surface alone, shaded without edges in solid colour,
+/// framed in the iso view, under `env` with every surface `preset`.
+fn look_session(
+    env: murmel_engine::look::Environment,
+    preset: murmel_engine::look::Preset,
+) -> Session {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    s.open(&root().join("test-fixtures/surface/tjunction.vtkhdf"))
+        .unwrap();
+    s.display.color_by = ColorBy::Solid;
+    s.display.render_mode = RenderMode::Shaded;
+    s.redraw();
+    s.camera.set_standard(StandardView::ISO);
+    s.fit();
+    s.look.environment = env;
+    s.look.material = preset.material();
+    s
+}
+
+/// Keep rule: the invariant is the picture of a metal in the studio
+/// (render settings, the maintainer's cards of 2026-12-21): the T-junction
+/// in chrome under the studio's soft boxes, the strip light along the
+/// pipe and the grey room in its sides. A change of look.wgsl (the
+/// environment, its pre-filtering, the split sum, the tone mapping) or of
+/// the chrome preset moves pixels here; the engine's tests see numbers
+/// and the head light pictures do not reach this code.
+#[test]
+fn look_studio_chrome_tee() {
+    let s = look_session(
+        murmel_engine::look::Environment::Studio,
+        murmel_engine::look::Preset::Chrome,
+    );
+    check_session("look-studio-chrome-tee", &s);
+}
+
+/// Keep rule: the invariant is the picture of a dielectric outdoors
+/// with a clear coat: the T-junction in its own green as plastic under
+/// the sky and the sun, lit by the sun's disc and the sky's gradient. A
+/// slip in the Lambert part, the clear coat's share or the outdoor light
+/// shows here, not in the chrome picture (a metal has no Lambert part).
+#[test]
+fn look_outdoor_plastic_tee() {
+    let s = look_session(
+        murmel_engine::look::Environment::Outdoor,
+        murmel_engine::look::Preset::Plastic,
+    );
+    check_session("look-outdoor-plastic-tee", &s);
+}
+
+/// Keep rule: the invariant is "results stay matte, items keep their
+/// own material" (cards 2 and 5 of 2026-12-21): of the channel's two
+/// iso-surfaces, the speed tube in its own colour takes its own gold
+/// over the chrome look, while the pressure plane coloured by the speed
+/// is drawn as under the head light, in the soft box. A material
+/// leaking onto a field's colours, or an item's slot not reaching its
+/// faces (the material slots of face_pieces), shows here.
+#[test]
+fn look_field_colours_stay_matte_beside_a_gold_iso() {
+    let mut s = field_session("velocity", murmel_mesh::Component::Magnitude);
+    let choice = |name: &str| murmel_engine::FieldChoice {
+        name: name.into(),
+        component: murmel_mesh::Component::Magnitude,
+    };
+    s.display.isos = vec![
+        murmel_engine::Iso {
+            field: choice("speed"),
+            value: 1.2,
+            enabled: true,
+            color: murmel_engine::IsoColor::Solid,
+        },
+        murmel_engine::Iso {
+            field: choice("pressure"),
+            value: 0.0,
+            enabled: true,
+            color: murmel_engine::IsoColor::Field,
+        },
+    ];
+    s.look.environment = murmel_engine::look::Environment::SoftBox;
+    s.look.material = murmel_engine::look::Preset::Chrome.material();
+    s.display
+        .materials
+        .insert(Item::Iso(0), murmel_engine::look::Preset::Gold.material());
+    s.redraw();
+    check_session("look-field-matte-gold-iso", &s);
+}
+
+/// Keep rule: the invariant is the porous preview with a material: the
+/// gyroid sheet in copper in the studio, with its own ambient occlusion
+/// on the light from the surround. porous.wgsl's material path (its
+/// uniform, the walls' normal into shade_pbr) shows here and nowhere
+/// else; the head light porous pictures keep the flat look.
+#[test]
+fn look_porous_copper_studio() {
+    let mut s = porous_session("tpms", serde_json::json!({}));
+    s.look.environment = murmel_engine::look::Environment::Studio;
+    s.porous_material = Some(murmel_engine::look::Preset::Copper.material());
+    check_session("look-porous-copper-studio", &s);
 }

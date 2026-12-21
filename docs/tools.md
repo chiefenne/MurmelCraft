@@ -98,6 +98,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `porous.new` | 1 | read | Start a porous structure from KoflCraft's starter file (koflcraft.porous 1.0, docs/porous.md of KoflCraft) and show it: family tpms (a gyroid sheet, 5 mm cells, 0.4 mm wall; two cells each way) or honeycomb (square channels, 400 cpsi, 4 mil wall; four pitches across, one long). It is drawn live by a ray cast of its solid field on the GPU, from the WGSL KoflCraft's crate mesh-porous writes for it, so the picture is the field KoflCraft meshes; in the numbers of the file (a 5 mm cell spans 5 units), with or without a mesh (without one the view frames it). It replaces the structure shown; porous.save keeps it. The result's porous says what is shown (as porous.status). |
 | `porous.open` | 1 | read | Open a porous structure file (koflcraft.porous 1.0: TOML with [[zone]] entries, each a TPMS lattice or a honeycomb in its frame) and show its first zone as porous.new does. The file is checked as KoflCraft checks it; a file it refuses opens nothing, and PORO001 lists each problem with where it is (zone[0].generator.wall, say). |
 | `porous.set` | 1 | read | Change the porous structure shown; what is left out stays. family: tpms or honeycomb (another family starts from its starter). TPMS: type (gyroid, schwarz_p, schwarz_d, iwp, neovius, fischer_koch_s, frd, lidinoid, split_p, or formula), formula (your own f(X, Y, Z), periodic in 2 pi; sets the type to formula), form (sheet: a wall of thickness wall between two fluids; network: the solid where f < level; surface: the zero set alone, no walls; switching keeps the wall and level aside), cell (one size or three), wall, level. Honeycomb: shape (square, rectangle, hexagon, triangle), cpsi or pitch (each replaces the other; a rectangle gets the second number it needs), aspect, wall or wall_mil (each replaces the other), fillet. cells: the unit cells shown along each lattice axis, 1 to 16 (honeycomb z: lengths of the longer pitch). shown: draw it or not. The changed file is checked as KoflCraft checks it: a change it refuses leaves the structure as it was (PORO001 says why). A new type or formula builds the preview's shader again; sizes and walls are uniforms, drawn the next frame. |
+| `render.set` | 1 | read | Set how surfaces are lit (render settings): environment head_light (one light at the eye with a fixed ambient part, the flat look for reading meshes and results; materials show only their colour and opacity), studio (a dark studio with key, fill and rim soft boxes and a strip light), soft_box (one large soft box above a light surround) or outdoor (sky, ground and sun); exposure in stops, -3 to 3 (0 unless changed); follow_view: the lights turn with the view (true, the default) or stay with the model as it turns. Surfaces are shaded physically (metal and roughness, GGX, Karis 2013) in every environment but the head light; results coloured by a field always stay matte, so their colours read as the colour bar says. What is left out stays. A view default (settings.set_default kind view: environment, exposure, follow_view, material). |
+| `render.material` | 1 | read | Set what surfaces are made of. item: all (left out: the material of every surface without one of its own), porous (the porous structure), or an item with faces: mesh (geometry:case), geometry:<n>, slice:<n>, iso:<n>, stream:<n>, surface:<n>, datum:<n>, arrows, parcels, devices; up to 15 items have their own (LOOK002). preset first (matte, satin, plastic, rubber, ceramic, chrome, steel, brushed_steel, aluminium, titanium, gold, copper, brass, glass; metals bring their colour, the others take the item's), then each value given over it: color (#rrggbb, or item for the item's own colour), metallic, roughness, clearcoat, clearcoat_roughness (0 to 1 each), opacity (0.05 to 1; below 1 the faces are blended as see-through results are). reset: an item back to the look of every surface, all back to matte. Metal, roughness and the clear coat show in every environment but the head light (render.set); a result coloured by a field stays matte. The result lists the look and the items' own materials. |
+| `render.status` | 1 | read | The render settings: environment, exposure, follow_view, physical (whether materials show their metal, roughness and clear coat: any environment but the head light), the material of every surface (preset when it is one unchanged, color or item, metallic, roughness, clearcoat, clearcoat_roughness, opacity), the items' own materials by item id, and the presets and environments there are. |
 | `porous.status` | 1 | read | What porous structure is shown: open (false without one), path, changed (since read or saved), units, zone, family, generator (the zone's definition as in the file), cells, shown, and bounds (the box shown, in the file's coordinates). |
 | `porous.save` | 1 | write-files | Write the porous structure shown to path as a koflcraft.porous 1.0 file, which KoflCraft reads (kofl porous inspect, kofl porous cell) and porous.open opens again; the comments of a starter are not kept. |
 | `porous.surface` | 1 | write-files | Make the exact surface of the cells shown, with KoflCraft's code (the unit cell of kofl porous cell: marching tetrahedra on a grid of resolution cubes along the shortest period, 32 unless given, closed at the box for a sheet, a network and a honeycomb), and write it to path as a binary STL in the file's coordinates. show (true unless false) adds it beside an open mesh as a geometry (geometry.add), or opens it as the mesh without one (mesh.open), and hides the preview. The result's report is KoflCraft's (solid fraction, porosity, wetted area, hydraulic diameter; a sheet's measured wall, a honeycomb's numbers beside their closed forms). A grid of more than 16 M nodes is refused (PORO003). |
@@ -5082,6 +5085,109 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `render.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "environment": {
+      "enum": [
+        "head_light",
+        "studio",
+        "soft_box",
+        "outdoor"
+      ]
+    },
+    "exposure": {
+      "maximum": 3.0,
+      "minimum": -3.0,
+      "type": "number"
+    },
+    "follow_view": {
+      "type": "boolean"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `render.material`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "clearcoat": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "type": "number"
+    },
+    "clearcoat_roughness": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "type": "number"
+    },
+    "color": {
+      "type": "string"
+    },
+    "item": {
+      "type": "string"
+    },
+    "metallic": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "type": "number"
+    },
+    "opacity": {
+      "maximum": 1.0,
+      "minimum": 0.05000000074505806,
+      "type": "number"
+    },
+    "preset": {
+      "enum": [
+        "matte",
+        "satin",
+        "plastic",
+        "rubber",
+        "ceramic",
+        "chrome",
+        "steel",
+        "brushed_steel",
+        "aluminium",
+        "titanium",
+        "gold",
+        "copper",
+        "brass",
+        "glass"
+      ]
+    },
+    "reset": {
+      "type": "boolean"
+    },
+    "roughness": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `render.status`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
 ### `porous.status`
 
 ```json
@@ -8976,6 +9082,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `PREP009` | error | The option cannot be taken for this problem zone now: the crate does not cap the gap (it caps only dead-end gaps narrower than one cell), smaller cells are offered only for a gap that stops the mesh, or the option (resolve with a size of your own, close it in the CAD) has not arrived yet. | zone.list gives each zone's options with a note on why one is not available. |
 | `PREP010` | error | There is no small feature with that number, so no problem zone either. | zone.list gives the zones by number; numbers change after a proposal. |
 | `PREP011` | error | The Heal step's checks and repairs (and its Auto: weld, remove duplicate and zero-area triangles, flip outward) arrive with the heal module of KoflCraft's shared crate; MurmelCraft writes no repair of its own (PM-18). | heal.check shows what the STL import found meanwhile; repair the STL in the CAD tool, or wait for the heal module. |
+| `LOOK001` | error | A render setting or a material is refused: an environment, preset or colour that does not exist, a value outside its limits, or an item that takes no material of its own. | render.status lists the environments and presets; values are 0 to 1, the opacity 0.05 to 1, the exposure -3 to 3 stops. |
+| `LOOK002` | error | Fifteen items have materials of their own already, the most one picture draws. | Reset one (render.material with reset true), or give several items the look of every surface. |
 | `PORO001` | error | The porous structure is refused: KoflCraft's check of the file (koflcraft.porous 1.0) found problems, listed with where they are. | Change what the message names (docs/porous.md of KoflCraft); a change refused leaves the structure as it was. |
 | `PORO002` | error | No porous structure is open. | Start one with porous.new or open a file with porous.open. |
 | `PORO003` | error | The exact surface was not made: the grid would be too large, or a number is out of range. | Lower the resolution or the cells shown. |

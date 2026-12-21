@@ -32,7 +32,9 @@
 //! image and the density quantities of derived fields (since 1.28), the
 //! schlieren image along the line of sight (since 1.29), whether the
 //! plane handles and their outline are hidden (since 1.30), the chats
-//! (since 1.31), the user's mesh colours and the view cube
+//! (since 1.31), the render settings and the items' own materials
+//! (since 1.34; 1.32 and 1.33 are the blocking editor's, on its own
+//! branch), the user's mesh colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
@@ -64,7 +66,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.31";
+pub const SESSION_VERSION: &str = "1.34";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -168,6 +170,10 @@ pub struct DisplayState {
     /// The opacity of results drawn see-through, by item id (1.23).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub opacity: BTreeMap<String, f32>,
+    /// The materials set on items apart from the look, by item id
+    /// (1.34).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub materials: BTreeMap<String, crate::look::Material>,
     /// The vector arrows (1.6).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arrows: Option<Arrows>,
@@ -267,6 +273,10 @@ pub struct SessionFile {
     /// and each tool call with its result; never a key or a picture.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chats: Vec<murmel_chat::Chat>,
+    /// The render settings (1.34); a file without them leaves the look
+    /// as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<crate::look::Look>,
 }
 
 /// `path` made absolute from the working folder, without touching the
@@ -399,6 +409,14 @@ impl SessionFile {
                     Some(m) => d.opacity.iter().map(|(i, a)| (i.id(&m.mesh), *a)).collect(),
                     None => BTreeMap::new(),
                 },
+                materials: match &s.mesh {
+                    Some(m) => d
+                        .materials
+                        .iter()
+                        .map(|(i, a)| (i.id(&m.mesh), *a))
+                        .collect(),
+                    None => BTreeMap::new(),
+                },
                 show_blocks: d.show_blocks,
                 hide_handles: d.hide_handles,
                 arrows: if s.mesh.is_some() {
@@ -495,6 +513,7 @@ impl SessionFile {
                 }
             }),
             chats: s.chat.chats.clone(),
+            look: (s.look != crate::look::Look::default()).then_some(s.look),
         }
     }
 
@@ -819,6 +838,9 @@ impl Session {
         }
         self.view_cube = f.view_cube;
         self.camera = f.camera;
+        if let Some(l) = f.look {
+            self.look = l.checked();
+        }
         // The derived fields first, so the display finds them.
         for m in f.derived {
             let name = m.field().to_string();
@@ -837,6 +859,7 @@ impl Session {
         d.isolated.clear();
         d.selection.clear();
         d.colors.clear();
+        d.materials.clear();
         d.color_off.clear();
         d.clips.clear();
         d.views.clear();
@@ -896,6 +919,11 @@ impl Session {
                     d.set_opacity(i, *a);
                 }
             }
+            d.materials = s
+                .materials
+                .iter()
+                .filter_map(|(id, m)| find(id).map(|i| (i, m.checked())))
+                .collect();
             // The colours the patches started from when it was saved
             // (the memory may have others by now); a patch the file does
             // not name keeps the one it opened with.
@@ -1260,6 +1288,11 @@ mod tests {
                 }],
                 ..Default::default()
             }],
+            look: Some(crate::look::Look {
+                environment: crate::look::Environment::Studio,
+                material: crate::look::Preset::Chrome.material(),
+                ..Default::default()
+            }),
         };
         assert!(SessionFile::parse(&ok.to_json()).is_ok());
         let with = |f: &dyn Fn(&mut serde_json::Value)| {

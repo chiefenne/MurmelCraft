@@ -78,6 +78,13 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Shaded `2` → `display.render_mode`
   - Wireframe `3` → `display.render_mode`
   - Feature edges `4` → `display.render_mode`
+- **Render settings** ▸
+  - Render settings… → `render.set`
+  - Render settings in a window of its own
+  - Light: Head light → `render.set`
+  - Light: Studio → `render.set`
+  - Light: Soft box → `render.set`
+  - Light: Outdoor → `render.set`
 - **Saved views** ▸
   - Save the current view `Ctrl + B` → `views.save`
   - Next saved view `V` → `views.go`
