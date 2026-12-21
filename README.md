@@ -44,13 +44,15 @@ the pictures are made is in [tools/readme-tour](tools/readme-tour/README.md).</s
 
 ---
 
-> **Status: release 0.11.0 (tag `v0.11.0`).** The V0.1 to V0.6 milestones
+> **Status: release 0.12.0 (tag `v0.12.0`).** The V0.1 to V0.6 milestones
 > of the UI spec are done and V1.0 is in progress: meshes of KoflCraft and
 > results of FoehnCraft (also OpenFOAM, Fluent and VTK files by import),
 > slices, iso-surfaces, arrows, streamlines, sprays and time series, large
-> meshes beyond the memory, picture and movie export, and an MCP server
-> that drives the window. [What works today](docs/features.md) lists what
-> is on `main` now, [CHANGELOG.md](CHANGELOG.md) what changed and
+> meshes beyond the memory, picture and movie export, an MCP server that
+> drives the window, and a chat (in the window and in Ratsch, its own
+> window) where an assistant drives MurmelCraft, KoflCraft and FoehnCraft.
+> [What works today](docs/features.md) lists what is on `main` now,
+> [CHANGELOG.md](CHANGELOG.md) what changed and
 > [changelog.d](changelog.d) the changes since the release.
 
 [![CI](https://github.com/chiefenne/MurmelCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/chiefenne/MurmelCraft/actions/workflows/ci.yml)
@@ -181,7 +183,8 @@ with `SHA256SUMS.txt` to check them:
 | Windows 10 or 11, x86-64 | `murmelcraft-<version>-windows-x86_64.zip` | unpack, run `murmelcraft.exe` |
 
 Each holds the window `murmelcraft`, the command line `murmel` (`murmel
-mcp` is the MCP server) and `murmel-mcp`. From v0.9.2 on the Mac app is
+mcp` is the MCP server), `murmel-mcp` and, from v0.12.0 on, `ratsch`, the
+chat window of its own. From v0.9.2 on the Mac app is
 signed and notarized by Apple. Older Mac releases, Windows SmartScreen,
 Linux drivers and checking a download:
 [docs/install.md](docs/install.md#a-downloaded-release).

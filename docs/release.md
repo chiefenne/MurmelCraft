@@ -6,12 +6,12 @@ release whose notes are that version's section of
 1.0 a minor step (0.1 to 0.2) may change file formats and tool inputs.
 
 The minor version follows the milestone of the UI spec that is done
-(0.6.0 after V0.6), and 1.0.0 is the V1.0 milestone. 0.7.0, 0.8.0 and
-0.9.0 and 0.10.0 are the maintainer's exceptions while V1.0 is in progress: 0.7.0 a
+(0.6.0 after V0.6), and 1.0.0 is the V1.0 milestone. 0.7.0, 0.8.0,
+0.9.0, 0.10.0, 0.11.0 and 0.12.0 are the maintainer's exceptions while V1.0 is in progress: 0.7.0 a
 minor step released together with Foehncraft 1.3.0 and KoflCraft 0.3.0,
 0.8.0 for patch picking, the SpaceMouse and new file format versions,
 0.9.0 for the geometry apart from the results, surface and datum values
-and Kraxn on Linux, 0.9.1 a patch for the search and Kraxn 0.2.0, 0.9.2 a patch for the signed Mac programs, 0.10.0 for the Run monitor, Fluent import, the free orbit and the redesigned model tree, 0.10.1 a patch for comparing runs in the Run monitor, 0.11.0 for Prepare for meshing, schlieren images and Kraxn 0.2.1.
+and Kraxn on Linux, 0.9.1 a patch for the search and Kraxn 0.2.0, 0.9.2 a patch for the signed Mac programs, 0.10.0 for the Run monitor, Fluent import, the free orbit and the redesigned model tree, 0.10.1 a patch for comparing runs in the Run monitor, 0.11.0 for Prepare for meshing, schlieren images and Kraxn 0.2.1, 0.12.0 for the chat panel, Ratsch and the richer image export.
 
 1. In a pull request (branch `release-v<version>-changelog`):
    - set `version` in `[workspace.package]` of `Cargo.toml` and run
@@ -49,8 +49,8 @@ attaches them to the release in about 15 minutes:
 
 | File | Contents |
 |---|---|
-| `murmelcraft-<version>-macos-universal.dmg` | `MurmelCraft.app` (Apple silicon and Intel) with `murmel` and `murmel-mcp` inside it |
-| `murmelcraft-<version>-macos-universal.tar.gz` | `murmelcraft`, `murmel`, `murmel-mcp` |
+| `murmelcraft-<version>-macos-universal.dmg` | `MurmelCraft.app` (Apple silicon and Intel) with `murmel`, `murmel-mcp` and `ratsch` inside it |
+| `murmelcraft-<version>-macos-universal.tar.gz` | `murmelcraft`, `murmel`, `murmel-mcp`, `ratsch` |
 | `murmelcraft-<version>-linux-x86_64.tar.gz` | the same three programs |
 | `murmelcraft-<version>-linux-aarch64.tar.gz` | the same three programs for 64-bit ARM Linux |
 | `murmelcraft-<version>-windows-x86_64.zip` | the same three programs (`.exe`) |
