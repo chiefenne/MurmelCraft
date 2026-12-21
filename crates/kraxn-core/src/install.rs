@@ -743,13 +743,19 @@ fn product_steps(
     if make_default || no_default {
         steps.extend(default_steps(layout, p, version, &programs, plan.path));
         if plan.menu {
-            steps.extend(crate::desktop::menu_steps(
-                layout,
-                ctx.env,
-                p,
-                &window_exe(layout, p, version),
-                plan.file_types,
-            ));
+            // an app of a later release (Ratsch) only where this one has it
+            for (i, (entry, prog)) in p.menu_entries().into_iter().enumerate() {
+                if i > 0 && !programs.contains(&prog) {
+                    continue;
+                }
+                steps.extend(crate::desktop::menu_steps(
+                    layout,
+                    ctx.env,
+                    &entry,
+                    &program_exe(layout, p, version, &prog),
+                    plan.file_types,
+                ));
+            }
         }
     }
     if plan.path {
@@ -761,14 +767,18 @@ fn product_steps(
 /// The program a menu entry starts: under `current` on macOS and Linux
 /// (it follows the default), the version's own on Windows.
 pub fn window_exe(layout: &Layout, p: &Product, version: &str) -> PathBuf {
-    let w = p.window.clone().unwrap_or_default();
+    program_exe(layout, p, version, p.window.as_deref().unwrap_or_default())
+}
+
+/// [`window_exe`] for any program of `p` (an app beside its window).
+pub fn program_exe(layout: &Layout, p: &Product, version: &str, w: &str) -> PathBuf {
     if layout.platform.unix() {
         layout.current_link(p).join("bin").join(w)
     } else {
         layout
             .version_dir(p, version)
             .join("bin")
-            .join(layout.platform.exe(&w))
+            .join(layout.platform.exe(w))
     }
 }
 
@@ -1312,15 +1322,23 @@ pub fn activate(ctx: &Ctx, layout: &Layout, product: &str, version: &str) -> Res
         &program_names(&files, &ctx.platform),
         linked,
     );
-    // Windows' menu entry names one version's program
-    if !layout.platform.unix() && crate::desktop::has_entry(layout, ctx.env, p) {
-        steps.extend(crate::desktop::menu_steps(
-            layout,
-            ctx.env,
-            p,
-            &window_exe(layout, p, &v.version),
-            true,
-        ));
+    // Windows' menu entries name one version's program
+    if !layout.platform.unix() {
+        let names = program_names(&files, &ctx.platform);
+        for (i, (entry, prog)) in p.menu_entries().into_iter().enumerate() {
+            if !crate::desktop::has_entry(layout, ctx.env, &entry)
+                || (i > 0 && !names.contains(&prog))
+            {
+                continue;
+            }
+            steps.extend(crate::desktop::menu_steps(
+                layout,
+                ctx.env,
+                &entry,
+                &program_exe(layout, p, &v.version, &prog),
+                i == 0,
+            ));
+        }
     }
     Ok(steps)
 }
@@ -1390,7 +1408,11 @@ pub fn remove(ctx: &Ctx, layout: &Layout, product: &str, version: Option<&str>) 
     a.push(Action::RemoveDir {
         path: layout.product_dir(p),
     });
-    let mut steps = crate::desktop::remove_steps(layout, ctx.env, p);
+    let mut steps: Vec<Step> = p
+        .menu_entries()
+        .iter()
+        .flat_map(|(entry, _)| crate::desktop::remove_steps(layout, ctx.env, entry))
+        .collect();
     if let Some(m) = &p.mcp {
         let names: Vec<String> = std::iter::once(m.name.clone())
             .chain(m.windows_name.clone())

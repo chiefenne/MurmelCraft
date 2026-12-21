@@ -134,7 +134,12 @@ Windows. Removing the last product takes the block away again.
 MurmelCraft, the program with a window, gets a menu entry (`menu = true`,
 the default) and opens its files (`file_types = true`): `.murmel`
 sessions by default, `.vtu` and `.vtkhdf` under "Open with", so a
-program that already opens those (ParaView) keeps them.
+program that already opens those (ParaView) keeps them. Ratsch, the chat
+window in MurmelCraft's release from 0.12.0 on, gets a menu entry of its
+own the same way (`io.github.chiefenne.ratsch.desktop`, `Ratsch.app`,
+`Ratsch.lnk`, starting `current/bin/ratsch`), without file types; an
+older MurmelCraft, which has no `ratsch`, gets none. The catalogue names
+such programs under `[[product.apps]]`.
 
 | System | Menu entry | File types |
 |---|---|---|
@@ -142,8 +147,8 @@ program that already opens those (ParaView) keeps them.
 | macOS | `MurmelCraft.app` in `~/Applications` (every user: `/Applications`), whose program is `current/bin/murmelcraft` | not yet: macOS hands a double-clicked file to the app by an Apple Event, which MurmelCraft does not read yet |
 | Windows | `MurmelCraft.lnk` in the Start menu (the user's or everybody's), naming the default version's program; a new default writes it again | `HKCU\Software\Classes` (every user: `HKLM`): `MurmelCraft.murmel` as `.murmel`'s default, `OpenWithProgids` for `.vtu` and `.vtkhdf` |
 
-Removing MurmelCraft removes them again (on macOS only an app Kraxn
-wrote).
+Removing MurmelCraft removes them again, Ratsch's too (on macOS only an
+app Kraxn wrote).
 
 ## Python, ffmpeg and examples
 
