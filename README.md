@@ -83,6 +83,35 @@ back: check a mesh, see the flow, read the pressure drop, pull the blocks
 of a block mesh apart, in [docs/chats.md](docs/chats.md). Connect your
 own assistant: [below](#connect-an-ai-assistant-claude-chatgpt-others).</sub>
 
+### The chat in the window, and Ratsch
+
+Shift + S opens a chat beside the model tree. Write what you want done;
+the assistant (Claude Code, OpenAI Codex, the Claude or OpenAI API with
+your key, a local model, or the offline typed commands) does it with
+MurmelCraft's tools and with KoflCraft's and FoehnCraft's beside them,
+each call one step in a box you can open.
+
+<p align="center">
+  <img src="assets/readme/chats/chat-in-murmelcraft.png" width="800" alt="MurmelCraft with the chat docked on the right: two typed lines hid the walls, cut the Manifold result at z, coloured the cut by speed, put arrows on it and turned to the top view; each step is listed as done">
+</p>
+
+<sub>The docked chat with the offline typed commands on FoehnCraft's
+Manifold result: two lines, ten steps, every one a real call.</sub>
+
+**Ratsch** is the same chat as a program of its own (`ratsch`, and
+`Ratsch.app` in the Mac `.dmg`). It drives all three programs: here it
+meshes an STL with KoflCraft, runs the case with FoehnCraft and opens the
+result in MurmelCraft, each long job allowed once on its card.
+
+<p align="center">
+  <img src="assets/readme/chats/ratsch.png" width="800" alt="Ratsch: the message asks to mesh manifold.stl, run the laminar case and report where the air goes and the pressure drop; three steps are done (mesh build 1 min 36 s, flow run 1 min 24 s, mesh open 2.6 s) and the answer gives 138,115 polyhedra, 148 iterations, a top speed of 0.088 m/s and a pressure drop of 0.017 Pa">
+</p>
+
+<sub>The three steps and their numbers are real (KoflCraft 0.6.0 and
+FoehnCraft 2.2.0 on the Manifold). No assistant could sign in where the
+picture was made, so the answer's sentences were written from those
+results.</sub>
+
 ## What works today
 
 Every action is one tool, the same in the window, the `murmel` command and
