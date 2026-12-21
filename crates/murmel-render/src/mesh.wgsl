@@ -56,6 +56,25 @@ struct Globals {
     // The materials, two vectors each (murmel_engine::look::Material::
     // uniform): slot 0 the look's, then the items' own.
     materials: array<vec4<f32>, 32>,
+    // Shadows (shadow.rs, look.wgsl): x 1 when the sun's map holds its
+    // shadows, y the ambient occlusion's strength (0 without its maps),
+    // z 1 for the ground's shadow, w the radius of the scene.
+    shadow: vec4<f32>,
+    // xyz towards the sun in the model; w the tangent of the light's
+    // half size, which sets the width of the penumbra.
+    sun: vec4<f32>,
+    // xyz towards the sun in the lights' frame (look.wgsl's lights).
+    sun_env: vec4<f32>,
+    // x a texel of the sun's map, y of an occlusion map (model units),
+    // z the ground's height, w 1 when the model's +Z is up on screen
+    // more than down (the ground fades seen from below).
+    shadow_texel: vec4<f32>,
+    // The ground: xy its centre, z its half size.
+    ground: vec4<f32>,
+    sun_proj: mat4x4<f32>,
+    ao_proj: array<mat4x4<f32>, 24>,
+    // xyz each occlusion direction (towards the light)
+    ao_dir: array<vec4<f32>, 24>,
 };
 
 // The kind of what is drawn, as the planes' and cutouts' kinds count
@@ -193,6 +212,11 @@ struct FaceOut {
 
 @vertex
 fn vs_face(v: FaceIn, @builtin(instance_index) inst: u32) -> FaceOut {
+    return face_out(v, inst);
+}
+
+// The faces as drawn, also into the shadows' maps (shadow.wgsl).
+fn face_out(v: FaceIn, inst: u32) -> FaceOut {
     var o: FaceOut;
     o.uncut = select(0u, 1u, inst == 1u);
     o.clip = g.view_proj * vec4<f32>(v.pos, 1.0);
@@ -278,7 +302,42 @@ fn face_rgb(f: FaceOut) -> vec3<f32> {
     if (!look_physical()) {
         return color * shade;
     }
-    return shade_pbr(color, m, f.normal, f.world, 1.0);
+    return shade_pbr(color, m, f.normal, f.world, 1.0, 1.0);
+}
+
+// The ground's shadow (look.wgsl): a square under the model at its
+// lowest Z, drawn after the opaque faces as a darkening of what is
+// behind it, by the sun's shadow and the occlusion, fading to nothing
+// at its edge.
+struct GroundOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+};
+
+@vertex
+fn vs_ground(@builtin(vertex_index) i: u32) -> GroundOut {
+    var corner = array<vec2<f32>, 6>(
+        vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
+        vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0),
+    );
+    let c = corner[i];
+    let p = vec3<f32>(g.ground.xy + c * g.ground.z, g.shadow_texel.z);
+    var o: GroundOut;
+    o.world = p;
+    o.clip = g.view_proj * vec4<f32>(p, 1.0);
+    return o;
+}
+
+@fragment
+fn fs_ground(f: GroundOut) -> @location(0) vec4<f32> {
+    let dark = ground_shadow(f.world);
+    let r = length(f.world.xy - g.ground.xy) / max(g.ground.z, 1e-6);
+    let fade = 1.0 - smoothstep(0.45, 1.0, r);
+    let a = clamp(dark * fade * g.shadow_texel.w, 0.0, 1.0);
+    if (a < 1e-3) {
+        discard;
+    }
+    return vec4<f32>(0.0, 0.0, 0.0, a);
 }
 
 // The colour of a field value: the cell value `cell` (colour mode flat)

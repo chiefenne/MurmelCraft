@@ -163,6 +163,7 @@ impl Kind {
                 "exposure",
                 "follow_view",
                 "material",
+                "shadows",
             ],
             Kind::Reference => &crate::derive::REFERENCE_KEYS,
             Kind::Rotation => &["rpm", "axis"],
@@ -371,6 +372,15 @@ impl Kind {
                     )),
                 }
             }
+            (Kind::View, "shadows") => {
+                match serde_json::from_value::<crate::look::Shadows>(value.clone()) {
+                    Ok(v) if v.checked() == v => Ok(()),
+                    _ => Err(format!(
+                        "view.shadows = {value}: azimuth -180 to 180, elevation {} to 90, occlusion 0 to 1",
+                        crate::look::MIN_ELEVATION
+                    )),
+                }
+            }
             (Kind::View, "geometry_opacity") => {
                 within(f64::from(crate::geometry::MIN_OPACITY), 1.0)
             }
@@ -425,6 +435,8 @@ pub struct View {
     pub follow_view: bool,
     #[serde(default)]
     pub material: crate::look::Material,
+    #[serde(default)]
+    pub shadows: crate::look::Shadows,
 }
 
 fn follows() -> bool {
@@ -445,6 +457,7 @@ impl Default for View {
             exposure: 0.0,
             follow_view: true,
             material: crate::look::Material::default(),
+            shadows: crate::look::Shadows::default(),
         }
     }
 }
@@ -476,6 +489,7 @@ impl View {
             exposure: s.look.exposure,
             follow_view: s.look.follow_view,
             material: s.look.material,
+            shadows: s.look.shadows,
             // A colouring of one mesh (quality, field, category) keeps
             // the start colouring as it is.
             color_by: if START_COLORS.contains(&s.display.color_by) {
@@ -499,6 +513,7 @@ impl View {
             exposure: self.exposure,
             follow_view: self.follow_view,
             material: self.material,
+            shadows: self.shadows,
         }
         .checked();
         if START_COLORS.contains(&self.color_by) {

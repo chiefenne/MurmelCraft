@@ -185,11 +185,48 @@ fn fs_porous(f: BoxOut) -> IsoFrag {
     let base = select(pv.color.rgb, m.base, m.own);
     var out: IsoFrag;
     if (look_physical()) {
-        out.color = vec4<f32>(shade_pbr(base, m, nrm, p, ao), 1.0);
+        out.color = vec4<f32>(shade_pbr(base, m, nrm, p, ao, porous_sun(p, side * nrm, period)), 1.0);
     } else {
         out.color = vec4<f32>(base * shade * ao, 1.0);
     }
     let c = g.view_proj * vec4<f32>(p, 1.0);
     out.depth = clamp(c.z / c.w, 0.0, 1.0);
     return out;
+}
+
+// How much of the sun reaches `p` (on the fluid's side `n`) past the
+// structure's own walls: a march towards the sun through the field to
+// the box's edge, softened by how near the walls pass (Quilez's soft
+// shadows of distance fields, 2010); 1 without the sun's shadows. The
+// structure casts no shadow on the mesh: it is not in the shadow maps.
+fn porous_sun(p: vec3<f32>, n: vec3<f32>, period: f32) -> f32 {
+    if (g.shadow.x < 0.5) {
+        return 1.0;
+    }
+    let l = g.sun.xyz;
+    let o = p + n * (0.03 * period);
+    let ol = porous_local(o);
+    let dl = vec3<f32>(dot(pz.ax.xyz, l), dot(pz.ay.xyz, l), dot(pz.az.xyz, l));
+    let big = vec3<f32>(1e30);
+    let inv = select(1.0 / dl, big, abs(dl) < vec3<f32>(1e-12));
+    let ta = (pv.lo.xyz - ol) * inv;
+    let tb = (pv.hi.xyz - ol) * inv;
+    let t_out = min(min(max(ta.x, tb.x), max(ta.y, tb.y)), max(ta.z, tb.z));
+    let start = porous_in(o, porous_solid(o, pz));
+    var t = 0.02 * period;
+    var lit = 1.0;
+    let k = 1.0 / max(4.0 * g.sun.w, 0.02);
+    for (var i = 0u; i < 96u; i = i + 1u) {
+        if (t >= t_out) {
+            break;
+        }
+        let q = o + l * t;
+        let sq = porous_solid(q, pz);
+        if (porous_in(q, sq) != start) {
+            return 0.0;
+        }
+        lit = min(lit, k * abs(sq) / t);
+        t = t + clamp(0.6 * abs(sq), 2e-3 * period, 0.1 * period);
+    }
+    return clamp(lit, 0.0, 1.0);
 }

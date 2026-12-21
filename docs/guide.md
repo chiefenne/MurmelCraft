@@ -68,6 +68,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | see where KoflCraft will stop or make poor cells, and decide each place | Prepare for meshing panel, Check step, Problem zones | `zone.list`, `zone.set`, `zone.show`, `zone.go` |
 | show a TPMS lattice or a honeycomb (KoflCraft's porous file) and change it live | Geometry ▸ Porous structure ▸ … | `porous.new`, `porous.open`, `porous.set`, `porous.save`, `porous.surface` |
 | make surfaces look like chrome, gold, plastic or glass, and light them like a studio | View ▸ Render settings ▸ Render settings…; Material… in an item's menu | `render.set`, `render.material`, `render.status` |
+| move the sun; shadows between the parts, on the ground, ambient occlusion | Render settings panel, Sun and shadows | `render.set` `azimuth`, `elevation`, `sun`, `ground`, `occlusion` |
 | make a large mesh fast to open | the window offers it; or the command | `blocks.make`, `murmel blocks make` |
 | save a picture | Ctrl + Shift + E | `export.image` (`view.screenshot` for a quick one) |
 | save a movie | Ctrl + Shift + M | `export.movie` |
@@ -365,17 +366,32 @@ the porous plan.
    tree has Material… for it. *Back to every surface's* takes an item's
    own material away; the 15 items with their own are the most a
    picture draws (LOOK002).
-4. *Save as my default* keeps the light and the material for new
-   sessions (`settings.set_default` kind `view`).
+4. **Sun and shadows** (`render.set`, not with the head light): the
+   main light of each environment (the studio's key, the soft box, the
+   sun outdoors) is a sun you move by azimuth (round the up axis,
+   negative to the left) and elevation (above the horizon). It casts
+   shadows between the parts with soft edges as wide as the light is
+   large, and a shadow on a ground under the model's lowest Z (the
+   ground assumes Z up; turn it off for a model with another up).
+   Ambient occlusion darkens the surround's light where other parts
+   hide it, from 24 directions; its maps are drawn again only when what
+   is shown changes (not while a clip plane is dragged), so orbiting
+   costs nothing extra. The sun's map is drawn again when the sun moves
+   against the model: every frame of an orbit while the lights follow
+   the view, never while they stay with the model.
+5. *Save as my default* keeps the light, the sun and the material for
+   new sessions (`settings.set_default` kind `view`).
 
 The shading is the metal and roughness model of Burley (2012) and
 Karis (2013), lit by the environment with Karis's split sum and the
-Khronos PBR Neutral tone mapping. Faces coloured by a field always
-stay matte, so their colours read against the colour bar (the
+Khronos PBR Neutral tone mapping; the shadows a shadow map (Williams
+1978) filtered by percentage-closer soft shadows (Fernando 2005), the
+occlusion the depth-map method of Pharr and Green (GPU Gems, 2004).
+Faces coloured by a field always stay matte and take no shadow, so their colours read against the colour bar (the
 maintainer's card); a material still changes their opacity. The head
 light shows a material's colour and opacity only. Undo takes back each
 change, and session files keep the light and the items' materials
-(format 1.34).
+(format 1.34) and the sun and its shadows (format 1.35).
 
 ## What works with what
 
@@ -536,7 +552,9 @@ settings (SET001). `--live` has no bridge on Windows yet (LIVE001).
 | a porous structure in a session file | not kept | save it (`porous.save`) and open it again (`porous.open`) |
 | clicks, measurements and probes on the porous preview | not built: they pass through it | make the exact surface (`porous.surface`): clicks land on it |
 | graded walls, a housing around the structure, several zones shown at once | later stages of the porous plan | the first zone of the file is shown |
-| shadows between parts, a ground shadow, ambient occlusion | the next stage of the render settings | Studio or Soft box light from the side shows the shapes |
+| shadows cast by the porous preview onto the mesh or the ground | not built: the preview is not in the shadow maps (its own walls shade each other) | make the exact surface (`porous.surface`) as a geometry: it casts |
+| shadows and occlusion of see-through faces (glass) | not built: see-through faces cast none | — |
+| shadows finer than the maps (2048 texels across the scene for the sun, 512 for the occlusion) | limited: small parts in a large scene throw soft or no shadows | frame the part (the maps cover what is drawn) or hide the rest |
 | a material of their own for picked patches or zones | not built: the mesh takes one material | split the patches into a geometry (`patch.save`, `geometry.add`) and give it its own |
 | brushed steel with a direction (anisotropic) | not built: brushed steel is a rougher steel | — |
 | a see-through material on the porous preview | not built: the preview is opaque | the exact surface (`porous.surface`) as a geometry takes opacity |

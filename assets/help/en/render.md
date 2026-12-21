@@ -11,10 +11,11 @@ How surfaces are lit and what they are made of: the head light, a studio, a soft
 
 - **Light**: the **Head light** keeps the flat look for reading meshes and results; materials show only their colour and opacity there. **Studio** (key, fill and rim soft boxes and a strip light in a grey room), **Soft box** (one large box above a light surround) and **Outdoor** (sky, ground and sun) shade surfaces physically: metal, roughness and a clear coat (GGX, the split sum of Karis 2013).
 - **Exposure** brightens or darkens in stops; **Lights follow the view** keeps them where they are on screen as you orbit, or leaves them with the model.
+- **Sun and shadows** (not with the head light): the main light of each environment is a sun you can move, by **azimuth** (round the up axis, negative to the left) and **elevation** (above the horizon). It casts **shadows between the parts** with soft edges as wide as the light is large, and a **shadow on the ground** under the model's lowest Z. **Ambient occlusion** darkens the surround's light where other parts hide it (from 24 directions; drawn again only when what is shown changes). See-through faces and the porous preview cast no shadow; the porous structure shades its own walls. Results coloured by a field take no shadow.
 - **Material of**: every surface, the porous structure, the geometry, an added geometry or a result with faces (slices, iso-surfaces, streamlines, surface values, datum surfaces, arrows). An item without its own takes every surface's; a change gives it its own. **Material…** in an item's right-click menu opens the panel on it.
 - **Presets** give the usual materials in one click: metals bring their own colour, the others keep the item's. **Own colour**, **Metal**, **Roughness**, **Clear coat** and **Opacity** change it further.
 - Results coloured by a field stay matte, so their colours read as the colour bar says.
-- **Save as my default** keeps the light, exposure and the material of every surface for the next start (Settings lists them under the view).
+- **Save as my default** keeps the light, exposure, the sun and its shadows and the material of every surface for the next start (Settings lists them under the view).
 - The panel docks at the right edge; **Detach** moves it into a window of its own, **Dock** or closing that window puts it back.
 
 Tools: `render.set`, `render.material`, `render.status`.

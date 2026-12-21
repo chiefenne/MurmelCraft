@@ -246,6 +246,57 @@ impl MurmelApp {
                 {
                     calls.push(("render.set", json!({"follow_view": follow})));
                 }
+                if look.physical() {
+                    // the sun and what it and the surround darken
+                    // (murmel_engine::look::Shadows, card 4)
+                    let sh = look.shadows;
+                    ui.label(RichText::new(self.i18n.tr("render-sun")).strong());
+                    let mut az = f64::from(sh.azimuth);
+                    if slider(
+                        ui,
+                        self.i18n.tr("render-azimuth"),
+                        &mut az,
+                        -180.0..=180.0,
+                        false,
+                    ) {
+                        calls.push(("render.set", json!({"azimuth": az})));
+                    }
+                    let mut el = f64::from(sh.elevation);
+                    let low = f64::from(murmel_engine::look::MIN_ELEVATION);
+                    if slider(
+                        ui,
+                        self.i18n.tr("render-elevation"),
+                        &mut el,
+                        low..=90.0,
+                        false,
+                    ) {
+                        calls.push(("render.set", json!({"elevation": el})));
+                    }
+                    let mut sun = sh.sun;
+                    if ui
+                        .checkbox(&mut sun, self.i18n.tr("render-shadows"))
+                        .changed()
+                    {
+                        calls.push(("render.set", json!({"sun": sun})));
+                    }
+                    let mut ground = sh.ground;
+                    if ui
+                        .checkbox(&mut ground, self.i18n.tr("render-ground"))
+                        .changed()
+                    {
+                        calls.push(("render.set", json!({"ground": ground})));
+                    }
+                    let mut occ = f64::from(sh.occlusion);
+                    if slider(
+                        ui,
+                        self.i18n.tr("render-occlusion"),
+                        &mut occ,
+                        0.0..=1.0,
+                        false,
+                    ) {
+                        calls.push(("render.set", json!({"occlusion": occ})));
+                    }
+                }
                 ui.separator();
                 ui.label(RichText::new(self.i18n.tr("render-material")).strong());
                 ui.horizontal(|ui| {
@@ -365,6 +416,7 @@ impl MurmelApp {
                                     "exposure": l.exposure,
                                     "follow_view": l.follow_view,
                                     "material": l.material,
+                                    "shadows": l.shadows,
                                 }
                             }),
                         ));

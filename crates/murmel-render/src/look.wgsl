@@ -22,6 +22,11 @@
 // The head light (environment 0) keeps the flat look: the caller shades
 // as before. Results coloured by a field never come here (card 5).
 
+// The shadows' depth maps (shadow.rs): the sun's, and one layer per
+// direction of the ambient occlusion.
+@group(0) @binding(7) var sun_map: texture_depth_2d;
+@group(0) @binding(8) var ao_map: texture_depth_2d_array;
+
 struct Mat {
     base: vec3<f32>,
     own: bool,
@@ -96,7 +101,10 @@ fn box_at(d: vec3<f32>, c: vec3<f32>, h: vec2<f32>, soft: f32) -> f32 {
 }
 
 // The environment's lights: up to four boxes, each centre (xyz) with
-// its radiance (w) and half sizes; `n` how many.
+// its radiance (w) and half sizes; `n` how many. The first is the sun
+// (the studio's key light, the soft box, the sun outdoors): its place
+// is the look's (murmel_engine::look::Shadows), and it alone casts
+// shadows.
 struct Lights {
     c: array<vec4<f32>, 4>,
     h: array<vec2<f32>, 4>,
@@ -113,7 +121,7 @@ fn lights() -> Lights {
     if (env == 2u) {
         // soft box: one large box above and in front, a small fill, a
         // light surround
-        o.c[0] = vec4<f32>(normalize(vec3<f32>(0.0, 1.0, 0.35)), 3.2);
+        o.c[0] = vec4<f32>(g.sun_env.xyz, 3.2);
         o.h[0] = vec2<f32>(0.62, 0.5);
         o.c[1] = vec4<f32>(normalize(vec3<f32>(-0.3, 0.15, 1.0)), 1.0);
         o.h[1] = vec2<f32>(0.3, 0.25);
@@ -123,7 +131,7 @@ fn lights() -> Lights {
         o.floor = vec3<f32>(0.16, 0.16, 0.16);
     } else if (env == 3u) {
         // outdoor: the sun and a blue sky over a warm ground
-        o.c[0] = vec4<f32>(normalize(vec3<f32>(-0.45, 0.75, 0.5)), 650.0);
+        o.c[0] = vec4<f32>(g.sun_env.xyz, 650.0);
         o.h[0] = vec2<f32>(0.03, 0.03);
         o.n = 1u;
         o.top = vec3<f32>(0.13, 0.24, 0.50);
@@ -131,7 +139,7 @@ fn lights() -> Lights {
         o.floor = vec3<f32>(0.17, 0.145, 0.11);
     } else {
         // studio: key, fill, rim and a strip light in a grey room
-        o.c[0] = vec4<f32>(normalize(vec3<f32>(-0.62, 0.55, 0.58)), 2.6);
+        o.c[0] = vec4<f32>(g.sun_env.xyz, 2.6);
         o.h[0] = vec2<f32>(0.5, 0.36);
         o.c[1] = vec4<f32>(normalize(vec3<f32>(0.78, 0.18, 0.55)), 0.9);
         o.h[1] = vec2<f32>(0.6, 0.45);
@@ -155,15 +163,17 @@ fn surround(e: Lights, d: vec3<f32>) -> vec3<f32> {
 }
 
 // The surround's radiance along `d` (environment frame) as seen by a
-// GGX lobe of width `alpha`: its pre-filtered radiance.
-fn env_radiance(e: Lights, d: vec3<f32>, alpha: f32) -> vec3<f32> {
+// GGX lobe of width `alpha`: its pre-filtered radiance, the sun's part
+// times `sun` and the rest times `amb` (shadow and occlusion).
+fn env_radiance(e: Lights, d: vec3<f32>, alpha: f32, sun: f32, amb: f32) -> vec3<f32> {
     let mean = 0.25 * e.top + 0.5 * e.horizon + 0.25 * e.floor;
-    var l = mix(surround(e, d), mean, clamp(alpha, 0.0, 1.0) * 0.8);
+    var l = mix(surround(e, d), mean, clamp(alpha, 0.0, 1.0) * 0.8) * amb;
     let soft = 0.015 + 1.4 * alpha;
     var lc = e.c;
     var lh = e.h;
     for (var i = 0u; i < e.n; i = i + 1u) {
-        l = l + vec3<f32>(lc[i].w * box_at(d, lc[i].xyz, lh[i], soft));
+        let k = select(amb, sun, i == 0u);
+        l = l + vec3<f32>(k * lc[i].w * box_at(d, lc[i].xyz, lh[i], soft));
     }
     return l;
 }
@@ -171,16 +181,17 @@ fn env_radiance(e: Lights, d: vec3<f32>, alpha: f32) -> vec3<f32> {
 // The light a Lambert surface facing `n` (environment frame) takes, as
 // the radiance of a white one: the cosine-weighted mean of the
 // surround, and each box's light times its solid angle and cosine.
-fn env_irradiance(e: Lights, n: vec3<f32>) -> vec3<f32> {
+fn env_irradiance(e: Lights, n: vec3<f32>, sun: f32, amb: f32) -> vec3<f32> {
     let up = 0.5 + 0.5 * n.y;
     let sky = mix(e.horizon, e.top, 0.6);
     let low = mix(e.floor, e.horizon, 0.5);
-    var l = mix(low, sky, up);
+    var l = mix(low, sky, up) * amb;
     var lc = e.c;
     var lh = e.h;
     for (var i = 0u; i < e.n; i = i + 1u) {
         let solid = 4.0 * lh[i].x * lh[i].y;
-        l = l + vec3<f32>(lc[i].w * solid * max(dot(n, lc[i].xyz), 0.0) / 3.14159265);
+        let k = select(amb, sun, i == 0u);
+        l = l + vec3<f32>(k * lc[i].w * solid * max(dot(n, lc[i].xyz), 0.0) / 3.14159265);
     }
     return l;
 }
@@ -216,16 +227,156 @@ fn tone_neutral(c: vec3<f32>) -> vec3<f32> {
     return mix(col, vec3<f32>(new_peak), gg);
 }
 
+// A small rotation per pixel (Jimenez 2014's interleaved gradient
+// noise), so the filters' few taps do not band.
+fn pixel_noise(p: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+// Sixteen points of a Poisson disc in the unit circle.
+fn disc(i: u32) -> vec2<f32> {
+    var d = array<vec2<f32>, 16>(
+        vec2<f32>(-0.942, -0.399), vec2<f32>(0.946, -0.769), vec2<f32>(-0.094, -0.929),
+        vec2<f32>(0.345, 0.294), vec2<f32>(-0.916, 0.458), vec2<f32>(-0.815, -0.879),
+        vec2<f32>(-0.383, 0.277), vec2<f32>(0.975, 0.756), vec2<f32>(0.443, -0.975),
+        vec2<f32>(0.537, -0.474), vec2<f32>(-0.265, -0.419), vec2<f32>(0.792, 0.191),
+        vec2<f32>(-0.242, 0.997), vec2<f32>(-0.814, 0.914), vec2<f32>(0.200, 0.786),
+        vec2<f32>(0.144, -0.141),
+    );
+    return d[i] * 0.72;
+}
+
+// Where `p` falls in the depth map of matrix `m`: texel coordinates
+// (xy) and its depth (z); z above 1 outside the map.
+fn map_at(m: mat4x4<f32>, p: vec3<f32>, side: f32) -> vec3<f32> {
+    let c = m * vec4<f32>(p, 1.0);
+    let uv = vec2<f32>(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
+    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+        return vec3<f32>(0.0, 0.0, 2.0);
+    }
+    return vec3<f32>(uv * side, c.z);
+}
+
+fn sun_depth(t: vec2<f32>) -> f32 {
+    let side = i32(textureDimensions(sun_map).x);
+    let i = clamp(vec2<i32>(floor(t)), vec2<i32>(0), vec2<i32>(side - 1));
+    return textureLoad(sun_map, i, 0);
+}
+
+// How much of the sun reaches `p` on a surface facing `n` (both in the
+// model): percentage-closer soft shadows (Fernando 2005) on the sun's
+// map, 1 without shadows.
+fn sun_visible(p: vec3<f32>, n: vec3<f32>, pix: vec2<f32>) -> f32 {
+    if (g.shadow.x < 0.5) {
+        return 1.0;
+    }
+    let texel = g.shadow_texel.x;
+    let l = g.sun.xyz;
+    // a normal offset (and a little towards the light) against acne
+    let q = p + n * (1.5 * texel) + l * texel;
+    let side = f32(textureDimensions(sun_map).x);
+    let at = map_at(g.sun_proj, q, side);
+    if (at.z > 1.0) {
+        return 1.0;
+    }
+    let range = 3.0 * max(g.shadow.w, 1e-6);
+    let a = 6.2831853 * pixel_noise(pix);
+    let rot = mat2x2<f32>(cos(a), sin(a), -sin(a), cos(a));
+    // the blockers: their mean depth within the light's reach
+    let reach = clamp(at.z * range * g.sun.w / texel, 2.0, 40.0);
+    var blockers = 0.0;
+    var depth = 0.0;
+    for (var i = 0u; i < 16u; i = i + 1u) {
+        let d = sun_depth(at.xy + rot * disc(i) * reach);
+        if (d < at.z) {
+            blockers = blockers + 1.0;
+            depth = depth + d;
+        }
+    }
+    if (blockers < 0.5) {
+        return 1.0;
+    }
+    depth = depth / blockers;
+    // the penumbra the light's size throws over that distance
+    let width = clamp((at.z - depth) * range * g.sun.w / texel, 1.0, 40.0);
+    var lit = 0.0;
+    for (var i = 0u; i < 16u; i = i + 1u) {
+        let d = sun_depth(at.xy + rot * disc(i) * width);
+        lit = lit + select(0.0, 1.0, d >= at.z);
+    }
+    return lit / 16.0;
+}
+
+// How much of the surround `p` facing `n` sees: the cosine-weighted
+// share of the occlusion maps' directions it is not hidden from, then
+// the look's strength; 1 without occlusion.
+fn ao_visible(p: vec3<f32>, n: vec3<f32>) -> f32 {
+    if (g.shadow.y <= 0.0) {
+        return 1.0;
+    }
+    let texel = g.shadow_texel.y;
+    let side = f32(textureDimensions(ao_map).x);
+    let last = i32(side) - 1;
+    var seen = 0.0;
+    var total = 0.0;
+    for (var k = 0u; k < 24u; k = k + 1u) {
+        let d = g.ao_dir[k].xyz;
+        let w = dot(n, d);
+        if (w <= 0.05) {
+            continue;
+        }
+        let q = p + n * (1.5 * texel) + d * texel;
+        let at = map_at(g.ao_proj[k], q, side);
+        total = total + w;
+        if (at.z > 1.0) {
+            seen = seen + w;
+            continue;
+        }
+        // four texels round the point, as a bilinear filter would
+        let b = at.xy - 0.5;
+        let f = fract(b);
+        let i = vec2<i32>(floor(b));
+        var v = vec4<f32>(0.0);
+        for (var j = 0; j < 4; j = j + 1) {
+            let o = vec2<i32>(j & 1, j >> 1);
+            let t = clamp(i + o, vec2<i32>(0), vec2<i32>(last));
+            v[j] = select(0.0, 1.0, textureLoad(ao_map, t, k, 0) >= at.z);
+        }
+        let lit = mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y);
+        seen = seen + w * lit;
+    }
+    let share = seen / max(total, 1e-4);
+    // the open half of the sphere a flat surface sees is all it can
+    let open = clamp(share * 1.15, 0.0, 1.0);
+    return mix(1.0, open, g.shadow.y);
+}
+
+// The ground's darkening at `p`: the sun's shadow (where the sun is
+// above it) and the occlusion of the open sky.
+fn ground_shadow(p: vec3<f32>) -> f32 {
+    let up = vec3<f32>(0.0, 0.0, 1.0);
+    var dark = 0.0;
+    if (g.sun.z > 0.02) {
+        dark = 0.55 * (1.0 - sun_visible(p, up, p.xy * 997.0)) * smoothstep(0.02, 0.25, g.sun.z);
+    }
+    let open = ao_visible(p, up);
+    return 1.0 - (1.0 - dark) * (1.0 - 0.75 * (1.0 - open));
+}
+
 // The colour of a surface of colour `base` (linear) and material `m`
-// with normal `n` at `world`, lit by the environment, times `ao` on the
-// light from the surround.
-fn shade_pbr(base: vec3<f32>, m: Mat, n_in: vec3<f32>, world: vec3<f32>, ao: f32) -> vec3<f32> {
+// with normal `n` at `world`, lit by the environment, its sun times
+// `sun` and its surround times `ao` beside the shadows' own maps.
+fn shade_pbr(base: vec3<f32>, m: Mat, n_in: vec3<f32>, world: vec3<f32>, ao_in: f32, sun_in: f32) -> vec3<f32> {
     let v = to_viewer(world);
     var n = normalize(n_in);
     // two-sided: the side seen is lit
     if (dot(n, v) < 0.0) {
         n = -n;
     }
+    let cp = g.view_proj * vec4<f32>(world, 1.0);
+    let pix = (cp.xy / max(abs(cp.w), 1e-9) * 0.5 + 0.5) * g.params.zw;
+    let sun = sun_in * sun_visible(world, n, pix);
+    let ao = ao_in * ao_visible(world, n);
     let nv = clamp(dot(n, v), 1e-4, 1.0);
     let r = reflect(-v, n);
     let e = lights();
@@ -234,14 +385,14 @@ fn shade_pbr(base: vec3<f32>, m: Mat, n_in: vec3<f32>, world: vec3<f32>, ao: f32
     let rough = clamp(m.roughness, 0.02, 1.0);
     let alpha = rough * rough;
     let f0 = mix(vec3<f32>(0.04), base, m.metallic);
-    let diffuse = base * (1.0 - m.metallic) * env_irradiance(e, ne);
-    let spec = env_radiance(e, re, alpha) * env_brdf(f0, rough, nv);
-    var c = (diffuse + spec) * ao;
+    let diffuse = base * (1.0 - m.metallic) * env_irradiance(e, ne, sun, ao);
+    let spec = env_radiance(e, re, alpha, sun, ao) * env_brdf(f0, rough, nv);
+    var c = diffuse + spec;
     if (m.clearcoat > 0.0) {
         let cr = clamp(m.clearcoat_roughness, 0.02, 1.0);
         let fc = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
-        let coat = env_radiance(e, re, cr * cr) * env_brdf(vec3<f32>(0.04), cr, nv);
-        c = c * (1.0 - m.clearcoat * fc) + m.clearcoat * coat * ao;
+        let coat = env_radiance(e, re, cr * cr, sun, ao) * env_brdf(vec3<f32>(0.04), cr, nv);
+        c = c * (1.0 - m.clearcoat * fc) + m.clearcoat * coat;
     }
     c = c * exp2(g.look.y);
     return tone_neutral(c);

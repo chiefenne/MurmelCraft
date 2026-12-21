@@ -8,6 +8,7 @@
 
 pub mod overlay;
 pub mod porous;
+mod shadow;
 mod sight;
 
 use std::fmt;
@@ -206,6 +207,23 @@ struct Globals {
     /// The materials drawn, two vectors each
     /// ([`murmel_engine::look::Material::uniform`]).
     materials: [[f32; 4]; 2 * MAX_MATERIALS],
+    /// The shadows ([`shadow`], look.wgsl): x 1 when the sun's map
+    /// holds its shadows, y the ambient occlusion's strength (0 without
+    /// its maps), z 1 for the ground, w the scene's radius.
+    shadow: [f32; 4],
+    /// Towards the sun in the model; w the tangent of the light's half
+    /// size.
+    sun: [f32; 4],
+    /// Towards the sun in the lights' frame.
+    sun_env: [f32; 4],
+    /// The texels of the sun's and the occlusion maps, the ground's
+    /// height, and how much the ground shows (0 seen from below).
+    shadow_texel: [f32; 4],
+    /// The ground's centre (xy) and half size (z).
+    ground: [f32; 4],
+    sun_proj: [[f32; 4]; 4],
+    ao_proj: [[[f32; 4]; 4]; shadow::AO_DIRS],
+    ao_dir: [[f32; 4]; shadow::AO_DIRS],
 }
 
 /// The materials one frame draws ([`murmel_engine::session::MAX_MATERIALS`]).
@@ -529,6 +547,9 @@ pub struct MeshRenderer {
     sight: sight::SightGpu,
     /// The porous structure's preview ([`View::porous`]).
     porous: porous::PorousGpu,
+    /// The shadows' depth maps ([`shadow`]) and the ground's shadow.
+    shadows: shadow::ShadowMaps,
+    ground_pipeline: wgpu::RenderPipeline,
 }
 
 /// Which part of a surface a [`Geometry`] holds.
@@ -901,10 +922,10 @@ fn bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     globals: &wgpu::Buffer,
-    lut_view: &wgpu::TextureView,
-    sampler: &wgpu::Sampler,
+    (lut_view, sampler): (&wgpu::TextureView, &wgpu::Sampler),
     (grid, slice_uniform): (&wgpu::Texture, &wgpu::Buffer),
     (iso_grid, iso_uniform): (&wgpu::Texture, &wgpu::Buffer),
+    shadows: &shadow::ShadowMaps,
 ) -> wgpu::BindGroup {
     let grid_view = grid.create_view(&Default::default());
     let iso_view = iso_grid.create_view(&Default::default());
@@ -939,6 +960,14 @@ fn bind_group(
             wgpu::BindGroupEntry {
                 binding: 6,
                 resource: iso_uniform.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 7,
+                resource: wgpu::BindingResource::TextureView(&shadows.sun_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 8,
+                resource: wgpu::BindingResource::TextureView(&shadows.ao_view),
             },
         ],
     })
@@ -1074,10 +1103,10 @@ impl MeshRenderer {
                 device,
                 &self.layout,
                 &self.globals,
-                &self.lut_view,
-                &self.sampler,
+                (&self.lut_view, &self.sampler),
                 (&self.grid, &self.slice_uniform),
                 (&self.iso_grid, &self.iso_uniform),
+                &self.shadows,
             );
         }
         let has_grid = grid.is_some_and(|g| self.grid_id == Some(g.id));
@@ -1233,6 +1262,27 @@ impl MeshRenderer {
                     },
                     count: None,
                 },
+                // The shadows' depth maps (shadow.rs), read texel by texel.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 8,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         // The colour table: LUT_SIZE sRGB texels in one row, mixed
@@ -1274,14 +1324,30 @@ impl MeshRenderer {
             mapped_at_creation: false,
         });
         let iso_grid = grid_texture(device, [1, 1, 1], wgpu::TextureFormat::Rg16Float);
+        let face_attrs = wgpu::vertex_attr_array![
+            0 => Float32x3,
+            1 => Float32x3,
+            2 => Float32x3,
+            3 => Float32x4,
+            4 => Float32
+        ];
+        let shadows = shadow::ShadowMaps::new(
+            device,
+            &globals,
+            wgpu::VertexBufferLayout {
+                array_stride: FACE_STRIDE,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &face_attrs,
+            },
+        );
         let bind_group = bind_group(
             device,
             &layout,
             &globals,
-            &lut_view,
-            &sampler,
+            (&lut_view, &sampler),
             (&grid, &slice_uniform),
             (&iso_grid, &iso_uniform),
+            &shadows,
         );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("murmel"),
@@ -1326,13 +1392,6 @@ impl MeshRenderer {
                 cache: None,
             })
         };
-        let face_attrs = wgpu::vertex_attr_array![
-            0 => Float32x3,
-            1 => Float32x3,
-            2 => Float32x3,
-            3 => Float32x4,
-            4 => Float32
-        ];
         let line_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
         let face_pipeline = pipeline(
             "murmel-faces",
@@ -1445,6 +1504,56 @@ impl MeshRenderer {
                 bias: Default::default(),
             },
         );
+        // The ground's shadow: a darkening blended over what is behind,
+        // tested against the faces' depth but writing none.
+        let ground_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("murmel-ground"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_ground"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: SAMPLES,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_ground"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: FORMAT,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::SrcAlpha,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let bg_pipeline = pipeline(
             "murmel-background",
             "vs_bg",
@@ -1699,6 +1808,8 @@ impl MeshRenderer {
             piece: PIECE_BYTES.min(device.limits().max_buffer_size),
             sight: sight::SightGpu::new(device),
             porous: porous::PorousGpu::new(device),
+            shadows,
+            ground_pipeline,
         }
     }
 
@@ -1894,13 +2005,91 @@ impl MeshRenderer {
                 t.full[0].max(1) as f64 / t.full[1].max(1) as f64
             }),
         );
+        // The shadows: the sun's place in the lights' frame and in the
+        // model, the maps' matrices round the scene's sphere, the ground.
+        let look = view.look;
+        let sh = look.shadows;
+        let physical = look.physical() && faces;
+        let sun_on = physical && sh.sun;
+        let ao_on = physical && sh.occlusion > 0.0;
+        let ground_on = physical && sh.ground && (sun_on || ao_on);
+        if (sun_on || ao_on) && self.shadows.ensure(device) {
+            self.bind_group = bind_group(
+                device,
+                &self.layout,
+                &self.globals,
+                (&self.lut_view, &self.sampler),
+                (&self.grid, &self.slice_uniform),
+                (&self.iso_grid, &self.iso_uniform),
+                &self.shadows,
+            );
+        }
+        let sun_env = glam::Vec3::from(sh.sun_dir());
+        let sun_world = if look.follow_view {
+            glam::Vec3::from(frame.right) * sun_env.x
+                + glam::Vec3::from(frame.up) * sun_env.y
+                + glam::Vec3::from(frame.to_eye) * sun_env.z
+        } else {
+            glam::Vec3::new(sun_env.x, -sun_env.z, sun_env.y)
+        }
+        .normalize_or(glam::Vec3::Z);
+        let r = radius as f32;
+        let sun_proj = shadow::light_matrix(sun_world, r);
+        let dirs = shadow::ao_dirs();
+        let ground = {
+            // the lowest Z of what is drawn, and the middle of its plan
+            let mut lo = [f32::MAX; 3];
+            let mut hi = [f32::MIN; 3];
+            let mut take = |p: [f32; 3]| {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            };
+            if let Some(b) = view.surface.and_then(|s| s.bounds.as_ref()) {
+                let rel = |v: [f64; 3]| std::array::from_fn(|k| (v[k] - origin[k]) as f32);
+                take(rel(b.min));
+                take(rel(b.max));
+            }
+            if let Some(d) = view.porous {
+                d.corners.iter().for_each(|c| take(*c));
+            }
+            if lo[2] > hi[2] {
+                lo = [-r; 3];
+                hi = [r; 3];
+            }
+            [
+                0.5 * (lo[0] + hi[0]),
+                0.5 * (lo[1] + hi[1]),
+                1.6 * r,
+                lo[2] - 1e-3 * r,
+            ]
+        };
+        // seen from below the ground fades away
+        let above = if frame.orthographic {
+            frame.to_eye[2]
+        } else {
+            let e = glam::Vec3::from(frame.eye);
+            (e.z - ground[3])
+                / e.distance(glam::Vec3::new(ground[0], ground[1], ground[3]))
+                    .max(1e-9)
+        };
+        let ground_shows = {
+            let t = (above / 0.12).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let penumbra = match look.environment {
+            murmel_engine::look::Environment::Studio => 0.10,
+            murmel_engine::look::Environment::SoftBox => 0.22,
+            _ => 0.02,
+        };
         let f = view.field;
         if let Some(p) = f
             && self.lut_key != Some((p.map, p.reverse))
         {
             self.write_lut(queue, p.map, p.reverse);
         }
-        let g = Globals {
+        let mut g = Globals {
             view_proj: match view.tile {
                 Some(t) => (t.matrix(size) * frame.view_proj).to_cols_array_2d(),
                 None => frame.view_proj.to_cols_array_2d(),
@@ -1988,7 +2177,68 @@ impl MeshRenderer {
                 }
                 u
             },
+            shadow: [0.0, 0.0, 0.0, r],
+            sun: [sun_world.x, sun_world.y, sun_world.z, penumbra],
+            sun_env: f32x3(sun_env.into()),
+            shadow_texel: [
+                2.0 * r / shadow::SUN_SIDE as f32,
+                2.0 * r / shadow::AO_SIDE as f32,
+                ground[3],
+                ground_shows,
+            ],
+            ground: [ground[0], ground[1], ground[2], 0.0],
+            sun_proj: sun_proj.to_cols_array_2d(),
+            ao_proj: std::array::from_fn(|k| shadow::light_matrix(dirs[k], r).to_cols_array_2d()),
+            ao_dir: std::array::from_fn(|k| f32x3(dirs[k].into())),
         };
+        // What casts the shadows: the faces drawn, cut and see-through as
+        // the view draws them. The maps are drawn again only when it (or
+        // the sun) changed; the occlusion's not while a clip plane is
+        // dragged.
+        let casts = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (view.revision, slots_key, self.layer_revision).hash(&mut h);
+            for part in [
+                bytemuck::bytes_of(&g.clip_planes),
+                bytemuck::bytes_of(&g.clip_count),
+                bytemuck::bytes_of(&g.clip_kinds),
+                bytemuck::bytes_of(&g.cutouts),
+                bytemuck::bytes_of(&g.cutout_count),
+                bytemuck::bytes_of(&g.alpha),
+                bytemuck::bytes_of(&g.materials),
+                bytemuck::bytes_of(&r),
+            ] {
+                part.hash(&mut h);
+            }
+            h.finish()
+        };
+        let sun_key = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            casts.hash(&mut h);
+            bytemuck::bytes_of(&g.sun_proj).hash(&mut h);
+            h.finish()
+        };
+        let draw_sun = sun_on && self.shadows.sun_key != Some(sun_key);
+        let dragging = view.layer.is_some() && self.shadows.ao_key.is_some();
+        let draw_ao = ao_on && self.shadows.ao_key != Some(casts) && !dragging;
+        if draw_sun {
+            self.shadows.sun_key = Some(sun_key);
+        }
+        if draw_ao {
+            self.shadows.ao_key = Some(casts);
+        }
+        g.shadow = [
+            if sun_on { 1.0 } else { 0.0 },
+            if ao_on && self.shadows.ao_key.is_some() {
+                sh.occlusion
+            } else {
+                0.0
+            },
+            if ground_on { 1.0 } else { 0.0 },
+            r,
+        ];
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
         let [planes, iso_box] = self.prepare_previews(device, queue, view, frame.to_eye);
         if let Some(d) = sight {
@@ -2023,6 +2273,18 @@ impl MeshRenderer {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("murmel-frame"),
         });
+        let all = |_: usize, len: u32, _: bool| std::iter::once(0..len).collect();
+        let cast = |pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline| {
+            self.draw_faces(pass, pipeline, [true, true], &all);
+        };
+        if draw_sun {
+            self.shadows.pass(&mut encoder, 0, &cast);
+        }
+        if draw_ao {
+            for k in 1..=shadow::AO_DIRS {
+                self.shadows.pass(&mut encoder, k, &cast);
+            }
+        }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("murmel-view"),
@@ -2101,6 +2363,11 @@ impl MeshRenderer {
             }
             // The porous structure is solid in every render mode.
             self.porous.draw(&mut pass);
+            if ground_on {
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_pipeline(&self.ground_pipeline);
+                pass.draw(0..6, 0..1);
+            }
             let lines = |pass: &mut wgpu::RenderPass<'_>,
                          pieces: &[LinePiece],
                          count: std::ops::Range<u32>,
