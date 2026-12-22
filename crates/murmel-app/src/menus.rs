@@ -24,8 +24,8 @@ pub(crate) enum Picked {
 }
 
 /// Whether a command needs an open mesh: every tool but the settings,
-/// the journal, the charts, the Run monitor's, the porous structure's
-/// and those that open something; of the window actions only the
+/// the journal, the charts, the Run monitor's, the porous structure's,
+/// the chat's and those that open something; of the window actions only the
 /// clipboard copy of the view.
 pub(crate) fn needs_mesh(c: &Command) -> bool {
     match c.tool() {
@@ -36,6 +36,7 @@ pub(crate) fn needs_mesh(c: &Command) -> bool {
                 || t.starts_with("recent.")
                 || t.starts_with("runs.")
                 || t.starts_with("porous.")
+                || t.starts_with("chat.")
                 || matches!(t, "mesh.open" | "session.load" | "series.open"))
         }
         None => matches!(c.id.as_str(), "window.copy_image" | "window.print"),
@@ -436,6 +437,13 @@ mod tests {
             "window.porous",
             "window.porous_open",
             "porous.close",
+            // The chat needs no mesh: it opens files and drives KoflCraft
+            // and FoehnCraft too (the maintainer's report of 2026-12-22
+            // found Chat greyed out at the start).
+            "window.chat",
+            "window.chat_window",
+            "chat.new",
+            "chat.stop",
         ] {
             assert!(!needs_mesh(by(id)), "{id}");
         }

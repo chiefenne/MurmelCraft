@@ -74,7 +74,8 @@ assistant use (inputs in [tools.md](tools.md)).
 | save a movie | Ctrl + Shift + M | `export.movie` |
 | print or save a PDF page | Ctrl + P; File ▸ Export ▸ Export PDF page… | `export.pdf` |
 | keep my work | Ctrl + S | `session.save`, `session.load` |
-| let an assistant do it | Settings ▸ Agents | `murmel mcp`, `murmel mcp --live` |
+| type what I want and let an assistant do it ([chat.md](chat.md); no mesh needed) | Window ▸ Chat (Shift + S) | `chat.send` |
+| let an assistant outside the window do it | Settings ▸ Agents | `murmel mcp`, `murmel mcp --live` |
 
 Not sure which entry it is? Press **S** (or Ctrl + K) and type: the search
 finds every command, tree item, setting and help page, and runs typed
@@ -560,11 +561,6 @@ settings (SET001). `--live` has no bridge on Windows yet (LIVE001).
 | a see-through material on the porous preview | not built: the preview is opaque | the exact surface (`porous.surface`) as a geometry takes opacity |
 
 ## Coming next
-
-Not on `main` yet, so not in the matrices: a chat panel in the window
-(talk to Claude Code, Codex or a local model that drives MurmelCraft,
-KoflCraft and FoehnCraft through the same tools) is being built on a
-branch. This page will list it when it is merged.
 
 **Still to come in Prepare for meshing** ([requirements](requirements.md)
 PM-01 to PM-21, design in [prepare-for-meshing.md](prepare-for-meshing.md)

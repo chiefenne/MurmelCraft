@@ -9,7 +9,7 @@ The chat takes what you type and lets an assistant do it with MurmelCraft's own 
 
 ## Opening the chat
 
-Press **Shift + S**, or choose Window ▸ *Chat*. The panel docks on the right; drag its edge to make it wider. Type a message; Enter starts a new line, and Cmd + Enter (macOS) or Ctrl + Enter sends it, as does *Send*. A long message scrolls inside the message box, which stays where it is. The button at the right of the chat's title moves the chat into a window of its own, for a second screen, and docks it again (also Window ▸ *Chat in a window of its own*). *Stop* ends the answer; a call already running finishes.
+Press **Shift + S**, or choose Window ▸ *Chat*, with or without a mesh open. The panel docks on the right; drag its edge to make it wider. Type a message; Enter starts a new line, and Cmd + Enter (macOS) or Ctrl + Enter sends it, as does *Send*. A long message scrolls inside the message box, which stays where it is. The button at the right of the chat's title moves the chat into a window of its own, for a second screen, and docks it again (also Window ▸ *Chat in a window of its own*). *Stop* ends the answer; a call already running finishes.
 
 ## The side panel
 
