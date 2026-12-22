@@ -5007,7 +5007,8 @@ fn porous_structure_from_the_window() {
 }
 
 /// Invariant: the Render settings panel names every control and its
-/// buttons reach the tools: Smooth shading switches it off, Studio sets the light, Chrome every
+/// buttons reach the tools: Smooth shading switches it off, Floor shows the
+/// floor, the up direction is set, Studio sets the light, Chrome every
 /// surface's material, Back to matte resets it; it docks
 /// at the right, Detach moves it into a window of its own, Dock brings
 /// it back and Hide closes it (the maintainer's cards of 2026-12-21). A
@@ -5025,6 +5026,13 @@ fn render_settings_from_the_panel() {
     h.get_by_label("Smooth shading").click();
     h.run_steps(3);
     assert!(!h.state().session.look.smooth);
+    h.get_by_label("Up direction Y").click();
+    h.run_steps(3);
+    assert_eq!(h.state().session.look.up, murmel_engine::look::UpAxis::Y);
+    h.get_by_label("Floor").click();
+    h.run_steps(3);
+    assert!(h.state().session.look.floor.shown);
+    assert_eq!(problems(&h), Vec::<String>::new(), "with the floor");
     h.get_by_label("Studio").click();
     h.run_steps(3);
     assert_eq!(h.state().session.look.environment, Environment::Studio);
@@ -5047,6 +5055,9 @@ fn render_settings_from_the_panel() {
     h.get_by_label("Dock").click();
     h.run_steps(3);
     assert!(!h.state().render.own && h.state().render.open);
+    // the panel scrolls; the button may lie below what is shown
+    h.get_by_label("Back to matte").scroll_to_me();
+    h.run_steps(3);
     h.get_by_label("Back to matte").click();
     h.run_steps(3);
     assert_eq!(

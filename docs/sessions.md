@@ -207,6 +207,10 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   `look` leaves the light as it is.
   Since format 1.36 it holds `smooth` (`true`: smooth shading) and
   `crease_deg` (30: faces more than this apart keep a sharp edge).
+  Since format 1.37 it holds `up` (`"z"`, or `x`, `y`, `-x`, `-y`,
+  `-z`: the model's up direction) and `floor`: `{"shown": true,
+  "material": {…}, "height": 0.0}` (the visible floor, its height above
+  the model's lowest point in model units).
   Since format 1.35 the look holds `shadows`: `{"sun": true,
   "azimuth": -45.0, "elevation": 35.0, "ground": true, "occlusion":
   0.6}` (the sun's place in degrees, whether it casts shadows, the

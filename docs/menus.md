@@ -86,6 +86,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Light: Soft box → `render.set`
   - Light: Outdoor → `render.set`
   - Smooth shading on or off → `render.set`
+  - Floor on or off → `render.set`
 - **Saved views** ▸
   - Save the current view `Ctrl + B` → `views.save`
   - Next saved view `V` → `views.go`

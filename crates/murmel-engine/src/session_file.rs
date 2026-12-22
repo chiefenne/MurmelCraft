@@ -35,7 +35,8 @@
 //! (since 1.31), the render settings and the items' own materials
 //! (since 1.34; 1.32 and 1.33 are the blocking editor's, on its own
 //! branch), the sun, shadows and ambient occlusion (since 1.35), smooth shading
-//! and its crease angle (since 1.36), the user's mesh colours and the view cube
+//! and its crease angle (since 1.36), the up direction and the floor (since
+//! 1.37), the user's mesh colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
@@ -67,7 +68,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.36";
+pub const SESSION_VERSION: &str = "1.37";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 

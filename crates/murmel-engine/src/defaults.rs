@@ -166,6 +166,8 @@ impl Kind {
                 "shadows",
                 "smooth",
                 "crease_deg",
+                "up",
+                "floor",
             ],
             Kind::Reference => &crate::derive::REFERENCE_KEYS,
             Kind::Rotation => &["rpm", "axis"],
@@ -384,6 +386,15 @@ impl Kind {
                 }
             }
             (Kind::View, "crease_deg") => within(0.0, 180.0),
+            (Kind::View, "floor") => {
+                match serde_json::from_value::<crate::look::Floor>(value.clone()) {
+                    Ok(v) if v.checked() == v => Ok(()),
+                    _ => Err(format!(
+                        "view.floor = {value}: shown, a material and a height within {}",
+                        crate::look::MAX_FLOOR_HEIGHT
+                    )),
+                }
+            }
             (Kind::View, "geometry_opacity") => {
                 within(f64::from(crate::geometry::MIN_OPACITY), 1.0)
             }
@@ -444,6 +455,10 @@ pub struct View {
     pub smooth: bool,
     #[serde(default = "creases")]
     pub crease_deg: f32,
+    #[serde(default)]
+    pub up: crate::look::UpAxis,
+    #[serde(default)]
+    pub floor: crate::look::Floor,
 }
 
 fn creases() -> f32 {
@@ -471,6 +486,8 @@ impl Default for View {
             shadows: crate::look::Shadows::default(),
             smooth: true,
             crease_deg: crate::look::CREASE_DEG,
+            up: crate::look::UpAxis::default(),
+            floor: crate::look::Floor::default(),
         }
     }
 }
@@ -505,6 +522,8 @@ impl View {
             shadows: s.look.shadows,
             smooth: s.look.smooth,
             crease_deg: s.look.crease_deg,
+            up: s.look.up,
+            floor: s.look.floor,
             // A colouring of one mesh (quality, field, category) keeps
             // the start colouring as it is.
             color_by: if START_COLORS.contains(&s.display.color_by) {
@@ -531,6 +550,8 @@ impl View {
             shadows: self.shadows,
             smooth: self.smooth,
             crease_deg: self.crease_deg,
+            up: self.up,
+            floor: self.floor,
         }
         .checked();
         if START_COLORS.contains(&self.color_by) {

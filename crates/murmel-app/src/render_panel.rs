@@ -10,7 +10,7 @@ use std::cell::RefCell;
 
 use egui::{RichText, Ui};
 use murmel_engine::display::Item;
-use murmel_engine::look::{Environment, Material, Preset};
+use murmel_engine::look::{Environment, Material, Preset, UpAxis};
 use serde_json::{Value, json};
 
 use crate::app::MurmelApp;
@@ -103,6 +103,9 @@ impl MurmelApp {
         if self.session.porous.is_some() {
             out.push(("porous".into(), tr("render-target-porous")));
         }
+        if self.session.look.floor.shown {
+            out.push(("floor".into(), tr("render-target-floor")));
+        }
         let Some(m) = &self.session.mesh else {
             return out;
         };
@@ -152,6 +155,7 @@ impl MurmelApp {
         let s = &self.session;
         match target {
             "all" => (s.look.material, true),
+            "floor" => (s.look.floor.material, true),
             "porous" => match s.porous_material {
                 Some(m) => (m, true),
                 None => (s.look.material, false),
@@ -246,6 +250,27 @@ impl MurmelApp {
                 {
                     calls.push(("render.set", json!({"follow_view": follow})));
                 }
+                // the model's up direction, for the sun, the ground and
+                // the floor
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(self.i18n.tr("render-up"));
+                    for u in UpAxis::ALL {
+                        let name = u.key().to_uppercase();
+                        let r = ui.selectable_label(look.up == u, &name);
+                        let full = format!("{} {name}", self.i18n.tr("render-up"));
+                        r.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::Role::Button,
+                                true,
+                                look.up == u,
+                                full.clone(),
+                            )
+                        });
+                        if r.clicked() && look.up != u {
+                            calls.push(("render.set", json!({"up": u.key()})));
+                        }
+                    }
+                });
                 if look.physical() {
                     // the sun and what it and the surround darken
                     // (murmel_engine::look::Shadows, card 4)
@@ -295,6 +320,32 @@ impl MurmelApp {
                         false,
                     ) {
                         calls.push(("render.set", json!({"occlusion": occ})));
+                    }
+                }
+                // the visible floor, under every light
+                let mut floor = look.floor.shown;
+                if ui
+                    .checkbox(&mut floor, self.i18n.tr("render-floor"))
+                    .changed()
+                {
+                    calls.push(("render.set", json!({"floor": floor})));
+                }
+                if look.floor.shown {
+                    let reach = self
+                        .session
+                        .mesh
+                        .as_ref()
+                        .and_then(|m| m.surface.bounds)
+                        .map_or(1.0, |b| 2.0 * b.radius());
+                    let mut h = f64::from(look.floor.height);
+                    if slider(
+                        ui,
+                        self.i18n.tr("render-floor-height"),
+                        &mut h,
+                        -reach..=reach,
+                        false,
+                    ) {
+                        calls.push(("render.set", json!({"floor_height": h})));
                     }
                 }
                 // smooth shading, with every light (murmel_engine::look)
@@ -417,7 +468,7 @@ impl MurmelApp {
                     }
                 }
                 ui.horizontal_wrapped(|ui| {
-                    let reset = if target == "all" {
+                    let reset = if target == "all" || target == "floor" {
                         "render-reset-all"
                     } else {
                         "render-reset-item"

@@ -70,6 +70,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | make surfaces look like chrome, gold, plastic or glass, and light them like a studio | View ▸ Render settings ▸ Render settings…; Material… in an item's menu | `render.set`, `render.material`, `render.status` |
 | shade curved surfaces smoothly, or see each face of the mesh | Render settings panel, Smooth shading | `render.set` `smooth`, `crease_deg` |
 | move the sun; shadows between the parts, on the ground, ambient occlusion | Render settings panel, Sun and shadows | `render.set` `azimuth`, `elevation`, `sun`, `ground`, `occlusion` |
+| put a floor under the model, in its own material, and say which way is up | Render settings panel, Floor and Up direction | `render.set` `floor`, `floor_height`, `up`; `render.material` item `floor` |
 | make a large mesh fast to open | the window offers it; or the command | `blocks.make`, `murmel blocks make` |
 | save a picture | Ctrl + Shift + E | `export.image` (`view.screenshot` for a quick one) |
 | save a movie | Ctrl + Shift + M | `export.movie` |
@@ -378,8 +379,7 @@ the porous plan.
    sun outdoors) is a sun you move by azimuth (round the up axis,
    negative to the left) and elevation (above the horizon). It casts
    shadows between the parts with soft edges as wide as the light is
-   large, and a shadow on a ground under the model's lowest Z (the
-   ground assumes Z up; turn it off for a model with another up).
+   large, and a shadow on a ground under the model's lowest point.
    Ambient occlusion darkens the surround's light where something
    near hides it (from 24 directions, fading with distance). All of
    these take in everything drawn, added geometries reaching past the
@@ -388,8 +388,18 @@ the porous plan.
    costs nothing extra. The sun's map is drawn again when the sun moves
    against the model: every frame of an orbit while the lights follow
    the view, never while they stay with the model.
-5. *Save as my default* keeps the light, the sun and the material for
-   new sessions (`settings.set_default` kind `view`).
+5. **Floor** (`render.set` `floor`, off unless switched on, with every
+   light): a visible plane under the model's lowest point that takes
+   its shadows in place of the ground's darkening. *Floor height*
+   (`floor_height`, model units) raises or lowers it; its material is
+   the *Floor* entry of the material list (`render.material` item
+   `floor`). Seen from below it fades away. It is scenery only: not
+   picked, not cut, not part of Fit. **Up direction** (`up`, Z unless
+   changed) says where the floor, the ground and the sun's height are
+   measured from, for a model that stands on another axis; it does not
+   turn the view.
+6. *Save as my default* keeps the light, the sun, the floor, the up
+   direction and the material for new sessions (`settings.set_default` kind `view`).
 
 The shading is the metal and roughness model of Burley (2012) and
 Karis (2013), lit by the environment with Karis's split sum and the
@@ -401,7 +411,7 @@ maintainer's card); a material still changes their opacity. The head
 light shows a material's colour and opacity only. Undo takes back each
 change, and session files keep the light and the items' materials
 (format 1.34), the sun and its shadows (format 1.35) and smooth
-shading (format 1.36).
+shading (format 1.36) and the floor and up direction (format 1.37).
 
 ## What works with what
 

@@ -87,6 +87,8 @@ pub struct Palette {
 pub struct MeshTokens {
     /// The one colour of every face in colour mode `solid` (the default).
     pub solid: Rgb,
+    /// The floor's colour unless its material has one of its own.
+    pub floor: Rgb,
     pub patch: Vec<Rgb>,
     pub edge_darken: f32,
     pub logo: Rgb,

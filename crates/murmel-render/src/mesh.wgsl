@@ -66,11 +66,21 @@ struct Globals {
     // xyz towards the sun in the lights' frame (look.wgsl's lights).
     sun_env: vec4<f32>,
     // x a texel of the sun's map, y of an occlusion map (model units),
-    // z the ground's height, w 1 when the model's +Z is up on screen
-    // more than down (the ground fades seen from below).
+    // z how far the ambient occlusion reaches (model units), w how much
+    // the ground shows (0 seen from below).
     shadow_texel: vec4<f32>,
-    // The ground: xy its centre, z its half size.
+    // The ground: xyz the centre of its square, w its half size.
     ground: vec4<f32>,
+    // The model's up direction and the right of the lights that stay
+    // with it (murmel_engine::look::UpAxis).
+    up: vec4<f32>,
+    up_right: vec4<f32>,
+    // The floor: xyz the centre of its square, w its half size; its
+    // material; its colour without one of its own, w how much of it
+    // shows.
+    floor_at: vec4<f32>,
+    floor_material: array<vec4<f32>, 2>,
+    floor_color: vec4<f32>,
     sun_proj: mat4x4<f32>,
     ao_proj: array<mat4x4<f32>, 24>,
     // xyz each occlusion direction (towards the light)
@@ -351,14 +361,20 @@ struct GroundOut {
     @location(0) world: vec3<f32>,
 };
 
-@vertex
-fn vs_ground(@builtin(vertex_index) i: u32) -> GroundOut {
+// Corner `i` of the square of half size `half` round `centre`, across
+// the up direction.
+fn plate(i: u32, centre: vec3<f32>, half: f32) -> vec3<f32> {
     var corner = array<vec2<f32>, 6>(
         vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0),
         vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0),
     );
-    let c = corner[i];
-    let p = vec3<f32>(g.ground.xy + c * g.ground.z, g.shadow_texel.z);
+    let c = corner[i] * half;
+    return centre + g.up_right.xyz * c.x + cross(g.up.xyz, g.up_right.xyz) * c.y;
+}
+
+@vertex
+fn vs_ground(@builtin(vertex_index) i: u32) -> GroundOut {
+    let p = plate(i, g.ground.xyz, g.ground.w);
     var o: GroundOut;
     o.world = p;
     o.clip = g.view_proj * vec4<f32>(p, 1.0);
@@ -368,13 +384,45 @@ fn vs_ground(@builtin(vertex_index) i: u32) -> GroundOut {
 @fragment
 fn fs_ground(f: GroundOut) -> @location(0) vec4<f32> {
     let dark = ground_shadow(f.world);
-    let r = length(f.world.xy - g.ground.xy) / max(g.ground.z, 1e-6);
+    let r = length(f.world - g.ground.xyz) / max(g.ground.w, 1e-6);
     let fade = 1.0 - smoothstep(0.45, 1.0, r);
     let a = clamp(dark * fade * g.shadow_texel.w, 0.0, 1.0);
     if (a < 1e-3) {
         discard;
     }
     return vec4<f32>(0.0, 0.0, 0.0, a);
+}
+
+@vertex
+fn vs_floor(@builtin(vertex_index) i: u32) -> GroundOut {
+    let p = plate(i, g.floor_at.xyz, g.floor_at.w);
+    var o: GroundOut;
+    o.world = p;
+    o.clip = g.view_proj * vec4<f32>(p, 1.0);
+    return o;
+}
+
+// The visible floor: a surface facing up in its own material, lit and
+// shadowed as the faces are, fading out towards its rim.
+@fragment
+fn fs_floor(f: GroundOut) -> @location(0) vec4<f32> {
+    let m = material_of(g.floor_material[0], g.floor_material[1]);
+    var color = g.floor_color.xyz;
+    if (m.own) {
+        color = m.base;
+    }
+    // before any branch that could skip it: the same for every pixel
+    var lit = color * (0.32 + 0.68 * abs(dot(g.up.xyz, g.to_eye.xyz)));
+    if (look_physical()) {
+        lit = shade_pbr(color, m, g.up.xyz, f.world, 1.0, 1.0);
+    }
+    let r = length(f.world - g.floor_at.xyz) / max(g.floor_at.w, 1e-6);
+    let fade = 1.0 - smoothstep(0.6, 1.0, r);
+    let a = clamp(fade * g.floor_color.w * m.opacity, 0.0, 1.0);
+    if (a < 1e-3) {
+        discard;
+    }
+    return vec4<f32>(lit, a);
 }
 
 // The colour of a field value: the cell value `cell` (colour mode flat)

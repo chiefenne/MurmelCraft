@@ -217,11 +217,21 @@ struct Globals {
     sun: [f32; 4],
     /// Towards the sun in the lights' frame.
     sun_env: [f32; 4],
-    /// The texels of the sun's and the occlusion maps, the ground's
-    /// height, and how much the ground shows (0 seen from below).
+    /// The texels of the sun's and the occlusion maps, how far the
+    /// ambient occlusion reaches, and how much the ground shows (0 seen
+    /// from below).
     shadow_texel: [f32; 4],
-    /// The ground's centre (xy) and half size (z).
+    /// The ground's centre (xyz) and half size (w).
     ground: [f32; 4],
+    /// The model's up direction and the right of the lights that stay
+    /// with it ([`murmel_engine::look::UpAxis`]).
+    up: [f32; 4],
+    up_right: [f32; 4],
+    /// The floor's centre (xyz) and half size (w), its material, and its
+    /// colour with how much of it shows.
+    floor_at: [f32; 4],
+    floor_material: [[f32; 4]; 2],
+    floor_color: [f32; 4],
     sun_proj: [[f32; 4]; 4],
     ao_proj: [[[f32; 4]; 4]; shadow::AO_DIRS],
     ao_dir: [[f32; 4]; shadow::AO_DIRS],
@@ -328,6 +338,8 @@ pub struct View<'a> {
     pub revision: u64,
     pub camera: &'a Camera,
     pub size: [u32; 2],
+    /// The floor's colour without one of its material (linear).
+    pub floor_color: [f32; 3],
     /// Linear colours of the viewport gradient.
     pub bg_top: [f32; 3],
     pub bg_bottom: [f32; 3],
@@ -490,6 +502,9 @@ fn within<'a, P>(
 /// How far the ambient occlusion reaches, in radii of the mesh.
 const AO_REACH: f32 = 1.0;
 
+/// The floor's half size, in radii of the mesh.
+const FLOOR_SIZE: f32 = 4.0;
+
 pub struct MeshRenderer {
     globals: wgpu::Buffer,
     /// The colour table of the field's colour map, and which map and
@@ -560,6 +575,7 @@ pub struct MeshRenderer {
     /// results), relative to the surface's origin.
     extras_box: Option<Box3>,
     ground_pipeline: wgpu::RenderPipeline,
+    floor_pipeline: wgpu::RenderPipeline,
 }
 
 /// Which part of a surface a [`Geometry`] holds.
@@ -1603,6 +1619,56 @@ impl MeshRenderer {
             multiview_mask: None,
             cache: None,
         });
+        // The visible floor: blended at its rim, tested against the faces
+        // and written into the depth, so what lies under it stays hidden.
+        let floor_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("murmel-floor"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_floor"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: SAMPLES,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_floor"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: FORMAT,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::SrcAlpha,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let bg_pipeline = pipeline(
             "murmel-background",
             "vs_bg",
@@ -1861,6 +1927,7 @@ impl MeshRenderer {
             shadows,
             extras_box: None,
             ground_pipeline,
+            floor_pipeline,
         }
     }
 
@@ -2066,6 +2133,12 @@ impl MeshRenderer {
             let far = |k: usize| b.lo[k].abs().max(b.hi[k].abs()) as f64;
             (far(0).powi(2) + far(1).powi(2) + far(2).powi(2)).sqrt()
         });
+        let reach = if view.look.floor.shown {
+            reach.max(radius) * f64::from(FLOOR_SIZE) * 1.5
+                + f64::from(view.look.floor.height.abs())
+        } else {
+            reach
+        };
         let frame = view.camera.frame_reaching(
             origin,
             radius,
@@ -2081,7 +2154,8 @@ impl MeshRenderer {
         let physical = look.physical() && faces;
         let sun_on = physical && sh.sun;
         let ao_on = physical && sh.occlusion > 0.0;
-        let ground_on = physical && sh.ground && (sun_on || ao_on);
+        // the floor takes the shadows itself
+        let ground_on = physical && sh.ground && (sun_on || ao_on) && !look.floor.shown;
         if (sun_on || ao_on) && self.shadows.ensure(device) {
             self.bind_group = bind_group(
                 device,
@@ -2093,15 +2167,17 @@ impl MeshRenderer {
                 &self.shadows,
             );
         }
+        let up = glam::Vec3::from(look.up.up());
         let sun_env = glam::Vec3::from(sh.sun_dir());
         let sun_world = if look.follow_view {
             glam::Vec3::from(frame.right) * sun_env.x
                 + glam::Vec3::from(frame.up) * sun_env.y
                 + glam::Vec3::from(frame.to_eye) * sun_env.z
         } else {
-            glam::Vec3::new(sun_env.x, -sun_env.z, sun_env.y)
+            let right = glam::Vec3::from(look.up.right());
+            right * sun_env.x + up * sun_env.y + right.cross(up) * sun_env.z
         }
-        .normalize_or(glam::Vec3::Z);
+        .normalize_or(up);
         // What the shadows cover: everything drawn. The mesh's sphere,
         // or a wider one when an added geometry or a result reaches out
         // of the mesh's box.
@@ -2123,12 +2199,31 @@ impl MeshRenderer {
         {
             drawn = Some(grown(drawn, p));
         }
-        let beyond = extras.is_some_and(|e| {
-            let slack = 1e-3 * mesh_radius;
-            mesh_box.is_none_or(|m| {
-                (0..3).any(|k| e.lo[k] < m.lo[k] - slack || e.hi[k] > m.hi[k] + slack)
-            })
+        // How far along the up direction the model's lowest point is,
+        // and the point in the middle of its plan at a height.
+        let low = drawn.map(|b| {
+            (0..3)
+                .map(|k| (up[k] * b.lo[k]).min(up[k] * b.hi[k]))
+                .sum::<f32>()
         });
+        let middle = drawn.map_or(glam::Vec3::ZERO, |b| {
+            0.5 * (glam::Vec3::from(b.lo) + glam::Vec3::from(b.hi))
+        });
+        let at_height = |h: f32| middle + up * (h - middle.dot(up));
+        let floor_on = look.floor.shown && faces && drawn.is_some();
+        let floor_height = low.unwrap_or(0.0) + look.floor.height - 1e-3 * mesh_radius;
+        // A floor moved away from the model takes the shadows with it.
+        let floor_apart = floor_on && look.floor.height != 0.0;
+        if floor_apart {
+            drawn = Some(grown(drawn, at_height(floor_height).to_array()));
+        }
+        let beyond = floor_apart
+            || extras.is_some_and(|e| {
+                let slack = 1e-3 * mesh_radius;
+                mesh_box.is_none_or(|m| {
+                    (0..3).any(|k| e.lo[k] < m.lo[k] - slack || e.hi[k] > m.hi[k] + slack)
+                })
+            });
         let (centre, r) = match drawn.filter(|_| beyond) {
             Some(b) => {
                 let half = glam::Vec3::from(b.hi) - glam::Vec3::from(b.lo);
@@ -2141,32 +2236,22 @@ impl MeshRenderer {
             |towards| shadow::light_matrix(towards, r) * glam::Mat4::from_translation(-centre);
         let sun_proj = light(sun_world);
         let dirs = shadow::ao_dirs();
-        let ground = {
-            // the lowest Z of what is drawn, and the middle of its plan
-            let b = drawn.unwrap_or(Box3 {
-                lo: [-r; 3],
-                hi: [r; 3],
-            });
-            [
-                0.5 * (b.lo[0] + b.hi[0]),
-                0.5 * (b.lo[1] + b.hi[1]),
-                1.6 * r,
-                b.lo[2] - 1e-3 * r,
-            ]
-        };
-        // seen from below the ground fades away
-        let above = if frame.orthographic {
-            frame.to_eye[2]
-        } else {
-            let e = glam::Vec3::from(frame.eye);
-            (e.z - ground[3])
-                / e.distance(glam::Vec3::new(ground[0], ground[1], ground[3]))
-                    .max(1e-9)
-        };
-        let ground_shows = {
+        // the ground under the lowest point of what is drawn, in the
+        // middle of its plan
+        let ground_height = low.unwrap_or(-r) - 1e-3 * r;
+        let ground_at = at_height(ground_height);
+        // seen from below, the ground and the floor fade away
+        let shows = |at: glam::Vec3| {
+            let above = if frame.orthographic {
+                glam::Vec3::from(frame.to_eye).dot(up)
+            } else {
+                let e = glam::Vec3::from(frame.eye);
+                (e - at).dot(up) / e.distance(at).max(1e-9)
+            };
             let t = (above / 0.12).clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
         };
+        let floor_at = at_height(floor_height);
         let penumbra = match look.environment {
             murmel_engine::look::Environment::Studio => 0.10,
             murmel_engine::look::Environment::SoftBox => 0.22,
@@ -2272,12 +2357,18 @@ impl MeshRenderer {
             shadow_texel: [
                 2.0 * r / shadow::SUN_SIDE as f32,
                 2.0 * r / shadow::AO_SIDE as f32,
-                ground[3],
-                ground_shows,
+                AO_REACH * mesh_radius,
+                shows(ground_at),
             ],
-            // w: how far the ambient occlusion reaches, by the mesh's
-            // size, not by that of what stands round it
-            ground: [ground[0], ground[1], ground[2], AO_REACH * mesh_radius],
+            ground: [ground_at.x, ground_at.y, ground_at.z, 1.6 * r],
+            up: f32x3(up.to_array()),
+            up_right: f32x3(look.up.right()),
+            floor_at: [floor_at.x, floor_at.y, floor_at.z, FLOOR_SIZE * mesh_radius],
+            floor_material: look.floor.material.uniform(),
+            floor_color: {
+                let [r, g, b] = view.floor_color;
+                [r, g, b, shows(floor_at)]
+            },
             sun_proj: sun_proj.to_cols_array_2d(),
             ao_proj: std::array::from_fn(|k| light(dirs[k]).to_cols_array_2d()),
             ao_dir: std::array::from_fn(|k| f32x3(dirs[k].into())),
@@ -2455,6 +2546,11 @@ impl MeshRenderer {
             }
             // The porous structure is solid in every render mode.
             self.porous.draw(&mut pass);
+            if floor_on {
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_pipeline(&self.floor_pipeline);
+                pass.draw(0..6, 0..1);
+            }
             if ground_on {
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 pass.set_pipeline(&self.ground_pipeline);
@@ -2852,6 +2948,7 @@ impl Offscreen<'_> {
                 revision,
                 camera: &session.camera,
                 size: [width, height],
+                floor_color: session.tokens.mesh.floor.linear(),
                 bg_top: shoot.backdrop.map_or(p.viewport_top.linear(), |b| b.top),
                 bg_bottom: shoot
                     .backdrop

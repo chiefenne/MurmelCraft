@@ -8076,6 +8076,54 @@ fn render_set_switches_smooth_shading() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Invariant: render.set shows the floor, moves it and sets the up
+/// direction, render.material gives the floor its own material, a
+/// wrong direction is refused (LOOK001) without changing anything, and
+/// undo and a session file keep it all. A field the tools or the
+/// session format drop fails here; the render test sets the look
+/// directly.
+#[test]
+fn render_set_shows_the_floor() {
+    use murmel_engine::look::{Preset, UpAxis};
+    let dir = std::env::temp_dir().join(format!("murmel-floor-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    assert!(!s.look.floor.shown, "off unless switched on");
+    let e = call(
+        "render.set",
+        json!({"floor": true, "floor_height": -2.5, "up": "-y"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["floor"]["shown"], true);
+    assert_eq!(e.result["floor"]["height"], json!(-2.5));
+    assert_eq!(e.result["up"], "-y");
+    let e = call("render.set", json!({"up": "north", "floor": false}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "LOOK001");
+    assert!(s.look.floor.shown, "a refused change changes nothing");
+    let e = call(
+        "render.material",
+        json!({"item": "floor", "preset": "steel"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["floor"]["material"]["preset"], "steel");
+    assert_eq!(e.result["material"]["preset"], "matte");
+    let file = dir.join("floor.murmel");
+    assert!(call("session.save", json!({"path": file}), &mut s).ok());
+    let mut t = session();
+    assert!(call("session.load", json!({"path": file}), &mut t).ok());
+    assert_eq!(t.look, s.look);
+    assert_eq!(t.look.up, UpAxis::MinusY);
+    assert!(call("journal.undo", json!({}), &mut s).ok());
+    assert_ne!(
+        s.look.floor.material.preset(),
+        Some(Preset::Steel),
+        "undo takes it back"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Invariant: render.set moves the sun and turns the shadows, the
 /// ground and the occlusion as the panel sends them, refuses an
 /// elevation or occlusion out of range (LOOK001) without changing
@@ -8108,7 +8156,7 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.36\""), "the session format of today");
+    assert!(text.contains("\"1.37\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);
