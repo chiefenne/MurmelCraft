@@ -8410,3 +8410,59 @@ fn particle_series_and_movie() {
     assert_eq!(p.view().scale, 1.5);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Invariant (the maintainer's card of 2026-12-22): a built-in key added
+/// after shortcuts were saved joins the saved list, unless another
+/// command has it; a built-in key you took away stays away. The first
+/// file is the shape of the maintainer's own, saved before R zoomed home
+/// (no `[keys_defaults]`), where R never arrived. Breaks if a saved list
+/// hides a new key again, or a removed key comes back at the next start.
+#[test]
+fn new_built_in_keys_join_saved_shortcuts() {
+    use crate::commands::{adopt_new_keys, with_keys};
+    let dir = scratch("new-default-keys");
+    std::fs::write(
+        dir.join("settings.toml"),
+        "format = \"murmelcraft-settings\"\n[keys]\n\
+         \"view.fit\" = [\"F\", \"SpaceMouse1\"]\n\
+         \"view.standard:home\" = [\"Home\", \"SpaceMouse2\"]\n",
+    )
+    .unwrap();
+    let load = |dir: &std::path::Path| {
+        let (mut st, _, problems) = murmel_engine::settings::load(dir, false);
+        assert!(problems.is_empty(), "{problems:?}");
+        adopt_new_keys(&mut st.keys, &st.keys_defaults);
+        st.keys
+    };
+    let keys_of = |map: &murmel_engine::keys::KeyMap, id: &str| {
+        with_keys(map)
+            .into_iter()
+            .find(|c| c.id == id)
+            .map(|c| c.keys)
+            .unwrap()
+    };
+    let keys = load(&dir);
+    assert_eq!(
+        keys_of(&keys, "view.standard:home"),
+        ["Home", "SpaceMouse2", "R"]
+    );
+    // SpaceMouse1 was moved to Fit on purpose: it stays there.
+    assert_eq!(keys_of(&keys, "view.fit"), ["F", "SpaceMouse1"]);
+    // Take R away again in the window: it stays away.
+    let mut s = session();
+    s.config_dir = Some(dir.clone());
+    s.keys = keys;
+    let e = call(
+        "settings.set_keys",
+        json!({"command": "view.standard:home", "keys": ["Home"]}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(keys_of(&load(&dir), "view.standard:home"), ["Home"]);
+    // A key another command has is left with it.
+    let mut taken: murmel_engine::keys::KeyMap = Default::default();
+    taken.insert("view.standard:home".into(), vec!["Home".into()]);
+    taken.insert("view.fit".into(), vec!["R".into()]);
+    adopt_new_keys(&mut taken, &Default::default());
+    assert_eq!(keys_of(&taken, "view.standard:home"), ["Home"]);
+}

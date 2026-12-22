@@ -3215,6 +3215,53 @@ pub const RENAMED: &[(&str, &str)] = &[
     ("window.patch_panel", "window.prepare"),
 ];
 
+/// Built-in keys that commands got after shortcuts could be saved, for
+/// a `[keys]` saved before `[keys_defaults]` recorded them.
+pub const LATER_KEYS: &[(&str, &str)] =
+    &[("view.standard:home", "R"), ("edge.set:relax", "Shift+K")];
+
+/// Add to your saved keys the built-in keys their commands got since
+/// they were saved (the maintainer's card of 2026-12-22): a saved list
+/// replaces the built-in one, so a new key never arrived. `seen` is
+/// `[keys_defaults]`; a key in it that your list lacks you took away. A
+/// key another command has is left with it.
+pub fn adopt_new_keys(map: &mut KeyMap, seen: &KeyMap) {
+    let builtin = commands();
+    let ids: Vec<String> = map.keys().cloned().collect();
+    for id in ids {
+        let now = RENAMED
+            .iter()
+            .find(|(old, _)| *old == id)
+            .map_or(id.as_str(), |(_, new)| new);
+        let Some(command) = builtin.iter().find(|c| c.id == now) else {
+            continue;
+        };
+        for k in &command.keys {
+            let new = match seen.get(&id) {
+                Some(seen) => !seen.contains(k),
+                None => LATER_KEYS.contains(&(command.id.as_str(), k.as_str())),
+            };
+            if new
+                && holders(&with_keys(map), k, &command.id).is_empty()
+                && let Some(keys) = map.get_mut(&id)
+                && !keys.contains(k)
+            {
+                keys.push(k.clone());
+            }
+        }
+    }
+}
+
+/// `[keys_defaults]` for `map`: the built-in keys of each of its
+/// commands now.
+pub fn built_in_keys(map: &KeyMap) -> KeyMap {
+    commands()
+        .into_iter()
+        .filter(|c| map.contains_key(&c.id))
+        .map(|c| (c.id, c.keys))
+        .collect()
+}
+
 pub fn with_keys(map: &KeyMap) -> Vec<Command> {
     let mut all = commands();
     for c in &mut all {

@@ -93,6 +93,7 @@ fn session() -> Result<Session, String> {
         s.formulas = st.formulas;
         s.export_presets = st.export_presets;
         s.keys = st.keys;
+        murmel_tools::commands::adopt_new_keys(&mut s.keys, &st.keys_defaults);
         s.help = st.help;
         s.tree = st.tree;
         s.page = st.page;

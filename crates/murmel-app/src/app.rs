@@ -302,6 +302,7 @@ impl MurmelApp {
             session.formulas = st.formulas;
             session.export_presets = st.export_presets;
             session.keys = st.keys;
+            murmel_tools::commands::adopt_new_keys(&mut session.keys, &st.keys_defaults);
             session.help = st.help;
             session.tree = st.tree;
             session.page = st.page;

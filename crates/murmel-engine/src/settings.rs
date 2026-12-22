@@ -94,6 +94,11 @@ pub struct Settings {
     /// the commands you changed, by command id.
     #[serde(default, skip_serializing_if = "KeyMap::is_empty")]
     pub keys: KeyMap,
+    /// The built-in keys each command of `[keys]` had when it was saved
+    /// (`[keys_defaults]`): a built-in key it gets later joins your
+    /// list, one you took away stays away.
+    #[serde(default, skip_serializing_if = "KeyMap::is_empty")]
+    pub keys_defaults: KeyMap,
     /// When tips appear (`[help]`).
     #[serde(default, skip_serializing_if = "Help::is_default")]
     pub help: Help,
@@ -383,6 +388,7 @@ impl Default for Settings {
             export_presets: Default::default(),
             memory: Memory::default(),
             keys: KeyMap::new(),
+            keys_defaults: KeyMap::new(),
             help: Help::default(),
             page: PageSetup::default(),
             spacemouse: SpaceMouse::default(),

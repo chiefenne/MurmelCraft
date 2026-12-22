@@ -1656,6 +1656,7 @@ pub(crate) fn save_session_settings(s: &Session) -> Result<PathBuf, Diagnostic> 
                 convert_large: s.convert_large,
             },
             keys: s.keys.clone(),
+            keys_defaults: crate::commands::built_in_keys(&s.keys),
             help: s.help,
             page: s.page,
             spacemouse: s.spacemouse.clone(),
