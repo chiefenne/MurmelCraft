@@ -68,6 +68,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | see where KoflCraft will stop or make poor cells, and decide each place | Prepare for meshing panel, Check step, Problem zones | `zone.list`, `zone.set`, `zone.show`, `zone.go` |
 | show a TPMS lattice or a honeycomb (KoflCraft's porous file) and change it live | Geometry ▸ Porous structure ▸ … | `porous.new`, `porous.open`, `porous.set`, `porous.save`, `porous.surface` |
 | make surfaces look like chrome, gold, plastic or glass, and light them like a studio | View ▸ Render settings ▸ Render settings…; Material… in an item's menu | `render.set`, `render.material`, `render.status` |
+| shade curved surfaces smoothly, or see each face of the mesh | Render settings panel, Smooth shading | `render.set` `smooth`, `crease_deg` |
 | move the sun; shadows between the parts, on the ground, ambient occlusion | Render settings panel, Sun and shadows | `render.set` `azimuth`, `elevation`, `sun`, `ground`, `occlusion` |
 | make a large mesh fast to open | the window offers it; or the command | `blocks.make`, `murmel blocks make` |
 | save a picture | Ctrl + Shift + E | `export.image` (`view.screenshot` for a quick one) |
@@ -367,6 +368,11 @@ the porous plan.
    tree has Material… for it. *Back to every surface's* takes an item's
    own material away; the 15 items with their own are the most a
    picture draws (LOOK002).
+   **Smooth shading** (on unless switched off, with every light)
+   blends the normal at each point from the faces meeting there
+   (Phong 1975), so a curved surface looks curved while its outline
+   stays as meshed; faces meeting at more than *Sharp edges from*
+   (30°) keep their edge. Switch it off to see each face of the mesh.
 4. **Sun and shadows** (`render.set`, not with the head light): the
    main light of each environment (the studio's key, the soft box, the
    sun outdoors) is a sun you move by azimuth (round the up axis,
@@ -392,7 +398,8 @@ Faces coloured by a field always stay matte and take no shadow, so their colours
 maintainer's card); a material still changes their opacity. The head
 light shows a material's colour and opacity only. Undo takes back each
 change, and session files keep the light and the items' materials
-(format 1.34) and the sun and its shadows (format 1.35).
+(format 1.34), the sun and its shadows (format 1.35) and smooth
+shading (format 1.36).
 
 ## What works with what
 

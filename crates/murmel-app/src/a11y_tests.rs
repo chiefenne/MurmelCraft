@@ -5007,7 +5007,7 @@ fn porous_structure_from_the_window() {
 }
 
 /// Invariant: the Render settings panel names every control and its
-/// buttons reach the tools: Studio sets the light, Chrome every
+/// buttons reach the tools: Smooth shading switches it off, Studio sets the light, Chrome every
 /// surface's material, Back to matte resets it; it docks
 /// at the right, Detach moves it into a window of its own, Dock brings
 /// it back and Hide closes it (the maintainer's cards of 2026-12-21). A
@@ -5021,6 +5021,10 @@ fn render_settings_from_the_panel() {
     h.state_mut().open_render();
     h.run_steps(3);
     assert_eq!(problems(&h), Vec::<String>::new(), "head light");
+    assert!(h.state().session.look.smooth);
+    h.get_by_label("Smooth shading").click();
+    h.run_steps(3);
+    assert!(!h.state().session.look.smooth);
     h.get_by_label("Studio").click();
     h.run_steps(3);
     assert_eq!(h.state().session.look.environment, Environment::Studio);

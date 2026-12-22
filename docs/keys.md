@@ -169,6 +169,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Light: Studio | `render.set` `{"environment":"studio"}` |
 | palette | Light: Soft box | `render.set` `{"environment":"soft_box"}` |
 | palette | Light: Outdoor | `render.set` `{"environment":"outdoor"}` |
+| palette | Smooth shading on or off | `render.set` (input from the session) |
 | palette | Material of every surface: Matte | `render.material` `{"preset":"matte"}` |
 | palette | Material of every surface: Satin | `render.material` `{"preset":"satin"}` |
 | palette | Material of every surface: Plastic | `render.material` `{"preset":"plastic"}` |

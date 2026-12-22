@@ -101,7 +101,17 @@ pub struct Look {
     pub material: Material,
     /// The sun, its shadows, the ground and the ambient occlusion.
     pub shadows: Shadows,
+    /// Whether surfaces are shaded smoothly: a normal blended from the
+    /// faces round each point (Phong shading; the maintainer's cards of
+    /// 2026-12-22), with every light, the head light too.
+    pub smooth: bool,
+    /// Faces meeting at more than this many degrees keep a sharp edge
+    /// under smooth shading, 0 to 180.
+    pub crease_deg: f32,
 }
+
+/// The crease angle unless changed, degrees.
+pub const CREASE_DEG: f32 = 30.0;
 
 /// The sun's direction and what it and the surround darken. The sun is
 /// the main light of every environment (the studio's key light, the
@@ -165,6 +175,8 @@ impl Default for Look {
             follow_view: true,
             material: Material::default(),
             shadows: Shadows::default(),
+            smooth: true,
+            crease_deg: CREASE_DEG,
         }
     }
 }
@@ -179,6 +191,11 @@ impl Look {
         };
         self.material = self.material.checked();
         self.shadows = self.shadows.checked();
+        self.crease_deg = if self.crease_deg.is_finite() {
+            self.crease_deg.clamp(0.0, 180.0)
+        } else {
+            CREASE_DEG
+        };
         self
     }
 

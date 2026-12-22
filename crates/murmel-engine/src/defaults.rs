@@ -164,6 +164,8 @@ impl Kind {
                 "follow_view",
                 "material",
                 "shadows",
+                "smooth",
+                "crease_deg",
             ],
             Kind::Reference => &crate::derive::REFERENCE_KEYS,
             Kind::Rotation => &["rpm", "axis"],
@@ -381,6 +383,7 @@ impl Kind {
                     )),
                 }
             }
+            (Kind::View, "crease_deg") => within(0.0, 180.0),
             (Kind::View, "geometry_opacity") => {
                 within(f64::from(crate::geometry::MIN_OPACITY), 1.0)
             }
@@ -437,6 +440,14 @@ pub struct View {
     pub material: crate::look::Material,
     #[serde(default)]
     pub shadows: crate::look::Shadows,
+    #[serde(default = "follows")]
+    pub smooth: bool,
+    #[serde(default = "creases")]
+    pub crease_deg: f32,
+}
+
+fn creases() -> f32 {
+    crate::look::CREASE_DEG
 }
 
 fn follows() -> bool {
@@ -458,6 +469,8 @@ impl Default for View {
             follow_view: true,
             material: crate::look::Material::default(),
             shadows: crate::look::Shadows::default(),
+            smooth: true,
+            crease_deg: crate::look::CREASE_DEG,
         }
     }
 }
@@ -490,6 +503,8 @@ impl View {
             follow_view: s.look.follow_view,
             material: s.look.material,
             shadows: s.look.shadows,
+            smooth: s.look.smooth,
+            crease_deg: s.look.crease_deg,
             // A colouring of one mesh (quality, field, category) keeps
             // the start colouring as it is.
             color_by: if START_COLORS.contains(&s.display.color_by) {
@@ -514,6 +529,8 @@ impl View {
             follow_view: self.follow_view,
             material: self.material,
             shadows: self.shadows,
+            smooth: self.smooth,
+            crease_deg: self.crease_deg,
         }
         .checked();
         if START_COLORS.contains(&self.color_by) {

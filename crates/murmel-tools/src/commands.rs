@@ -724,6 +724,13 @@ pub fn commands() -> Vec<Command> {
             Tool("render.set", json!({"environment": e.key()})),
         ));
     }
+    v.push(cmd(
+        "render.set:smooth",
+        "cmd-render-smooth",
+        "view",
+        &[],
+        Dynamic("render.set", |s| Some(json!({"smooth": !s.look.smooth}))),
+    ));
     for p in murmel_engine::look::Preset::ALL {
         v.push(cmd(
             format!("render.material:{}", p.key()),
