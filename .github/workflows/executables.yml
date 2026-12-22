@@ -154,6 +154,9 @@ jobs:
     env:
       # the C runtime linked in: no Visual C++ redistributable needed
       RUSTFLAGS: -C target-feature=+crt-static
+      # rustc's thin-LTO threads overflow the Windows default stack on the
+      # step-io crate (STEP reader): give them 64 MiB, as KoflCraft does
+      RUST_MIN_STACK: "67108864"
     steps:
       - uses: actions/checkout@v4
         with:

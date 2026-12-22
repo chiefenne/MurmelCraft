@@ -7,3 +7,5 @@
 - **Updated dependencies:** `serde_json` 1.0.157 (RUSTSEC-2026-0649, -0650,
   -0659: deeply nested JSON could end the MCP server) and
   `pin-project-lite` 0.2.19 (0.2.18 was withdrawn).
+- **The Windows programs build again:** the compiler ran out of stack on
+  the STEP reader (`step-io`); it gets 64 MiB now.
