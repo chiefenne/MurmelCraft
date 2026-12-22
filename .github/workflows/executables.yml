@@ -435,7 +435,12 @@ jobs:
 
           # the .dmg files (signed and notarized as well)
           dmg() {
-            hdiutil create -volname "$1" -srcfolder "$2" -ov -format UDZO "$3"
+            # hdiutil's own size estimate can be too small for the programs
+            # ("No space left on device" on the volume): the folder and
+            # 200 MB; the empty part compresses away
+            local mb=$(( $(du -sm "$2" | cut -f1) + 200 ))
+            df -h .
+            hdiutil create -volname "$1" -srcfolder "$2" -size "${mb}m" -ov -format UDZO "$3"
             if [ -n "${SIGN_ID:-}" ]; then
               codesign --force --timestamp --sign "$SIGN_ID" "$3"
               notarize "$3"
