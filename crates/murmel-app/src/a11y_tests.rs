@@ -2562,6 +2562,10 @@ fn slices_on_an_overview_in_the_window() {
     let path = dir.join("blocked.vtkhdf");
     murmel_mesh::blocks::write_blocked(&path, &mesh, &results, 100).unwrap();
     let (open, config) = (path.clone(), dir.clone());
+    // held, a read surely still runs when the test looks at it
+    let hold = std::sync::Arc::new(std::sync::Mutex::new(()));
+    let held = hold.lock().unwrap();
+    let preview_hold = Some(hold.clone());
     let mut h = Harness::builder()
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(move |cc| {
@@ -2571,6 +2575,7 @@ fn slices_on_an_overview_in_the_window() {
             app.session.memory_budget = Some(1e-9);
             app.session.cache_dir = None;
             app.session.preview_cells = 16;
+            app.session.preview_hold = preview_hold;
             app.open_path(open);
             app
         });
@@ -2596,6 +2601,7 @@ fn slices_on_an_overview_in_the_window() {
         &h,
         "Cancel. Stop sampling; the slices show again when you add one (Esc)"
     ));
+    drop(held);
     let start = std::time::Instant::now();
     while h.state().session.preview_job.is_some() {
         assert!(start.elapsed().as_secs() < 60, "the read never ended");
@@ -2618,6 +2624,7 @@ fn slices_on_an_overview_in_the_window() {
     assert_eq!(problems(&h), Vec::<String>::new(), "preview shown");
 
     // Opened again and sliced: Esc stops the read.
+    let _held = hold.lock().unwrap();
     let again = path.clone();
     h.state_mut().open_path(again);
     h.run_steps(3);

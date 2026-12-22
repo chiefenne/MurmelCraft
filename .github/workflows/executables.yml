@@ -154,6 +154,9 @@ jobs:
     env:
       # the C runtime linked in: no Visual C++ redistributable needed
       RUSTFLAGS: -C target-feature=+crt-static
+      # rustc's thin-LTO threads overflow the Windows default stack on the
+      # step-io crate (STEP reader): give them 64 MiB, as KoflCraft does
+      RUST_MIN_STACK: "67108864"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -432,7 +435,12 @@ jobs:
 
           # the .dmg files (signed and notarized as well)
           dmg() {
-            hdiutil create -volname "$1" -srcfolder "$2" -ov -format UDZO "$3"
+            # hdiutil's own size estimate can be too small for the programs
+            # ("No space left on device" on the volume): the folder and
+            # 200 MB; the empty part compresses away
+            local mb=$(( $(du -sm "$2" | cut -f1) + 200 ))
+            df -h .
+            hdiutil create -volname "$1" -srcfolder "$2" -size "${mb}m" -ov -format UDZO "$3"
             if [ -n "${SIGN_ID:-}" ]; then
               codesign --force --timestamp --sign "$SIGN_ID" "$3"
               notarize "$3"
@@ -463,9 +471,31 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  sbom:
+    name: Bills of materials
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || inputs.tag || github.sha }}
+      - name: Select stable Rust
+        run: rustup update stable && rustup default stable
+      # one CycloneDX file per program and target; publish puts them into
+      # SHA256SUMS.txt and the release
+      - name: Write the bills of materials
+        run: |
+          if [ ! -x tools/sbom.sh ]; then echo "::warning::this tag has no tools/sbom.sh"; exit 0; fi
+          cargo install cargo-cyclonedx --locked --version 0.5.10
+          tools/sbom.sh --target all-release --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-sbom
+          path: dist/*
+          if-no-files-found: warn
+
   publish:
     name: Checksums and upload
-    needs: [linux, windows, macos]
+    needs: [linux, windows, macos, sbom]
     runs-on: ubuntu-latest
     permissions:
       contents: write

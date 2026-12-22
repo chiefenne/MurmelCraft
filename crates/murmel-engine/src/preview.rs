@@ -202,17 +202,22 @@ pub struct PreviewJob {
 
 impl PreviewJob {
     /// Start reading the preview grid of the file at `path` (see
-    /// [`read`]).
+    /// [`read`]). With `hold`, the reader starts only once that lock is
+    /// free: a test holds it to look at a read that is surely running.
     pub fn start(
         path: PathBuf,
         cells: usize,
         ranges: Vec<(String, (f64, f64))>,
         cache: Option<PathBuf>,
+        hold: Option<Arc<Mutex<()>>>,
     ) -> PreviewJob {
         let done: Slot = Arc::new((Mutex::new(None), Condvar::new()));
         let progress = Arc::new(Progress::default());
         let (out, watched) = (done.clone(), progress.clone());
         std::thread::spawn(move || {
+            if let Some(h) = hold {
+                drop(h.lock());
+            }
             let r = profile::watch(watched, || {
                 let p = read(&path, cells, ranges, cache.as_deref())?;
                 profile::check()?;
