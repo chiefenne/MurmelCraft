@@ -50,6 +50,8 @@ pub(crate) fn status_json(s: &Session) -> Value {
         "exposure": l.exposure,
         "follow_view": l.follow_view,
         "physical": l.physical(),
+        "smooth": l.smooth,
+        "crease_deg": l.crease_deg,
         "shadows": {
             "sun": l.shadows.sun,
             "azimuth": l.shadows.azimuth,
@@ -86,7 +88,9 @@ pub(crate) fn set_schema() -> Value {
                 "maximum": 90.0
             },
             "ground": {"type": "boolean"},
-            "occlusion": {"type": "number", "minimum": 0.0, "maximum": 1.0}
+            "occlusion": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+            "smooth": {"type": "boolean"},
+            "crease_deg": {"type": "number", "minimum": 0.0, "maximum": 180.0}
         }),
         &[],
     )
@@ -133,6 +137,10 @@ struct SetInput {
     ground: Option<bool>,
     #[serde(default)]
     occlusion: Option<f32>,
+    #[serde(default)]
+    smooth: Option<bool>,
+    #[serde(default)]
+    crease_deg: Option<f32>,
 }
 
 pub(crate) fn render_set(input: Value, s: &mut Session) -> Run {
@@ -158,6 +166,15 @@ pub(crate) fn render_set(input: Value, s: &mut Session) -> Run {
     }
     if let Some(f) = i.follow_view {
         l.follow_view = f;
+    }
+    if let Some(b) = i.smooth {
+        l.smooth = b;
+    }
+    if let Some(x) = i.crease_deg {
+        if !(0.0..=180.0).contains(&x) {
+            return Err(bad(format!("crease_deg {x} is outside 0 to 180")));
+        }
+        l.crease_deg = x;
     }
     let sh = &mut l.shadows;
     let range = |what: &str, x: f32, lo: f32, hi: f32| {

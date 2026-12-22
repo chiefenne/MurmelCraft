@@ -297,6 +297,26 @@ impl MurmelApp {
                         calls.push(("render.set", json!({"occlusion": occ})));
                     }
                 }
+                // smooth shading, with every light (murmel_engine::look)
+                let mut smooth = look.smooth;
+                if ui
+                    .checkbox(&mut smooth, self.i18n.tr("render-smooth"))
+                    .changed()
+                {
+                    calls.push(("render.set", json!({"smooth": smooth})));
+                }
+                if look.smooth {
+                    let mut crease = f64::from(look.crease_deg);
+                    if slider(
+                        ui,
+                        self.i18n.tr("render-crease"),
+                        &mut crease,
+                        0.0..=90.0,
+                        false,
+                    ) {
+                        calls.push(("render.set", json!({"crease_deg": crease})));
+                    }
+                }
                 ui.separator();
                 ui.label(RichText::new(self.i18n.tr("render-material")).strong());
                 ui.horizontal(|ui| {
@@ -417,6 +437,8 @@ impl MurmelApp {
                                     "follow_view": l.follow_view,
                                     "material": l.material,
                                     "shadows": l.shadows,
+                                    "smooth": l.smooth,
+                                    "crease_deg": l.crease_deg,
                                 }
                             }),
                         ));

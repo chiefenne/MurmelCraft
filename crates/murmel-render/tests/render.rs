@@ -2032,6 +2032,47 @@ fn look_outdoor_plastic_tee() {
     check_session("look-outdoor-plastic-tee", &s);
 }
 
+/// Keep rule: the invariant is smooth shading (the maintainer's cards
+/// of 2026-12-22): under the head light too, the faces of a curved
+/// surface blend into one another, with no light rim where the blended
+/// normal turns from the light; switched off, or with edges sharper
+/// than the angle set, each face is flat. A lost or wrong corner normal
+/// (smooth.rs), its side, the switch (mesh.wgsl) or an angle that does
+/// not reach the renderer moves pixels here; the unit tests of
+/// smooth.rs see the normals but not the picture.
+#[test]
+fn smooth_shading_on_a_sphere() {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    s.open(&root().join("test-fixtures/surface/vtk-sphere.vtkhdf"))
+        .unwrap();
+    s.display.color_by = ColorBy::Solid;
+    s.display.render_mode = RenderMode::Shaded;
+    s.redraw();
+    s.camera.set_standard(StandardView::ISO);
+    s.fit();
+    assert!(s.look.smooth, "smooth shading is on unless switched off");
+    // this coarse sphere folds by up to 45 degrees from face to face
+    s.look.crease_deg = 60.0;
+    check_session("smooth-sphere", &s);
+    let smooth = render_session(&s, 480, 320).unwrap();
+    let differs = |s: &Session| {
+        let other = render_session(s, 480, 320).unwrap();
+        diff_share(&smooth.rgba, &other.rgba, 4)
+    };
+    s.look.smooth = false;
+    let off = differs(&s);
+    assert!(off > 0.02, "switched off, {:.2} % differ", 100.0 * off);
+    s.look.smooth = true;
+    s.look.crease_deg = 5.0;
+    let sharp = differs(&s);
+    assert!(
+        sharp > 0.02,
+        "all edges sharp, {:.2} % differ",
+        100.0 * sharp
+    );
+}
+
 /// Keep rule: the invariant is "results stay matte, items keep their
 /// own material" (cards 2 and 5 of 2026-12-21): of the channel's two
 /// iso-surfaces, the speed tube in its own colour takes its own gold

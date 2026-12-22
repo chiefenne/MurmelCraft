@@ -10,6 +10,7 @@ pub mod overlay;
 pub mod porous;
 mod shadow;
 mod sight;
+mod smooth;
 
 use std::fmt;
 use std::path::Path;
@@ -532,6 +533,9 @@ pub struct MeshRenderer {
     geometry: [Option<Geometry>; 2],
     /// The build key of the mesh's faces uploaded.
     mesh_key: Option<(u64, u8)>,
+    /// The crease angle of the smooth normals uploaded ([`smooth`]);
+    /// `None` when flat.
+    crease: Option<Option<u32>>,
     revision: Option<u64>,
     /// Which faces take which material ([`MaterialSlots::key`]) in the
     /// buffers uploaded.
@@ -585,6 +589,7 @@ fn geometry(
     part: Part,
     piece: u64,
     slots: &murmel_engine::session::MaterialSlots,
+    crease: Option<f32>,
 ) -> Option<Geometry> {
     let at = s.extras_at;
     // A surface built before the extras were marked holds them all in
@@ -606,7 +611,28 @@ fn geometry(
         e1.min(s.edge_positions.len()),
     );
     let (v0, i0, e0) = (v0.min(v1), i0.min(i1), e0.min(e1));
-    let faces = face_pieces(device, s, v0..v1, i0..i1, piece, slots);
+    // Smooth shading: the part's corner normals blended (smooth.rs).
+    let smoothed = crease.map(|deg| {
+        let local: Vec<u32> = s.indices[i0..i1]
+            .iter()
+            .map(|&k| k.saturating_sub(v0 as u32))
+            .collect();
+        smooth::smooth_normals(
+            &s.positions[v0..v1],
+            s.normals.get(v0..v1.min(s.normals.len())).unwrap_or(&[]),
+            &local,
+            deg,
+        )
+    });
+    let normals = |i: usize| -> [f32; 3] {
+        smoothed
+            .as_ref()
+            .and_then(|n| n.get(i - v0))
+            .or_else(|| s.normals.get(i))
+            .copied()
+            .unwrap_or([0.0; 3])
+    };
+    let faces = face_pieces(device, s, v0..v1, i0..i1, piece, slots, &normals);
     // The mesh's edges are the geometry's; the extras' are the results'
     // but for the added geometries' feature edges.
     let mesh = part == Part::Mesh;
@@ -717,6 +743,7 @@ fn face_pieces(
     tris: std::ops::Range<usize>,
     piece: u64,
     slots: &murmel_engine::session::MaterialSlots,
+    normals: &dyn Fn(usize) -> [f32; 3],
 ) -> Vec<FacePiece> {
     let indices = &s.indices[tris.start..tris.start + (tris.len() / 3) * 3];
     let (lo_ok, hi_ok) = (verts.start as u32, verts.end as u32);
@@ -804,7 +831,7 @@ fn face_pieces(
                 break;
             }
             data.extend_from_slice(&s.positions[i]);
-            data.extend_from_slice(s.normals.get(i).unwrap_or(&[0.0; 3]));
+            data.extend_from_slice(&normals(i));
             data.extend_from_slice(s.colors.get(i).unwrap_or(&[0.0; 3]));
             let mut v = *s.values.get(i).unwrap_or(&[0.0; 4]);
             v[3] = if v[3] > 0.5 { 1.0 } else { 0.0 } + transparency(i) + class(i);
@@ -1800,6 +1827,7 @@ impl MeshRenderer {
             bg_pipeline,
             geometry: [None, None],
             mesh_key: None,
+            crease: None,
             slots_key: None,
             layer: None,
             layer_revision: None,
@@ -1821,6 +1849,7 @@ impl MeshRenderer {
         device: &wgpu::Device,
         surface: Option<&Surface>,
         slots: &murmel_engine::session::MaterialSlots,
+        crease: Option<f32>,
     ) {
         let Some(s) = surface else {
             self.geometry = [None, None];
@@ -1828,10 +1857,10 @@ impl MeshRenderer {
             return;
         };
         if self.mesh_key != Some((s.key.0, slots.mesh)) {
-            self.geometry[0] = geometry(device, s, Part::Mesh, self.piece, slots);
+            self.geometry[0] = geometry(device, s, Part::Mesh, self.piece, slots, crease);
             self.mesh_key = Some((s.key.0, slots.mesh));
         }
-        self.geometry[1] = geometry(device, s, Part::Extras, self.piece, slots);
+        self.geometry[1] = geometry(device, s, Part::Extras, self.piece, slots, crease);
     }
 
     fn ensure_targets(&mut self, device: &wgpu::Device, size: [u32; 2]) {
@@ -1949,14 +1978,22 @@ impl MeshRenderer {
     pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, view: &View<'_>) {
         let size = [view.size[0].max(1), view.size[1].max(1)];
         let slots_key = view.materials.key();
+        let crease = view.look.smooth.then_some(view.look.crease_deg);
+        if self.crease != Some(crease.map(f32::to_bits)) {
+            // every buffer of faces holds normals: make them again
+            self.crease = Some(crease.map(f32::to_bits));
+            self.revision = None;
+            self.mesh_key = None;
+            self.layer_revision = None;
+        }
         if self.revision != Some(view.revision) || self.slots_key != Some(slots_key) {
-            self.upload(device, view.surface, view.materials);
+            self.upload(device, view.surface, view.materials, crease);
             self.revision = Some(view.revision);
             self.slots_key = Some(slots_key);
         }
         match view.layer {
             Some((s, r)) if self.layer_revision != Some(r) => {
-                self.layer = geometry(device, s, Part::Mesh, self.piece, view.materials);
+                self.layer = geometry(device, s, Part::Mesh, self.piece, view.materials, crease);
                 self.layer_revision = Some(r);
             }
             None => {
@@ -2163,7 +2200,7 @@ impl MeshRenderer {
                 view.look.environment.code(),
                 view.look.exposure,
                 if view.look.follow_view { 1.0 } else { 0.0 },
-                0.0,
+                if view.look.smooth { 1.0 } else { 0.0 },
             ],
             cam_right: f32x3(frame.right),
             cam_up: f32x3(frame.up),
@@ -2198,7 +2235,7 @@ impl MeshRenderer {
         let casts = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (view.revision, slots_key, self.layer_revision).hash(&mut h);
+            (view.revision, slots_key, self.layer_revision, self.crease).hash(&mut h);
             for part in [
                 bytemuck::bytes_of(&g.clip_planes),
                 bytemuck::bytes_of(&g.clip_count),

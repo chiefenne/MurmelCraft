@@ -47,7 +47,7 @@ struct Globals {
     tile: vec4<f32>,
     // The render settings (look.wgsl): x the environment (0 the head
     // light, 1 studio, 2 soft box, 3 outdoor), y the exposure in stops,
-    // z 1 when the lights follow the view.
+    // z 1 when the lights follow the view, w 1 with smooth shading.
     look: vec4<f32>,
     // The camera's axes: right, up and towards the viewer.
     cam_right: vec4<f32>,
@@ -271,11 +271,6 @@ fn fs_face_oit(f: FaceOut) -> OitOut {
 
 // The lit colour of a face, cut away by the preview planes.
 fn face_rgb(f: FaceOut) -> vec3<f32> {
-    // to_eye carries the key light direction (from the eye, a little above
-    // and to the left), the same for both projections.
-    let l = g.to_eye.xyz;
-    let d = abs(dot(normalize(f.normal), l));
-    let shade = 0.32 + 0.68 * d;
     // The node value in steps of the contour lines; its rate of change on
     // screen is taken here, before any branch, as derivatives need.
     let span = max(g.field.y - g.field.x, 1e-30);
@@ -283,6 +278,13 @@ fn face_rgb(f: FaceOut) -> vec3<f32> {
     let lines = g.field.w;
     let x = tn * (lines + 1.0);
     let w = fwidth(x);
+    // The face's own direction on screen, for the side a blended normal
+    // is turned to (derivatives, so before any branch).
+    let gx = dpdx(f.world);
+    let gy = dpdy(f.world);
+    // to_eye carries the key light direction (from the eye, a little above
+    // and to the left), the same for both projections.
+    let shade = 0.32 + 0.68 * head_light(f.normal, gx, gy, f.world);
     if (f.uncut == 0u && cut_away(f.world, f.kind)) {
         discard;
     }
@@ -302,7 +304,42 @@ fn face_rgb(f: FaceOut) -> vec3<f32> {
     if (!look_physical()) {
         return color * shade;
     }
-    return shade_pbr(color, m, f.normal, f.world, 1.0, 1.0);
+    return shade_pbr(color, m, seen_normal(f.normal, gx, gy, f.world), f.world, 1.0, 1.0);
+}
+
+// The head light's share of a face. Flat shading lights both sides
+// alike. With smooth shading (look.w) the blended normal is turned to
+// the side seen and gets no light from behind, which would otherwise
+// show as a bright rim at the silhouette.
+fn head_light(normal: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, world: vec3<f32>) -> f32 {
+    let l = g.to_eye.xyz;
+    if (g.look.w < 0.5) {
+        return abs(dot(normalize(normal), l));
+    }
+    return max(dot(seen_normal(normal, gx, gy, world), l), 0.0);
+}
+
+// The blended normal `normal` turned to the side of the face seen (its
+// derivatives `gx`, `gy` across the screen) and, near a silhouette, not
+// past the eye: lit as the face it lies on, never as its back.
+fn seen_normal(normal: vec3<f32>, gx: vec3<f32>, gy: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    let v = to_viewer(world);
+    var n = normalize(normal);
+    let c = cross(gx, gy);
+    if (dot(c, c) > 0.0) {
+        var ng = normalize(c);
+        if (dot(ng, v) < 0.0) {
+            ng = -ng;
+        }
+        if (dot(n, ng) < 0.0) {
+            n = -n;
+        }
+        let nv = dot(n, v);
+        if (nv < 0.02) {
+            n = normalize(n + v * (0.02 - nv));
+        }
+    }
+    return n;
 }
 
 // The ground's shadow (look.wgsl): a square under the model at its

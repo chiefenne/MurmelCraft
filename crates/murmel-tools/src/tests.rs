@@ -8044,11 +8044,43 @@ fn render_settings_set_undo_and_come_back_from_a_session() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Invariant: render.set switches smooth shading and sets the angle
+/// from which an edge stays sharp, refuses an angle past 180 degrees
+/// (LOOK001) without changing anything, and undo and a session file
+/// keep both. A field the tool or the session format drops fails here;
+/// the render test sets the look directly.
+#[test]
+fn render_set_switches_smooth_shading() {
+    let dir = std::env::temp_dir().join(format!("murmel-smooth-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    assert!(s.look.smooth, "on unless switched off");
+    let e = call(
+        "render.set",
+        json!({"smooth": false, "crease_deg": 45.0}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["smooth"], false);
+    assert_eq!(e.result["crease_deg"], json!(45.0));
+    let e = call("render.set", json!({"crease_deg": 200.0}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "LOOK001");
+    assert_eq!(s.look.crease_deg, 45.0, "a refused change changes nothing");
+    let file = dir.join("smooth.murmel");
+    assert!(call("session.save", json!({"path": file}), &mut s).ok());
+    let mut t = session();
+    assert!(call("session.load", json!({"path": file}), &mut t).ok());
+    assert_eq!(t.look, s.look);
+    assert!(call("journal.undo", json!({}), &mut s).ok());
+    assert!(s.look.smooth, "undo takes it back");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Invariant: render.set moves the sun and turns the shadows, the
 /// ground and the occlusion as the panel sends them, refuses an
 /// elevation or occlusion out of range (LOOK001) without changing
 /// anything, render.status reports them, undo takes them back and a
-/// session file keeps them (format 1.35). A field the tool drops, or a
+/// session file keeps them. A field the tool drops, or a
 /// session that loses the shadows, fails here; the render tests set
 /// the look directly.
 #[test]
@@ -8076,7 +8108,7 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.35\""), "format 1.35");
+    assert!(text.contains("\"1.36\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);
