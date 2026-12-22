@@ -21,7 +21,7 @@ when it was written.
 | [Compare two solver runs and keep the numbers](#compare-runs) |
 | [A porous structure for KoflCraft, its picture and its unit cell](#porous-structure) |
 | [A chrome picture in studio light](#chrome-picture) |
-| [The particles of an SPH run: a picture, a slab, a movie](#sph-particles) |
+| [The particles of an SPH run: a picture, a slab, the liquid's surface, a movie](#sph-particles) |
 
 ---
 
@@ -155,7 +155,7 @@ Geometry ▸ Porous structure.
 ---
 
 <a id="sph-particles"></a>
-## The particles of an SPH run: a picture, a slab, a movie
+## The particles of an SPH run: a picture, a slab, the liquid's surface, a movie
 
 A run's folder with `sph/particles_<step>.vtkhdf` (and `series.json`). To
 try it without a run, make a splash of a million particles first (a
@@ -175,10 +175,20 @@ murmel run --script sph.json
   {"tool": "export.image", "input": {"path": "sph-particles.png", "width": 1600, "height": 900}},
   {"tool": "particles.set", "input": {"color": "pressure", "map": "plasma", "show": "all", "slab": {"axis": "y", "thickness": 0.1}}},
   {"tool": "export.image", "input": {"path": "sph-slab.png", "width": 1600, "height": 900}},
-  {"tool": "particles.set", "input": {"color": "velocity", "show": "fluid", "slab": null, "min": 0.0, "max": 4.0}},
+  {"tool": "particles.set", "input": {"color": "velocity", "show": "fluid", "slab": null, "form": "surface", "map": "viridis"}},
+  {"tool": "export.image", "input": {"path": "sph-surface.png", "width": 1600, "height": 900}},
+  {"tool": "particles.set", "input": {"section": {"axis": "y"}}},
+  {"tool": "export.image", "input": {"path": "sph-section.png", "width": 1600, "height": 900}},
+  {"tool": "particles.set", "input": {"section": null, "min": 0.0, "max": 4.0}},
   {"tool": "export.movie", "input": {"motion": "series", "path": "splash.gif", "width": 640, "height": 360}}
 ]
 ```
+
+`form` `surface` shows the liquid as one closed surface and `section` the
+field on a plane through it, with the side you look from taken away (`cut`
+`none`, `above` or `below` to choose). A liquid of a million particles
+takes about 0.6 s a step on four threads; `"detail": 1` is about twice as
+fast for a long movie, `"detail": 4` finer for one picture.
 
 `min` and `max` keep a colour's meaning over the steps. In the window: File
 ▸ Open time series… and the SPH particles panel. Coupled runs list a mesh

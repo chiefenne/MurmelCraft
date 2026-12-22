@@ -669,7 +669,11 @@ impl MurmelApp {
         let particles = self.session.particles_drawn();
         let particles_key = particles.as_ref().map(|d| {
             (
-                d.instances.id,
+                [
+                    Some(d.instances.id),
+                    d.surface.as_ref().map(|s| s.id),
+                    d.section.as_ref().map(|s| s.id),
+                ],
                 d.shift,
                 d.radius,
                 d.paint,

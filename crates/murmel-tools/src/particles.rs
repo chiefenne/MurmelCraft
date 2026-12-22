@@ -7,7 +7,9 @@ use std::path::PathBuf;
 
 use murmel_engine::Session;
 use murmel_engine::field::{FieldChoice, RangeMode};
-use murmel_engine::particles::{MAX_SCALE, ParticleView, Particles, Show, Slab};
+use murmel_engine::particles::{
+    Cut, Form, MAX_SCALE, ParticleView, Particles, Section, Show, Slab,
+};
 use murmel_mesh::{Component, MeshError};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
@@ -62,6 +64,12 @@ pub(crate) fn particles_json(s: &Session) -> Value {
         "color_range": p.color_range(),
         "scale": v.scale,
         "slab": v.slab,
+        "form": v.form.key(),
+        "detail": v.detail,
+        "section": v.section,
+        "liquid": p.liquid().map(|(volume, vertices, detail)| json!({
+            "volume": volume, "vertices": vertices, "detail": detail,
+        })),
         "map": v.map,
         "reverse": v.reverse,
         "range": v.range,
@@ -127,6 +135,20 @@ struct SlabInput {
     thickness: Option<f64>,
 }
 
+/// A section as given: what is left out stays as it was.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SectionInput {
+    #[serde(default)]
+    axis: Option<Axis>,
+    #[serde(default)]
+    normal: Option<[f64; 3]>,
+    #[serde(default)]
+    at: Option<f64>,
+    #[serde(default)]
+    cut: Option<Cut>,
+}
+
 /// A key given as null is `Some(None)`, one left out `None`.
 fn some<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
@@ -153,6 +175,12 @@ struct SetInput {
     #[serde(default, deserialize_with = "some")]
     slab: Option<Option<SlabInput>>,
     #[serde(default)]
+    form: Option<Form>,
+    #[serde(default)]
+    detail: Option<u32>,
+    #[serde(default, deserialize_with = "some")]
+    section: Option<Option<SectionInput>>,
+    #[serde(default)]
     map: Option<String>,
     #[serde(default)]
     reverse: Option<bool>,
@@ -164,30 +192,71 @@ struct SetInput {
     max: Option<f64>,
 }
 
-/// The slab asked for: across x through the middle of the particles, two
-/// spacings thick, unless given or set before.
-fn slab(i: SlabInput, p: &Particles) -> Result<Slab, Diagnostic> {
-    let old = p.view().slab;
-    let normal = match (i.axis, i.normal) {
-        (Some(_), Some(_)) => return Err(bad("slab: give axis or normal, not both".into())),
+/// The plane asked for by its axis or normal and its place: across x
+/// through the middle of the particles unless given or set before
+/// (`old`); a plane turned goes through the middle again.
+fn plane(
+    what: &str,
+    (axis, normal, at): (Option<Axis>, Option<[f64; 3]>, Option<f64>),
+    old: Option<([f64; 3], f64)>,
+    p: &Particles,
+) -> Result<([f64; 3], f64), Diagnostic> {
+    let normal = match (axis, normal) {
+        (Some(_), Some(_)) => return Err(bad(format!("{what}: give axis or normal, not both"))),
         (Some(Axis::X), None) => [1.0, 0.0, 0.0],
         (Some(Axis::Y), None) => [0.0, 1.0, 0.0],
         (Some(Axis::Z), None) => [0.0, 0.0, 1.0],
         (None, Some(n)) => murmel_engine::clip::unit(n)
-            .ok_or_else(|| bad("slab: the normal must be finite and not zero".into()))?,
-        (None, None) => old.map_or([1.0, 0.0, 0.0], |s| s.normal),
+            .ok_or_else(|| bad(format!("{what}: the normal must be finite and not zero")))?,
+        (None, None) => old.map_or([1.0, 0.0, 0.0], |o| o.0),
     };
-    let middle = || {
-        let c = p.file.origin;
-        (0..3).map(|k| normal[k] * c[k]).sum()
+    let c = p.file.origin;
+    let middle = (0..3).map(|k| normal[k] * c[k]).sum();
+    let before = old.filter(|o| o.0 == normal).map(|o| o.1);
+    Ok((normal, at.or(before).unwrap_or(middle)))
+}
+
+/// The section asked for. The side the view looks from (`back` points
+/// to the eye) is cut away unless said otherwise.
+fn section(i: SectionInput, p: &Particles, back: [f64; 3]) -> Result<Section, Diagnostic> {
+    let old = p.view().section;
+    let (normal, at) = plane(
+        "section",
+        (i.axis, i.normal, i.at),
+        old.map(|s| (s.normal, s.at)),
+        p,
+    )?;
+    let before = old.filter(|s| s.normal == normal).map(|s| s.cut);
+    let toward: f64 = (0..3).map(|k| normal[k] * back[k]).sum();
+    let front = if toward >= 0.0 {
+        Cut::Above
+    } else {
+        Cut::Below
     };
-    let turned = old.is_none_or(|s| s.normal != normal);
+    let s = Section {
+        normal,
+        at,
+        cut: i.cut.or(before).unwrap_or(front),
+    };
+    if !s.valid() {
+        return Err(bad(format!("section: at {} is not a finite number", s.at)));
+    }
+    Ok(s)
+}
+
+/// The slab asked for: across x through the middle of the particles, two
+/// spacings thick, unless given or set before.
+fn slab(i: SlabInput, p: &Particles) -> Result<Slab, Diagnostic> {
+    let old = p.view().slab;
+    let (normal, at) = plane(
+        "slab",
+        (i.axis, i.normal, i.at),
+        old.map(|s| (s.normal, s.at)),
+        p,
+    )?;
     let s = Slab {
         normal,
-        at: i
-            .at
-            .or(old.filter(|_| !turned).map(|s| s.at))
-            .unwrap_or_else(middle),
+        at,
         thickness: i
             .thickness
             .or(old.map(|s| s.thickness))
@@ -207,6 +276,8 @@ pub(crate) fn particles_set(input: Value, s: &mut Session) -> Run {
     let p = need(s)?;
     let f = &p.file;
     let mut v = p.view().clone();
+    let (eye, target) = (s.camera.eye(), s.camera.target);
+    let back = [eye[0] - target[0], eye[1] - target[1], eye[2] - target[2]];
     if let Some(e) = i.enabled {
         v.enabled = e;
     }
@@ -249,6 +320,18 @@ pub(crate) fn particles_set(input: Value, s: &mut Session) -> Run {
     }
     if let Some(x) = i.slab {
         v.slab = x.map(|x| slab(x, p)).transpose()?;
+    }
+    if let Some(f) = i.form {
+        v.form = f;
+    }
+    if let Some(d) = i.detail {
+        if !matches!(d, 1 | 2 | 4) {
+            return Err(bad(format!("detail {d} is not 1, 2 or 4")));
+        }
+        v.detail = d;
+    }
+    if let Some(x) = i.section {
+        v.section = x.map(|x| section(x, p, back)).transpose()?;
     }
     if let Some(m) = i.map {
         if m == "auto" {
@@ -349,6 +432,19 @@ pub(crate) fn set_schema() -> Value {
                     "normal": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
                     "at": {"type": "number"},
                     "thickness": {"type": "number", "exclusiveMinimum": 0}
+                },
+                "additionalProperties": false
+            }]},
+            "form": {"enum": Form::ALL.map(Form::key), "description": "The fluid as spheres, or as the surface of the liquid it stands for"},
+            "detail": {"enum": [1, 2, 4], "description": "Grid cells along a particle spacing for the surface and the section"},
+            "section": {"oneOf": [{"type": "null"}, {
+                "type": "object",
+                "description": "A plane through the liquid coloured by the field; cut takes the side above it (where the normal points) or below it away, the side the view looks from when left out",
+                "properties": {
+                    "axis": {"enum": ["x", "y", "z"]},
+                    "normal": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                    "at": {"type": "number"},
+                    "cut": {"enum": Cut::ALL.map(Cut::key)}
                 },
                 "additionalProperties": false
             }]},

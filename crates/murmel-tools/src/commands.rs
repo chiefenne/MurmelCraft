@@ -1757,6 +1757,33 @@ pub fn commands() -> Vec<Command> {
         }),
     ));
     v.push(cmd(
+        "particles.set:surface",
+        "cmd-particles-surface",
+        "slice",
+        &[],
+        Dynamic("particles.set", |s| {
+            use murmel_engine::particles::Form;
+            let v = s.particles.as_ref()?.view();
+            Some(json!({"form": match v.form {
+                Form::Spheres => Form::Surface.key(),
+                Form::Surface => Form::Spheres.key(),
+            }}))
+        }),
+    ));
+    v.push(cmd(
+        "particles.set:section",
+        "cmd-particles-section",
+        "slice",
+        &[],
+        Dynamic("particles.set", |s| {
+            let v = s.particles.as_ref()?.view();
+            Some(match v.section {
+                Some(_) => json!({"section": null}),
+                None => json!({"section": {}}),
+            })
+        }),
+    ));
+    v.push(cmd(
         "particles.clear",
         "cmd-particles-clear",
         "slice",

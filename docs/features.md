@@ -105,7 +105,9 @@ window, `murmel` and the MCP server.
   `sph/particles_<step>.vtkhdf`), millions of them as shaded spheres of
   the particle spacing, with or without a mesh. Coloured by any field
   with their own colour bar; the fluid, the walls or all, one body, a
-  slab between two planes; the clip planes of a coupled run's mesh cut
+  slab between two planes; or the liquid as one smooth surface with its
+  volume, and a section through it with the values between the
+  particles; the clip planes of a coupled run's mesh cut
   them too. They play as a time series, become movies and are kept in
   session files.
 

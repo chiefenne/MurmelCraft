@@ -284,6 +284,8 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - SPH particles panel
   - SPH particles: show or hide → `particles.set`
   - SPH particles: fluid alone, or with the walls → `particles.set`
+  - SPH particles: the liquid's surface, or spheres → `particles.set`
+  - SPH particles: section through the liquid on or off → `particles.set`
   - SPH particles: slab through the middle on or off → `particles.set`
   - Remove the SPH particles → `particles.clear`
 - **Injector devices** ▸

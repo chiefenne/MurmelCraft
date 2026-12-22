@@ -236,7 +236,7 @@ fn particle_bar(s: &Session) -> Option<Legend> {
     let p = s.particles.as_ref()?;
     let v = p.view();
     let choice = v.color.as_ref().filter(|_| v.enabled)?;
-    let (lo, hi) = p.color_range().filter(|_| p.drawn_count() > 0)?;
+    let (lo, hi) = p.color_range().filter(|_| p.any_drawn())?;
     let map = crate::field::map_for(&v.style(), (lo, hi))?;
     let column = p.file.column(&choice.name)?;
     Some(Legend {

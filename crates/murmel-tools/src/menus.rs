@@ -390,6 +390,8 @@ pub fn menus() -> Vec<Menu> {
                         C("window.particles"),
                         C("particles.set:toggle"),
                         C("particles.set:walls"),
+                        C("particles.set:surface"),
+                        C("particles.set:section"),
                         C("particles.set:slab"),
                         C("particles.clear"),
                     ],
