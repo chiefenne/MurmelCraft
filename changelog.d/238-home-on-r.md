@@ -1,0 +1,1 @@
+- **R zooms home** (the maintainer's request of 2026-12-22): R now runs Home view beside the Home key, next to F (Fit) for a full view reset. In Prepare for meshing, Edges step, Relax moves from R to Shift + K (K keeps). Both can be changed in the Shortcuts window.

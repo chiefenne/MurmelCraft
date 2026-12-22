@@ -57,7 +57,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Zoom in `Plus`, `Equals` → `view.zoom`
 - Zoom out `Minus` → `view.zoom`
 - **Standard views** ▸
-  - Home view `Home`, `SpaceMouse1` → `view.standard`
+  - Home view `Home`, `R`, `SpaceMouse1` → `view.standard`
   - Front `Alt + 1` → `view.standard`
   - Back `Ctrl + Alt + 1` → `view.standard`
   - Right `Alt + 3` → `view.standard`
@@ -310,7 +310,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Find feature lines → `edge.detect`
 - Propose keep or relax for the cell size → `edge.propose`
 - Keep the selected lines `K` → `edge.set`
-- Relax the selected lines `R` → `edge.set`
+- Relax the selected lines `Shift + K` → `edge.set`
 - Selected lines back to automatic `U` → `edge.set`
 - Prepare: Small features → `feature.small`
 - Go to the next small feature `J` → `feature.go`

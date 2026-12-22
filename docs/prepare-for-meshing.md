@@ -44,7 +44,7 @@ crate is there.
 | Step | Shows | Auto does | Arrives |
 |---|---|---|---|
 | **Patches** | Today's patch editor: the pick tools Flat, Smooth, Normal, Box and Brush; the patch list (colour, name, role, facets); Rest → walls, Clear all; Load patches, Export STL with named solids | names every facet left without a role a wall (`patch.rest`), until KoflCraft's patch proposal is in the crate | with the shell (PM-12) |
-| **Edges** | The detection angle slider; the four line classes with counts and eyes (Keep, Relax, Unmarked, Loose ends); the selection box: count, length, the rule's reason, Keep (K), Relax (R), Automatic (U) | detects at the slider's angle, then proposes keep or relax by the rule of PM-08; lines a person marked stay as they are (PM-06) | with the crate |
+| **Edges** | The detection angle slider; the four line classes with counts and eyes (Keep, Relax, Unmarked, Loose ends); the selection box: count, length, the rule's reason, Keep (K), Relax (Shift + K), Automatic (U) | detects at the slider's angle, then proposes keep or relax by the rule of PM-08; lines a person marked stay as they are (PM-06) | with the crate |
 | **Small features** | Filter chips by kind (and *Stops the mesh*); one list of the features, each with its number, kind, size, the local cell size and its action (Relax or Resolve); a click flies to it | finds them and sets each action by the rule of PM-09 | with the crate |
 | **Check** | One row per step and one for the file: green, yellow or red with a short line each; Go to (the first red item); Save surface file | runs Auto of every step in order that is not done yet, then checks | with the shell (patches and file rows); the rest with the crate |
 
@@ -82,7 +82,7 @@ Each class has an eye in the step and in the tree.
 | Shift + any of these | adds to the selection; Ctrl (Cmd) + takes away |
 | Hover | outlines the line under the pointer, its tip names class, length and reason |
 
-Then **Keep** (K), **Relax** (R) or **Automatic** (U: the mark goes
+Then **Keep** (K), **Relax** (Shift + K) or **Automatic** (U: the mark goes
 back to the rule, origin automatic). A person's mark sets origin 1. The
 keys act only while the Edges step is open and lines are selected; like
 every key they are set in the Shortcuts window and in `settings.toml`
