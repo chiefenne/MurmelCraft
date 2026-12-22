@@ -10,4 +10,4 @@
 - **The Windows programs build again:** the compiler ran out of stack on
   the STEP reader (`step-io`); it gets 64 MiB now.
 - **The Mac disk images get a size of their own**, with 200 MB to spare:
-  the system's estimate was too small for the programs.
+  after a build stopped because the image had no space left.
