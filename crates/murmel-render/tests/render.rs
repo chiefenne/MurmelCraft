@@ -2375,3 +2375,23 @@ fn particles_slab_with_a_mesh() {
     });
     check_session("particles_slab_with_a_mesh", &s);
 }
+
+/// Keep rule: the invariant is the picture of the liquid's surface cut
+/// open at its section, with the walls as spheres: the surface is cut by
+/// the section's plane, the section itself is not, both in the colours
+/// of the field. A wrong index of the section's plane empties the cut or
+/// hides it; the sphere pictures do not use the sheets' pipeline.
+#[test]
+fn particles_surface_and_section() {
+    use murmel_engine::particles::{Cut, Form, Section, Show};
+    let s = particle_session("surface", false, |v| {
+        v.form = Form::Surface;
+        v.show = Show::All;
+        v.section = Some(Section {
+            normal: [0.0, 1.0, 0.0],
+            at: 0.5,
+            cut: Cut::Below,
+        });
+    });
+    check_session("particles_surface_and_section", &s);
+}

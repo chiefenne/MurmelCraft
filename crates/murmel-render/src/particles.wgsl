@@ -17,10 +17,11 @@ struct ParticleView {
     shift: vec4<f32>,
     // x lo, y hi, z 1 when coloured by a field, w planes in use
     range: vec4<f32>,
+    // w: one more than which plane is the section's, 0 without
     solid: vec4<f32>,
     none: vec4<f32>,
     // dot(n, p) + w > 0 is taken away
-    planes: array<vec4<f32>, 10>,
+    planes: array<vec4<f32>, 11>,
 };
 
 @group(1) @binding(0) var<uniform> pv: ParticleView;
@@ -178,4 +179,55 @@ fn fs_particle_small(f: ParticleOut) -> SmallFrag {
     o.mask = mask;
     o.color = particle_shade(f.color, h.n);
     return o;
+}
+
+// The liquid's surface and its section (murmel_mesh::liquid), cut by the
+// planes fragment by fragment.
+struct SheetOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    // the field's value, and how much of the vertices about have none
+    @location(2) value: vec2<f32>,
+    @location(3) @interpolate(flat) section: f32,
+};
+
+@vertex
+fn vs_sheet(@location(0) at: vec4<f32>, @location(1) normal: vec4<f32>) -> SheetOut {
+    var o: SheetOut;
+    o.world = at.xyz + pv.shift.xyz;
+    o.clip = g.view_proj * vec4<f32>(o.world, 1.0);
+    o.normal = normal.xyz;
+    o.section = normal.w;
+    o.value = vec2<f32>(at.w, 0.0);
+    if (at.w >= NO_VALUE) {
+        o.value = vec2<f32>(0.0, 1.0);
+    }
+    return o;
+}
+
+@fragment
+fn fs_sheet(f: SheetOut) -> @location(0) vec4<f32> {
+    for (var i = 0u; i < u32(pv.range.w); i = i + 1u) {
+        if (f.section > 0.5 && i + 1u == u32(pv.solid.w)) {
+            continue;
+        }
+        if (dot(pv.planes[i].xyz, f.world) + pv.planes[i].w > 0.0) {
+            discard;
+        }
+    }
+    if (cut_out(f.world, RESULT)) {
+        discard;
+    }
+    var v = f.value.x;
+    if (f.value.y > 0.0) {
+        v = NO_VALUE;
+    }
+    let n = normalize(f.normal);
+    var c = particle_shade(particle_color(v), n);
+    if (pv.range.z < 0.5) {
+        // one colour stands for no value, so a shine may show the shape
+        c = c + vec4<f32>(vec3<f32>(0.22 * pow(abs(dot(n, g.to_eye.xyz)), 48.0)), 0.0);
+    }
+    return c;
 }

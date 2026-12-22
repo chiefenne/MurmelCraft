@@ -5,7 +5,7 @@
 //! `particles.set`, `particles.clear`), and nothing here needs a mesh.
 
 use egui::{RichText, Role, Ui, WidgetInfo};
-use murmel_engine::particles::{MAX_SCALE, Show};
+use murmel_engine::particles::{Cut, Form, MAX_SCALE, Show};
 use serde_json::{Value, json};
 
 use crate::app::MurmelApp;
@@ -26,6 +26,18 @@ fn number(ui: &mut Ui, label: &str, value: f64, speed: f64, unit: &str) -> Optio
         r.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, label));
     });
     (x != value).then_some(x)
+}
+
+/// The axis of the plane `key` of `particles.set`.
+fn axes(ui: &mut Ui, key: &str, normal: [f64; 3], calls: &mut Calls) {
+    ui.horizontal(|ui| {
+        for (k, axis) in ["x", "y", "z"].into_iter().enumerate() {
+            let on = normal[k] == 1.0;
+            if ui.selectable_label(on, axis).clicked() && !on {
+                calls.push(set(json!({ key: { "axis": axis } })));
+            }
+        }
+    });
 }
 
 impl MurmelApp {
@@ -86,16 +98,18 @@ impl MurmelApp {
                     let small = |ui: &mut Ui, text: String| {
                         ui.label(RichText::new(text).small().color(secondary));
                     };
-                    small(
-                        ui,
-                        self.i18n.tr_args(
-                            "particles-count",
-                            &[
-                                ("drawn", p.drawn_count().into()),
-                                ("total", p.file.len().into()),
-                            ],
-                        ),
-                    );
+                    if p.view().form == Form::Spheres {
+                        small(
+                            ui,
+                            self.i18n.tr_args(
+                                "particles-count",
+                                &[
+                                    ("drawn", p.drawn_count().into()),
+                                    ("total", p.file.len().into()),
+                                ],
+                            ),
+                        );
+                    }
                     let key = if p.file.spacing_given {
                         "particles-spacing"
                     } else {
@@ -204,6 +218,64 @@ impl MurmelApp {
         if let Some(x) = number(ui, &label, v.scale, 0.02, "") {
             calls.push(set(json!({ "scale": x.clamp(0.01, MAX_SCALE) })));
         }
+        // The fluid as spheres or as the liquid's surface.
+        ui.separator();
+        ui.label(RichText::new(self.i18n.tr("particles-form")).small());
+        ui.horizontal(|ui| {
+            for form in Form::ALL {
+                let text = self.i18n.tr(&format!("particles-form-{}", form.key()));
+                if ui.selectable_label(v.form == form, text).clicked() && v.form != form {
+                    calls.push(set(json!({ "form": form.key() })));
+                }
+            }
+        });
+        if v.form == Form::Surface || v.section.is_some() {
+            ui.horizontal(|ui| {
+                ui.label(self.i18n.tr("particles-detail"));
+                for d in [1u32, 2, 4] {
+                    let text = self.i18n.tr(&format!("particles-detail-{d}"));
+                    if ui.selectable_label(v.detail == d, text).clicked() && v.detail != d {
+                        calls.push(set(json!({ "detail": d })));
+                    }
+                }
+            });
+        }
+        if let Some((volume, _, _)) = p.liquid() {
+            let volume = crate::panels::number(volume);
+            let args = [("volume", volume.into())];
+            ui.label(RichText::new(self.i18n.tr_args("particles-liquid", &args)).small());
+        }
+        // The section: its axis, place and whether it cuts.
+        let step = f.spacing * 0.25;
+        let mut on = v.section.is_some();
+        if ui
+            .checkbox(&mut on, self.i18n.tr("particles-section"))
+            .changed()
+        {
+            calls.push(set(if on {
+                json!({ "section": {} })
+            } else {
+                json!({ "section": null })
+            }));
+        }
+        if let Some(s) = v.section {
+            axes(ui, "section", s.normal, calls);
+            let label = self.i18n.tr("particles-section-at");
+            if let Some(x) = number(ui, &label, s.at, step, " m") {
+                calls.push(set(json!({ "section": { "at": x } })));
+            }
+            ui.horizontal(|ui| {
+                ui.label(self.i18n.tr("particles-section-cut"));
+                for cut in Cut::ALL {
+                    let text = self
+                        .i18n
+                        .tr(&format!("particles-section-cut-{}", cut.key()));
+                    if ui.selectable_label(s.cut == cut, text).clicked() && s.cut != cut {
+                        calls.push(set(json!({ "section": { "cut": cut.key() } })));
+                    }
+                }
+            });
+        }
         // The slab: its axis, middle and thickness.
         ui.separator();
         let mut on = v.slab.is_some();
@@ -218,15 +290,7 @@ impl MurmelApp {
             }));
         }
         if let Some(s) = v.slab {
-            ui.horizontal(|ui| {
-                for (k, axis) in ["x", "y", "z"].into_iter().enumerate() {
-                    let on = s.normal[k] == 1.0;
-                    if ui.selectable_label(on, axis).clicked() && !on {
-                        calls.push(set(json!({ "slab": { "axis": axis } })));
-                    }
-                }
-            });
-            let step = f.spacing * 0.25;
+            axes(ui, "slab", s.normal, calls);
             let label = self.i18n.tr("particles-slab-at");
             if let Some(x) = number(ui, &label, s.at, step, " m") {
                 calls.push(set(json!({ "slab": { "at": x } })));

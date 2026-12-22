@@ -23,6 +23,7 @@ pub mod h5write;
 pub mod hash;
 pub mod hdf5;
 pub mod hilbert;
+pub mod liquid;
 mod numbers;
 pub mod par;
 pub mod parcels;

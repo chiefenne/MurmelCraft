@@ -14,6 +14,11 @@
 //!   the slab and the clip planes are uniforms.
 //! - **Size.** A particle's radius is half the particle spacing times the
 //!   scale: at scale 1 neighbours of an undisturbed fluid touch.
+//! - **The liquid's surface.** Instead of spheres the fluid can show as
+//!   the surface of the liquid it stands for, and a section shows the
+//!   field on a plane through it ([`murmel_mesh::liquid`]). Both are made
+//!   on the CPU when the particles, the filter or the detail changes; a
+//!   new colour or a moved section makes only its own part again.
 //! - **Which.** The fluid, the walls or both, one body when asked for,
 //!   and within the slab: a slice of particles between two planes, which
 //!   works without a mesh. With a mesh, its clip planes that cut results
@@ -23,6 +28,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use murmel_mesh::liquid::{Grid, Liquid};
 use murmel_mesh::particles::{NO_VALUE, Particles as File};
 use murmel_mesh::{Bounds, Component, MeshError, par};
 use serde::{Deserialize, Serialize};
@@ -35,6 +41,10 @@ pub const MAX_SCALE: f64 = 100.0;
 /// The fields particles are coloured by when they open, the first the
 /// file has; else its first field.
 const DEFAULT_FIELDS: [&str; 2] = ["velocity", "pressure"];
+/// The most vertices of a liquid's surface: 32 bytes each, under wgpu's
+/// default limit of 256 MB a buffer. A surface with more is made on a
+/// coarser grid.
+const MAX_VERTICES: usize = 7 << 20;
 /// Particles a thread takes at least.
 const GRAIN: usize = 1 << 15;
 
@@ -65,6 +75,68 @@ impl Show {
             Show::Wall => kind == 1,
             Show::All => true,
         }
+    }
+}
+
+/// What stands for the fluid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Form {
+    #[default]
+    Spheres,
+    /// The surface of the liquid; walls stay spheres.
+    Surface,
+}
+
+impl Form {
+    pub const ALL: [Form; 2] = [Form::Spheres, Form::Surface];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Form::Spheres => "spheres",
+            Form::Surface => "surface",
+        }
+    }
+}
+
+/// Which side of a section is taken away: above it (where the normal
+/// points), below it, or neither.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cut {
+    None,
+    Above,
+    Below,
+}
+
+impl Cut {
+    pub const ALL: [Cut; 3] = [Cut::None, Cut::Above, Cut::Below];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Cut::None => "none",
+            Cut::Above => "above",
+            Cut::Below => "below",
+        }
+    }
+}
+
+/// The plane `normal · x = at` through the liquid, coloured by the field.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Section {
+    /// A unit vector.
+    pub normal: [f64; 3],
+    pub at: f64,
+    pub cut: Cut,
+}
+
+impl Section {
+    /// Whether the numbers make a plane.
+    pub fn valid(&self) -> bool {
+        self.normal.iter().all(|x| x.is_finite())
+            && (dot(self.normal, self.normal) - 1.0).abs() < 1e-6
+            && self.at.is_finite()
     }
 }
 
@@ -111,6 +183,10 @@ fn yes() -> bool {
     true
 }
 
+fn two() -> u32 {
+    2
+}
+
 fn one() -> f64 {
     1.0
 }
@@ -134,6 +210,14 @@ pub struct ParticleView {
     pub scale: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slab: Option<Slab>,
+    #[serde(default)]
+    pub form: Form,
+    /// Grid cells along a particle spacing for the surface and the
+    /// section: 1, 2 or 4.
+    #[serde(default = "two")]
+    pub detail: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<Section>,
     /// The colour map; `None` as the field colouring chooses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub map: Option<String>,
@@ -155,6 +239,9 @@ impl ParticleView {
             color: None,
             scale: 1.0,
             slab: None,
+            form: Form::Spheres,
+            detail: 2,
+            section: None,
             map: None,
             reverse: false,
             range: RangeMode::Field,
@@ -179,6 +266,19 @@ impl ParticleView {
             && self.scale > 0.0
             && self.scale <= MAX_SCALE
             && self.slab.is_none_or(|s| s.valid())
+            && matches!(self.detail, 1 | 2 | 4)
+            && self.section.is_none_or(|s| s.valid())
+    }
+
+    /// Whether the liquid is to be made of the particles: walls have
+    /// none.
+    fn liquid(&self) -> bool {
+        self.show != Show::Wall && (self.form == Form::Surface || self.section.is_some())
+    }
+
+    /// Whether spheres of `kind` are drawn.
+    fn sphere(&self, kind: u8) -> bool {
+        self.show.keeps(kind) && (self.form == Form::Spheres || kind == 1)
     }
 
     /// The style their colours and colour bar take.
@@ -202,6 +302,52 @@ pub struct Instances {
     pub items: Vec<[f32; 4]>,
 }
 
+/// Triangles in the particles' colours: the liquid's surface and its
+/// section.
+#[derive(Debug)]
+pub struct Sheet {
+    /// As [`Instances::id`].
+    pub id: u64,
+    /// The place about the file's origin and the field's value.
+    pub vertices: Vec<[f32; 4]>,
+    /// The normal, and 1 on the section, which its own plane does not
+    /// cut.
+    pub normals: Vec<[f32; 4]>,
+    pub triangles: Vec<[u32; 3]>,
+    range: Range,
+}
+
+impl Sheet {
+    fn new(points: &[[f32; 3]], values: &[f32], normals: Vec<[f32; 4]>, t: &[[u32; 3]]) -> Self {
+        Sheet {
+            id: next_id(),
+            vertices: points
+                .iter()
+                .zip(values)
+                .map(|(p, v)| [p[0], p[1], p[2], *v])
+                .collect(),
+            normals,
+            triangles: t.to_vec(),
+            range: values.iter().fold(None, |r, x| widened(r, *x)),
+        }
+    }
+}
+
+/// The liquid the particles stand for.
+#[derive(Debug)]
+struct Made {
+    grid: Grid,
+    surface: Liquid,
+    volume: f64,
+    /// The cells along a spacing it was made with.
+    detail: u32,
+}
+
+fn next_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 type Range = Option<(f64, f64)>;
 
 /// The open particles: their file, settings and what is drawn of them.
@@ -212,6 +358,9 @@ pub struct Particles {
     /// The values of the colour field and their range over the file.
     values: Option<(FieldChoice, Arc<Vec<f32>>, Range)>,
     instances: Arc<Instances>,
+    liquid: Option<Arc<Made>>,
+    surface: Option<Arc<Sheet>>,
+    section: Option<Arc<Sheet>>,
     /// The step shown has no particle file: none are drawn, the settings
     /// wait for the next.
     absent: bool,
@@ -223,6 +372,11 @@ pub struct Particles {
 #[derive(Clone, Debug)]
 pub struct ParticleDraw {
     pub instances: Arc<Instances>,
+    /// The liquid's surface and its section, where they show.
+    pub surface: Option<Arc<Sheet>>,
+    pub section: Option<Arc<Sheet>>,
+    /// Which of `planes` is the section's own.
+    pub section_plane: Option<usize>,
     /// Added to the instances' places to draw them.
     pub shift: [f32; 3],
     pub radius: f32,
@@ -232,7 +386,7 @@ pub struct ParticleDraw {
     /// The colour of a particle without a value.
     pub none: [f32; 3],
     /// Planes that take particles away where `n · x + d > 0`: the clip
-    /// planes, then the slab's.
+    /// planes, then the slab's and the section's.
     pub planes: Vec<[f32; 4]>,
     /// The corners of the box of the particles, as drawn.
     pub corners: [[f32; 3]; 2],
@@ -284,6 +438,9 @@ impl Particles {
                 id: 0,
                 items: Vec::new(),
             }),
+            liquid: None,
+            surface: None,
+            section: None,
             absent: false,
             shown: (0, None),
             view: ParticleView::new(PathBuf::new()),
@@ -296,6 +453,9 @@ impl Particles {
     /// a particle file.
     pub fn empty(&mut self) {
         self.absent = true;
+        self.liquid = None;
+        self.surface = None;
+        self.section = None;
         self.instances = Arc::new(Instances {
             id: 0,
             items: Vec::new(),
@@ -315,31 +475,141 @@ impl Particles {
     }
 
     fn build(&mut self, view: ParticleView, fresh: bool) -> Result<(), MeshError> {
-        let old = &self.view;
+        let old = self.view.clone();
         let recolor = fresh || view.color != old.color;
-        let refilter = recolor || view.show != old.show || view.body != old.body;
-        let recount = refilter || view.slab != old.slab;
-        if recolor {
-            self.values = match &view.color {
-                Some(c) => {
-                    let (v, r) = read(&self.file, c)?;
-                    Some((c.clone(), Arc::new(v), r))
-                }
-                None => None,
-            };
-        }
+        let which = fresh || view.show != old.show || view.body != old.body;
+        // What can fail comes first.
+        let values = match &view.color {
+            Some(c) if recolor => {
+                let (v, r) = read(&self.file, c)?;
+                Some((c.clone(), Arc::new(v), r))
+            }
+            Some(_) => self.values.clone(),
+            None => None,
+        };
+        let remake = which || view.detail != old.detail || self.liquid.is_none();
+        let liquid = if !view.liquid() || self.absent {
+            None
+        } else if remake {
+            self.made(&view)?.map(Arc::new)
+        } else {
+            self.liquid.clone()
+        };
+        let new_liquid = remake && liquid.is_some();
+        self.values = values;
         self.view = view;
-        if refilter {
-            static NEXT: AtomicU64 = AtomicU64::new(1);
+        self.liquid = liquid;
+        let v = &self.view;
+        if recolor || which || v.form != old.form {
             self.instances = Arc::new(Instances {
-                id: NEXT.fetch_add(1, Ordering::Relaxed),
+                id: next_id(),
                 items: self.filtered(),
             });
         }
-        if recount {
-            self.shown = self.counted();
+        let values = self.values.as_ref().map(|x| x.1.as_slice());
+        match &self.liquid {
+            Some(m) if v.form == Form::Surface => {
+                if recolor || new_liquid || self.surface.is_none() {
+                    let l = &m.surface;
+                    let at = match values {
+                        Some(x) => m.grid.values(l, x, NO_VALUE),
+                        None => vec![NO_VALUE; l.points.len()],
+                    };
+                    let normals = l.normals.iter().map(|n| [n[0], n[1], n[2], 0.0]);
+                    self.surface = Some(Arc::new(Sheet::new(
+                        &l.points,
+                        &at,
+                        normals.collect(),
+                        &l.triangles,
+                    )));
+                }
+            }
+            _ => self.surface = None,
         }
+        match (&self.liquid, v.section) {
+            (Some(m), Some(s)) => {
+                let same = old
+                    .section
+                    .is_some_and(|o| (o.normal, o.at) == (s.normal, s.at));
+                if recolor || new_liquid || !same || self.section.is_none() {
+                    let at = s.at - dot(s.normal, self.file.origin);
+                    let cells = (v.detail as usize).max(2);
+                    let c = m.grid.section(s.normal, at, cells, values, NO_VALUE);
+                    let n = s.normal.map(|x| x as f32);
+                    let normals = vec![[n[0], n[1], n[2], 1.0]; c.points.len()];
+                    self.section = Some(Arc::new(Sheet::new(
+                        &c.points,
+                        &c.values,
+                        normals,
+                        &c.triangles,
+                    )));
+                }
+            }
+            _ => self.section = None,
+        }
+        self.shown = self.counted();
         Ok(())
+    }
+
+    /// The liquid of the fluid particles `view` keeps; `None` without any.
+    fn made(&self, view: &ParticleView) -> Result<Option<Made>, MeshError> {
+        let f = &*self.file;
+        let kind = f.kind.as_deref();
+        let body = view.body.and_then(|b| f.body.as_deref().map(|of| (b, of)));
+        let keep = |i: usize| {
+            Show::Fluid.keeps(kind.map_or(0, |k| k[i])) && body.is_none_or(|(b, of)| of[i] == b)
+        };
+        let (mut lo, mut hi, mut n) = ([f32::MAX; 3], [f32::MIN; 3], 0usize);
+        for (_, p) in f.points.iter().enumerate().filter(|(i, _)| keep(*i)) {
+            n += 1;
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        if n == 0 {
+            return Ok(None);
+        }
+        let thin = (0..3).any(|k| f64::from(hi[k] - lo[k]) < 0.25 * f.spacing);
+        if n > 100 && thin {
+            return Err(MeshError {
+                code: "SPH004",
+                message: "the particles lie in one plane (a two-dimensional run), which has no liquid surface or section; show them as spheres".into(),
+            });
+        }
+        let mut grid = Grid::new(&f.points, keep, f.spacing);
+        let mut detail = view.detail;
+        let surface = loop {
+            let l = grid.surface(detail as usize);
+            if l.points.len() <= MAX_VERTICES || detail == 1 {
+                break l;
+            }
+            detail /= 2;
+        };
+        Ok(Some(Made {
+            volume: surface.volume(),
+            grid,
+            surface,
+            detail,
+        }))
+    }
+
+    /// Whether anything stands for the particles in the view: spheres,
+    /// the surface or the section.
+    pub fn any_drawn(&self) -> bool {
+        self.shown.0 > 0
+            || [&self.surface, &self.section]
+                .into_iter()
+                .flatten()
+                .any(|s| !s.triangles.is_empty())
+    }
+
+    /// The liquid shown: its volume, the vertices of its surface, and the
+    /// detail it was made with (less than asked for when it was too
+    /// large).
+    pub fn liquid(&self) -> Option<(f64, usize, u32)> {
+        let m = self.liquid.as_ref()?;
+        Some((m.volume, m.surface.points.len(), m.detail))
     }
 
     /// The particles that pass the kind and body filters.
@@ -356,7 +626,7 @@ impl Particles {
             let mut out = Vec::with_capacity(r.len());
             for i in r {
                 let p = f.points[i];
-                if v.show.keeps(kind.map_or(0, |k| k[i]))
+                if v.sphere(kind.map_or(0, |k| k[i]))
                     && body.is_none_or(|(b, of)| of[i] == b)
                     && p.iter().all(|x| x.is_finite())
                 {
@@ -420,7 +690,13 @@ impl Particles {
         let r = match self.view.range {
             // They have no range over the steps: this step's.
             RangeMode::Field | RangeMode::Steps => whole?,
-            RangeMode::Shown => self.shown.1?,
+            RangeMode::Shown => {
+                let sheets = [&self.surface, &self.section];
+                sheets
+                    .into_iter()
+                    .flatten()
+                    .fold(self.shown.1, |r, s| joined(r, s.range))?
+            }
             RangeMode::Symmetric => {
                 let (a, b) = whole?;
                 let m = a.abs().max(b.abs());
@@ -441,7 +717,11 @@ impl Particles {
         none: Rgb,
         clips: impl Iterator<Item = ([f64; 3], f64)>,
     ) -> Option<ParticleDraw> {
-        if !self.view.enabled || self.instances.items.is_empty() {
+        let filled = |s: &Option<Arc<Sheet>>| s.clone().filter(|s| !s.triangles.is_empty());
+        let (surface, section) = (filled(&self.surface), filled(&self.section));
+        if !self.view.enabled
+            || (self.instances.items.is_empty() && surface.is_none() && section.is_none())
+        {
             return None;
         }
         let b = self.bounds()?;
@@ -451,8 +731,21 @@ impl Particles {
             Some((map.id.as_str(), self.view.reverse, [lo as f32, hi as f32]))
         });
         let slab = self.view.slab;
-        let planes = clips
-            .chain(slab.iter().flat_map(Slab::planes))
+        let mut planes: Vec<_> = clips.chain(slab.iter().flat_map(Slab::planes)).collect();
+        let mut section_plane = None;
+        if let Some(s) = self.view.section.filter(|_| section.is_some()) {
+            let away = match s.cut {
+                Cut::None => None,
+                Cut::Above => Some((s.normal, -s.at)),
+                Cut::Below => Some((s.normal.map(|x| -x), s.at)),
+            };
+            if let Some(p) = away {
+                section_plane = Some(planes.len());
+                planes.push(p);
+            }
+        }
+        let planes = planes
+            .into_iter()
             .map(|(n, d)| {
                 let d = d + dot(n, origin);
                 [n[0] as f32, n[1] as f32, n[2] as f32, d as f32]
@@ -460,6 +753,9 @@ impl Particles {
             .collect();
         Some(ParticleDraw {
             instances: self.instances.clone(),
+            surface,
+            section,
+            section_plane,
             shift: rel(self.file.origin),
             radius: self.radius() as f32,
             paint,

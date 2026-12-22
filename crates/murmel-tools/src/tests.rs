@@ -8410,3 +8410,84 @@ fn particle_series_and_movie() {
     assert_eq!(p.view().scale, 1.5);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Invariant: the fluid shows as the liquid's surface with its volume,
+/// the walls stay spheres; a section takes the side the view looks from
+/// away unless told, keeps its place when only the cut changes, and has a
+/// colour bar; both survive undo and a session file; a two-dimensional
+/// run is refused (SPH004) and changes nothing. Breaks if a setting is
+/// not passed on or a refused one stays; the engine's and the mesh
+/// crate's tests call no tool.
+#[test]
+fn particle_surface_and_section() {
+    let dir = std::env::temp_dir().join(format!("murmel-sph-surface-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    crate::bench::make_particles(4000, 1, &dir).unwrap();
+    let path = dir.join("sph/particles_000000.vtkhdf");
+    let mut s = session();
+    assert!(call("particles.open", json!({ "path": path }), &mut s).ok());
+    let fluid = s.particles.as_ref().unwrap().drawn_count();
+    let e = call(
+        "particles.set",
+        json!({"form": "surface", "show": "all"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let p = &e.result["particles"];
+    let walls = p["count"].as_u64().unwrap() - fluid as u64;
+    assert_eq!(p["drawn"].as_u64(), Some(walls), "the walls stay spheres");
+    let want = fluid as f64 * p["spacing"].as_f64().unwrap().powi(3);
+    let volume = p["liquid"]["volume"].as_f64().unwrap();
+    assert!((volume / want - 1.0).abs() < 0.1, "{volume} of {want}");
+    s.camera.set_standard(murmel_engine::StandardView::ISO);
+    let e = call("particles.set", json!({"section": {"axis": "y"}}), &mut s);
+    let section = e.result["particles"]["section"].clone();
+    let eye = s.camera.eye();
+    let front = if eye[1] > s.camera.target[1] {
+        "above"
+    } else {
+        "below"
+    };
+    assert_eq!(section["cut"], front);
+    let e = call("particles.set", json!({"section": {"cut": "none"}}), &mut s);
+    assert_eq!(e.result["particles"]["section"]["at"], section["at"]);
+    let hide = json!({"show": "fluid", "form": "spheres", "detail": 1});
+    assert!(call("particles.set", hide, &mut s).ok());
+    assert!(call("journal.undo", json!({}), &mut s).ok());
+    let view = s.particles.as_ref().unwrap().view().clone();
+    assert_eq!((view.form.key(), view.detail), ("surface", 2));
+    assert_eq!(murmel_engine::Legend::own_bars(&s).len(), 1);
+    let file = dir.join("splash.murmel");
+    assert!(call("session.save", json!({ "path": file }), &mut s).ok());
+    assert!(call("particles.clear", json!({}), &mut s).ok());
+    assert!(call("session.load", json!({ "path": file }), &mut s).ok());
+    let back = s.particles.as_ref().unwrap();
+    assert_eq!(
+        (back.view().section, back.view().form),
+        (view.section, view.form)
+    );
+    assert!(back.liquid().is_some());
+    for bad in [
+        json!({"detail": 3}),
+        json!({"section": {"normal": [0, 0, 0]}}),
+    ] {
+        assert_eq!(
+            call("particles.set", bad, &mut s).diagnostics[0].code,
+            "SPH003"
+        );
+    }
+    // Two dimensions: one layer of particles.
+    let mut flat = murmel_mesh::particles::splash(4000, 0.0);
+    for p in &mut flat.points {
+        p[1] = 0.0;
+    }
+    let path = dir.join("flat.vtkhdf");
+    murmel_mesh::particles::write_particles(&path, &flat).unwrap();
+    let mut s = session();
+    assert!(call("particles.open", json!({ "path": path }), &mut s).ok());
+    let before = s.particles.as_ref().unwrap().view().clone();
+    let e = call("particles.set", json!({"form": "surface"}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "SPH004");
+    assert_eq!(*s.particles.as_ref().unwrap().view(), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}
