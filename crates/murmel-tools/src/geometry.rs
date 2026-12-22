@@ -54,6 +54,7 @@ pub(crate) fn added_json(s: &Session, k: usize) -> Value {
         "look": g.look,
         "opacity": g.opacity,
         "scenery": g.scenery,
+        "scale": g.scale,
         "cells": shape.map(|x| x.cells),
         "faces": shape.map(|x| x.faces),
         "triangles": shape.map(|x| x.triangles.len()),
@@ -109,12 +110,15 @@ struct GeometrySet {
     opacity: Option<f32>,
     #[serde(default)]
     scenery: Option<bool>,
+    #[serde(default)]
+    scale: Option<f64>,
 }
 
 pub(crate) fn geometry_set(input: Value, s: &mut Session) -> Run {
     let i: GeometrySet = parse(input)?;
     need_mesh(s)?;
     let which = named(s, i.geometry.as_deref())?;
+    let scale = scale_of(i.scale)?;
     let d = &mut s.display;
     if let Which::Added(k) = which {
         let g = &mut d.added[k];
@@ -130,7 +134,16 @@ pub(crate) fn geometry_set(input: Value, s: &mut Session) -> Run {
         if let Some(on) = i.scenery {
             g.scenery = on;
         }
+        if let Some(x) = scale {
+            g.set_scale(x);
+        }
         return done(s);
+    }
+    if scale.is_some() {
+        return Err(Diagnostic::new(
+            "GEOM004",
+            "the case's geometry keeps the size of its mesh",
+        ));
     }
     if i.scenery == Some(true) {
         return Err(Diagnostic::new(
@@ -157,6 +170,17 @@ pub(crate) fn geometry_set(input: Value, s: &mut Session) -> Run {
     done(s)
 }
 
+/// The scale asked for, checked (GEOM007).
+fn scale_of(scale: Option<f64>) -> Result<Option<f64>, Diagnostic> {
+    match scale {
+        Some(x) if !murmel_engine::geometry::scale_ok(x) => Err(Diagnostic::new(
+            "GEOM007",
+            format!("a scale of {x} is not between 1e-9 and 1e9"),
+        )),
+        x => Ok(x),
+    }
+}
+
 fn done(s: &mut Session) -> Run {
     s.redraw();
     let mut out = display_json(s);
@@ -174,6 +198,8 @@ struct GeometryAdd {
     opacity: Option<f32>,
     #[serde(default)]
     scenery: bool,
+    #[serde(default)]
+    scale: Option<f64>,
 }
 
 pub(crate) fn geometry_add(input: Value, s: &mut Session) -> Run {
@@ -185,6 +211,7 @@ pub(crate) fn geometry_add(input: Value, s: &mut Session) -> Run {
             format!("{MAX_ADDED} added geometries are the most; geometry.remove takes one away"),
         ));
     }
+    let scale = scale_of(i.scale)?;
     let shape = murmel_engine::geometry::read_shape(&i.path)
         .map_err(|e| Diagnostic::new(e.code, format!("{}: {}", i.path.display(), e.message)))?;
     if shape.triangles.is_empty() {
@@ -193,8 +220,12 @@ pub(crate) fn geometry_add(input: Value, s: &mut Session) -> Run {
             format!("{} has no boundary faces to draw", i.path.display()),
         ));
     }
+    let missing = shape.missing.clone();
     let mut g = Added::new(i.path, shape);
     g.scenery = i.scenery;
+    if let Some(x) = scale {
+        g.set_scale(x);
+    }
     if let Some(look) = i.look {
         g.look = look;
     }
@@ -205,6 +236,15 @@ pub(crate) fn geometry_add(input: Value, s: &mut Session) -> Run {
     let k = s.display.added.len() - 1;
     let mut out = done(s)?;
     out["added"] = added_json(s, k);
+    out["warnings"] = match missing {
+        Some(m) => {
+            json!([Diagnostic::new(
+                "GEOM006",
+                format!("{}: {m}", s.display.added[k].name())
+            )])
+        }
+        None => json!([]),
+    };
     Ok(out)
 }
 
@@ -278,6 +318,7 @@ pub(crate) fn geometry_set_schema() -> Value {
             "look": {"enum": ["see_through", "outline", "faces"]},
             "opacity": {"type": "number", "minimum": 0.05, "maximum": 1.0},
             "scenery": {"type": "boolean"},
+            "scale": {"type": "number", "exclusiveMinimum": 0},
         }),
         &[],
     )
@@ -290,6 +331,7 @@ pub(crate) fn geometry_add_schema() -> Value {
             "look": {"enum": ["see_through", "outline", "faces"]},
             "opacity": {"type": "number", "minimum": 0.05, "maximum": 1.0},
             "scenery": {"type": "boolean"},
+            "scale": {"type": "number", "exclusiveMinimum": 0},
         }),
         &["path"],
     )

@@ -149,6 +149,7 @@ values), smooth (the default) or banded, contour lines, nine colour maps
 | schlieren, shadowgraph | Alt + K; Alt + Shift + K | `schlieren.set` | on planes, or along the line of sight (3-D) |
 | see-through geometry, cutouts, added geometries | Alt + T, Alt + O, Shift + G | `geometry.set`, `cutout.set`, `geometry.add` | |
 | scenery round the model (a room, a table, a duct) | + in the tree, Scenery… | `geometry.add` `scenery: true` | drawn and shadowed; not picked, not cut, not part of Fit |
+| a STEP file beside the mesh | Shift + G or Scenery… | `geometry.add` `path` (.step), `scale` | read in metres; right-click, Size for millimetre models |
 
 A derived or calculated field joins the file's fields: you colour by it,
 slice it, draw iso-surfaces, arrows and streamlines of it, and a session
@@ -412,7 +413,7 @@ maintainer's card); a material still changes their opacity. The head
 light shows a material's colour and opacity only. Undo takes back each
 change, and session files keep the light and the items' materials
 (format 1.34), the sun and its shadows (format 1.35) and smooth
-shading (format 1.36) the floor and up direction (format 1.37), and which added geometries are scenery (format 1.38).
+shading (format 1.36) the floor and up direction (format 1.37), which added geometries are scenery and their size factors (format 1.38).
 
 ## What works with what
 

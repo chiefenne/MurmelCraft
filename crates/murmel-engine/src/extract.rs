@@ -3483,6 +3483,7 @@ mod tests {
             cells: 0,
             faces: 2,
             patches: Vec::new(),
+            missing: None,
         };
         d.added
             .push(crate::geometry::Added::new("two.stl".into(), shape));

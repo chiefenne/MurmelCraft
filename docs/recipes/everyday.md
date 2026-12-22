@@ -180,9 +180,9 @@ the window: View ▸ Render settings.
 ---
 
 <a id="scenery"></a>
-## A part on a table: scenery from an STL
+## A part on a table: scenery from an STL or STEP
 
-Surroundings for a picture: an STL (a table, a room, a test stand) added
+Surroundings for a picture: an STL or STEP file (a table, a room, a test stand) added
 as scenery takes shadows and its own material. Clicks, clip planes,
 cutouts and Fit leave it alone. Put your own file names in.
 
@@ -198,6 +198,8 @@ cutouts and Fit leave it alone. Put your own file names in.
 ]
 ```
 
-The files are used where they stand: nothing is moved or scaled, so draw
-the surroundings in the part's coordinates and units. In the window:
+The files are used where they stand: nothing is moved, so draw the
+surroundings in the part's coordinates. A STEP file is read in metres;
+beside a part drawn in millimetres add `"scale": 1000` to its
+`geometry.add` (0.001 for a millimetre STL beside a part in metres). In the window:
 + in the model tree, Scenery….

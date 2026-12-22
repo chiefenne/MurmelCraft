@@ -36,7 +36,7 @@
 //! (since 1.34; 1.32 and 1.33 are the blocking editor's, on its own
 //! branch), the sun, shadows and ambient occlusion (since 1.35), smooth shading
 //! and its crease angle (since 1.36), the up direction and the floor (since
-//! 1.37), scenery among the added geometries (since 1.38), the user's mesh
+//! 1.37), scenery and scale factors among the added geometries (since 1.38), the user's mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
@@ -1119,14 +1119,12 @@ impl Session {
             for k in (0..d.added.len()).rev() {
                 let g = &mut d.added[k];
                 g.opacity = crate::geometry::opacity(g.opacity);
-                match crate::geometry::read_shape(&g.path) {
-                    Ok(shape) => {
-                        g.shape = Some(crate::geometry::ShapeRef(std::sync::Arc::new(shape)));
-                    }
-                    Err(_) => {
-                        missing.push(format!("geometry:{}", g.path.display()));
-                        d.remove_added(k);
-                    }
+                if !crate::geometry::scale_ok(g.scale) {
+                    g.scale = 1.0;
+                }
+                if g.read().is_err() {
+                    missing.push(format!("geometry:{}", g.path.display()));
+                    d.remove_added(k);
                 }
             }
             d.added.truncate(crate::geometry::MAX_ADDED);

@@ -538,14 +538,15 @@ impl MurmelApp {
             {
                 self.open_prepare(step);
             }
-            if id == "session.load" || id == "mesh.open" {
+            if id == "session.load" || id == "mesh.open" || id == "geometry.add" {
                 // The first warning (a changed mesh, skipped items; what
-                // is wrong with an STL surface) shows in the status bar.
+                // is wrong with an STL surface; CAD faces of a STEP file
+                // not drawn) shows in the status bar.
                 let first = e.result["warnings"]
                     .as_array()
                     .and_then(|w| {
                         w.iter().find(|w| {
-                            id == "session.load"
+                            id != "mesh.open"
                                 || w["code"]
                                     .as_str()
                                     .is_some_and(|c| murmel_mesh::WARNINGS.contains(&c))
