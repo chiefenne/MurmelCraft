@@ -1253,18 +1253,22 @@ pub(crate) fn append_added(s: &mut Surface, tokens: &Tokens, display: &Display) 
         span: Span(None),
         seen: HashSet::new(),
     };
+    out.s.scenery.clear();
     for (k, g) in display.added.iter().enumerate() {
         let Some(shape) = g.shape.as_ref().filter(|_| g.shown) else {
             continue;
         };
+        if g.scenery {
+            out.s.scenery.push(k as u32);
+        }
         let shape = &shape.0;
         let item = Item::Geometry(k as u32);
         let picked = selected(display, item);
-        let rgb = display
-            .colors
-            .get(&item)
-            .copied()
-            .unwrap_or(tokens.mesh.field.geometry);
+        let rgb = display.colors.get(&item).copied().unwrap_or(if g.scenery {
+            tokens.mesh.floor
+        } else {
+            tokens.mesh.field.geometry
+        });
         let paint = Paint {
             color: if picked { mixed(rgb, sel, mix) } else { rgb }.linear(),
             edge: None,
@@ -1273,11 +1277,13 @@ pub(crate) fn append_added(s: &mut Surface, tokens: &Tokens, display: &Display) 
             cell: NO_CELL,
             hue: None,
         };
+        let framed = out.s.visible_bounds;
         if g.look != MeshLook::Outline {
             let f0 = out.s.indices.len() as u32;
             for (t, n) in shape.triangles.iter().zip(&shape.normals) {
                 let c = [0, 1, 2].map(|d| (t[0][d] + t[1][d] + t[2][d]) / 3.0);
-                if !keeps(c) {
+                // scenery is never cut
+                if !g.scenery && !keeps(c) {
                     continue;
                 }
                 let verts = t
@@ -1291,19 +1297,30 @@ pub(crate) fn append_added(s: &mut Surface, tokens: &Tokens, display: &Display) 
                         s: NO_VECTOR,
                     })
                     .collect();
-                out.poly(&clip_flat(verts, &flat, &[]), &paint);
+                let cuts: &[_] = if g.scenery { &[] } else { &flat };
+                out.poly(&clip_flat(verts, cuts, &[]), &paint);
             }
             let f1 = out.s.indices.len() as u32;
             if f1 > f0 {
                 out.s.item_faces.push((item, f0..f1));
             }
         }
-        if g.look != MeshLook::Faces || display.render_mode.edges() {
+        if g.scenery {
+            // Fit frames the model, not its surroundings
+            out.s.visible_bounds = framed;
+        }
+        // scenery shows no edges with the mesh's
+        if g.look != MeshLook::Faces || (display.render_mode.edges() && !g.scenery) {
             let e0 = out.s.edge_positions.len() as u32;
             let rel = |p: [f64; 3]| [0, 1, 2].map(|d| (p[d] - o[d]) as f32);
             for &[a, b] in &shape.features {
                 let m = [0, 1, 2].map(|d| (a[d] + b[d]) / 2.0);
-                let Some([a, b]) = keeps(m).then(|| clip_segment(a, b, &flat)).flatten() else {
+                let cut = if g.scenery {
+                    Some([a, b])
+                } else {
+                    keeps(m).then(|| clip_segment(a, b, &flat)).flatten()
+                };
+                let Some([a, b]) = cut else {
                     continue;
                 };
                 let ec = if picked { sel.linear() } else { edge };

@@ -807,6 +807,13 @@ pub fn commands() -> Vec<Command> {
         Window(Some("geometry.add")),
     ));
     v.push(cmd(
+        "window.scenery_add",
+        "cmd-scenery-add",
+        "geometry",
+        &[],
+        Window(Some("geometry.add")),
+    ));
+    v.push(cmd(
         "geometry.remove",
         "cmd-geometry-remove",
         "geometry",

@@ -188,6 +188,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Geometry: see-through | `geometry.set` `{"look":"see_through"}` |
 | palette | Geometry: faint outline | `geometry.set` `{"look":"outline"}` |
 | palette | Geometry: faces | `geometry.set` `{"look":"faces"}` |
+| palette | Add scenery… | window, then `geometry.add` |
 | palette | Remove the added geometry | `geometry.remove` (input from the session) |
 | palette | Remove all added geometries | `geometry.remove` (input from the session) |
 | palette | Colour by: solid colour | `display.color_by` `{"by":"solid"}` |

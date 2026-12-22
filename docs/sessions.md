@@ -156,7 +156,8 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   in `display.added_absolute` in the same order; `shown` is written only
   when false. Loading reads each file again; one that cannot be read is
   skipped as `geometry:<path>`. Their colours are in `display.colors` as
-  `geometry:1` on.
+  `geometry:1` on. Since format 1.38 an entry of scenery round the model
+  has `"scenery": true`.
 - **Clip targets and cutouts** (format 1.26): a clip plane's
   `targets` is written unless it cuts everything: `"geometry"`,
   `"results"` or `{"items": ["geometry:case", "slice:2"]}`.

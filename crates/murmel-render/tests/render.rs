@@ -2282,3 +2282,41 @@ fn the_sun_shadows_the_parts_and_the_head_light_has_none() {
     let again = render_session(&h, 480, 320).unwrap();
     assert_eq!(plain.rgba, again.rgba);
 }
+
+/// Keep rule: the invariant is scenery (the maintainer's card of
+/// 2026-12-22): drawn whole in the floor's colour and in the shadows
+/// while a cutout cuts the case and leaves the scenery. The
+/// vertex class that keeps it whole (lib.rs, mesh.wgsl) or its colour
+/// (extract.rs) move pixels here; no other picture shows scenery.
+#[test]
+fn scenery_is_not_cut() {
+    let mut s = look_session(
+        murmel_engine::look::Environment::Studio,
+        murmel_engine::look::Preset::Matte,
+    );
+    for mut g in [
+        added_box("scenery-table", [-1.0, -3.0, -1.0], [5.0, 3.0, -0.9]),
+        added_box("scenery-post", [3.5, -1.5, -0.9], [4.0, -1.0, 1.5]),
+    ] {
+        g.scenery = true;
+        s.display.added.push(g);
+    }
+    s.display.cutouts.push(murmel_engine::cutout::Cutout {
+        shape: murmel_engine::cutout::Shape::Box,
+        centre: [4.0, -1.0, 0.5],
+        size: [2.5, 2.5, 2.5],
+        axis: [0.0, 0.0, 1.0],
+        invert: false,
+        targets: murmel_engine::targets::Targets::All,
+        enabled: true,
+    });
+    s.redraw();
+    s.camera.fit(
+        &murmel_mesh::Bounds {
+            min: [-1.0, -3.0, -1.0],
+            max: [5.0, 3.0, 1.5],
+        },
+        1.5,
+    );
+    check_session("scenery-uncut", &s);
+}

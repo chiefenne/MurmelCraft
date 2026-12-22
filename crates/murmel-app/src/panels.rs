@@ -215,6 +215,11 @@ impl MurmelApp {
                 self.i18n.tr("tree-added-new-tip"),
                 ("window.geometry_add", json!({})),
             ));
+            model_adds.push((
+                self.i18n.tr("tree-scenery-new"),
+                self.i18n.tr("tree-scenery-new-tip"),
+                ("window.scenery_add", json!({})),
+            ));
         }
         if d.cutouts.len() < murmel_engine::cutout::MAX_CUTOUTS {
             model_adds.push((
@@ -312,7 +317,8 @@ impl MurmelApp {
             }
             Some(("window.parcels_open", _)) => self.parcels_open_dialog(),
             Some(("window.devices_open", _)) => self.devices_open_dialog(),
-            Some(("window.geometry_add", _)) => self.geometry_add_dialog(),
+            Some(("window.geometry_add", _)) => self.geometry_add_dialog(false),
+            Some(("window.scenery_add", _)) => self.geometry_add_dialog(true),
             Some(("window.open_whole", _)) => {
                 if let Some(path) = self.session.mesh.as_ref().map(|m| m.path.clone()) {
                     self.open_path_as(path, murmel_engine::OpenMode::Whole);
@@ -507,7 +513,14 @@ impl MurmelApp {
         let d = &self.session.display;
         let secondary = color(p.text_secondary);
         let mut action = None;
-        for (k, g) in d.added.iter().enumerate() {
+        // the geometries first, then the scenery under its own heading
+        let mut order: Vec<usize> = (0..d.added.len()).collect();
+        order.sort_by_key(|&k| d.added[k].scenery);
+        let first_scenery = order.iter().copied().find(|&k| d.added[k].scenery);
+        for (k, g) in order.iter().map(|&k| (k, &d.added[k])) {
+            if first_scenery == Some(k) {
+                ui.label(RichText::new(self.i18n.tr("tree-scenery")).small());
+            }
             let item = Item::Geometry(k as u32);
             let id = item.id(&m.mesh);
             let label = g.name();
@@ -517,11 +530,11 @@ impl MurmelApp {
                     action = Some(("geometry.set", json!({"geometry": id, "shown": !g.shown})));
                 }
                 tree_ui::glyph(ui, look, Some(icon::CYLINDER));
-                let rgb = d
-                    .colors
-                    .get(&item)
-                    .copied()
-                    .unwrap_or(self.session.tokens.mesh.field.geometry);
+                let rgb = d.colors.get(&item).copied().unwrap_or(if g.scenery {
+                    self.session.tokens.mesh.floor
+                } else {
+                    self.session.tokens.mesh.field.geometry
+                });
                 let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
                 ui.painter().rect_filled(r, 2.0, color(rgb));
                 let text = if g.shown && g.shape.is_some() {
@@ -558,6 +571,15 @@ impl MurmelApp {
                         self.material_entry(ui, item);
                     }
                     ui.separator();
+                    let mut scenery = g.scenery;
+                    if ui
+                        .checkbox(&mut scenery, self.i18n.tr("tree-scenery"))
+                        .changed()
+                    {
+                        let v = json!({"geometry": id, "scenery": scenery});
+                        *action = Some(("geometry.set", v));
+                        ui.close();
+                    }
                     if ui.button(self.i18n.tr("tree-color-edit")).clicked() {
                         *action = Some(("window.color", json!({"item": id, "label": label})));
                         ui.close();
@@ -831,17 +853,23 @@ impl MurmelApp {
         })
     }
 
-    /// Ask for a geometry to add beside the case's.
-    pub(crate) fn geometry_add_dialog(&mut self) {
+    /// Ask for a geometry to add beside the case's, or for scenery
+    /// round it.
+    pub(crate) fn geometry_add_dialog(&mut self, scenery: bool) {
+        let title = if scenery {
+            "cmd-scenery-add"
+        } else {
+            "cmd-geometry-add"
+        };
         let picked = self
-            .file_dialog(self.i18n.tr("cmd-geometry-add"))
+            .file_dialog(self.i18n.tr(title))
             .add_filter(
                 self.i18n.tr("open-filter-geometry"),
                 &["stl", "STL", "vtu", "vtkhdf", "hdf", "h5"],
             )
             .pick_file();
         if let Some(p) = picked {
-            self.call("geometry.add", json!({ "path": p }));
+            self.call("geometry.add", json!({ "path": p, "scenery": scenery }));
         }
     }
 

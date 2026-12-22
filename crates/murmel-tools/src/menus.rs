@@ -208,6 +208,7 @@ pub fn menus() -> Vec<Menu> {
                 Sub("menu-geometry-on-results", vec![Each("display.mesh_look:")]),
                 S,
                 C("window.geometry_add"),
+                C("window.scenery_add"),
                 C("geometry.remove"),
                 C("geometry.remove:all"),
                 S,

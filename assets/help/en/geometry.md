@@ -1,5 +1,5 @@
 +++
-covers = ["geometry.*", "window.geometry_add", "display.mesh_look*", "display.opacity"]
+covers = ["geometry.*", "window.geometry_add", "window.scenery_add", "display.mesh_look*", "display.opacity"]
 related = ["render-mode", "slices", "clip"]
 chapter = "display"
 +++
@@ -34,3 +34,7 @@ The first time a slice, an iso-surface or another result shows, the geometry tak
 ## More geometries
 
 Geometry, **Add geometry…** (**Shift + G**) draws another mesh or surface beside the case: an STL, a surface file, a .vtu or .vtkhdf mesh. It is for display only: it gives no results and no cells, but clicks and measurements land on it and the clip planes cut it as they cut the case. Each has its own row under the case's name, with its eye, its look (faces, see-through or outline, with its own opacity) and its colour; right-click the row to change them, fit the view to it or remove it. Up to eight can be added, and session files keep them and read their files again.
+
+## Scenery
+
+Geometry, **Add scenery…** (or **+** in the model tree, **Scenery…**) adds surroundings of the model from a file: an STL of a room, a test stand, a table, or a duct round a part. Scenery is drawn in the floor's colour (or its own), takes its own material (right-click, Material…) and casts and takes shadows. It stays out of the way: clicks and measurements go through it, clip planes and cutouts do not cut it, and Fit does not count it. It has its own rows under **Scenery** in the tree. Right-click a geometry and tick **Scenery** to move it there, or untick it to make it a geometry again. STL and mesh files can be scenery; STEP files cannot yet.

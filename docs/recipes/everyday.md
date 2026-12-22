@@ -176,3 +176,28 @@ would stay matte, so its colours match the colour bar.
 `porous`) gives one item its own material on top; `"reset": true` takes
 it away. `render.status` lists the presets and the environments. In
 the window: View ▸ Render settings.
+
+---
+
+<a id="scenery"></a>
+## A part on a table: scenery from an STL
+
+Surroundings for a picture: an STL (a table, a room, a test stand) added
+as scenery takes shadows and its own material. Clicks, clip planes,
+cutouts and Fit leave it alone. Put your own file names in.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "part.stl"}},
+  {"tool": "geometry.add", "input": {"path": "table.stl", "scenery": true}},
+  {"tool": "render.set", "input": {"environment": "studio"}},
+  {"tool": "render.material", "input": {"item": "geometry:1", "preset": "matte"}},
+  {"tool": "view.standard", "input": {"view": "iso"}},
+  {"tool": "view.fit", "input": {}},
+  {"tool": "export.image", "input": {"path": "on-table.png", "width": 1600, "height": 1000}}
+]
+```
+
+The files are used where they stand: nothing is moved or scaled, so draw
+the surroundings in the part's coordinates and units. In the window:
++ in the model tree, Scenery….

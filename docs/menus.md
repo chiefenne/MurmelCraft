@@ -152,6 +152,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - When results first show: faint outline → `display.mesh_look`
   - When results first show: faces → `display.mesh_look`
 - Add geometry… `Shift + G` → `geometry.add`
+- Add scenery… → `geometry.add`
 - Remove the added geometry → `geometry.remove`
 - Remove all added geometries → `geometry.remove`
 - **Porous structure** ▸

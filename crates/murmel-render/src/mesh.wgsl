@@ -233,13 +233,16 @@ fn face_out(v: FaceIn, inst: u32) -> FaceOut {
     o.world = v.pos;
     o.normal = v.normal;
     o.color = v.color;
-    let geo = v.value.w >= 511.5;
-    let vw = select(v.value.w, v.value.w - 512.0, geo);
+    // + 1024 scenery, which nothing cuts; + 512 an added geometry
+    let scenery = v.value.w >= 1023.5;
+    let w = select(v.value.w, v.value.w - 1024.0, scenery);
+    let geo = w >= 511.5;
+    let vw = select(w, w - 512.0, geo);
     let q = floor(vw * 0.5);
     o.value = vec4<f32>(v.value.xyz, select(0.0, 1.0, vw - 2.0 * q > 0.5));
     o.slot = u32(v.material + 0.5);
     o.alpha = select(g.alpha.x, 1.0 - q / 255.0, inst == 2u) * material_at(o.slot).opacity;
-    o.kind = select(RESULT, GEOMETRY, inst != 2u || geo);
+    o.kind = select(select(RESULT, GEOMETRY, inst != 2u || geo), 0u, scenery);
     return o;
 }
 

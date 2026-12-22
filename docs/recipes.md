@@ -10,7 +10,7 @@ workflows. Pictures are in the [gallery](gallery.md), every tool input in
 
 | Page | What it covers |
 |---|---|
-| [Everyday work](recipes/everyday.md) | a picture of a result, name the patches of an STL for KoflCraft, a large result through a region, compare solver runs, a porous structure for KoflCraft |
+| [Everyday work](recipes/everyday.md) | a picture of a result, name the patches of an STL for KoflCraft, a large result through a region, compare solver runs, a porous structure for KoflCraft, a part on a table (scenery) |
 
 ## All recipes
 
@@ -21,6 +21,7 @@ workflows. Pictures are in the [gallery](gallery.md), every tool input in
 | [Look into a large result through a region](recipes/everyday.md#large-result) | [Everyday work](recipes/everyday.md) |
 | [Compare two solver runs and keep the numbers](recipes/everyday.md#compare-runs) | [Everyday work](recipes/everyday.md) |
 | [A porous structure for KoflCraft, its picture and its unit cell](recipes/everyday.md#porous-structure) | [Everyday work](recipes/everyday.md) |
+| [A part on a table: scenery from an STL](recipes/everyday.md#scenery) | [Everyday work](recipes/everyday.md) |
 
 A new everyday task gets a recipe here in the pull request that adds it
 ([AGENTS.md](../AGENTS.md)).
