@@ -361,6 +361,13 @@ impl MurmelApp {
             if root.double_clicked() {
                 action = Some(("view.fit", json!({})));
             }
+            root.context_menu(|ui| {
+                self.material_entry(ui, Item::Mesh);
+                if ui.button(self.i18n.tr("tree-fit")).clicked() {
+                    action = Some(("view.fit", json!({})));
+                    ui.close();
+                }
+            });
             if let Some(a) = self.geometry_look(ui, p) {
                 action = Some(a);
             }
@@ -542,10 +549,13 @@ impl MurmelApp {
                             ui.close();
                         }
                     }
-                    if g.look == MeshLook::SeeThrough
-                        && let Some(a) = self.opacity_row(ui, item)
-                    {
-                        *action = Some(a);
+                    // the see-through opacity row ends in Material…
+                    if g.look == MeshLook::SeeThrough {
+                        if let Some(a) = self.opacity_row(ui, item) {
+                            *action = Some(a);
+                        }
+                    } else {
+                        self.material_entry(ui, item);
                     }
                     ui.separator();
                     if ui.button(self.i18n.tr("tree-color-edit")).clicked() {
@@ -885,6 +895,9 @@ impl MurmelApp {
                 if let Some(a) = self.view_default_entries(ui, "geometry_opacity") {
                     action = Some(a);
                 }
+            } else {
+                ui.separator();
+                self.material_entry(ui, Item::Mesh);
             }
             ui.separator();
             if let Some(a) = self.view_default_entries(ui, "mesh_look") {

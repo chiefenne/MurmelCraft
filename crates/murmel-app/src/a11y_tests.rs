@@ -5049,3 +5049,42 @@ fn render_settings_from_the_panel() {
     h.run_steps(3);
     assert!(!h.state().render.open);
 }
+
+/// Invariant: Material… is in the menu of the case (its name and its
+/// look button) and of an added geometry whatever their look, and opens
+/// the Render settings panel on that item. It breaks when the entry is
+/// tied to the see-through opacity row again (the maintainer's Mac test
+/// of 2026-12-22 found no Material… with an STL shown with faces); the
+/// panel's own test opens the panel by itself and never uses a menu.
+#[test]
+fn material_in_the_menus_of_the_case_and_an_added_geometry() {
+    let mut h = harness();
+    let stl = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-fixtures/stl/cylinder.stl"
+    );
+    h.state_mut()
+        .call("geometry.add", serde_json::json!({ "path": stl }));
+    h.run_steps(3);
+    let look = h.state().session.display.geometry_look();
+    assert_ne!(
+        look,
+        murmel_engine::MeshLook::SeeThrough,
+        "the case that hid it"
+    );
+
+    let file = channel()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    for (row, target) in [(file, "mesh"), ("cylinder.stl".into(), "geometry:1")] {
+        h.get_by_role_and_label(Role::Button, &row)
+            .click_secondary();
+        h.run_steps(3);
+        h.get_by_label("Material…").click();
+        h.run_steps(3);
+        assert!(h.state().render.open, "{row}");
+        assert_eq!(h.state().render.target, target, "{row}");
+    }
+}

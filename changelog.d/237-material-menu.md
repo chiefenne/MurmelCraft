@@ -1,0 +1,1 @@
+- **Material… in every geometry menu** (the maintainer's Mac test of 2026-12-22): the entry that opens the Render settings panel on an item showed only while that geometry was see-through. It is now in the menu of the case's name and look button and of each added geometry, whatever their look.
