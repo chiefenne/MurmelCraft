@@ -484,7 +484,7 @@ Overview: a blocked VTKHDF file beyond the memory budget, no region read.
 | surface values, datum surfaces | ? | yes | yes | yes | documented for flat planes; crinkle untested |
 | streamlines | yes | yes | yes | yes | region: lines stop at its border |
 | spray parcels, devices | yes | yes | ? | yes | parcels on the cut-away side are left out |
-| SPH particles | cut flat | cut flat | no | yes | planes that cut results cut the spheres; their own slab works without a mesh; a region does not cut them |
+| SPH particles | yes | yes | no | yes | planes and cutouts that cut results leave out the particles whose centre is cut away, each drawn whole or not at all; their own slab works without a mesh; a region does not cut them |
 | schlieren along the line of sight | no | no | yes | ? | the image sums the whole volume; clip planes do not cut it |
 | movie, clip sweep | yes | yes | ? | ? | `export.movie` `motion: clip` |
 | porous structure preview | cut flat | cut flat | no | yes | planes and cutouts that cut geometries show the walls' section; a region does not cut it; its exact surface is a geometry, cut as one |

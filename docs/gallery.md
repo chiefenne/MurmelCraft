@@ -136,12 +136,12 @@ Charts and statistics of a spray run below the view: the liquid mass flow throug
 
 ## SPH particles
 
-A million particles with no mesh, coloured by speed, and the same particles cut to a slab and coloured by pressure (`particles.open`, `particles.set`; [recipe](recipes/everyday.md#sph-particles)). The splash is a made-up shape from `murmel bench make --particles`, not a computed flow.
+About a million particles with no mesh, coloured by speed, and the same particles cut to a slab and coloured by pressure (`particles.open`, `particles.set`; [recipe](recipes/everyday.md#sph-particles)). The splash is a made-up shape from `murmel bench make --particles`, not a computed flow.
 
 
-<p align="center"><a href="../assets/readme/sph-particles.png"><img src="../assets/readme/sph-particles.png" width="800" alt="ALT1"></a></p>
+<p align="center"><a href="../assets/readme/sph-particles.png"><img src="../assets/readme/sph-particles.png" width="800" alt="A block of water made of about a million small spheres, seen from above and one side: seven tongues of a splash rise in a ring near its far end, green to yellow and fast at their tips, from a calm dark violet surface; no mesh, the colour bar at the upper left gives the speed up to 5 m/s"></a></p>
 
-<p align="center"><a href="../assets/readme/sph-slab.png"><img src="../assets/readme/sph-slab.png" width="800" alt="ALT2"></a></p>
+<p align="center"><a href="../assets/readme/sph-slab.png"><img src="../assets/readme/sph-slab.png" width="800" alt="A thin upright slab cut lengthwise through the same splash with two sharp crests, its particles coloured by pressure from dark blue at the free surface to orange at the bottom under the crests"></a></p>
 
 ## Run monitor
 

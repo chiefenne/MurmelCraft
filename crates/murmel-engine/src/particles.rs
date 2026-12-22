@@ -351,7 +351,7 @@ impl Particles {
         let v = &self.view;
         let values = self.values.as_ref().map(|x| x.1.as_slice());
         let kind = f.kind.as_deref();
-        let body = v.body.and_then(|b| f.body.as_deref().map(|of| (b, of)));
+        let body = v.body.zip(f.body.as_deref());
         let parts = par::map(f.len(), GRAIN, |r| {
             let mut out = Vec::with_capacity(r.len());
             for i in r {

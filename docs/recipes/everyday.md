@@ -175,7 +175,7 @@ murmel run --script sph.json
   {"tool": "export.image", "input": {"path": "sph-particles.png", "width": 1600, "height": 900}},
   {"tool": "particles.set", "input": {"color": "pressure", "map": "plasma", "show": "all", "slab": {"axis": "y", "thickness": 0.1}}},
   {"tool": "export.image", "input": {"path": "sph-slab.png", "width": 1600, "height": 900}},
-  {"tool": "particles.set", "input": {"color": "velocity", "show": "fluid", "slab": null, "min": 0.0, "max": 2.0}},
+  {"tool": "particles.set", "input": {"color": "velocity", "show": "fluid", "slab": null, "min": 0.0, "max": 4.0}},
   {"tool": "export.movie", "input": {"motion": "series", "path": "splash.gif", "width": 640, "height": 360}}
 ]
 ```

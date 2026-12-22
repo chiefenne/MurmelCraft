@@ -1868,3 +1868,30 @@ cut after the pointer stops before. Left: the cut points of a flat
 layer are numbered on one thread (about 60 ms of its 84). A flat layer
 draws only sections, so each cell could name its own points on any
 thread.
+
+## SPH particles
+
+`murmel bench make --particles N --out DIR` writes a made-up splash and
+`murmel bench run DIR/sph/particles_000000.vtkhdf --repeat 3` times the
+viewer on it. Linux container, 4 threads, release build, files
+uncompressed and in the page cache, no GPU (llvmpipe draws on the CPU;
+1280 × 720):
+
+| Stage | 0.92 M particles, ms | 9.0 M particles, ms |
+|---|---:|---:|
+| particles.open (positions, kinds and speed read, filtered) | 44 | 462 |
+| colour by pressure (read and packed) | 17 | 209 |
+| colour by speed | 26 | 248 |
+| fluid and walls | 7 | 150 |
+| slab on, off | 2 | 24 |
+| size | 0 | 0 |
+| first frame, llvmpipe | 1,547 | 6,870 |
+| next frame, llvmpipe | 1,041 | 6,115 |
+| peak memory, MiB | 579 | 1,978 |
+
+A particle takes 16 bytes on the graphics card (position and value). Its
+size, the slab, the clip planes, the colour map and the range are numbers
+the shader reads, so changing them uploads nothing. A sphere is one
+triangle whose pixels ray cast the sphere; below 2.5 pixels across it is
+drawn without the exact depth, so the card can drop hidden ones early. The
+frame times above are a CPU's; **no graphics card has been measured yet**.
