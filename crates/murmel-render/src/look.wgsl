@@ -310,13 +310,23 @@ fn sun_visible(p: vec3<f32>, n: vec3<f32>, pix: vec2<f32>) -> f32 {
 // How much of the surround `p` facing `n` sees: the cosine-weighted
 // share of the occlusion maps' directions it is not hidden from, then
 // the look's strength; 1 without occlusion.
-fn ao_visible(p: vec3<f32>, n: vec3<f32>) -> f32 {
+fn ao_visible(p: vec3<f32>, n: vec3<f32>, pix: vec2<f32>) -> f32 {
     if (g.shadow.y <= 0.0) {
         return 1.0;
     }
     let texel = g.shadow_texel.y;
     let side = f32(textureDimensions(ao_map).x);
     let last = i32(side) - 1;
+    // What hides fades with its distance (Zhukov, Iones and Kronin
+    // 1998, "An ambient light illumination model"), so only what is near
+    // darkens. A map's depth 0 to 1 spans three radii of the scene.
+    let reach = max(g.ground.w, 4.0 * texel);
+    let range = 3.0 * max(g.shadow.w, 1e-6);
+    // Each map is read over a disc as wide as the gap between the 24
+    // directions, turned from pixel to pixel, so their shadows run into
+    // one another instead of standing as 24 sharp copies.
+    let spread = clamp(0.12 * reach / texel, 1.0, 24.0);
+    let turn = 6.2831853 * pixel_noise(pix);
     var seen = 0.0;
     var total = 0.0;
     for (var k = 0u; k < 24u; k = k + 1u) {
@@ -326,24 +336,35 @@ fn ao_visible(p: vec3<f32>, n: vec3<f32>) -> f32 {
             continue;
         }
         let q = p + n * (1.5 * texel) + d * texel;
-        let at = map_at(g.ao_proj[k], q, side);
+        let m = g.ao_proj[k];
+        let at = map_at(m, q, side);
         total = total + w;
         if (at.z > 1.0) {
             seen = seen + w;
             continue;
         }
-        // four texels round the point, as a bilinear filter would
-        let b = at.xy - 0.5;
-        let f = fract(b);
-        let i = vec2<i32>(floor(b));
-        var v = vec4<f32>(0.0);
-        for (var j = 0; j < 4; j = j + 1) {
-            let o = vec2<i32>(j & 1, j >> 1);
-            let t = clamp(i + o, vec2<i32>(0), vec2<i32>(last));
-            v[j] = select(0.0, 1.0, textureLoad(ao_map, t, k, 0) >= at.z);
+        // The receiver's own depth per texel (the receiver plane bias of
+        // Isidoro 2006), so the disc does not take it for what hides.
+        let sx = normalize(vec3<f32>(m[0][0], m[1][0], m[2][0]));
+        let sy = normalize(vec3<f32>(m[0][1], m[1][1], m[2][1]));
+        let most = 6.0 * texel / range;
+        let slope = clamp(vec2<f32>(dot(n, sx), -dot(n, sy)) * (texel / (w * range)), vec2<f32>(-most), vec2<f32>(most));
+        let z = at.z - 0.5 * (abs(slope.x) + abs(slope.y));
+        let a = turn + 2.3999632 * f32(k);
+        let rot = mat2x2<f32>(cos(a), sin(a), -sin(a), cos(a));
+        var lit = 0.0;
+        for (var j = 0u; j < 4u; j = j + 1u) {
+            let off = rot * disc(4u * j + 1u) * spread;
+            let t = clamp(vec2<i32>(floor(at.xy + off)), vec2<i32>(0), vec2<i32>(last));
+            let near = textureLoad(ao_map, t, k, 0);
+            let mine = z + dot(slope, off);
+            if (near >= mine) {
+                lit = lit + 1.0;
+            } else {
+                lit = lit + smoothstep(0.35 * reach, reach, (mine - near) * range);
+            }
         }
-        let lit = mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y);
-        seen = seen + w * lit;
+        seen = seen + w * 0.25 * lit;
     }
     let share = seen / max(total, 1e-4);
     // the open half of the sphere a flat surface sees is all it can
@@ -359,7 +380,7 @@ fn ground_shadow(p: vec3<f32>) -> f32 {
     if (g.sun.z > 0.02) {
         dark = 0.55 * (1.0 - sun_visible(p, up, p.xy * 997.0)) * smoothstep(0.02, 0.25, g.sun.z);
     }
-    let open = ao_visible(p, up);
+    let open = ao_visible(p, up, p.xy * 997.0);
     return 1.0 - (1.0 - dark) * (1.0 - 0.75 * (1.0 - open));
 }
 
@@ -376,7 +397,7 @@ fn shade_pbr(base: vec3<f32>, m: Mat, n_in: vec3<f32>, world: vec3<f32>, ao_in: 
     let cp = g.view_proj * vec4<f32>(world, 1.0);
     let pix = (cp.xy / max(abs(cp.w), 1e-9) * 0.5 + 0.5) * g.params.zw;
     let sun = sun_in * sun_visible(world, n, pix);
-    let ao = ao_in * ao_visible(world, n);
+    let ao = ao_in * ao_visible(world, n, pix);
     let nv = clamp(dot(n, v), 1e-4, 1.0);
     let r = reflect(-v, n);
     let e = lights();

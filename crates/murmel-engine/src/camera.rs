@@ -613,6 +613,14 @@ impl Camera {
     /// View-projection relative to `origin`, for a scene of `radius` about
     /// it, in a viewport of `aspect`. Depth runs 0..1 (wgpu).
     pub fn frame(&self, origin: [f64; 3], radius: f64, aspect: f64) -> Frame {
+        self.frame_reaching(origin, radius, radius, aspect)
+    }
+
+    /// [`Camera::frame`] whose depth range also takes in what stands as
+    /// far as `reach` from `origin` (an added geometry larger than the
+    /// mesh). The near plane of perspective stays as for `radius`, which
+    /// keeps the depth's precision on the mesh.
+    pub fn frame_reaching(&self, origin: [f64; 3], radius: f64, reach: f64, aspect: f64) -> Frame {
         let o = DVec3::from(origin);
         let target = DVec3::from(self.target) - o;
         let eye = target + self.to_eye() * self.distance;
@@ -620,6 +628,8 @@ impl Camera {
         let view = look_at_rh(eye, target, up);
         let span = radius.max(1e-9) + (target.length());
         let far = self.distance + 2.0 * span;
+        let wide = reach.max(radius).max(1e-9) + (target.length());
+        let farthest = self.distance + 2.0 * wide;
         let aspect = aspect.max(1e-3);
         let ortho = self.is_orthographic();
         let proj = if ortho {
@@ -629,12 +639,12 @@ impl Camera {
                 hh * aspect,
                 -hh,
                 hh,
-                self.distance - 2.0 * span,
-                far,
+                self.distance - 2.0 * wide,
+                farthest,
             )
         } else {
             let near = (self.distance - 2.0 * span).max(far * 1e-5);
-            perspective_rh(self.fov_deg.to_radians(), aspect, near, far)
+            perspective_rh(self.fov_deg.to_radians(), aspect, near, farthest)
         };
         let to_eye = self.to_eye();
         let (right, up) = self.basis();

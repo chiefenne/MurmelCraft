@@ -487,6 +487,9 @@ fn within<'a, P>(
     })
 }
 
+/// How far the ambient occlusion reaches, in radii of the mesh.
+const AO_REACH: f32 = 1.0;
+
 pub struct MeshRenderer {
     globals: wgpu::Buffer,
     /// The colour table of the field's colour map, and which map and
@@ -553,6 +556,9 @@ pub struct MeshRenderer {
     porous: porous::PorousGpu,
     /// The shadows' depth maps ([`shadow`]) and the ground's shadow.
     shadows: shadow::ShadowMaps,
+    /// The box of the extras' faces (the added geometries and the
+    /// results), relative to the surface's origin.
+    extras_box: Option<Box3>,
     ground_pipeline: wgpu::RenderPipeline,
 }
 
@@ -1036,6 +1042,22 @@ fn upload_grid<T: Pod>(
         size,
     );
     Some(texture)
+}
+
+/// An axis-aligned box, relative to the surface's origin.
+#[derive(Clone, Copy, Debug)]
+struct Box3 {
+    lo: [f32; 3],
+    hi: [f32; 3],
+}
+
+/// `b` taking in `p` as well.
+fn grown(b: Option<Box3>, p: [f32; 3]) -> Box3 {
+    let b = b.unwrap_or(Box3 { lo: p, hi: p });
+    Box3 {
+        lo: std::array::from_fn(|k| b.lo[k].min(p[k])),
+        hi: std::array::from_fn(|k| b.hi[k].max(p[k])),
+    }
 }
 
 /// The 36 corners of the twelve triangles of the box from `lo` to `hi`.
@@ -1837,6 +1859,7 @@ impl MeshRenderer {
             sight: sight::SightGpu::new(device),
             porous: porous::PorousGpu::new(device),
             shadows,
+            extras_box: None,
             ground_pipeline,
         }
     }
@@ -1854,6 +1877,7 @@ impl MeshRenderer {
         let Some(s) = surface else {
             self.geometry = [None, None];
             self.mesh_key = None;
+            self.extras_box = None;
             return;
         };
         if self.mesh_key != Some((s.key.0, slots.mesh)) {
@@ -1861,6 +1885,8 @@ impl MeshRenderer {
             self.mesh_key = Some((s.key.0, slots.mesh));
         }
         self.geometry[1] = geometry(device, s, Part::Extras, self.piece, slots, crease);
+        let extras = s.positions.get(s.extras_at.vertices..).unwrap_or_default();
+        self.extras_box = extras.iter().fold(None, |b, &p| Some(grown(b, p)));
     }
 
     fn ensure_targets(&mut self, device: &wgpu::Device, size: [u32; 2]) {
@@ -2035,9 +2061,15 @@ impl MeshRenderer {
                 r.max(((c[0] * c[0] + c[1] * c[1] + c[2] * c[2]) as f64).sqrt())
             })
         });
-        let frame = view.camera.frame(
+        // Nor need an added geometry: the depth range reaches it too.
+        let reach = self.extras_box.map_or(radius, |b| {
+            let far = |k: usize| b.lo[k].abs().max(b.hi[k].abs()) as f64;
+            (far(0).powi(2) + far(1).powi(2) + far(2).powi(2)).sqrt()
+        });
+        let frame = view.camera.frame_reaching(
             origin,
             radius,
+            reach,
             view.tile.map_or(size[0] as f64 / size[1] as f64, |t| {
                 t.full[0].max(1) as f64 / t.full[1].max(1) as f64
             }),
@@ -2070,36 +2102,56 @@ impl MeshRenderer {
             glam::Vec3::new(sun_env.x, -sun_env.z, sun_env.y)
         }
         .normalize_or(glam::Vec3::Z);
-        let r = radius as f32;
-        let sun_proj = shadow::light_matrix(sun_world, r);
+        // What the shadows cover: everything drawn. The mesh's sphere,
+        // or a wider one when an added geometry or a result reaches out
+        // of the mesh's box.
+        let mesh_radius = radius as f32;
+        let mesh_box = view.surface.and_then(|s| s.bounds.as_ref()).map(|b| {
+            let rel = |v: [f64; 3]| std::array::from_fn(|k| (v[k] - origin[k]) as f32);
+            Box3 {
+                lo: rel(b.min),
+                hi: rel(b.max),
+            }
+        });
+        let mut drawn = mesh_box;
+        let extras = self.extras_box.filter(|_| faces);
+        let porous = view.porous.map(|d| d.corners.as_slice());
+        for p in extras
+            .iter()
+            .flat_map(|b| [b.lo, b.hi])
+            .chain(porous.into_iter().flatten().copied())
+        {
+            drawn = Some(grown(drawn, p));
+        }
+        let beyond = extras.is_some_and(|e| {
+            let slack = 1e-3 * mesh_radius;
+            mesh_box.is_none_or(|m| {
+                (0..3).any(|k| e.lo[k] < m.lo[k] - slack || e.hi[k] > m.hi[k] + slack)
+            })
+        });
+        let (centre, r) = match drawn.filter(|_| beyond) {
+            Some(b) => {
+                let half = glam::Vec3::from(b.hi) - glam::Vec3::from(b.lo);
+                let centre = glam::Vec3::from(b.lo) + 0.5 * half;
+                (centre, (0.5 * half.length()).max(1e-6))
+            }
+            None => (glam::Vec3::ZERO, mesh_radius),
+        };
+        let light =
+            |towards| shadow::light_matrix(towards, r) * glam::Mat4::from_translation(-centre);
+        let sun_proj = light(sun_world);
         let dirs = shadow::ao_dirs();
         let ground = {
             // the lowest Z of what is drawn, and the middle of its plan
-            let mut lo = [f32::MAX; 3];
-            let mut hi = [f32::MIN; 3];
-            let mut take = |p: [f32; 3]| {
-                for k in 0..3 {
-                    lo[k] = lo[k].min(p[k]);
-                    hi[k] = hi[k].max(p[k]);
-                }
-            };
-            if let Some(b) = view.surface.and_then(|s| s.bounds.as_ref()) {
-                let rel = |v: [f64; 3]| std::array::from_fn(|k| (v[k] - origin[k]) as f32);
-                take(rel(b.min));
-                take(rel(b.max));
-            }
-            if let Some(d) = view.porous {
-                d.corners.iter().for_each(|c| take(*c));
-            }
-            if lo[2] > hi[2] {
-                lo = [-r; 3];
-                hi = [r; 3];
-            }
+            let b = drawn.unwrap_or(Box3 {
+                lo: [-r; 3],
+                hi: [r; 3],
+            });
             [
-                0.5 * (lo[0] + hi[0]),
-                0.5 * (lo[1] + hi[1]),
+                0.5 * (b.lo[0] + b.hi[0]),
+                0.5 * (b.lo[1] + b.hi[1]),
                 1.6 * r,
-                lo[2] - 1e-3 * r,
+                b.lo[2] - 1e-3 * r,
             ]
         };
         // seen from below the ground fades away
@@ -2223,9 +2275,11 @@ impl MeshRenderer {
                 ground[3],
                 ground_shows,
             ],
-            ground: [ground[0], ground[1], ground[2], 0.0],
+            // w: how far the ambient occlusion reaches, by the mesh's
+            // size, not by that of what stands round it
+            ground: [ground[0], ground[1], ground[2], AO_REACH * mesh_radius],
             sun_proj: sun_proj.to_cols_array_2d(),
-            ao_proj: std::array::from_fn(|k| shadow::light_matrix(dirs[k], r).to_cols_array_2d()),
+            ao_proj: std::array::from_fn(|k| light(dirs[k]).to_cols_array_2d()),
             ao_dir: std::array::from_fn(|k| f32x3(dirs[k].into())),
         };
         // What casts the shadows: the faces drawn, cut and see-through as
@@ -2245,6 +2299,7 @@ impl MeshRenderer {
                 bytemuck::bytes_of(&g.alpha),
                 bytemuck::bytes_of(&g.materials),
                 bytemuck::bytes_of(&r),
+                bytemuck::bytes_of(&centre.to_array()),
             ] {
                 part.hash(&mut h);
             }

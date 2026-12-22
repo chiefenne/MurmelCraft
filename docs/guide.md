@@ -380,8 +380,10 @@ the porous plan.
    shadows between the parts with soft edges as wide as the light is
    large, and a shadow on a ground under the model's lowest Z (the
    ground assumes Z up; turn it off for a model with another up).
-   Ambient occlusion darkens the surround's light where other parts
-   hide it, from 24 directions; its maps are drawn again only when what
+   Ambient occlusion darkens the surround's light where something
+   near hides it (from 24 directions, fading with distance). All of
+   these take in everything drawn, added geometries reaching past the
+   mesh too. Its maps are drawn again only when what
    is shown changes (not while a clip plane is dragged), so orbiting
    costs nothing extra. The sun's map is drawn again when the sun moves
    against the model: every frame of an orbit while the lights follow
