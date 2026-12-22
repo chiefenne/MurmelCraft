@@ -113,6 +113,9 @@ stream = "#36B7C4"
 # Spray parcels drawn in a solid colour: a warm amber, apart from the
 # streamlines' cyan and the arrows' grey, readable on both viewports.
 parcel = "#E8A33D"
+# SPH particles drawn in a solid colour: a water blue, lighter than the
+# device lines' blue, readable on both viewports.
+particle = "#4FA3E0"
 # Injector devices (FoehnCraft's spray/devices.vtu): the tip a light
 # steel grey, lit like the mesh, apart from the parcels' colour maps and
 # amber; the hole axes and the cones of the injectors a clear blue

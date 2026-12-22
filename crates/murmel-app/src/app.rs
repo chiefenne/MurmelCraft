@@ -151,6 +151,8 @@ pub struct MurmelApp {
     pub(crate) derived: crate::derived::DerivedWindow,
     /// The Porous structure window.
     pub(crate) porous: crate::porous_panel::PorousWindow,
+    /// The SPH particles panel is open.
+    pub(crate) show_particles: bool,
     pub(crate) render: crate::render_panel::RenderPanel,
     /// The Probe history window and its reading.
     pub(crate) history: crate::probe_history::HistoryWindow,
@@ -392,6 +394,7 @@ impl MurmelApp {
             movie: Default::default(),
             derived: Default::default(),
             porous: Default::default(),
+            show_particles: false,
             render: Default::default(),
             movie_job: None,
             foehn_job: None,
@@ -492,6 +495,10 @@ impl MurmelApp {
         // A new or opened porous structure shows its window.
         if e.ok() && matches!(id, "porous.new" | "porous.open") {
             self.porous.open = true;
+        }
+        // So do particles just opened (not each step of a series).
+        if e.ok() && matches!(id, "particles.open") {
+            self.show_particles = true;
         }
         if e.ok() {
             // The person (or an agent) moved on: an older message no
@@ -2038,6 +2045,22 @@ impl eframe::App for MurmelApp {
                 .show(ui, |ui| {
                     self.region(ui, Region::Porous);
                     self.porous_panel(ui)
+                });
+        }
+        if self.show_particles {
+            egui::Panel::right("particles")
+                .default_size(300.0)
+                .size_range(260.0..=520.0)
+                .resizable(true)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(color(p.bg_panel))
+                        .inner_margin(egui::Margin::symmetric(12, 6))
+                        .stroke(egui::Stroke::new(1.0, color(p.line))),
+                )
+                .show(ui, |ui| {
+                    self.region(ui, Region::Particles);
+                    self.particles_panel(ui)
                 });
         }
         if self.show_props {

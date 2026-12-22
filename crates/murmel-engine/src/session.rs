@@ -1451,6 +1451,10 @@ pub struct Session {
     /// drawn by a ray cast of its field, with or without a mesh; kept
     /// when another mesh opens.
     pub porous: Option<crate::porous::Porous>,
+    /// The SPH particles shown (`particles.*` tools,
+    /// [`crate::particles`]); they need no mesh. Set with
+    /// [`Session::set_particles`].
+    pub particles: Option<crate::particles::Particles>,
     /// The render settings (`render.set`, `render.material`,
     /// [`crate::look`]): the light, its exposure and the material of
     /// every surface; kept when another mesh opens.
@@ -1561,6 +1565,7 @@ impl Session {
             spacemouse_device: None,
             spacemouse_reconnect: false,
             porous: None,
+            particles: None,
             look: crate::look::Look::default(),
             porous_material: None,
             spacemouse_link: Default::default(),
@@ -2018,6 +2023,8 @@ impl Session {
         self.display.region_cells = None;
         self.display.block_boxes = None;
         self.display.probe_findings = None;
+        self.particles = None;
+        self.display.particles_shown = false;
         self.display.parcels = None;
         self.display.parcel_data = None;
         self.display.devices = None;
@@ -3290,6 +3297,51 @@ impl Session {
         Some(d)
     }
 
+    /// Show `p` in place of the particles shown. The mesh's look hangs
+    /// on whether results show inside it, so its surface is built again
+    /// when particles come or go, and only then.
+    pub fn set_particles(&mut self, p: Option<crate::particles::Particles>) {
+        self.particles = p;
+        self.particles_changed();
+    }
+
+    /// After a change of the particles' settings: see
+    /// [`Session::set_particles`].
+    pub fn particles_changed(&mut self) {
+        let shown = self.particles.as_ref().is_some_and(|p| p.view().enabled);
+        if self.display.particles_shown != shown {
+            self.display.particles_shown = shown;
+            self.redraw();
+        }
+    }
+
+    /// The particles as the renderer draws them, relative to the open
+    /// mesh's surface origin; `None` without any shown.
+    pub fn particles_drawn(&self) -> Option<crate::particles::ParticleDraw> {
+        let origin = self.mesh.as_ref().map_or([0.0; 3], |m| m.surface.origin);
+        let c = &self.tokens.mesh.field;
+        // They are a result with no id of its own: planes that name their
+        // targets leave them whole.
+        let clips = self
+            .display
+            .active_clips()
+            .filter(|c| {
+                matches!(
+                    c.targets,
+                    crate::targets::Targets::All | crate::targets::Targets::Results
+                )
+            })
+            .map(|c| {
+                (
+                    c.normal,
+                    -(0..3).map(|k| c.normal[k] * c.origin[k]).sum::<f64>(),
+                )
+            });
+        self.particles
+            .as_ref()?
+            .drawn(origin, c.particle, c.none, clips)
+    }
+
     /// The materials drawn ([`crate::look`]): slot 0 the look of every
     /// surface, then each item's own, at most [`MAX_MATERIALS`] in all
     /// (items past that take the look's), with the faces each covers in
@@ -3443,12 +3495,25 @@ impl Session {
                 .filter(|p| p.shown)
                 .and_then(|p| p.bounds())
         };
-        match self
+        let mesh = self
             .mesh
             .as_ref()
-            .and_then(|m| m.surface.visible_bounds.or(m.surface.bounds))
-            .or_else(porous)
-        {
+            .and_then(|m| m.surface.visible_bounds.or(m.surface.bounds));
+        // The particles beside or around the mesh are framed with it.
+        let particles = self
+            .particles
+            .as_ref()
+            .filter(|p| p.view().enabled)
+            .and_then(|p| p.bounds());
+        let both = match (mesh, particles) {
+            (Some(mut a), Some(b)) => {
+                a.add(b.min);
+                a.add(b.max);
+                Some(a)
+            }
+            (a, b) => a.or(b),
+        };
+        match both.or_else(porous) {
             Some(b) => {
                 self.camera.fit(&b, aspect);
                 true

@@ -63,13 +63,13 @@ pub(crate) fn need_mesh(s: &Session) -> Result<(), Diagnostic> {
     Ok(())
 }
 
-/// Something to look at: a mesh, or a porous structure without one
+/// Something to look at: a mesh, or a porous structure or particles without one
 /// (fitting the view and pictures work on it alone).
 pub(crate) fn need_view(s: &Session) -> Result<(), Diagnostic> {
-    if s.mesh.is_none() && s.porous.is_none() {
+    if s.mesh.is_none() && s.porous.is_none() && s.particles.is_none() {
         return Err(Diagnostic::new(
             "VIEW001",
-            "no mesh is open (nor a porous structure)",
+            "no mesh is open (nor a porous structure or particles)",
         ));
     }
     Ok(())
@@ -2279,6 +2279,11 @@ fn session_load(input: Value, s: &mut Session) -> Run {
     {
         v.path = p;
     }
+    if let Some(p) = f.particles_path(&i.path)
+        && let Some(v) = f.particles.as_mut()
+    {
+        v.path = p;
+    }
     if let Some(p) = f.devices_path(&i.path)
         && let Some(v) = f.display.devices.as_mut()
     {
@@ -3051,6 +3056,7 @@ pub const JOURNALED: &[&str] = &[
     "parcels.open",
     "parcels.set",
     "parcels.clear",
+    "particles.set",
     "devices.open",
     "devices.set",
     "devices.clear",
@@ -3085,6 +3091,14 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
     ("system.info", READS_ONLY),
     ("geometry.list", READS_ONLY),
     ("porous.status", READS_ONLY),
+    (
+        "particles.open",
+        "the particles are a file's content, not the display; particles.set is undone",
+    ),
+    (
+        "particles.clear",
+        "the particles are a file's content, not the display; open the file again",
+    ),
     ("render.status", READS_ONLY),
     (
         "porous.new",
@@ -4309,6 +4323,39 @@ pub static TOOLS: &[Tool] = &[
         run: crate::parcel::parcels_clear,
     },
     Tool {
+        id: "particles.open",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-particles-open",
+        summary: "Show the particles of an SPH run, alone or with the open mesh of a coupled run: FoehnCraft's sph/particles_<step>.vtkhdf (format foehncraft.particles 1, VTKHDF PolyData: points with velocity, pressure, density, volume, kind 0 fluid or 1 wall, body and surface as point data; step, time, spacing and smoothing_length as root attributes). Any VTKHDF PolyData of points without a format attribute opens too, its spacing estimated from the box. Millions of particles are drawn as spheres on the GPU, none left out. A file opened while particles show keeps their settings; the first one shows the fluid coloured by speed with a colour bar of its own and, without a mesh, frames the view. The result's particles gives the file's time, step, count, spacing, box and fields, the number drawn (clip planes and cutouts aside) and the settings.",
+        outputs: &[],
+        reads: &["path"],
+        input_schema: crate::particles::open_schema,
+        run: crate::particles::particles_open,
+    },
+    Tool {
+        id: "particles.set",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-particles-set",
+        summary: "Change how the SPH particles show. show: fluid (the default), wall or all; body: only this body's, null for all. color: a particle field (component: magnitude, x, y or z of a vector) or solid (settings.set_colors field particle); map (a colour map id or auto), reverse and range (field: every particle of the file, the default; shown: those drawn; symmetric; fixed with min and max, which holds the colours still over a time series). scale: the size, 1 being half the particle spacing as radius, above 0 up to 100. slab: a slice of particles, with or without a mesh: axis x, y or z, or normal; at, the distance of its middle along it from the origin (the middle of the particles unless given); thickness (two spacings unless given); null for none. The open mesh's clip planes that cut all or the results and its cutouts take particles away too. enabled false keeps the settings and draws none.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::particles::set_schema,
+        run: crate::particles::particles_set,
+    },
+    Tool {
+        id: "particles.clear",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-particles-clear",
+        summary: "Remove the SPH particles and their settings.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::particles::clear_schema,
+        run: crate::particles::particles_clear,
+    },
+    Tool {
         id: "devices.open",
         version: 1,
         action: Action::Read,
@@ -4346,7 +4393,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-series-open",
-        summary: "Open a time series of one run and show its first step (or step): FoehnCraft's series.json (format foehncraft.series 1: entries of step, time and files fields and parcels, relative to its folder; other keys ignored) or an output folder (its series.json, else its fields_<step>.vtkhdf and spray/parcels_<step>.vtkhdf, matched by step). Each step opens its fields file as the next time step of the open mesh (same cells: the display, derived fields, camera and journal stay, only the values change) and its parcel file with the parcel settings kept; the run's injector devices (static.devices of series.json, else the folder's spray/devices.vtu) open with the series and stay at every step (devices.open; a file that cannot be read is reported as devices_problem); a step without a fields file keeps the mesh shown, one without parcels draws none. The result's series gives the count, the index, step and time shown, its files, the first and last step and time, and the playback. Opening another mesh ends the series.",
+        summary: "Open a time series of one run and show its first step (or step): FoehnCraft's series.json (format foehncraft.series 1: entries of step, time and files fields, parcels and particles, relative to its folder; other keys ignored) or an output folder (its series.json, else its fields_<step>.vtkhdf, spray/parcels_<step>.vtkhdf and sph/particles_<step>.vtkhdf, matched by step). Each step opens its fields file as the next time step of the open mesh (same cells: the display, derived fields, camera and journal stay, only the values change) and its parcel and particle files with their settings kept (a series of particles alone needs no mesh); the run's injector devices (static.devices of series.json, else the folder's spray/devices.vtu) open with the series and stay at every step (devices.open; a file that cannot be read is reported as devices_problem); a step without a fields file keeps the mesh shown, one without parcels or particles draws none. The result's series gives the count, the index, step and time shown, its files, the first and last step and time, and the playback. Opening another mesh ends the series.",
         outputs: &[],
         reads: &["path"],
         input_schema: crate::series::series_open_schema,

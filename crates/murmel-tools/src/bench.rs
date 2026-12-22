@@ -534,6 +534,88 @@ pub fn run(path: &Path, opts: &Options) -> Result<Value, String> {
     }))
 }
 
+/// Write `steps` steps of a made-up splash of about `count` SPH particles
+/// (`murmel_mesh::particles::splash`) and their series.json to `out`, so
+/// the particle viewer can be tried and timed without the solver.
+pub fn make_particles(count: usize, steps: usize, out: &Path) -> Result<Value, String> {
+    let fail = |e: std::io::Error| format!("{}: {e}", out.display());
+    std::fs::create_dir_all(out.join("sph")).map_err(fail)?;
+    let mut entries = Vec::new();
+    let mut particles = 0;
+    for k in 0..steps.max(1) {
+        let made = murmel_mesh::particles::splash(count, k as f64 * 0.02);
+        particles = made.points.len();
+        let name = format!("sph/particles_{:06}.vtkhdf", made.step);
+        murmel_mesh::particles::write_particles(&out.join(&name), &made).map_err(fail)?;
+        entries.push(json!({
+            "step": made.step, "time": made.time, "files": {"particles": name},
+        }));
+    }
+    let series = json!({
+        "format": murmel_engine::series::FORMAT, "format_version": 1,
+        "case": "made-up splash", "entries": entries,
+    });
+    std::fs::write(out.join("series.json"), series.to_string()).map_err(fail)?;
+    Ok(json!({
+        "format": BENCH_FORMAT, "format_version": "1.0", "kind": "particles-make",
+        "particles": particles, "steps": entries.len(), "path": out.display().to_string(),
+    }))
+}
+
+/// Time the particle viewer on the particle file at `path`: reading,
+/// each change of the display through `particles.set`, and the frames.
+pub fn run_particles(path: &Path, opts: &Options) -> Result<Value, String> {
+    let mut st = Stages::default();
+    let mut s = Session::new(Tokens::builtin()?);
+    let open = json!({ "path": path });
+    let r = opts.repeat.max(1);
+    let opened = st.time("particles.open", r, || {
+        tool(&mut s, "particles.open", open.clone())
+    })?;
+    for (name, input) in [
+        ("color.pressure", json!({"color": "pressure"})),
+        ("color.speed", json!({"color": "velocity"})),
+        ("show.all", json!({"show": "all"})),
+        ("slab", json!({"slab": {"axis": "y"}})),
+        ("slab.off", json!({"slab": null})),
+        ("size", json!({"scale": 1.5})),
+    ] {
+        st.time(name, 1, || tool(&mut s, "particles.set", input.clone()))?;
+    }
+    let mut adapter = Value::Null;
+    if opts.render {
+        s.viewport = opts.size.map(f64::from);
+        s.camera.set_standard(StandardView::ISO);
+        s.fit();
+        let shoot = murmel_render::Shoot::new(opts.size[0], opts.size[1]);
+        let out = murmel_render::with_offscreen(|o| {
+            let first = st.time("render.first", 1, || o.shoot(&s, &shoot))?;
+            st.time("render.next", r, || o.shoot(&s, &shoot).map(|_| ()))?;
+            Ok::<String, murmel_render::RenderError>(first.adapter)
+        })
+        .and_then(|x| x);
+        adapter = match out {
+            Ok(a) => json!(a),
+            Err(e) => json!(format!("not rendered: {e}")),
+        };
+    }
+    Ok(json!({
+        "format": BENCH_FORMAT,
+        "format_version": "1.0",
+        "kind": "particles-run",
+        "particles": opened["particles"]["count"],
+        "stages": st.to_json(),
+        "memory": { "peak_rss_mib": peak_rss_mib() },
+        "machine": {
+            "os": std::env::consts::OS,
+            "arch": std::env::consts::ARCH,
+            "threads": std::thread::available_parallelism().map_or(1, |n| n.get()),
+            "adapter": adapter,
+            "profile": if cfg!(debug_assertions) { "debug" } else { "release" },
+        },
+    }))
+}
+
 /// The tool calls of one run of a stage.
 type Steps = Vec<(&'static str, Value)>;
 
@@ -694,10 +776,18 @@ fn fields(session: &mut Session, st: &mut Stages, r: usize) -> Result<(), String
 pub fn table(report: &Value) -> String {
     let mut out = String::new();
     let m = &report["mesh"];
-    out.push_str(&format!(
-        "{} cells, {} points, {} faces, {} boundary faces, mesh {} MiB\n",
-        m["cells"], m["points"], m["faces"], m["boundary_faces"], m["mesh_mib"]
-    ));
+    if report["kind"] == "particles-run" {
+        out.push_str(&format!(
+            "{} particles, drawn by {}\n",
+            report["particles"],
+            report["machine"]["adapter"].as_str().unwrap_or("nothing")
+        ));
+    } else {
+        out.push_str(&format!(
+            "{} cells, {} points, {} faces, {} boundary faces, mesh {} MiB\n",
+            m["cells"], m["points"], m["faces"], m["boundary_faces"], m["mesh_mib"]
+        ));
+    }
     for s in report["stages"].as_array().into_iter().flatten() {
         let extra = s
             .get("triangles")

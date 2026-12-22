@@ -7,6 +7,7 @@
 //! (legend and axis triad), drawn on the CPU.
 
 pub mod overlay;
+mod particles;
 pub mod porous;
 mod shadow;
 mod sight;
@@ -380,6 +381,9 @@ pub struct View<'a> {
     /// The porous structure shown, ray cast through its solid field
     /// ([`murmel_engine::Session::porous_drawn`]).
     pub porous: Option<&'a murmel_engine::porous::PorousDraw>,
+    /// The SPH particles shown
+    /// ([`murmel_engine::Session::particles_drawn`]).
+    pub particles: Option<&'a murmel_engine::particles::ParticleDraw>,
     /// How opaque the geometry's faces are drawn
     /// ([`murmel_engine::Display::geometry_alpha`]): below 1 they are
     /// blended, with the see-through results, by weighted blended
@@ -569,6 +573,8 @@ pub struct MeshRenderer {
     sight: sight::SightGpu,
     /// The porous structure's preview ([`View::porous`]).
     porous: porous::PorousGpu,
+    /// The SPH particles ([`View::particles`]), made when some show.
+    particles: Option<particles::ParticlesGpu>,
     /// The shadows' depth maps ([`shadow`]) and the ground's shadow.
     shadows: shadow::ShadowMaps,
     /// The box of the extras' faces (the added geometries and the
@@ -1924,6 +1930,7 @@ impl MeshRenderer {
             piece: PIECE_BYTES.min(device.limits().max_buffer_size),
             sight: sight::SightGpu::new(device),
             porous: porous::PorousGpu::new(device),
+            particles: None,
             shadows,
             extras_box: None,
             ground_pipeline,
@@ -2128,6 +2135,11 @@ impl MeshRenderer {
                 r.max(((c[0] * c[0] + c[1] * c[1] + c[2] * c[2]) as f64).sqrt())
             })
         });
+        // Nor need the particles.
+        let radius = view.particles.map_or(radius, |d| {
+            let far = |k: usize| f64::from(d.corners[0][k].abs().max(d.corners[1][k].abs()));
+            radius.max((far(0).powi(2) + far(1).powi(2) + far(2).powi(2)).sqrt())
+        });
         // Nor need an added geometry: the depth range reaches it too.
         let reach = self.extras_box.map_or(radius, |b| {
             let far = |k: usize| b.lo[k].abs().max(b.hi[k].abs()) as f64;
@@ -2196,6 +2208,7 @@ impl MeshRenderer {
             .iter()
             .flat_map(|b| [b.lo, b.hi])
             .chain(porous.into_iter().flatten().copied())
+            .chain(view.particles.iter().flat_map(|d| d.corners))
         {
             drawn = Some(grown(drawn, p));
         }
@@ -2433,6 +2446,17 @@ impl MeshRenderer {
             &self.layout,
             view.porous.filter(|_| sight.is_none()),
         );
+        let shown = view.particles.filter(|_| sight.is_none());
+        if shown.is_some() && self.particles.is_none() {
+            self.particles = Some(particles::ParticlesGpu::new(device, &self.layout));
+        }
+        if let Some(gpu) = &mut self.particles {
+            let eye = (!frame.orthographic).then_some(frame.eye);
+            let px = shown.map_or(0.0, |d| {
+                particles::largest_px(d, &g.view_proj, eye, size[1] as f32)
+            });
+            gpu.prepare(device, queue, shown, px);
+        }
         // What the slice preview leaves out of the extras, as ranges of
         // their own buffers: the moving slices where they were built.
         let at = view.surface.map(|s| s.extras_at);
@@ -2546,6 +2570,10 @@ impl MeshRenderer {
             }
             // The porous structure is solid in every render mode.
             self.porous.draw(&mut pass);
+            if let Some(gpu) = &self.particles {
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                gpu.draw(&mut pass);
+            }
             if floor_on {
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 pass.set_pipeline(&self.floor_pipeline);
@@ -2939,6 +2967,7 @@ impl Offscreen<'_> {
         let slice = session.slice_drawn();
         let iso = session.iso_drawn();
         let porous = session.porous_drawn();
+        let particles = session.particles_drawn();
         let materials = session.material_slots();
         self.renderer.render(
             &self.gpu.device,
@@ -2968,6 +2997,7 @@ impl Offscreen<'_> {
                 slice: slice.as_ref(),
                 iso: iso.as_ref(),
                 porous: porous.as_ref(),
+                particles: particles.as_ref(),
                 geometry_alpha: session.display.geometry_alpha(),
                 sight,
                 tile: shoot.tile,

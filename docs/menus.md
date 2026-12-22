@@ -14,6 +14,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Clear the list of recent files → `recent.clear`
 - Open time series… → `series.open`
 - Open spray parcels… → `parcels.open`
+- Open SPH particles… → `particles.open`
 - Open injector devices… → `devices.open`
 - Open the charts of a run… → `charts.open`
 - Open run… → `runs.open`
@@ -279,6 +280,12 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Spray parcels: show or hide → `parcels.set`
   - Spray parcels: size by diameter, or all the same → `parcels.set`
   - Remove the spray parcels → `parcels.clear`
+- **SPH particles** ▸
+  - SPH particles panel
+  - SPH particles: show or hide → `particles.set`
+  - SPH particles: fluid alone, or with the walls → `particles.set`
+  - SPH particles: slab through the middle on or off → `particles.set`
+  - Remove the SPH particles → `particles.clear`
 - **Injector devices** ▸
   - Injector devices: show or hide → `devices.set`
   - Injector devices: tip surface on or off → `devices.set`

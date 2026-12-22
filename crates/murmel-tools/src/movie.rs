@@ -29,7 +29,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::export::{self, Look};
-use crate::tools::{camera_json, finite, need_mesh, object, parse, plane_index};
+use crate::tools::{camera_json, finite, object, parse, plane_index};
 use crate::{Diagnostic, Run};
 
 /// Length of a turn or a sweep when none is given, in seconds.
@@ -819,7 +819,7 @@ pub fn export_movie(input: Value, s: &mut Session) -> Run {
     let r = export::resolve(input, s)?;
     let x = r.look;
     let i: ExportMovie = parse(r.rest)?;
-    need_mesh(s)?;
+    crate::tools::need_view(s)?;
     only_for(&i)?;
     crate::series::ensure_steps_range(s)?;
     let format = i.format.unwrap_or_else(|| Format::of(&i.path));

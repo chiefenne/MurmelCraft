@@ -1705,6 +1705,66 @@ pub fn commands() -> Vec<Command> {
             s.display.parcels.as_ref().map(|_| json!({}))
         }),
     ));
+    // SPH particles: open a file, show or hide them, the fluid alone or
+    // with the walls, a slab through them, remove them.
+    v.push(cmd(
+        "window.particles_open",
+        "cmd-particles-open",
+        "file",
+        &[],
+        Window(Some("particles.open")),
+    ));
+    v.push(cmd(
+        "window.particles",
+        "cmd-particles-panel",
+        "view",
+        &[],
+        Window(None),
+    ));
+    v.push(cmd(
+        "particles.set:toggle",
+        "cmd-particles-toggle",
+        "slice",
+        &[],
+        Dynamic("particles.set", |s| {
+            let v = s.particles.as_ref()?.view();
+            Some(json!({"enabled": !v.enabled}))
+        }),
+    ));
+    v.push(cmd(
+        "particles.set:walls",
+        "cmd-particles-walls",
+        "slice",
+        &[],
+        Dynamic("particles.set", |s| {
+            let p = s.particles.as_ref()?;
+            p.file.kind.as_ref()?;
+            let fluid = p.view().show == murmel_engine::particles::Show::Fluid;
+            Some(json!({"show": if fluid { "all" } else { "fluid" }}))
+        }),
+    ));
+    v.push(cmd(
+        "particles.set:slab",
+        "cmd-particles-slab",
+        "slice",
+        &[],
+        Dynamic("particles.set", |s| {
+            let v = s.particles.as_ref()?.view();
+            Some(match v.slab {
+                Some(_) => json!({"slab": null}),
+                None => json!({"slab": {}}),
+            })
+        }),
+    ));
+    v.push(cmd(
+        "particles.clear",
+        "cmd-particles-clear",
+        "slice",
+        &[],
+        Dynamic("particles.clear", |s| {
+            s.particles.as_ref().map(|_| json!({}))
+        }),
+    ));
     // Porous structures (plan "Porous structures in a housing", stage
     // 2): the window, a new lattice or honeycomb, open, save, the exact
     // surface, show or hide, close.
@@ -3478,6 +3538,11 @@ mod tests {
             let e = crate::call("series.open", json!({"path": dir}), s);
             assert!(e.ok(), "{:?}", e.diagnostics);
             assert!(s.display.parcels.is_some());
+            // SPH particles, for their commands.
+            let sph = dir.join("particles_000001.vtkhdf");
+            let made = murmel_mesh::particles::splash(500, 0.1);
+            murmel_mesh::particles::write_particles(&sph, &made).unwrap();
+            assert!(crate::call("particles.open", json!({"path": sph}), s).ok());
             // FoehnCraft's devices of a nozzle, for the device commands.
             let devices = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../test-fixtures/spray-device/devices.vtu");

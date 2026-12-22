@@ -100,9 +100,21 @@ window, `murmel` and the MCP server.
 
   [Picture in the gallery](gallery.md#spray-parcels)
 
+- SPH particles (`particles.open`, `particles.set`): the particles of a
+  smoothed particle hydrodynamics run (FoehnCraft's
+  `sph/particles_<step>.vtkhdf`), millions of them as shaded spheres of
+  the particle spacing, with or without a mesh. Coloured by any field
+  with their own colour bar; the fluid, the walls or all, one body, a
+  slab between two planes; the clip planes of a coupled run's mesh cut
+  them too. They play as a time series, become movies and are kept in
+  session files.
+
+  [Picture in the gallery](gallery.md#sph-particles)
+
 - Time series (`series.open`, `series.go`, `series.play`): the steps of
   one run, from FoehnCraft's `series.json` or an output folder of
-  `fields_<step>.vtkhdf` and `spray/parcels_<step>.vtkhdf`. Each step
+  `fields_<step>.vtkhdf`, `spray/parcels_<step>.vtkhdf` and
+  `sph/particles_<step>.vtkhdf`. Each step
   shows its fields and parcels with the slices, colouring, parcel
   settings and camera kept; a player bar below the view (first, back,
   play or pause, on, last, a step slider, speed and loop; Space, comma

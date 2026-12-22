@@ -476,6 +476,9 @@ pub struct Display {
     /// The parcels of its file, read once and shared by every copy of
     /// the display.
     pub parcel_data: Option<Arc<murmel_mesh::Parcels>>,
+    /// Whether SPH particles show ([`crate::Session::particles`]): the
+    /// mesh then draws as it does round other results.
+    pub particles_shown: bool,
     /// The injector devices shown (`devices.open`, `devices.set`, the
     /// series' `static.devices`).
     pub devices: Option<crate::device::DeviceView>,
@@ -1333,6 +1336,7 @@ impl Display {
             || self.isos.iter().any(|i| i.enabled)
             || self.streams_shown()
             || self.parcels_shown()
+            || self.particles_shown
             || self.devices_shown()
             || self.blocks_shown()
             || self.surfaces_shown()

@@ -578,7 +578,8 @@ removes a new one.
 
 A series is FoehnCraft's `series.json` (format `foehncraft.series` 1) or
 an output folder: its `series.json`, else its `fields_<step>.vtkhdf` and
-`spray/parcels_<step>.vtkhdf` matched by step. Each step opens its fields
+`spray/parcels_<step>.vtkhdf` and `sph/particles_<step>.vtkhdf` matched by
+step. Each step opens its fields
 file as the next time step of the same mesh: the display, the derived and
 calculated fields (made again from the new values), the camera and the
 undo history stay; only the values change.
@@ -621,6 +622,27 @@ step is the chart's cursor. The statistics give the mass book (injected,
 in the flow, on walls, left the domain, lost), D32 and the penetration
 at the step, and per datum the flow through it and its D10, D32 and
 Dv50.
+
+### SPH particles
+
+| What | Window | Tool |
+|---|---|---|
+| Show the particles of a file | File ▸ Open SPH particles… | `particles.open` |
+| Fluid, walls or all; one body | the SPH particles panel | `particles.set` `show`, `body` |
+| Colour, map, range | the panel, or the title of their colour bar | `particles.set` `color`, `component`, `map`, `range` |
+| Size (1: neighbours touch) | the panel | `particles.set` `scale` |
+| A slab: only those between two planes | the panel, Slab | `particles.set` `slab` |
+| Show or hide, remove | the panel, or Results ▸ SPH particles | `particles.set` `enabled`, `particles.clear` |
+
+An SPH run needs no mesh; Fit, the views, pictures, movies and session
+files work on the particles alone. With the mesh of a coupled run open the
+two show together, and the mesh's clip planes cut the particles too. The
+file is FoehnCraft's `sph/particles_<step>.vtkhdf` (VTKHDF PolyData points
+with velocity, pressure, density, volume, kind, body, surface), or any
+VTKHDF PolyData of points; when the file does not give the spacing it is
+estimated, and the panel says so. All particles are drawn, none thinned.
+Before a series plays, fix the colour range (`particles.set` `min`,
+`max`), so a colour means the same at every step.
 
 ## 13. Regions of interest and large meshes
 

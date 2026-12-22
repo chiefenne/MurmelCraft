@@ -45,6 +45,7 @@ pub mod monitor;
 pub mod navigation;
 pub mod origin;
 pub mod parcel;
+pub mod particles;
 pub mod patch_colors;
 pub mod patches;
 pub mod pick;

@@ -66,10 +66,13 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `parcels.open` | 1 | read | Show the spray parcels of a parcel file with the open mesh: FoehnCraft's spray/parcels_<step>.vtkhdf (VTKHDF PolyData: points with velocity, diameter, droplets, age, parcel_id and later temperature and injector as point data; time and step as attributes) or any VTKHDF PolyData of points. Each parcel is a small shaded sphere. A file opened while parcels show keeps their settings (the next file of a run looks the same); the first one is coloured by diameter (else its first field) with a colour bar of its own. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). The result's parcels lists the file's time, step, count, the parcels drawn and each field's range. |
 | `parcels.set` | 1 | read | Change how the parcels show. color: a parcel field (component: magnitude, x, y or z of a vector) or solid (display.set_color on parcels); its colour bar keeps its own map (map: a colour map id or auto), reverse and range (field: all parcels of the file, the default; shown: the parcels drawn; symmetric; fixed with min and max), apart from the gas field of the same name. size: fixed (every parcel 1/400 of the mesh diagonal times scale) or diameter (the largest droplet diameter that size, the others in proportion); scale above 0 up to 100. Filters: diameter [min, max] in metres and injector (a number, needs the file's injector field), null for all. Parcels on the cut-away side of a clip plane are left out. At most 200 000 are drawn, thinned evenly beyond (capped in the result). enabled false keeps the settings and draws none. A field the file lacks is refused with the list of its fields. |
 | `parcels.clear` | 1 | read | Remove the parcels and their settings. |
+| `particles.open` | 1 | read | Show the particles of an SPH run, alone or with the open mesh of a coupled run: FoehnCraft's sph/particles_<step>.vtkhdf (format foehncraft.particles 1, VTKHDF PolyData: points with velocity, pressure, density, volume, kind 0 fluid or 1 wall, body and surface as point data; step, time, spacing and smoothing_length as root attributes). Any VTKHDF PolyData of points without a format attribute opens too, its spacing estimated from the box. Millions of particles are drawn as spheres on the GPU, none left out. A file opened while particles show keeps their settings; the first one shows the fluid coloured by speed with a colour bar of its own and, without a mesh, frames the view. The result's particles gives the file's time, step, count, spacing, box and fields, the number drawn (clip planes and cutouts aside) and the settings. |
+| `particles.set` | 1 | read | Change how the SPH particles show. show: fluid (the default), wall or all; body: only this body's, null for all. color: a particle field (component: magnitude, x, y or z of a vector) or solid (settings.set_colors field particle); map (a colour map id or auto), reverse and range (field: every particle of the file, the default; shown: those drawn; symmetric; fixed with min and max, which holds the colours still over a time series). scale: the size, 1 being half the particle spacing as radius, above 0 up to 100. slab: a slice of particles, with or without a mesh: axis x, y or z, or normal; at, the distance of its middle along it from the origin (the middle of the particles unless given); thickness (two spacings unless given); null for none. The open mesh's clip planes that cut all or the results and its cutouts take particles away too. enabled false keeps the settings and draws none. |
+| `particles.clear` | 1 | read | Remove the SPH particles and their settings. |
 | `devices.open` | 1 | read | Show the injector and nozzle devices of a spray run with the open mesh: FoehnCraft's spray/devices.vtu (ASCII VTK XML UnstructuredGrid, D343 to D345: the placed surface of each device as triangles, one line per hole from its exit along its axis, the outline of each injector's cone; cell fields device, part 0 surface, 1 hole axis, 2 cone, hole and injector). The surface is shaded and lit like the mesh (corners within 35 degrees share their normal), the axes and cones draw as lines; the parcels draw over them. A series whose series.json lists static.devices opens them itself (series.open) and keeps them at every step. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). The result's devices gives the file, the number of devices, triangles, holes and cones, their box and what was drawn. |
 | `devices.set` | 1 | read | Change which parts of the devices show: surface (the placed tip), axes (the hole axes) and cones (the injectors' cone outlines), each true or false; enabled false keeps the settings and draws nothing. Their colours: display.set_color on devices (the surface), settings.set_colors field device and device_line. Faces and line pieces on the cut-away side of a clip plane are left out, so a clip through the tip shows its holes. |
 | `devices.clear` | 1 | read | Remove the devices and their settings. |
-| `series.open` | 1 | read | Open a time series of one run and show its first step (or step): FoehnCraft's series.json (format foehncraft.series 1: entries of step, time and files fields and parcels, relative to its folder; other keys ignored) or an output folder (its series.json, else its fields_<step>.vtkhdf and spray/parcels_<step>.vtkhdf, matched by step). Each step opens its fields file as the next time step of the open mesh (same cells: the display, derived fields, camera and journal stay, only the values change) and its parcel file with the parcel settings kept; the run's injector devices (static.devices of series.json, else the folder's spray/devices.vtu) open with the series and stay at every step (devices.open; a file that cannot be read is reported as devices_problem); a step without a fields file keeps the mesh shown, one without parcels draws none. The result's series gives the count, the index, step and time shown, its files, the first and last step and time, and the playback. Opening another mesh ends the series. |
+| `series.open` | 1 | read | Open a time series of one run and show its first step (or step): FoehnCraft's series.json (format foehncraft.series 1: entries of step, time and files fields, parcels and particles, relative to its folder; other keys ignored) or an output folder (its series.json, else its fields_<step>.vtkhdf, spray/parcels_<step>.vtkhdf and sph/particles_<step>.vtkhdf, matched by step). Each step opens its fields file as the next time step of the open mesh (same cells: the display, derived fields, camera and journal stay, only the values change) and its parcel and particle files with their settings kept (a series of particles alone needs no mesh); the run's injector devices (static.devices of series.json, else the folder's spray/devices.vtu) open with the series and stay at every step (devices.open; a file that cannot be read is reported as devices_problem); a step without a fields file keeps the mesh shown, one without parcels or particles draws none. The result's series gives the count, the index, step and time shown, its files, the first and last step and time, and the playback. Opening another mesh ends the series. |
 | `series.go` | 1 | read | Show another step of the open series: index (from 0), step, time (the nearest entry with a time), by (entries on, negative back; wraps round while the player loops, else holds at the ends) or to first or last; exactly one. A step the series lacks is refused with the steps it has. |
 | `series.range` | 1 | read | Read the colour range of a field (field and component; left out: the field shown) over every step of the open series, as range mode steps of field.style colours with: each step's fields file is read (the step shown is not read again), the derived and calculated fields are made again of its values, and the smallest and largest value over the cells (points, boundary faces) is taken. Steps without a fields file or with another mesh add nothing. The range is kept until the series or the derived fields change, so playing and movies read nothing again. The result gives field, component, range [lo, hi], read and total steps. Changes nothing. |
 | `series.play` | 1 | read | Play or pause the open series in the window (playing), at rate steps a second (0.1 to 60, default 4), looping or stopping at the last step (loop, default on). The window's player bar and the status bar show it; on the command line and for scripts the setting is kept and steps are made with series.go, and export.movie with motion series writes a movie of the steps. |
@@ -3927,6 +3930,140 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 ```
 
 ### `parcels.clear`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `particles.open`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "description": "A particle file: FoehnCraft's sph/particles_<step>.vtkhdf (VTKHDF PolyData)",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `particles.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "minimum": 0,
+          "type": "integer"
+        }
+      ]
+    },
+    "color": {
+      "description": "A particle field, or solid",
+      "type": "string"
+    },
+    "component": {
+      "enum": [
+        "magnitude",
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "map": {
+      "type": "string"
+    },
+    "max": {
+      "type": "number"
+    },
+    "min": {
+      "type": "number"
+    },
+    "range": {
+      "enum": [
+        "field",
+        "shown",
+        "symmetric",
+        "fixed"
+      ]
+    },
+    "reverse": {
+      "type": "boolean"
+    },
+    "scale": {
+      "exclusiveMinimum": 0,
+      "maximum": 100.0,
+      "type": "number"
+    },
+    "show": {
+      "enum": [
+        "fluid",
+        "wall",
+        "all"
+      ]
+    },
+    "slab": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "type": "number"
+            },
+            "axis": {
+              "enum": [
+                "x",
+                "y",
+                "z"
+              ]
+            },
+            "normal": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "thickness": {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `particles.clear`
 
 ```json
 {
@@ -9148,6 +9285,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `PREP011` | error | The Heal step's checks and repairs (and its Auto: weld, remove duplicate and zero-area triangles, flip outward) arrive with the heal module of KoflCraft's shared crate; MurmelCraft writes no repair of its own (PM-18). | heal.check shows what the STL import found meanwhile; repair the STL in the CAD tool, or wait for the heal module. |
 | `LOOK001` | error | A render setting or a material is refused: an environment, preset or colour that does not exist, a value outside its limits, or an item that takes no material of its own. | render.status lists the environments and presets; values are 0 to 1, the opacity 0.05 to 1, the exposure -3 to 3 stops. |
 | `LOOK002` | error | Fifteen items have materials of their own already, the most one picture draws. | Reset one (render.material with reset true), or give several items the look of every surface. |
+| `SPH001` | error | No SPH particles are open. | Open a particle file (FoehnCraft's sph/particles_<step>.vtkhdf) with particles.open. |
+| `SPH002` | error | The particle file has no field of this name (to colour by, or to filter by kind or body). | The message lists the fields of the file; particles.open's result lists them too. |
+| `SPH003` | error | A particle setting is out of range: a scale not above 0 or above 100, a slab without a direction or a thickness above 0, an unknown colour map or a fixed range not min < max. | Give a scale above 0 up to 100, a slab's axis or normal with a thickness above 0, a map of field.style's list or auto, and min < max. |
 | `PORO001` | error | The porous structure is refused: KoflCraft's check of the file (koflcraft.porous 1.0) found problems, listed with where they are. | Change what the message names (docs/porous.md of KoflCraft); a change refused leaves the structure as it was. |
 | `PORO002` | error | No porous structure is open. | Start one with porous.new or open a file with porous.open. |
 | `PORO003` | error | The exact surface was not made: the grid would be too large, or a number is out of range. | Lower the resolution or the cells shown. |

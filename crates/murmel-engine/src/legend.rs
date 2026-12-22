@@ -59,6 +59,8 @@ pub enum Owner {
     Arrows,
     /// The spray parcels, coloured by a parcel field.
     Parcels,
+    /// The SPH particles, coloured by a particle field.
+    Particles,
 }
 
 /// One swatch of a legend of categories.
@@ -139,9 +141,17 @@ impl Legend {
     /// legend; hidden items, sets not traced yet and arrows not drawn
     /// have none. Titles are [`Label::Of`] ("Streamlines · |velocity|").
     pub fn own_bars(s: &Session) -> Vec<(Owner, Legend)> {
-        let Some(m) = s.mesh.as_ref() else {
-            return Vec::new();
+        // The particles last, and without a mesh too.
+        let mut out = match s.mesh.as_ref() {
+            Some(m) => Self::mesh_bars(s, m),
+            None => Vec::new(),
         };
+        out.extend(particle_bar(s).map(|l| (Owner::Particles, l)));
+        out
+    }
+
+    /// The bars of the results of the open mesh.
+    fn mesh_bars(s: &Session, m: &crate::session::OpenMesh) -> Vec<(Owner, Legend)> {
         let d = &s.display;
         let shown = Legend::of(s);
         let repeats = |l: &Legend| shown.as_ref().is_some_and(|x| same_bar(x, l));
@@ -219,6 +229,32 @@ impl Legend {
         }
         out
     }
+}
+
+/// The colour bar of the SPH particles drawn.
+fn particle_bar(s: &Session) -> Option<Legend> {
+    let p = s.particles.as_ref()?;
+    let v = p.view();
+    let choice = v.color.as_ref().filter(|_| v.enabled)?;
+    let (lo, hi) = p.color_range().filter(|_| p.drawn_count() > 0)?;
+    let map = crate::field::map_for(&v.style(), (lo, hi))?;
+    let column = p.file.column(&choice.name)?;
+    Some(Legend {
+        title: Label::Of {
+            key: "legend-particles".into(),
+            field: choice.title(column.components == 3),
+        },
+        body: Body::Ramp(Ramp {
+            stops: map.legend_stops(v.reverse),
+            lo,
+            hi,
+            ticks: ticks(lo, hi, MAX_TICKS),
+            unit: column.unit.map(str::to_string),
+            bands: None,
+            contours: Vec::new(),
+            threshold: None,
+        }),
+    })
 }
 
 /// The bar of a colour of its own: field `name`'s style over `range`,

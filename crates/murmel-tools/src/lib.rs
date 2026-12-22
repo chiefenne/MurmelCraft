@@ -37,6 +37,7 @@ mod markdown;
 pub mod menus;
 pub mod movie;
 mod parcel;
+mod particles;
 mod patch;
 pub mod pdf;
 pub mod phrase;

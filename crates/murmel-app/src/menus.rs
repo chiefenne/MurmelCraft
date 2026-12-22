@@ -25,7 +25,7 @@ pub(crate) enum Picked {
 
 /// Whether a command needs an open mesh: every tool but the settings,
 /// the journal, the charts, the Run monitor's, the porous structure's,
-/// the chat's and those that open something; of the window actions only the
+/// the SPH particles', the chat's and those that open something; of the window actions only the
 /// clipboard copy of the view.
 pub(crate) fn needs_mesh(c: &Command) -> bool {
     match c.tool() {
@@ -36,6 +36,7 @@ pub(crate) fn needs_mesh(c: &Command) -> bool {
                 || t.starts_with("recent.")
                 || t.starts_with("runs.")
                 || t.starts_with("porous.")
+                || t.starts_with("particles.")
                 || t.starts_with("chat.")
                 || matches!(t, "mesh.open" | "session.load" | "series.open"))
         }
@@ -47,7 +48,7 @@ impl MurmelApp {
     /// Whether a command applies now, and if not, why (a translation
     /// key).
     pub(crate) fn applies(&self, c: &Command) -> Result<(), &'static str> {
-        if needs_mesh(c) && self.session.mesh.is_none() && !self.on_porous(c) {
+        if needs_mesh(c) && self.session.mesh.is_none() && !self.without_mesh(c) {
             return Err("menu-needs-mesh");
         }
         // The pick mode needs a surface model: an STL or a surface file.
@@ -71,11 +72,12 @@ impl MurmelApp {
         Ok(())
     }
 
-    /// Whether `c` works on a porous structure shown without a mesh:
+    /// Whether `c` works on a porous structure or SPH particles shown
+    /// without a mesh:
     /// the view's moves and the pictures of it (the Mac test of
     /// 2026-12-21 found them greyed out).
-    fn on_porous(&self, c: &Command) -> bool {
-        self.session.porous.is_some()
+    fn without_mesh(&self, c: &Command) -> bool {
+        (self.session.porous.is_some() || self.session.particles.is_some())
             && (c
                 .tool()
                 .is_some_and(|t| t.starts_with("view.") && t != "view.screenshot")
@@ -437,6 +439,11 @@ mod tests {
             "window.porous",
             "window.porous_open",
             "porous.close",
+            // An SPH run has no mesh.
+            "window.particles",
+            "window.particles_open",
+            "particles.set:toggle",
+            "particles.clear",
             // The chat needs no mesh: it opens files and drives KoflCraft
             // and FoehnCraft too (the maintainer's report of 2026-12-22
             // found Chat greyed out at the start).

@@ -45,6 +45,7 @@ mod own_bars;
 mod palette;
 mod panels;
 mod parcels;
+mod particles_panel;
 mod patching;
 mod player;
 mod porous_panel;

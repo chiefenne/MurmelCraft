@@ -21,6 +21,7 @@ when it was written.
 | [Compare two solver runs and keep the numbers](#compare-runs) |
 | [A porous structure for KoflCraft, its picture and its unit cell](#porous-structure) |
 | [A chrome picture in studio light](#chrome-picture) |
+| [The particles of an SPH run: a picture, a slab, a movie](#sph-particles) |
 
 ---
 
@@ -150,6 +151,38 @@ area per volume and the hydraulic diameter, as `kofl porous cell` does.
 A honeycomb starts with `{"family": "honeycomb"}` and takes `shape`,
 `cpsi` or `pitch`, `wall_mil` or `wall`, and `fillet`. In the window:
 Geometry ▸ Porous structure.
+
+---
+
+<a id="sph-particles"></a>
+## The particles of an SPH run: a picture, a slab, a movie
+
+A run's folder with `sph/particles_<step>.vtkhdf` (and `series.json`). To
+try it without a run, make a splash of a million particles first (a
+made-up shape, not a computed flow):
+
+```sh
+murmel bench make --particles 1_000_000 --steps 10 --out splash
+murmel run --script sph.json
+```
+
+```json
+[
+  {"tool": "series.open", "input": {"path": "splash", "step": 100}},
+  {"tool": "particles.set", "input": {"color": "velocity", "map": "viridis"}},
+  {"tool": "view.standard", "input": {"view": "iso"}},
+  {"tool": "view.fit", "input": {}},
+  {"tool": "export.image", "input": {"path": "sph-particles.png", "width": 1600, "height": 900}},
+  {"tool": "particles.set", "input": {"color": "pressure", "map": "plasma", "show": "all", "slab": {"axis": "y", "thickness": 0.1}}},
+  {"tool": "export.image", "input": {"path": "sph-slab.png", "width": 1600, "height": 900}},
+  {"tool": "particles.set", "input": {"color": "velocity", "show": "fluid", "slab": null, "min": 0.0, "max": 2.0}},
+  {"tool": "export.movie", "input": {"motion": "series", "path": "splash.gif", "width": 640, "height": 360}}
+]
+```
+
+`min` and `max` keep a colour's meaning over the steps. In the window: File
+▸ Open time series… and the SPH particles panel. Coupled runs list a mesh
+beside the particles; the script stays the same.
 
 ---
 

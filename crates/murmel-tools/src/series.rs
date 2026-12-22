@@ -44,7 +44,7 @@ pub(crate) fn series_json(s: &Session) -> Value {
         "index": r.current,
         "step": e.step,
         "time": shown_time(s),
-        "files": {"fields": e.fields, "parcels": e.parcels},
+        "files": {"fields": e.fields, "parcels": e.parcels, "particles": e.particles},
         "devices": r.devices,
         "steps": [first.step, last.step],
         "times": r.times().map(|(a, b)| [a, b]),
@@ -80,12 +80,18 @@ pub fn caption(s: &Session, i18n: &murmel_engine::i18n::I18n) -> Option<String> 
     })
 }
 
-/// The time of the step shown: the manifest's, else the parcel file's,
-/// else the fields file's.
+/// The time of the step shown: the manifest's, else the particle or
+/// parcel file's, else the fields file's.
 pub fn shown_time(s: &Session) -> Option<f64> {
     let r = s.series.as_ref()?;
     let e = r.entry();
     e.time
+        .or_else(|| {
+            let p = s.particles.as_ref()?;
+            (Some(&p.view().path) == e.particles.as_ref())
+                .then_some(p.file.time)
+                .flatten()
+        })
         .or_else(|| {
             let p = s.display.parcel_data.as_ref()?;
             let v = s.display.parcels.as_ref()?;
@@ -105,6 +111,7 @@ fn done(s: &Session) -> Run {
     let mut out = display_json(s);
     out["series"] = series_json(s);
     out["parcels"] = crate::parcel::parcels_json(s);
+    out["particles"] = crate::particles::particles_json(s);
     out["devices"] = crate::device::devices_json(s);
     if let Some(m) = &s.mesh {
         out["mesh"] = json!(m.path);
@@ -112,9 +119,9 @@ fn done(s: &Session) -> Run {
     Ok(out)
 }
 
-/// Show entry `k` of the open series: its parcel file (when it has one;
-/// a step without keeps the parcel settings and draws none) and its
-/// fields file (when it has one; a step without keeps the mesh shown).
+/// Show entry `k` of the open series: its particle and parcel files
+/// (when it has them; a step without keeps their settings and draws
+/// none) and its fields file (when it has one; a step without keeps the mesh shown).
 pub fn go_to(s: &mut Session, k: usize) -> Result<(), Diagnostic> {
     let Some(r) = s.series.as_mut() else {
         return Err(no_series());
@@ -132,6 +139,14 @@ pub fn go_to(s: &mut Session, k: usize) -> Result<(), Diagnostic> {
         .iter()
         .chain(r.entries[..k].iter().rev())
         .find_map(|e| e.fields.clone());
+    // A step without particles draws none when the run has any; those
+    // of a run without are the user's own.
+    if e.particles.is_none()
+        && r.entries.iter().any(|e| e.particles.is_some())
+        && let Some(p) = s.particles.as_mut()
+    {
+        p.empty();
+    }
     let devices = r.devices.clone();
     let series = s.series.take();
     let had = s.display.devices.is_some();
@@ -157,7 +172,14 @@ fn step(
     near: Option<PathBuf>,
 ) -> Result<(), Diagnostic> {
     let mesh_err = |e: murmel_mesh::MeshError| Diagnostic::new(e.code, e.message);
+    if let Some(p) = &e.particles {
+        crate::particles::open_particles(s, p.clone())?;
+    }
     if s.mesh.is_none() {
+        // A run of particles alone needs no mesh.
+        if e.fields.is_none() && near.is_none() && e.parcels.is_none() {
+            return Ok(());
+        }
         let Some(f) = e.fields.clone().or(near) else {
             return Err(Diagnostic::new(
                 "VIEW001",

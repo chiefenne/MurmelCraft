@@ -2320,3 +2320,58 @@ fn scenery_is_not_cut() {
     );
     check_session("scenery-uncut", &s);
 }
+
+/// A made-up splash of SPH particles, shown as `view` says, in the iso
+/// view; with `mesh`, inside the clipped channel.
+fn particle_session(
+    name: &str,
+    mesh: bool,
+    view: impl FnOnce(&mut murmel_engine::particles::ParticleView),
+) -> Session {
+    use murmel_engine::particles::{ParticleView, Particles};
+    let path = std::env::temp_dir().join(format!("murmel-{name}-{}.vtkhdf", std::process::id()));
+    let made = murmel_mesh::particles::splash(8000, 0.1);
+    murmel_mesh::particles::write_particles(&path, &made).unwrap();
+    let file = murmel_mesh::particles::Particles::read(&path).unwrap();
+    let mut v = ParticleView::new(path.clone());
+    v.color = ParticleView::default_color(&file);
+    view(&mut v);
+    let mut s = if mesh {
+        session(StandardView::ISO)
+    } else {
+        let mut s = Session::new(Tokens::builtin().unwrap());
+        s.viewport = [480.0, 320.0];
+        s
+    };
+    s.set_particles(Some(Particles::new(file, v).unwrap()));
+    let _ = std::fs::remove_file(&path);
+    s.camera.set_standard(StandardView::ISO);
+    s.fit();
+    s
+}
+
+/// Keep rule: the invariant is the picture of SPH particles with nothing
+/// else open: round shaded spheres that hide each other, coloured by
+/// speed. A change of `particles.wgsl` (the ray, the depth, the edges)
+/// or of the colour table's upload shows here and nowhere else.
+#[test]
+fn particles_alone() {
+    check_session("particles_alone", &particle_session("alone", false, |_| {}));
+}
+
+/// Keep rule: the invariant is the picture of a coupled run: particles
+/// and the mesh hide each other by depth, and the slab cuts the
+/// particles alone. A wrong origin shift between the two or a slab that
+/// reached the mesh shows here; the picture without a mesh has neither.
+#[test]
+fn particles_slab_with_a_mesh() {
+    let s = particle_session("slab", true, |v| {
+        v.slab = Some(murmel_engine::particles::Slab {
+            normal: [0.0, 1.0, 0.0],
+            at: 0.5,
+            thickness: 0.2,
+        });
+        v.show = murmel_engine::particles::Show::All;
+    });
+    check_session("particles_slab_with_a_mesh", &s);
+}

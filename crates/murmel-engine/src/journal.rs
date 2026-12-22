@@ -26,6 +26,8 @@ pub struct Snapshot {
     /// (`render.*`).
     pub look: crate::look::Look,
     pub porous_material: Option<crate::look::Material>,
+    /// How the SPH particles are drawn (`particles.set`).
+    pub particles: Option<crate::particles::ParticleView>,
 }
 
 impl Snapshot {
@@ -42,12 +44,19 @@ impl Snapshot {
             display,
             look: s.look,
             porous_material: s.porous_material,
+            particles: s.particles.as_ref().map(|p| p.view().clone()),
         }
     }
 
     /// Put this state back into `s`, keeping its selection, pick filter
     /// and quality; the surface is rebuilt only when the display changed.
-    fn restore(self, s: &mut Session) {
+    fn restore(mut self, s: &mut Session) {
+        // The particles of the step open now, under the settings of then;
+        // a field this step's file lacks leaves them as they are.
+        if let (Some(v), Some(p)) = (self.particles, s.particles.as_mut()) {
+            let _ = p.set(v);
+        }
+        self.display.particles_shown = s.particles.as_ref().is_some_and(|p| p.view().enabled);
         // Saved views, measurements and probes are part of a step but not
         // of the picture.
         let mut now = Snapshot::of(s).display;
