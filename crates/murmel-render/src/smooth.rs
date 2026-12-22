@@ -47,7 +47,9 @@ pub(crate) fn smooth_normals(
     let mut start = vec![0u32; n + 1];
     let triangles = || {
         indices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|t| [t[0] as usize, t[1] as usize, t[2] as usize])
             .filter(|c| c.iter().all(|&i| i < n))
     };
@@ -115,18 +117,18 @@ pub(crate) fn smooth_normals(
         }
         // each smooth group's weighted sum and size, at its root
         let mut sum = vec![([0.0f32; 3], 0usize); group.len()];
-        for a in 0..group.len() {
-            let (r, i) = (find(&mut root, a), group[a]);
+        for (a, &i) in group.iter().enumerate() {
+            let r = find(&mut root, a);
             let (s, faces) = &mut sum[r];
             *s = std::array::from_fn(|k| s[k] + angle[i] * normals[i][k]);
             *faces += 1;
         }
-        for a in 0..group.len() {
+        for (a, &i) in group.iter().enumerate() {
             let (s, faces) = sum[find(&mut root, a)];
             let len = dot(s, s).sqrt();
             // a face on its own keeps its normal as it is
             if faces > 1 && len > 1e-6 {
-                out[group[a]] = s.map(|x| x / len);
+                out[i] = s.map(|x| x / len);
             }
         }
     }
