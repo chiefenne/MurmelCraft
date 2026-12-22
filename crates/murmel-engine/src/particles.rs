@@ -555,7 +555,7 @@ impl Particles {
     fn made(&self, view: &ParticleView) -> Result<Option<Made>, MeshError> {
         let f = &*self.file;
         let kind = f.kind.as_deref();
-        let body = view.body.and_then(|b| f.body.as_deref().map(|of| (b, of)));
+        let body = view.body.zip(f.body.as_deref());
         let keep = |i: usize| {
             Show::Fluid.keeps(kind.map_or(0, |k| k[i])) && body.is_none_or(|(b, of)| of[i] == b)
         };
@@ -734,10 +734,13 @@ impl Particles {
         let mut planes: Vec<_> = clips.chain(slab.iter().flat_map(Slab::planes)).collect();
         let mut section_plane = None;
         if let Some(s) = self.view.section.filter(|_| section.is_some()) {
+            // The surface reaches a little past the section, or hairline
+            // gaps along its rim show what lies behind.
+            let lap = 0.2 * self.file.spacing;
             let away = match s.cut {
                 Cut::None => None,
-                Cut::Above => Some((s.normal, -s.at)),
-                Cut::Below => Some((s.normal.map(|x| -x), s.at)),
+                Cut::Above => Some((s.normal, -s.at - lap)),
+                Cut::Below => Some((s.normal.map(|x| -x), s.at - lap)),
             };
             if let Some(p) = away {
                 section_plane = Some(planes.len());

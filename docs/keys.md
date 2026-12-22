@@ -346,6 +346,8 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | SPH particles: show or hide | `particles.set` (input from the session) |
 | palette | SPH particles: fluid alone, or with the walls | `particles.set` (input from the session) |
 | palette | SPH particles: slab through the middle on or off | `particles.set` (input from the session) |
+| palette | SPH particles: the liquid's surface, or spheres | `particles.set` (input from the session) |
+| palette | SPH particles: section through the liquid on or off | `particles.set` (input from the session) |
 | palette | Remove the SPH particles | `particles.clear` (input from the session) |
 | palette | Porous structure… | window |
 | palette | Porous structure in a window of its own | window |

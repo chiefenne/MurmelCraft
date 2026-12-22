@@ -1895,3 +1895,42 @@ the shader reads, so changing them uploads nothing. A sphere is one
 triangle whose pixels ray cast the sphere; below 2.5 pixels across it is
 drawn without the exact depth, so the card can drop hidden ones early. The
 frame times above are a CPU's; **no graphics card has been measured yet**.
+
+The liquid's surface and section, same machine (4 threads, detail 2):
+
+| Stage | 0.92 M particles, ms | 9.0 M particles, ms |
+|---|---:|---:|
+| surface (sorted, made, smoothed, coloured) | 598 | 3,928 |
+| surface, another colour | 53 | 269 |
+| section, shown or moved | 13 | 61 to 68 |
+| next frame, llvmpipe | 229 | 685 |
+
+The surface is made when a step or the detail changes, not when the view,
+the section, the map or the range does. The particles are sorted into a
+grid; each spreads a cubic B-spline over it, divided by how many
+neighbours it has, so a drop alone is as dense as the pool. Only blocks
+near the free surface are filled. The surface is the 0.6 level (surface
+nets: one vertex in each cell it crosses), smoothed, with the shape the
+smoothing would shrink given back.
+
+Methods of computer graphics were compared first. splashsurf 0.15 (MIT; an
+SPH density field, marching cubes and weighted smoothing, the common choice
+for films) ran on the same particles with the same cell size and 25
+smoothing rounds. The mesh stage alone, 4 threads:
+
+| | MurmelCraft | splashsurf 0.15 |
+|---|---:|---:|
+| 0.92 M particles | about 0.42 s | about 0.46 s |
+| 9.0 M particles | 3.2 to 3.8 s | 4.0 s |
+| ball of radius 20 spacings: roughness, rms | 0.09 to 0.10 spacing | 0.095 spacing |
+| the same ball: error of the normals | 3.3 to 4.3° | 3.3° |
+| the same ball: volume | +0.5 % | −1.4 % |
+| ball of 10 spacings across: volume | −1 to −2 % | −29 % |
+
+So speed and smoothness are about equal; the gain is the volume of small
+drops, and no new dependency. The averaged positions of Zhu and Bridson,
+the stretched kernels of Yu and Turk and screen-space surfaces were weighed
+from their papers only, **not measured**. A screen-space surface would be
+faster on a graphics card, but has no volume, no section and no closed
+mesh. The surface is made on the CPU; a version on the graphics card is not
+built.

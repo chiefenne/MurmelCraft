@@ -183,12 +183,14 @@ fn fs_particle_small(f: ParticleOut) -> SmallFrag {
 
 // The liquid's surface and its section (murmel_mesh::liquid), cut by the
 // planes fragment by fragment.
+// Centroid: a triangle seen edge on would otherwise be shaded outside
+// itself, where its place passes a cut and its value is off the scale.
 struct SheetOut {
     @builtin(position) clip: vec4<f32>,
-    @location(0) world: vec3<f32>,
-    @location(1) normal: vec3<f32>,
+    @location(0) @interpolate(perspective, centroid) world: vec3<f32>,
+    @location(1) @interpolate(perspective, centroid) normal: vec3<f32>,
     // the field's value, and how much of the vertices about have none
-    @location(2) value: vec2<f32>,
+    @location(2) @interpolate(perspective, centroid) value: vec2<f32>,
     @location(3) @interpolate(flat) section: f32,
 };
 

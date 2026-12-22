@@ -120,7 +120,10 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   "velocity", "component": "magnitude"}, "scale": 1.0, "slab": null,
   "map": null, "reverse": false, "range": "field"}`, as `particles.set`
   takes them, with `particles_absolute` beside. A slab is `{"normal",
-  "at", "thickness"}` in metres. The particles are read from their file
+  "at", "thickness"}` in metres. Since format 1.40 `form` is `spheres` or
+  `surface`, `detail` 1, 2 or 4, and `section` `{"normal", "at", "cut"}`
+  with `cut` `none`, `above` or `below`; an older file has spheres and no
+  section. The surface is made again, never stored. The particles are read from their file
   again on loading; a file that cannot be read is skipped as
   `particles:<path>`.
 - **Injector devices** (format 1.20) are `display.devices`: `{"path":

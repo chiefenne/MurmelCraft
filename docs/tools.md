@@ -3987,8 +3987,23 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "z"
       ]
     },
+    "detail": {
+      "description": "Grid cells along a particle spacing for the surface and the section",
+      "enum": [
+        1,
+        2,
+        4
+      ]
+    },
     "enabled": {
       "type": "boolean"
+    },
+    "form": {
+      "description": "The fluid as spheres, or as the surface of the liquid it stands for",
+      "enum": [
+        "spheres",
+        "surface"
+      ]
     },
     "map": {
       "type": "string"
@@ -4014,6 +4029,45 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "exclusiveMinimum": 0,
       "maximum": 100.0,
       "type": "number"
+    },
+    "section": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A plane through the liquid coloured by the field; cut takes the side above it (where the normal points) or below it away, the side the view looks from when left out",
+          "properties": {
+            "at": {
+              "type": "number"
+            },
+            "axis": {
+              "enum": [
+                "x",
+                "y",
+                "z"
+              ]
+            },
+            "cut": {
+              "enum": [
+                "none",
+                "above",
+                "below"
+              ]
+            },
+            "normal": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      ]
     },
     "show": {
       "enum": [
@@ -9287,7 +9341,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `LOOK002` | error | Fifteen items have materials of their own already, the most one picture draws. | Reset one (render.material with reset true), or give several items the look of every surface. |
 | `SPH001` | error | No SPH particles are open. | Open a particle file (FoehnCraft's sph/particles_<step>.vtkhdf) with particles.open. |
 | `SPH002` | error | The particle file has no field of this name (to colour by, or to filter by kind or body). | The message lists the fields of the file; particles.open's result lists them too. |
-| `SPH003` | error | A particle setting is out of range: a scale not above 0 or above 100, a slab without a direction or a thickness above 0, an unknown colour map or a fixed range not min < max. | Give a scale above 0 up to 100, a slab's axis or normal with a thickness above 0, a map of field.style's list or auto, and min < max. |
+| `SPH003` | error | A particle setting is out of range: a scale not above 0 or above 100, a slab or section without a direction, a slab without a thickness above 0, a detail other than 1, 2 or 4, an unknown colour map or a fixed range not min < max. | Give a scale above 0 up to 100, a slab's axis or normal with a thickness above 0, a map of field.style's list or auto, and min < max. |
+| `SPH004` | error | The particles lie in one plane: a two-dimensional SPH run has no liquid surface and no section. | Show them as spheres (particles.set form spheres, section null). |
 | `PORO001` | error | The porous structure is refused: KoflCraft's check of the file (koflcraft.porous 1.0) found problems, listed with where they are. | Change what the message names (docs/porous.md of KoflCraft); a change refused leaves the structure as it was. |
 | `PORO002` | error | No porous structure is open. | Start one with porous.new or open a file with porous.open. |
 | `PORO003` | error | The exact surface was not made: the grid would be too large, or a number is out of range. | Lower the resolution or the cells shown. |

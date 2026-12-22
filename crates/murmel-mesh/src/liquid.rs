@@ -30,6 +30,9 @@ use std::ops::Range;
 
 use crate::par;
 
+/// A block and the runs of sorted particles that reach it.
+type Work = (usize, Vec<Range<usize>>);
+
 /// Where the liquid ends in the field, between 0 and 1: the value that
 /// keeps the volume of a ball of particles.
 pub const LEVEL: f32 = 0.6;
@@ -440,8 +443,8 @@ impl Grid {
 
     /// The blocks near the surface with the particles that reach them,
     /// shared out in runs of like work, more runs than threads.
-    fn work(&self) -> Vec<Vec<(usize, Vec<Range<usize>>)>> {
-        let near: Vec<(usize, Vec<Range<usize>>)> = par::collect(self.blocks.len(), 16, |r| {
+    fn work(&self) -> Vec<Vec<Work>> {
+        let near: Vec<Work> = par::collect(self.blocks.len(), 16, |r| {
             r.filter(|&k| !self.inside(k))
                 .map(|k| (k, self.reaching(k)))
                 .collect()
@@ -467,7 +470,7 @@ impl Grid {
     }
 
     /// Step 1 and 2: `n` at each particle that is not deep inside.
-    fn normalize(&mut self, nodes: &Nodes, work: &[Vec<(usize, Vec<Range<usize>>)>]) {
+    fn normalize(&mut self, nodes: &Nodes, work: &[Vec<Work>]) {
         let found = par::each(work.iter().collect(), |w| {
             let mut v = Vec::new();
             let mut out: Vec<(u32, f32)> = Vec::new();

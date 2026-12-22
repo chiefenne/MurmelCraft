@@ -37,7 +37,8 @@
 //! branch), the sun, shadows and ambient occlusion (since 1.35), smooth shading
 //! and its crease angle (since 1.36), the up direction and the floor (since
 //! 1.37), scenery and scale factors among the added geometries (since 1.38), the
-//! SPH particles shown, with or without a mesh (since 1.39), the user's mesh
+//! SPH particles shown, with or without a mesh (since 1.39; as the
+//! liquid's surface and with a section since 1.40), the user's mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
@@ -70,7 +71,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.39";
+pub const SESSION_VERSION: &str = "1.40";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
