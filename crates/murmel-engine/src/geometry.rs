@@ -159,6 +159,11 @@ pub struct Added {
     /// How opaque its faces are while see-through.
     #[serde(default = "see_through", skip_serializing_if = "is_see_through")]
     pub opacity: f32,
+    /// Scenery round the model (the maintainer's card of 2026-12-22):
+    /// drawn with its material, casting and taking shadows, but not
+    /// picked, not cut and not part of Fit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scenery: bool,
     /// What it draws, made when it was read; `None` while it could not be
     /// read (a session whose file moved), so it draws nothing.
     #[serde(skip)]
@@ -172,6 +177,7 @@ impl Added {
             shown: true,
             look: MeshLook::Faces,
             opacity: SEE_THROUGH,
+            scenery: false,
             shape: Some(ShapeRef(Arc::new(shape))),
         }
     }

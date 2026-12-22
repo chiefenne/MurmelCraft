@@ -8156,9 +8156,90 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.37\""), "the session format of today");
+    assert!(text.contains("\"1.38\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant (scenery, the maintainer's card of 2026-12-22): a geometry
+/// added as scenery is drawn and saved, but a click goes through it, a
+/// clip plane does not cut it and Fit leaves it out; geometry.set makes
+/// it a geometry again; the case's geometry cannot become scenery
+/// (GEOM004). Breaks if picking or the clip planes take scenery for a
+/// geometry, or the session loses the flag; the test of added geometries
+/// has no scenery.
+#[test]
+fn geometry_scenery_is_drawn_but_not_picked_or_cut() {
+    use murmel_engine::Item;
+    let dir = scratch("geometry-scenery");
+    let mesh = channel_case(&dir);
+    let stl = dir.join("cylinder.stl");
+    std::fs::copy(root().join("test-fixtures/stl/cylinder.stl"), &stl).unwrap();
+    let mut s = session();
+    assert!(call("mesh.open", json!({ "path": mesh }), &mut s).ok());
+    let e = call(
+        "geometry.add",
+        json!({"path": stl, "scenery": true}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["added"]["scenery"], true);
+    let drawn = |s: &murmel_engine::Session| -> u32 {
+        let surface = &s.mesh.as_ref().unwrap().surface;
+        surface
+            .item_faces
+            .iter()
+            .filter(|(i, _)| *i == Item::Geometry(0))
+            .map(|(_, r)| r.end - r.start)
+            .sum()
+    };
+    let whole = drawn(&s);
+    assert!(whole > 0);
+    // Fit of everything does not look at it.
+    assert!(call("view.fit", json!({}), &mut s).ok());
+    let fitted = s.camera.distance;
+    assert!(call("geometry.remove", json!({"geometry": "geometry:1"}), &mut s).ok());
+    assert!(call("view.fit", json!({}), &mut s).ok());
+    assert_eq!(s.camera.distance, fitted);
+    let e = call(
+        "geometry.add",
+        json!({"path": stl, "scenery": true}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    // A click goes through it.
+    assert!(call("geometry.set", json!({"shown": false}), &mut s).ok());
+    assert!(call("view.fit", json!({"item": "geometry:1"}), &mut s).ok());
+    let e = call("select.pick", json!({"ndc": [0.0, 0.0]}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_ne!(e.result["picked"], "geometry:1");
+    // A clip plane leaves it whole.
+    assert!(call("clip.set", json!({"new": true, "axis": "y"}), &mut s).ok());
+    assert_eq!(drawn(&s), whole);
+    // Saved and read again.
+    let file = dir.join("with-scenery.murmel");
+    assert!(call("session.save", json!({"path": file}), &mut s).ok());
+    let mut t = session();
+    let e = call("session.load", json!({"path": file}), &mut t);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(t.display.added[0].scenery);
+    // A geometry again: cut and clicked.
+    let e = call(
+        "geometry.set",
+        json!({"geometry": "geometry:1", "scenery": false}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(drawn(&s) < whole);
+    assert!(call("clip.clear", json!({}), &mut s).ok());
+    let e = call("select.pick", json!({"ndc": [0.0, 0.0]}), &mut s);
+    assert_eq!(e.result["picked"], "geometry:1");
+    let e = call(
+        "geometry.set",
+        json!({"geometry": "case", "scenery": true}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "GEOM004");
 }

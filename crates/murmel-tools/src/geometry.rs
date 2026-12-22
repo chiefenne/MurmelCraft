@@ -53,6 +53,7 @@ pub(crate) fn added_json(s: &Session, k: usize) -> Value {
         "shown": g.shown,
         "look": g.look,
         "opacity": g.opacity,
+        "scenery": g.scenery,
         "cells": shape.map(|x| x.cells),
         "faces": shape.map(|x| x.faces),
         "triangles": shape.map(|x| x.triangles.len()),
@@ -106,6 +107,8 @@ struct GeometrySet {
     look: Option<MeshLook>,
     #[serde(default)]
     opacity: Option<f32>,
+    #[serde(default)]
+    scenery: Option<bool>,
 }
 
 pub(crate) fn geometry_set(input: Value, s: &mut Session) -> Run {
@@ -124,7 +127,16 @@ pub(crate) fn geometry_set(input: Value, s: &mut Session) -> Run {
         if let Some(look) = i.look {
             g.look = look;
         }
+        if let Some(on) = i.scenery {
+            g.scenery = on;
+        }
         return done(s);
+    }
+    if i.scenery == Some(true) {
+        return Err(Diagnostic::new(
+            "GEOM004",
+            "the case's geometry is the model, not scenery",
+        ));
     }
     if let Some(on) = i.shown {
         d.geometry.shown = on;
@@ -160,6 +172,8 @@ struct GeometryAdd {
     look: Option<MeshLook>,
     #[serde(default)]
     opacity: Option<f32>,
+    #[serde(default)]
+    scenery: bool,
 }
 
 pub(crate) fn geometry_add(input: Value, s: &mut Session) -> Run {
@@ -180,6 +194,7 @@ pub(crate) fn geometry_add(input: Value, s: &mut Session) -> Run {
         ));
     }
     let mut g = Added::new(i.path, shape);
+    g.scenery = i.scenery;
     if let Some(look) = i.look {
         g.look = look;
     }
@@ -262,6 +277,7 @@ pub(crate) fn geometry_set_schema() -> Value {
             "shown": {"type": "boolean"},
             "look": {"enum": ["see_through", "outline", "faces"]},
             "opacity": {"type": "number", "minimum": 0.05, "maximum": 1.0},
+            "scenery": {"type": "boolean"},
         }),
         &[],
     )
@@ -273,6 +289,7 @@ pub(crate) fn geometry_add_schema() -> Value {
             "path": {"type": "string"},
             "look": {"enum": ["see_through", "outline", "faces"]},
             "opacity": {"type": "number", "minimum": 0.05, "maximum": 1.0},
+            "scenery": {"type": "boolean"},
         }),
         &["path"],
     )

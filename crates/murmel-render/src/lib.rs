@@ -773,29 +773,29 @@ fn face_pieces(
     // twice its transparency in 255ths; vs_face takes it apart.
     let base = s.extras_at.vertices;
     // The extras' vertices of added geometries, which cutouts cut as
-    // geometry: + 512 in the values' w.
-    let mut geometry = vec![false; s.positions.len().saturating_sub(base)];
+    // geometry: + 512 in the values' w; of scenery, which nothing cuts:
+    // + 1024.
+    let mut geometry = vec![0.0f32; s.positions.len().saturating_sub(base)];
     for (item, r) in &s.item_faces {
-        if !matches!(item, murmel_engine::Item::Geometry(_)) {
+        let murmel_engine::Item::Geometry(k) = item else {
             continue;
-        }
+        };
+        let class = if s.scenery.contains(k) { 1024.0 } else { 512.0 };
         let r = (r.start as usize).min(s.indices.len())..(r.end as usize).min(s.indices.len());
         for &i in &s.indices[r] {
             if let Some(g) = (i as usize)
                 .checked_sub(base)
                 .and_then(|k| geometry.get_mut(k))
             {
-                *g = true;
+                *g = class;
             }
         }
     }
     let class = |i: usize| -> f32 {
-        let geo = i
-            .checked_sub(base)
+        i.checked_sub(base)
             .and_then(|k| geometry.get(k))
             .copied()
-            .unwrap_or(false);
-        if geo { 512.0 } else { 0.0 }
+            .unwrap_or(0.0)
     };
     // The material slot of each vertex: the mesh's for its own faces,
     // else that of the item whose faces use it (look.wgsl).

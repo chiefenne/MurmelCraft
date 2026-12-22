@@ -62,6 +62,7 @@ pub fn pick(surface: &Surface, camera: &Camera, ndc: [f64; 2], aspect: f64) -> O
         if let Some(d) = hit_triangle(start, dir, p(tri[0]), p(tri[1]), p(tri[2]))
             && best.is_none_or(|(bd, _)| d < bd)
             && kept(t, d)
+            && !surface.is_scenery(t as u32)
         {
             *best = Some((d, t));
         }

@@ -176,6 +176,8 @@ pub struct Surface {
     /// `edge_positions` (the renderer's cutouts tell geometry from
     /// results by them).
     pub geometry_edges: Vec<std::ops::Range<u32>>,
+    /// The added geometries drawn as scenery, by index.
+    pub scenery: Vec<u32>,
     /// The cutouts that cut now (set with every build and when only they
     /// change: [`crate::surface::cutouts_only`]); picking skips what they
     /// take away, as the renderer does.
@@ -1478,6 +1480,12 @@ impl Surface {
         })
     }
 
+    /// Whether triangle `t` is scenery, which is not picked.
+    pub fn is_scenery(&self, t: u32) -> bool {
+        !self.scenery.is_empty()
+            && matches!(self.geometry_at(t), Some(Item::Geometry(k)) if self.scenery.contains(&k))
+    }
+
     /// The added geometry triangle `t` belongs to, if any.
     pub fn geometry_at(&self, t: u32) -> Option<Item> {
         let i = 3 * t;
@@ -1656,6 +1664,7 @@ impl Surface {
             .map(|(i, r)| (i, r.start + i0..r.end + i0))
             .collect();
         self.alpha = part.alpha;
+        self.scenery = part.scenery;
         self.geometry_edges = part
             .geometry_edges
             .into_iter()

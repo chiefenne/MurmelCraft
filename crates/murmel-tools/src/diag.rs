@@ -235,7 +235,7 @@ const OWN: &[Code] = &[
     Code {
         code: "GEOM004",
         severity: Severity::Error,
-        meaning: "The case's geometry cannot be removed: it is the open mesh.",
+        meaning: "The case's geometry cannot be removed or made scenery: it is the open mesh.",
         fix: Some("Hide it with geometry.set shown false, or open another mesh."),
     },
     Code {

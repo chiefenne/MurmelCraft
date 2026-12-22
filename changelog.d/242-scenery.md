@@ -1,0 +1,1 @@
+- Scenery round the model: add an STL (or mesh) as surroundings with **Geometry ▸ Add scenery…** or **+ ▸ Scenery…** in the model tree (`geometry.add` with `scenery: true`). It is drawn with its own material and casts and takes shadows, but clicks go through it, clip planes and cutouts do not cut it and Fit does not count it. Session format 1.38.
