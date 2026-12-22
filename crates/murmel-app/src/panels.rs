@@ -580,6 +580,20 @@ impl MurmelApp {
                         *action = Some(("geometry.set", v));
                         ui.close();
                     }
+                    // STL files carry no unit; STEP is read in metres
+                    ui.menu_button(self.i18n.tr("tree-scale"), |ui| {
+                        for (scale, key) in [
+                            (0.001, "tree-scale-thousandth"),
+                            (1.0, "tree-scale-one"),
+                            (1000.0, "tree-scale-thousand"),
+                        ] {
+                            if ui.radio(g.scale == scale, self.i18n.tr(key)).clicked() {
+                                let v = json!({"geometry": id, "scale": scale});
+                                *action = Some(("geometry.set", v));
+                                ui.close();
+                            }
+                        }
+                    });
                     if ui.button(self.i18n.tr("tree-color-edit")).clicked() {
                         *action = Some(("window.color", json!({"item": id, "label": label})));
                         ui.close();
@@ -865,7 +879,9 @@ impl MurmelApp {
             .file_dialog(self.i18n.tr(title))
             .add_filter(
                 self.i18n.tr("open-filter-geometry"),
-                &["stl", "STL", "vtu", "vtkhdf", "hdf", "h5"],
+                &[
+                    "stl", "STL", "step", "STEP", "stp", "STP", "vtu", "vtkhdf", "hdf", "h5",
+                ],
             )
             .pick_file();
         if let Some(p) = picked {

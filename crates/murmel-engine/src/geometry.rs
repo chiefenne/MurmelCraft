@@ -123,6 +123,14 @@ impl Geometry {
     }
 }
 
+fn one() -> f64 {
+    1.0
+}
+
+fn is_one(x: &f64) -> bool {
+    *x == 1.0
+}
+
 fn yes() -> bool {
     true
 }
@@ -164,6 +172,10 @@ pub struct Added {
     /// picked, not cut and not part of Fit.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scenery: bool,
+    /// The factor on its file's coordinates, 1 unless set: a STEP file
+    /// is read in metres, an STL carries no unit.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub scale: f64,
     /// What it draws, made when it was read; `None` while it could not be
     /// read (a session whose file moved), so it draws nothing.
     #[serde(skip)]
@@ -178,8 +190,30 @@ impl Added {
             look: MeshLook::Faces,
             opacity: SEE_THROUGH,
             scenery: false,
+            scale: 1.0,
             shape: Some(ShapeRef(Arc::new(shape))),
         }
+    }
+
+    /// Read its file and scale it.
+    pub fn read(&mut self) -> Result<(), MeshError> {
+        let shape = read_shape(&self.path)?;
+        let shape = if self.scale == 1.0 {
+            shape
+        } else {
+            shape.scaled(self.scale)
+        };
+        self.shape = Some(ShapeRef(Arc::new(shape)));
+        Ok(())
+    }
+
+    /// Set the factor on its file's coordinates.
+    pub fn set_scale(&mut self, scale: f64) {
+        if let Some(s) = self.shape.as_ref() {
+            let shape = s.0.scaled(scale / self.scale);
+            self.shape = Some(ShapeRef(Arc::new(shape)));
+        }
+        self.scale = scale;
     }
 
     /// Its name: its file's.
@@ -220,6 +254,37 @@ pub struct Shape {
     pub cells: usize,
     pub faces: usize,
     pub patches: Vec<String>,
+    /// What of the file is missing from the triangles (CAD faces that
+    /// could not be read or triangulated).
+    pub missing: Option<String>,
+}
+
+impl Shape {
+    /// The same shape with its coordinates multiplied by `f`.
+    pub fn scaled(&self, f: f64) -> Shape {
+        let p = |p: [f64; 3]| p.map(|x| x * f);
+        let mut bounds = Bounds::empty();
+        if !self.triangles.is_empty() {
+            bounds.add(p(self.bounds.min));
+            bounds.add(p(self.bounds.max));
+        }
+        Shape {
+            name: self.name.clone(),
+            triangles: self.triangles.iter().map(|t| t.map(p)).collect(),
+            normals: self.normals.clone(),
+            features: self.features.iter().map(|e| e.map(p)).collect(),
+            bounds,
+            cells: self.cells,
+            faces: self.faces,
+            patches: self.patches.clone(),
+            missing: self.missing.clone(),
+        }
+    }
+}
+
+/// Whether `scale` can be a geometry's factor.
+pub fn scale_ok(scale: f64) -> bool {
+    (1e-9..=1e9).contains(&scale)
 }
 
 /// An added geometry's [`Shape`], shared by every copy of the display;
@@ -236,30 +301,135 @@ impl PartialEq for ShapeRef {
 /// The angle between faces above which their edge is a feature.
 pub const FEATURE_DEG: f64 = 35.0;
 
+/// Whether `path` names a STEP file.
+pub fn is_step(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("step") || e.eq_ignore_ascii_case("stp"))
+}
+
 /// Read the geometry at `path` and make its [`Shape`].
 pub fn read_shape(path: &Path) -> Result<Shape, MeshError> {
+    if is_step(path) {
+        return read_step_shape(path);
+    }
     let mesh = murmel_mesh::read(path)?;
     Ok(shape_of(&mesh, path))
+}
+
+/// The [`Shape`] of a STEP file, in metres: read and tessellated by
+/// KoflCraft's `mesh-step`, the same crate it meshes from. The chord
+/// error is 1/2000 of the model's diagonal, the turn of the normal over
+/// a triangle 10 degrees.
+fn read_step_shape(path: &Path) -> Result<Shape, MeshError> {
+    use mesh_step::step::{MAX_STEP_BYTES, read_step};
+    use mesh_step::tessellate::{TessOptions, tessellate};
+    let failed = |m: String| MeshError::new("GEOM005", m);
+    let size = std::fs::metadata(path)
+        .map_err(|e| failed(e.to_string()))?
+        .len();
+    if size > MAX_STEP_BYTES as u64 {
+        return Err(failed(format!(
+            "the STEP file has {size} bytes, more than the {MAX_STEP_BYTES} read"
+        )));
+    }
+    let bytes = std::fs::read(path).map_err(|e| failed(e.to_string()))?;
+    let brep = read_step(&bytes).map_err(failed)?;
+    // A rough pass over the faces for the model's size.
+    let rough = tessellate(
+        &brep,
+        &[],
+        &TessOptions {
+            chord: 1e30,
+            angle_deg: 30.0,
+            max_edge: None,
+        },
+    );
+    let mut size = Bounds::empty();
+    rough.points.iter().for_each(|p| size.add([p.x, p.y, p.z]));
+    let diagonal: f64 = (0..3)
+        .map(|k| (size.max[k] - size.min[k]).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    let t = tessellate(
+        &brep,
+        &[],
+        &TessOptions {
+            chord: if diagonal > 0.0 {
+                5e-4 * diagonal
+            } else {
+                1e30
+            },
+            angle_deg: 10.0,
+            max_edge: None,
+        },
+    );
+    let points: Vec<[f64; 3]> = t.points.iter().map(|p| [p.x, p.y, p.z]).collect();
+    let faces: Vec<Vec<u32>> = t
+        .triangles
+        .iter()
+        .map(|f| f.iter().map(|&i| i as u32).collect())
+        .collect();
+    let mut shape = shape_from(path, &points, faces.iter().map(Vec::as_slice));
+    shape.faces = brep.faces.len();
+    shape.patches = brep
+        .bodies
+        .iter()
+        .map(|b| b.name.clone())
+        .filter(|n| !n.is_empty())
+        .collect();
+    // The reader's own remarks are not missing faces.
+    let skipped = brep
+        .skipped
+        .iter()
+        .filter(|s| !s.starts_with("reader:"))
+        .cloned();
+    let refused = t
+        .refused
+        .iter()
+        .map(|(f, why)| format!("face {}: {why}", f + 1));
+    let missing: Vec<String> = skipped.chain(refused).collect();
+    shape.missing = missing.first().map(|first| {
+        format!(
+            "{} of its parts are not drawn; the first: {first}",
+            missing.len()
+        )
+    });
+    Ok(shape)
 }
 
 /// The [`Shape`] of `mesh`: each boundary face fanned into triangles
 /// about its first corner, Newell's normal per face, and the edges
 /// between faces turned more than [`FEATURE_DEG`] or open.
 pub fn shape_of(mesh: &Mesh, path: &Path) -> Shape {
+    let mut shape = shape_from(path, &mesh.points, mesh.boundary.iter());
+    shape.cells = mesh.cell_count();
+    shape.faces = mesh.boundary.len();
+    shape.patches = mesh.patches.iter().map(|p| p.name.clone()).collect();
+    shape
+}
+
+/// The [`Shape`] of the polygons `faces` over `points`.
+fn shape_from<'a>(
+    path: &Path,
+    points: &[[f64; 3]],
+    faces: impl Iterator<Item = &'a [u32]>,
+) -> Shape {
     let name = path.file_name().map_or_else(
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
     let mut triangles = Vec::new();
     let mut normals = Vec::new();
-    let mut face_normal = Vec::with_capacity(mesh.boundary.len());
+    let mut face_normal = Vec::with_capacity(faces.size_hint().0);
     let mut edges: std::collections::HashMap<(u32, u32), Vec<usize>> =
         std::collections::HashMap::new();
     let mut bounds = Bounds::empty();
-    for (f, face) in mesh.boundary.iter().enumerate() {
+    let mut count = 0;
+    for (f, face) in faces.enumerate() {
+        count += 1;
         let pts: Vec<[f64; 3]> = face
             .iter()
-            .filter_map(|&i| mesh.points.get(i as usize).copied())
+            .filter_map(|&i| points.get(i as usize).copied())
             .collect();
         let mut n = [0.0; 3];
         for i in 0..pts.len() {
@@ -299,9 +469,7 @@ pub fn shape_of(mesh: &Mesh, path: &Path) -> Shape {
                 a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < cos
             }
         })
-        .filter_map(|((a, b), _)| {
-            Some([*mesh.points.get(a as usize)?, *mesh.points.get(b as usize)?])
-        })
+        .filter_map(|((a, b), _)| Some([*points.get(a as usize)?, *points.get(b as usize)?]))
         .collect();
     // In a fixed order, so the same file draws the same lines.
     features.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
@@ -311,15 +479,30 @@ pub fn shape_of(mesh: &Mesh, path: &Path) -> Shape {
         normals,
         features,
         bounds,
-        cells: mesh.cell_count(),
-        faces: mesh.boundary.len(),
-        patches: mesh.patches.iter().map(|p| p.name.clone()).collect(),
+        cells: 0,
+        faces: count,
+        patches: Vec::new(),
+        missing: None,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn empty_shape() -> Shape {
+        Shape {
+            name: String::new(),
+            triangles: Vec::new(),
+            normals: Vec::new(),
+            features: Vec::new(),
+            bounds: Bounds::empty(),
+            cells: 0,
+            faces: 0,
+            patches: Vec::new(),
+            missing: None,
+        }
+    }
 
     /// Invariant (stage 4): a closed box's shape is its twelve
     /// triangles, outward normals of unit length, and its twelve edges as
@@ -380,5 +563,46 @@ mod tests {
         };
         let s = serde_json::to_string(&hidden).unwrap();
         assert_eq!(serde_json::from_str::<Geometry>(&s).unwrap(), hidden);
+    }
+
+    /// Invariant (STEP scenery, the maintainer's card of 2026-12-22): a
+    /// STEP solid in millimetres is read in metres, closed, its normals
+    /// outward, with its end rims as features; a factor of 1000 gives it
+    /// back in millimetres. Breaks if the unit, the orientation of
+    /// `mesh-step`'s triangles or the scaling is lost; no other test
+    /// reads STEP through this path.
+    #[test]
+    fn a_step_elbow_is_read_in_metres() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures");
+        let mut g = Added {
+            shape: None,
+            ..Added::new(root.join("step/elbow.step"), empty_shape())
+        };
+        g.read().unwrap();
+        let shape = g.shape.as_ref().unwrap().0.clone();
+        assert_eq!(shape.missing, None);
+        assert_eq!(shape.faces, 5);
+        assert!(!shape.features.is_empty());
+        // the divergence theorem: the volume is positive with outward
+        // normals, and the elbow's is pi r^2 (2 legs + the bend)
+        let volume: f64 = shape
+            .triangles
+            .iter()
+            .map(|[a, b, c]| {
+                (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                    + a[2] * (b[0] * c[1] - b[1] * c[0]))
+                    / 6.0
+            })
+            .sum();
+        let pi = std::f64::consts::PI;
+        let expected = pi * 0.05 * 0.05 * (0.3 + 0.15 * pi / 2.0);
+        assert!(
+            (volume / expected - 1.0).abs() < 0.02,
+            "{volume} m3, expected {expected}"
+        );
+        g.set_scale(1000.0);
+        let big = g.shape.as_ref().unwrap().0.clone();
+        let side = |b: Bounds| b.max[0] - b.min[0];
+        assert!((side(big.bounds) / side(shape.bounds) - 1000.0).abs() < 1e-6);
     }
 }

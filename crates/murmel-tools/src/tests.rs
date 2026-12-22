@@ -8243,3 +8243,52 @@ fn geometry_scenery_is_drawn_but_not_picked_or_cut() {
     );
     assert_eq!(e.diagnostics[0].code, "GEOM004");
 }
+
+/// Invariant (STEP geometry and scenery, the maintainer's cards of
+/// 2026-12-22): geometry.add reads a STEP file, its factor is set, saved
+/// and loaded; a broken STEP file is GEOM005 and a factor of zero GEOM007
+/// with nothing changed. Breaks if the STEP path, the codes or the
+/// session's scale is lost; the engine test calls no tool.
+#[test]
+fn geometry_add_reads_step_and_keeps_its_scale() {
+    let dir = scratch("geometry-step");
+    let mesh = channel_case(&dir);
+    let step = dir.join("elbow.step");
+    std::fs::copy(root().join("test-fixtures/step/elbow.step"), &step).unwrap();
+    let broken = dir.join("broken.step");
+    std::fs::write(&broken, "ISO-10303-21;\nnot a model\n").unwrap();
+    let mut s = session();
+    assert!(call("mesh.open", json!({ "path": mesh }), &mut s).ok());
+    let e = call("geometry.add", json!({ "path": broken }), &mut s);
+    assert_eq!(e.diagnostics[0].code, "GEOM005");
+    let e = call("geometry.add", json!({"path": step, "scale": 0.0}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "GEOM007");
+    assert!(s.display.added.is_empty());
+    let e = call(
+        "geometry.add",
+        json!({"path": step, "scenery": true, "scale": 1000.0}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["warnings"], json!([]));
+    assert_eq!(e.result["added"]["scale"], 1000.0);
+    let width = |s: &murmel_engine::Session| {
+        let b = s.display.added[0].shape.as_ref().unwrap().0.bounds;
+        b.max[0] - b.min[0]
+    };
+    let millimetres = width(&s);
+    let file = dir.join("with-step.murmel");
+    assert!(call("session.save", json!({"path": file}), &mut s).ok());
+    let mut t = session();
+    let e = call("session.load", json!({"path": file}), &mut t);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(t.display.added[0].scale, 1000.0);
+    assert!((width(&t) - millimetres).abs() < 1e-9 * millimetres);
+    let e = call(
+        "geometry.set",
+        json!({"geometry": "geometry:1", "scale": 1.0}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!((width(&s) * 1000.0 - millimetres).abs() < 1e-9 * millimetres);
+}

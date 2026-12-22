@@ -233,6 +233,24 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "GEOM005",
+        severity: Severity::Error,
+        meaning: "The STEP file could not be read.",
+        fix: Some("Export it again from the CAD system as STEP AP214 or AP242."),
+    },
+    Code {
+        code: "GEOM006",
+        severity: Severity::Warning,
+        meaning: "Some CAD faces of a STEP file could not be read or triangulated and are not drawn.",
+        fix: Some("Export the STEP file again, or give the geometry as an STL."),
+    },
+    Code {
+        code: "GEOM007",
+        severity: Severity::Error,
+        meaning: "The scale factor of an added geometry is out of range.",
+        fix: Some("Give a factor between 1e-9 and 1e9, such as 0.001 or 1000."),
+    },
+    Code {
         code: "GEOM004",
         severity: Severity::Error,
         meaning: "The case's geometry cannot be removed or made scenery: it is the open mesh.",

@@ -24,6 +24,11 @@ mesh-features = { git = "https://github.com/chiefenne/KoflCraft", rev = "d7517e8
 # honeycombs as solid fields, the koflcraft.porous file, unit cells and the
 # WGSL of the GPU preview. Pinned by commit; MIT, no unsafe, serde + toml.
 mesh-porous = { git = "https://github.com/chiefenne/KoflCraft", rev = "c0a3c434e7f8e0d7da413e1ea0707265389931ff" }
+# STEP reading and watertight tessellation, the same crate as KoflCraft's
+# (the shared-crate rule of 2026-12-11), for STEP geometry and scenery.
+# Pinned by commit; MIT, no unsafe, depends only on step-io (MIT or
+# Apache-2.0).
+mesh-step = { git = "https://github.com/chiefenne/KoflCraft", rev = "c0a3c434e7f8e0d7da413e1ea0707265389931ff" }
 bytemuck = { version = "1.25", features = ["derive"] }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "links", "wgpu", "wayland", "x11", "persistence"] }
 egui = "0.37"
