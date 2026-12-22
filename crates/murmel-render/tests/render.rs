@@ -2110,6 +2110,71 @@ fn look_field_colours_stay_matte_beside_a_gold_iso() {
     check_session("look-field-matte-gold-iso", &s);
 }
 
+/// A box from `lo` to `hi` as an added geometry, its faces drawn.
+fn added_box(name: &str, lo: [f32; 3], hi: [f32; 3]) -> murmel_engine::geometry::Added {
+    let c = |i: usize| -> [f32; 3] {
+        std::array::from_fn(|k| if i >> k & 1 == 1 { hi[k] } else { lo[k] })
+    };
+    let mut text = String::from("solid box\n");
+    for f in [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ] {
+        for t in [[f[0], f[1], f[2]], [f[0], f[2], f[3]]] {
+            text.push_str("facet normal 0 0 0\nouter loop\n");
+            for i in t {
+                let [x, y, z] = c(i);
+                text.push_str(&format!("vertex {x} {y} {z}\n"));
+            }
+            text.push_str("endloop\nendfacet\n");
+        }
+    }
+    text.push_str("endsolid box\n");
+    let dir = root().join("target/render-test");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{name}.stl"));
+    std::fs::write(&file, text).unwrap();
+    let shape = murmel_engine::geometry::read_shape(&file).unwrap();
+    let mut g = murmel_engine::geometry::Added::new(file, shape);
+    g.look = murmel_engine::MeshLook::Faces;
+    g
+}
+
+/// Keep rule: the invariant is that shadows cover everything drawn, not
+/// only the mesh, and that the ambient occlusion fades with distance: a
+/// floor and a post far outside the T-junction. The post throws its
+/// shadow on the floor, and under the pipe the floor darkens smoothly,
+/// without the stepped silhouettes of the occlusion's 24 directions.
+/// Maps or a ground sized to the mesh (lib.rs) lose the post's shadow;
+/// occlusion reaching without end (look.wgsl) draws the steps. The other
+/// pictures have nothing beyond their mesh.
+#[test]
+fn shadows_reach_beyond_the_mesh() {
+    let mut s = look_session(
+        murmel_engine::look::Environment::Studio,
+        murmel_engine::look::Preset::Matte,
+    );
+    s.display
+        .added
+        .push(added_box("floor", [-9.0, -6.0, -1.0], [9.0, 8.0, -0.9]));
+    s.display
+        .added
+        .push(added_box("post", [5.5, -2.5, -0.9], [6.5, -1.5, 2.5]));
+    s.redraw();
+    s.camera.fit(
+        &murmel_mesh::Bounds {
+            min: [-4.0, -4.0, -1.0],
+            max: [7.0, 3.0, 2.5],
+        },
+        1.5,
+    );
+    check_session("shadows-beyond-mesh", &s);
+}
+
 /// Keep rule: the invariant is the porous preview with a material: the
 /// gyroid sheet in copper in the studio, with its own ambient occlusion
 /// on the light from the surround. porous.wgsl's material path (its
