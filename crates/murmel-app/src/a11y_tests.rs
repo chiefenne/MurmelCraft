@@ -4623,6 +4623,52 @@ fn the_chat_moves_into_its_own_window_and_back() {
     assert!(h.state().show_chat && h.state().chat_own);
 }
 
+/// Invariant (the maintainer's report of 2026-12-22): with no mesh open,
+/// Shift + S, Window > Chat and Window > Chat in a window of its own all
+/// open the chat, its message box ready. Breaks if the menu items are
+/// greyed out until a mesh is open, or the panel draws only beside a
+/// mesh; every other chat test opens the channel first.
+#[test]
+fn the_chat_opens_without_a_mesh() {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1440.0, 900.0))
+        .build_eframe(|cc| {
+            let mut app = MurmelApp::new(cc, None).unwrap();
+            app.session.config_dir = None;
+            app.bridge_path = None;
+            app
+        });
+    h.run_steps(3);
+    assert!(h.state().session.mesh.is_none());
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::S);
+    h.run_steps(3);
+    assert!(h.state().show_chat, "Shift + S opens it");
+    assert!(named(&h, "Message"));
+    let problems_now = problems(&h);
+    assert!(problems_now.is_empty(), "{problems_now:?}");
+    let own = "Chat in a window of its own";
+    for in_own in [false, true] {
+        h.state_mut().toggle_chat();
+        h.run_steps(2);
+        assert!(!h.state().show_chat);
+        h.get_by(|n| n.role() == Role::Button && n.label().as_deref() == Some("Window"))
+            .click();
+        h.run_steps(3);
+        // the key shown beside an item may be part of its name
+        let item = h.get_by(|n| {
+            n.role() == Role::Button
+                && n.label()
+                    .is_some_and(|l| l.starts_with("Chat") && l.starts_with(own) == in_own)
+        });
+        assert!(!item.accesskit_node().is_disabled(), "own window: {in_own}");
+        item.click();
+        h.run_steps(3);
+        assert!(h.state().show_chat);
+        assert_eq!(h.state().chat_own, in_own);
+        assert!(named(&h, "Message"));
+    }
+}
+
 /// Invariant (the maintainer's card of 2026-12-09: keys in the system's
 /// keychain): choosing a service that takes a key shows a hidden *API
 /// key* field even without a key; *Keep in keychain* keeps it through

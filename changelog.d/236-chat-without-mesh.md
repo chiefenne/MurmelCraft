@@ -1,0 +1,1 @@
+- **Chat without a mesh** (the maintainer's report of 2026-12-22): Window ▸ Chat, Chat in a window of its own, New chat and Stop the chat's answer no longer wait for a mesh, so the chat can be opened right after the start to open a file or to work with KoflCraft and FoehnCraft.

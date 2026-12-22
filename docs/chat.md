@@ -39,7 +39,8 @@ what you cannot take back asks you first.
 Press **Shift + S**, or choose **Window ▸ Chat**, or search for *Chat*
 with **S**. The panel docks at the right edge of the window; drag its
 edge to make it wider. Press Shift + S again to close it; the chat stays.
-F6 reaches the chat like every other part of the window.
+F6 reaches the chat like every other part of the window. No mesh needs to
+be open: ask the chat to open one, or work with KoflCraft and FoehnCraft.
 
 **A window of its own.** The button at the right of the chat's title,
 *Move the chat into a window of its own* (or **Window ▸ Chat in a window
