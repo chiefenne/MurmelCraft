@@ -265,7 +265,9 @@ mod tests {
         let l = Listener::start("secret".into(), tx).unwrap();
         let mut bad = TcpStream::connect(("127.0.0.1", l.port)).unwrap();
         writeln!(bad, "guess").unwrap();
-        writeln!(bad, "{}", json!({"op": "list"})).unwrap();
+        // The listener may have hung up on the wrong token already, which
+        // fails this write; either way the request must not arrive.
+        let _ = writeln!(bad, "{}", json!({"op": "list"}));
         let mut good = TcpStream::connect(("127.0.0.1", l.port)).unwrap();
         writeln!(good, "secret").unwrap();
         writeln!(
