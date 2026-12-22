@@ -39,8 +39,11 @@ struct Mat {
 
 fn material_at(slot: u32) -> Mat {
     let k = min(slot, 15u);
-    let a = g.materials[2u * k];
-    let b = g.materials[2u * k + 1u];
+    return material_of(g.materials[2u * k], g.materials[2u * k + 1u]);
+}
+
+// A material from its two vectors (look.rs, Material::uniform).
+fn material_of(a: vec4<f32>, b: vec4<f32>) -> Mat {
     var m: Mat;
     m.own = a.x >= 0.0;
     m.base = max(a.xyz, vec3<f32>(0.0));
@@ -66,12 +69,14 @@ fn to_viewer(world: vec3<f32>) -> vec3<f32> {
 
 // A world direction in the environment's frame: x right, y up, z
 // towards the viewer. Lights that follow the view keep their place on
-// screen; else the model's +Z is up and its -Y faces the viewer.
+// screen; else they stay with the model, its up direction up (with Z
+// up, its -Y faces the viewer).
 fn env_dir(d: vec3<f32>) -> vec3<f32> {
     if (g.look.z > 0.5) {
         return vec3<f32>(dot(d, g.cam_right.xyz), dot(d, g.cam_up.xyz), dot(d, g.cam_back.xyz));
     }
-    return vec3<f32>(d.x, d.z, -d.y);
+    let right = g.up_right.xyz;
+    return vec3<f32>(dot(d, right), dot(d, g.up.xyz), dot(d, cross(right, g.up.xyz)));
 }
 
 // A soft box: centre direction `c` (in the environment's frame, unit),
@@ -320,7 +325,7 @@ fn ao_visible(p: vec3<f32>, n: vec3<f32>, pix: vec2<f32>) -> f32 {
     // What hides fades with its distance (Zhukov, Iones and Kronin
     // 1998, "An ambient light illumination model"), so only what is near
     // darkens. A map's depth 0 to 1 spans three radii of the scene.
-    let reach = max(g.ground.w, 4.0 * texel);
+    let reach = max(g.shadow_texel.z, 4.0 * texel);
     let range = 3.0 * max(g.shadow.w, 1e-6);
     // Each map is read over a disc as wide as the gap between the 24
     // directions, turned from pixel to pixel, so their shadows run into
@@ -375,12 +380,16 @@ fn ao_visible(p: vec3<f32>, n: vec3<f32>, pix: vec2<f32>) -> f32 {
 // The ground's darkening at `p`: the sun's shadow (where the sun is
 // above it) and the occlusion of the open sky.
 fn ground_shadow(p: vec3<f32>) -> f32 {
-    let up = vec3<f32>(0.0, 0.0, 1.0);
+    let up = g.up.xyz;
+    // where the point lies across the plane, for the pattern of the
+    // filters
+    let across = vec2<f32>(dot(p, g.up_right.xyz), dot(p, cross(up, g.up_right.xyz))) * 997.0;
     var dark = 0.0;
-    if (g.sun.z > 0.02) {
-        dark = 0.55 * (1.0 - sun_visible(p, up, p.xy * 997.0)) * smoothstep(0.02, 0.25, g.sun.z);
+    let high = dot(g.sun.xyz, up);
+    if (high > 0.02) {
+        dark = 0.55 * (1.0 - sun_visible(p, up, across)) * smoothstep(0.02, 0.25, high);
     }
-    let open = ao_visible(p, up, p.xy * 997.0);
+    let open = ao_visible(p, up, across);
     return 1.0 - (1.0 - dark) * (1.0 - 0.75 * (1.0 - open));
 }
 

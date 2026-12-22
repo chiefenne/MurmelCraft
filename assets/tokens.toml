@@ -52,6 +52,10 @@ group_inspect_band = "#EBF6F3"
 # from its lit faces (#6EC449) and set so that a face towards the
 # viewer shades to it. Users change it in Settings (settings.set_colors).
 solid = "#6EC64A"
+# The floor under the model (render settings, the maintainer's card of
+# 2026-12-22): a light neutral grey that shadows read on; the panel
+# gives it any other colour or material.
+floor = "#A7ACB3"
 # Twelve hues of our own, OKLCH at hue steps of 30 degrees from 20,
 # lightness 0.74 and 0.68 alternating, chroma 0.12. Ordered so that the
 # first patches differ most, also under simulated protanopia,

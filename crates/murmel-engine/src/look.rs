@@ -108,6 +108,108 @@ pub struct Look {
     /// Faces meeting at more than this many degrees keep a sharp edge
     /// under smooth shading, 0 to 180.
     pub crease_deg: f32,
+    /// The model's up direction: the sun's elevation is measured from
+    /// the plane across it, and the ground and the floor lie in that
+    /// plane.
+    pub up: UpAxis,
+    /// A visible floor under the model (the maintainer's card of
+    /// 2026-12-22).
+    pub floor: Floor,
+}
+
+/// A direction of the model taken as up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum UpAxis {
+    #[serde(rename = "x")]
+    X,
+    #[serde(rename = "y")]
+    Y,
+    #[default]
+    #[serde(rename = "z")]
+    Z,
+    #[serde(rename = "-x")]
+    MinusX,
+    #[serde(rename = "-y")]
+    MinusY,
+    #[serde(rename = "-z")]
+    MinusZ,
+}
+
+impl UpAxis {
+    pub const ALL: [UpAxis; 6] = [
+        UpAxis::X,
+        UpAxis::Y,
+        UpAxis::Z,
+        UpAxis::MinusX,
+        UpAxis::MinusY,
+        UpAxis::MinusZ,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            UpAxis::X => "x",
+            UpAxis::Y => "y",
+            UpAxis::Z => "z",
+            UpAxis::MinusX => "-x",
+            UpAxis::MinusY => "-y",
+            UpAxis::MinusZ => "-z",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<UpAxis> {
+        UpAxis::ALL.into_iter().find(|u| u.key() == k)
+    }
+
+    /// The unit vector up, in the model.
+    pub fn up(self) -> [f32; 3] {
+        match self {
+            UpAxis::X => [1.0, 0.0, 0.0],
+            UpAxis::Y => [0.0, 1.0, 0.0],
+            UpAxis::Z => [0.0, 0.0, 1.0],
+            UpAxis::MinusX => [-1.0, 0.0, 0.0],
+            UpAxis::MinusY => [0.0, -1.0, 0.0],
+            UpAxis::MinusZ => [0.0, 0.0, -1.0],
+        }
+    }
+
+    /// The unit vector the lights that stay with the model take as
+    /// their right: +X, or +Y when X is up or down. Their third axis,
+    /// towards the viewer, is right × up.
+    pub fn right(self) -> [f32; 3] {
+        match self {
+            UpAxis::X | UpAxis::MinusX => [0.0, 1.0, 0.0],
+            _ => [1.0, 0.0, 0.0],
+        }
+    }
+}
+
+/// A floor drawn under the model, across its up direction.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Floor {
+    pub shown: bool,
+    /// Its material; without a colour of its own, the theme's floor
+    /// colour.
+    pub material: Material,
+    /// How far above the model's lowest point it lies, in model units
+    /// (negative: below).
+    pub height: f32,
+}
+
+/// The farthest a floor can be from the model's lowest point.
+pub const MAX_FLOOR_HEIGHT: f32 = 1e9;
+
+impl Floor {
+    /// The floor with every value in its limits.
+    pub fn checked(mut self) -> Floor {
+        self.material = self.material.checked();
+        self.height = if self.height.is_finite() {
+            self.height.clamp(-MAX_FLOOR_HEIGHT, MAX_FLOOR_HEIGHT)
+        } else {
+            0.0
+        };
+        self
+    }
 }
 
 /// The crease angle unless changed, degrees.
@@ -177,6 +279,8 @@ impl Default for Look {
             shadows: Shadows::default(),
             smooth: true,
             crease_deg: CREASE_DEG,
+            up: UpAxis::default(),
+            floor: Floor::default(),
         }
     }
 }
@@ -191,6 +295,7 @@ impl Look {
         };
         self.material = self.material.checked();
         self.shadows = self.shadows.checked();
+        self.floor = self.floor.checked();
         self.crease_deg = if self.crease_deg.is_finite() {
             self.crease_deg.clamp(0.0, 180.0)
         } else {

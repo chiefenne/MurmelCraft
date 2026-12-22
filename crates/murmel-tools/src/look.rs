@@ -5,7 +5,7 @@
 
 use murmel_engine::Session;
 use murmel_engine::display::Item;
-use murmel_engine::look::{Environment, Look, Material, MaterialChange, Preset};
+use murmel_engine::look::{Environment, Look, Material, MaterialChange, Preset, UpAxis};
 use murmel_engine::session::MAX_MATERIALS;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -52,6 +52,12 @@ pub(crate) fn status_json(s: &Session) -> Value {
         "physical": l.physical(),
         "smooth": l.smooth,
         "crease_deg": l.crease_deg,
+        "up": l.up.key(),
+        "floor": {
+            "shown": l.floor.shown,
+            "height": l.floor.height,
+            "material": material_json(&l.floor.material),
+        },
         "shadows": {
             "sun": l.shadows.sun,
             "azimuth": l.shadows.azimuth,
@@ -90,7 +96,14 @@ pub(crate) fn set_schema() -> Value {
             "ground": {"type": "boolean"},
             "occlusion": {"type": "number", "minimum": 0.0, "maximum": 1.0},
             "smooth": {"type": "boolean"},
-            "crease_deg": {"type": "number", "minimum": 0.0, "maximum": 180.0}
+            "crease_deg": {"type": "number", "minimum": 0.0, "maximum": 180.0},
+            "up": {"enum": UpAxis::ALL.map(UpAxis::key)},
+            "floor": {"type": "boolean"},
+            "floor_height": {
+                "type": "number",
+                "minimum": -murmel_engine::look::MAX_FLOOR_HEIGHT,
+                "maximum": murmel_engine::look::MAX_FLOOR_HEIGHT
+            }
         }),
         &[],
     )
@@ -141,6 +154,12 @@ struct SetInput {
     smooth: Option<bool>,
     #[serde(default)]
     crease_deg: Option<f32>,
+    #[serde(default)]
+    up: Option<String>,
+    #[serde(default)]
+    floor: Option<bool>,
+    #[serde(default)]
+    floor_height: Option<f32>,
 }
 
 pub(crate) fn render_set(input: Value, s: &mut Session) -> Run {
@@ -176,6 +195,26 @@ pub(crate) fn render_set(input: Value, s: &mut Session) -> Run {
         }
         l.crease_deg = x;
     }
+    if let Some(u) = &i.up {
+        l.up = UpAxis::from_key(u).ok_or_else(|| {
+            bad(format!(
+                "no up direction {u}; there are {}",
+                UpAxis::ALL.map(UpAxis::key).join(", ")
+            ))
+        })?;
+    }
+    if let Some(b) = i.floor {
+        l.floor.shown = b;
+    }
+    if let Some(x) = i.floor_height {
+        let most = murmel_engine::look::MAX_FLOOR_HEIGHT;
+        if !(-most..=most).contains(&x) {
+            return Err(bad(format!(
+                "floor_height {x} is outside -{most} to {most}"
+            )));
+        }
+        l.floor.height = x;
+    }
     let sh = &mut l.shadows;
     let range = |what: &str, x: f32, lo: f32, hi: f32| {
         if (lo..=hi).contains(&x) {
@@ -208,6 +247,7 @@ pub(crate) fn render_set(input: Value, s: &mut Session) -> Run {
 enum Target {
     All,
     Porous,
+    Floor,
     Item(Item),
 }
 
@@ -215,6 +255,7 @@ fn target(s: &Session, id: Option<&str>) -> Result<Target, Diagnostic> {
     match id {
         None | Some("all") => Ok(Target::All),
         Some("porous") => Ok(Target::Porous),
+        Some("floor") => Ok(Target::Floor),
         Some(id) => {
             let it = crate::tools::item(s, id)?;
             match it {
@@ -229,7 +270,7 @@ fn target(s: &Session, id: Option<&str>) -> Result<Target, Diagnostic> {
                 | Item::Parcels
                 | Item::Devices => Ok(Target::Item(it)),
                 _ => Err(bad(format!(
-                    "{id} takes no material of its own: the mesh (geometry:case), the added geometries and the results with faces (slices, iso-surfaces, streamlines, surface values, datum surfaces, arrows, parcels, devices) do, and all and porous"
+                    "{id} takes no material of its own: the mesh (geometry:case), the added geometries and the results with faces (slices, iso-surfaces, streamlines, surface values, datum surfaces, arrows, parcels, devices) do, and all, porous and floor"
                 ))),
             }
         }
@@ -242,6 +283,7 @@ pub(crate) fn render_material(input: Value, s: &mut Session) -> Run {
     let now = match &t {
         Target::All => s.look.material,
         Target::Porous => s.porous_material.unwrap_or(s.look.material),
+        Target::Floor => s.look.floor.material,
         Target::Item(i) => s
             .display
             .materials
@@ -251,7 +293,7 @@ pub(crate) fn render_material(input: Value, s: &mut Session) -> Run {
     };
     let m = if c.reset {
         match &t {
-            Target::All => Material::default(),
+            Target::All | Target::Floor => Material::default(),
             _ => s.look.material,
         }
     } else {
@@ -260,6 +302,7 @@ pub(crate) fn render_material(input: Value, s: &mut Session) -> Run {
     match t {
         Target::All => s.look.material = m,
         Target::Porous => s.porous_material = (!c.reset).then_some(m),
+        Target::Floor => s.look.floor.material = m,
         Target::Item(i) => {
             if c.reset {
                 s.display.materials.remove(&i);

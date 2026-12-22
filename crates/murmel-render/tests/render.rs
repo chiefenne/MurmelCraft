@@ -2175,6 +2175,39 @@ fn shadows_reach_beyond_the_mesh() {
     check_session("shadows-beyond-mesh", &s);
 }
 
+/// Keep rule: the invariant is the visible floor (the maintainer's card
+/// of 2026-12-22): a plane across the model's up direction under its
+/// lowest point, lit and shadowed, gone seen from below. The floor's
+/// plane, its shadows or its place for another up direction (lib.rs,
+/// mesh.wgsl) move pixels here; no other picture shows a floor.
+#[test]
+fn floor_under_the_tee() {
+    let mut s = look_session(
+        murmel_engine::look::Environment::Studio,
+        murmel_engine::look::Preset::Matte,
+    );
+    s.look.floor.shown = true;
+    check_session("floor-tee", &s);
+    let with = render_session(&s, 480, 320).unwrap();
+    let differs = |s: &Session| {
+        let other = render_session(s, 480, 320).unwrap();
+        diff_share(&with.rgba, &other.rgba, 4)
+    };
+    // up is -Z: the floor lies over the model, so it is seen from below
+    // and fades away
+    s.look.up = murmel_engine::look::UpAxis::MinusZ;
+    let below = differs(&s);
+    assert!(
+        below > 0.3,
+        "seen from below, {:.2} % differ",
+        100.0 * below
+    );
+    s.look.up = murmel_engine::look::UpAxis::Z;
+    s.look.floor.height = -1.0;
+    let lower = differs(&s);
+    assert!(lower > 0.01, "lowered, {:.2} % differ", 100.0 * lower);
+}
+
 /// Keep rule: the invariant is the porous preview with a material: the
 /// gyroid sheet in copper in the studio, with its own ambient occlusion
 /// on the light from the surround. porous.wgsl's material path (its
