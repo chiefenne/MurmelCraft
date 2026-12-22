@@ -23,6 +23,8 @@ pub enum Region {
     Patches,
     /// The Porous structure panel, while docked.
     Porous,
+    /// The SPH particles panel.
+    Particles,
     /// The Render settings panel, while docked.
     Render,
     /// The Help panel (the manual), right of the properties while open.
@@ -33,7 +35,7 @@ pub enum Region {
 }
 
 impl Region {
-    pub const ORDER: [Region; 13] = [
+    pub const ORDER: [Region; 14] = [
         Region::Title,
         Region::Toolbar,
         Region::Tree,
@@ -42,6 +44,7 @@ impl Region {
         Region::Charts,
         Region::Patches,
         Region::Porous,
+        Region::Particles,
         Region::Render,
         Region::Properties,
         Region::Help,
@@ -61,6 +64,7 @@ impl Region {
             Region::Properties => "region-properties",
             Region::Patches => "region-patches",
             Region::Porous => "region-porous",
+            Region::Particles => "region-particles",
             Region::Render => "region-render",
             Region::Help => "region-help",
             Region::Chat => "region-chat",
@@ -272,6 +276,7 @@ mod tests {
                 seen(r, 2),
                 Seen::default(),
                 seen(r, 4),
+                Seen::default(),
                 Seen::default(),
                 Seen::default(),
                 Seen::default(),

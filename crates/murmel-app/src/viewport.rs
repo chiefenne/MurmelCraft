@@ -665,6 +665,19 @@ impl MurmelApp {
                 d.code_id, d.params, d.corners, d.color, d.form, &d.clips, d.material,
             )
         });
+        // The particles shown: the instances by id, the rest as they are.
+        let particles = self.session.particles_drawn();
+        let particles_key = particles.as_ref().map(|d| {
+            (
+                d.instances.id,
+                d.shift,
+                d.radius,
+                d.paint,
+                d.solid,
+                d.none,
+                &d.planes,
+            )
+        });
         // The render settings and the materials drawn.
         let look = self.session.look;
         let materials = self.session.material_slots();
@@ -692,7 +705,7 @@ impl MurmelApp {
         let edges = display.draw_edges() && !moving.hide;
         let cutouts: Vec<_> = display.active_cutouts().copied().collect();
         let key = format!(
-            "{cam:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{porous_key:?}|{sight_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}|{look:?}|{materials:?}",
+            "{cam:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{porous_key:?}|{particles_key:?}|{sight_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}|{look:?}|{materials:?}",
             display.render_mode,
             display.geometry_alpha()
         );
@@ -722,6 +735,7 @@ impl MurmelApp {
                     slice: slice.as_ref(),
                     iso: iso.as_ref(),
                     porous: porous.as_ref(),
+                    particles: particles.as_ref(),
                     geometry_alpha: self.session.display.geometry_alpha(),
                     sight: sight.as_ref(),
                     tile: None,
@@ -778,7 +792,10 @@ impl MurmelApp {
         let body = egui::FontId::proportional(13.0);
         // The hint to open something, while nothing is shown (a porous
         // structure needs no mesh, and the hint lay over it).
-        if self.session.mesh.is_none() && self.session.porous.is_none() {
+        if self.session.mesh.is_none()
+            && self.session.porous.is_none()
+            && self.session.particles.is_none()
+        {
             painter.text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,

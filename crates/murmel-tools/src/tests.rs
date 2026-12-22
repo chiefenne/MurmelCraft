@@ -45,6 +45,7 @@ fn ids_and_codes_are_unique() {
         include_str!("tools.rs"),
         include_str!("patch.rs"),
         include_str!("porous.rs"),
+        include_str!("particles.rs"),
         include_str!("look.rs"),
         include_str!("../../murmel-engine/src/patches.rs"),
         include_str!("../../murmel-mesh/src/vtu.rs"),
@@ -8156,7 +8157,7 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.38\""), "the session format of today");
+    assert!(text.contains("\"1.39\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);
@@ -8291,4 +8292,121 @@ fn geometry_add_reads_step_and_keeps_its_scale() {
     );
     assert!(e.ok(), "{:?}", e.diagnostics);
     assert!((width(&s) * 1000.0 - millimetres).abs() < 1e-9 * millimetres);
+}
+
+/// Invariant: SPH particles need no mesh. particles.open shows them
+/// coloured by speed and frames them; particles.set filters, slices and
+/// colours them, one undo step each, and refuses what the file or the
+/// ranges do not allow without a change; a session file brings them back
+/// without a mesh; particles.clear removes them. Breaks if a tool of the
+/// particles asked for a mesh or if a refused input left half its change.
+#[test]
+fn particle_tools_need_no_mesh() {
+    let dir = std::env::temp_dir().join(format!("murmel-sph-tools-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    crate::bench::make_particles(2000, 1, &dir).unwrap();
+    let path = dir.join("sph/particles_000000.vtkhdf");
+    let mut s = session();
+    let e = call("particles.set", json!({"scale": 2.0}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "SPH001");
+    let before = s.camera.clone();
+    let e = call("particles.open", json!({ "path": path }), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let p = &e.result["particles"];
+    assert_eq!(p["color"]["name"], "velocity");
+    let (count, fluid) = (p["count"].as_u64(), p["drawn"].as_u64());
+    assert!(fluid < count, "the walls are hidden at first");
+    assert_ne!(s.camera, before, "framed");
+    let steps = s.journal.undo.len();
+    let e = call("particles.set", json!({"show": "all"}), &mut s);
+    assert_eq!(e.result["particles"]["drawn"].as_u64(), count);
+    let e = call("particles.set", json!({"slab": {"axis": "y"}}), &mut s);
+    assert!(e.result["particles"]["drawn"].as_u64() < fluid);
+    assert_eq!(s.journal.undo.len(), steps + 2);
+    let view = s.particles.as_ref().unwrap().view().clone();
+    for bad in [
+        json!({"color": "nope", "scale": 2.0}),
+        json!({"scale": 0.0}),
+        json!({"slab": {"thickness": -1.0}}),
+        json!({"slab": {"normal": [0.0, 0.0, 0.0]}}),
+        json!({"map": "nope", "show": "wall"}),
+        json!({"min": 3.0, "max": 1.0}),
+    ] {
+        let e = call("particles.set", bad.clone(), &mut s);
+        assert!(!e.ok(), "{bad}");
+        assert_eq!(*s.particles.as_ref().unwrap().view(), view, "{bad}");
+    }
+    assert!(call("journal.undo", json!({}), &mut s).ok());
+    assert!(s.particles.as_ref().unwrap().view().slab.is_none());
+    assert!(call("journal.redo", json!({}), &mut s).ok());
+    assert_eq!(*s.particles.as_ref().unwrap().view(), view);
+    let bars = murmel_engine::Legend::own_bars(&s);
+    assert_eq!(bars.len(), 1, "a colour bar without a mesh");
+    let file = dir.join("splash.murmel");
+    assert!(call("session.save", json!({ "path": file }), &mut s).ok());
+    assert!(call("particles.clear", json!({}), &mut s).ok());
+    assert!(s.particles.is_none());
+    let e = call("session.load", json!({ "path": file }), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let back = s.particles.as_ref().unwrap().view();
+    assert_eq!((back.slab, back.show), (view.slab, view.show));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant: a series of an SPH run (particles and no mesh) opens,
+/// steps with the settings and the camera kept, and becomes a movie; in
+/// the series of a coupled run a step without particles draws none and
+/// the next one with them has the settings again. Breaks if a step asked
+/// for a mesh, reset the look, or left the last step's particles
+/// standing.
+#[test]
+fn particle_series_and_movie() {
+    let dir = std::env::temp_dir().join(format!("murmel-sph-series-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    crate::bench::make_particles(1000, 3, &dir).unwrap();
+    let mut s = session();
+    let e = call("series.open", json!({ "path": dir }), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(s.mesh.is_none());
+    let set = json!({"color": "pressure", "scale": 1.5});
+    assert!(call("particles.set", set, &mut s).ok());
+    let camera = s.camera.clone();
+    let e = call("series.go", json!({"step": 40}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let p = s.particles.as_ref().unwrap();
+    assert_eq!((p.file.step, p.view().scale), (Some(40), 1.5));
+    assert_eq!(p.view().color.as_ref().unwrap().name, "pressure");
+    assert_eq!(s.camera, camera);
+    let e = call(
+        "export.movie",
+        json!({"path": dir.join("movie"), "motion": "series", "hold": 0.25, "fps": 12, "width": 64, "height": 48}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["frames"], 9);
+    // A coupled run: the mesh at both steps, particles at the second.
+    let mesh = root().join("test-fixtures/vtkhdf/channel_fields.vtkhdf");
+    for step in [0, 20] {
+        std::fs::copy(&mesh, dir.join(format!("fields_{step:06}.vtkhdf"))).unwrap();
+    }
+    let m = json!({"format": "foehncraft.series", "format_version": 1, "entries": [
+        {"step": 0, "time": 0.0, "files": {"fields": "fields_000000.vtkhdf"}},
+        {"step": 20, "time": 0.02, "files": {"fields": "fields_000020.vtkhdf",
+            "particles": "sph/particles_000020.vtkhdf"}}]});
+    std::fs::write(dir.join("series.json"), m.to_string()).unwrap();
+    let mut s = session();
+    let e = call("series.open", json!({"path": dir, "step": 20}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let set = json!({"color": "pressure", "scale": 1.5});
+    assert!(call("particles.set", set, &mut s).ok());
+    assert!(call("series.go", json!({"step": 0}), &mut s).ok());
+    assert_eq!(s.particles.as_ref().unwrap().drawn_count(), 0);
+    // A filter changed meanwhile does not bring the old step's back.
+    assert!(call("particles.set", json!({"show": "all"}), &mut s).ok());
+    assert_eq!(s.particles.as_ref().unwrap().drawn_count(), 0);
+    assert!(call("series.go", json!({"step": 20}), &mut s).ok());
+    let p = s.particles.as_ref().unwrap();
+    assert!(p.drawn_count() > 0);
+    assert_eq!(p.view().scale, 1.5);
+    let _ = std::fs::remove_dir_all(&dir);
 }

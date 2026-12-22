@@ -60,6 +60,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | read every field at a point | Shift + P, then click | `probe.add`, `probe.history` |
 | play a time series | File ▸ Open time series…; Space | `series.open`, `series.play` |
 | show spray droplets and injectors | File ▸ Open spray parcels… / injector devices… | `parcels.open`, `devices.open` |
+| show the particles of an SPH run (no mesh needed) | File ▸ Open SPH particles… | `particles.open`, `particles.set` |
 | chart a spray run | File ▸ Open the charts of a run… | `charts.open`, `charts.show`, `stats.at` |
 | follow and compare solver runs | File ▸ Open run…; Shift + L | `runs.open`, `runs.plot`, `runs.export` |
 | name the patches of an STL for KoflCraft | Prepare for meshing panel, Patches step (Shift + B) | `patch.*`, `prepare.*` |
@@ -162,6 +163,7 @@ file keeps how it was made.
 | a time series (FoehnCraft `series.json` or an output folder) | File ▸ Open time series…; Space plays, comma and full stop step | `series.open`, `series.play`, `series.go` |
 | colour range over every step | the colour bar's Range: steps | `series.range`, `field.style` `range: steps` |
 | spray parcels (`spray/parcels_<step>.vtkhdf`) | File ▸ Open spray parcels… | `parcels.open`, `parcels.set` |
+| SPH particles (`sph/particles_<step>.vtkhdf`), with or without a mesh | File ▸ Open SPH particles…; Results ▸ SPH particles | `particles.open`, `particles.set`, `particles.clear` |
 | injector devices (`spray/devices.vtu`) | File ▸ Open injector devices… | `devices.open`, `devices.set` |
 | spray charts and statistics (`datums.csv`, `spray.csv`, histograms) | File ▸ Open the charts of a run… | `charts.open`, `charts.show`, `stats.at`, `charts.export` |
 | run monitor: residuals, forces, monitors of up to six runs, live | File ▸ Open run…; Shift + L | `runs.open`, `runs.plot`, `runs.set`, `runs.refresh`, `runs.export` |
@@ -293,7 +295,7 @@ Linux server.
 Ctrl + S (`session.save`) writes a `.murmel` file (readable JSON): the mesh
 (and its digest), camera, display, clip planes, slices, iso-surfaces,
 arrows, streamlines, surface values, datum surfaces, cutouts, added
-geometries, schlieren, parcels, devices, the time series and its step,
+geometries, schlieren, parcels, SPH particles, devices, the time series and its step,
 regions, measurements, probes, saved views, each field's style, and how
 each derived and calculated field was made. File ▸ Open loads it
 (`session.load`); a changed mesh gives the warning SESS003.
@@ -413,7 +415,8 @@ maintainer's card); a material still changes their opacity. The head
 light shows a material's colour and opacity only. Undo takes back each
 change, and session files keep the light and the items' materials
 (format 1.34), the sun and its shadows (format 1.35) and smooth
-shading (format 1.36) the floor and up direction (format 1.37), which added geometries are scenery and their size factors (format 1.38).
+shading (format 1.36) the floor and up direction (format 1.37), which added geometries are scenery and their size factors (format 1.38). SPH
+particles are kept since format 1.39.
 
 ## What works with what
 
@@ -481,6 +484,7 @@ Overview: a blocked VTKHDF file beyond the memory budget, no region read.
 | surface values, datum surfaces | ? | yes | yes | yes | documented for flat planes; crinkle untested |
 | streamlines | yes | yes | yes | yes | region: lines stop at its border |
 | spray parcels, devices | yes | yes | ? | yes | parcels on the cut-away side are left out |
+| SPH particles | yes | yes | no | yes | planes and cutouts that cut results leave out the particles whose centre is cut away, each drawn whole or not at all; their own slab works without a mesh; a region does not cut them |
 | schlieren along the line of sight | no | no | yes | ? | the image sums the whole volume; clip planes do not cut it |
 | movie, clip sweep | yes | yes | ? | ? | `export.movie` `motion: clip` |
 | porous structure preview | cut flat | cut flat | no | yes | planes and cutouts that cut geometries show the walls' section; a region does not cut it; its exact surface is a geometry, cut as one |
@@ -493,6 +497,7 @@ A plane or cutout cuts everything unless its targets say otherwise
 | Feature | One result | Time series | Note |
 |---|:-:|:-:|---|
 | spray parcels | yes | yes | each step's parcel file, settings kept |
+| SPH particles | yes | yes | each step's particle file, settings kept; needs no mesh and no fields file |
 | injector devices | yes | yes | stay at every step |
 | spray charts and statistics | yes | yes | the chart's cursor follows the step |
 | derived and calculated fields | yes | yes | made again from each step's values |
@@ -543,6 +548,7 @@ settings (SET001). `--live` has no bridge on Windows yet (LIVE001).
 | wall values | `surface.set` → `display.color_by` `y_plus` or `wall_shear_stress` (`field.foehn_derive` when the file has none) |
 | compressible flow | `mesh.open` → `schlieren.set` look knife_edge → (3-D) `line_of_sight` → `export.image` |
 | spray run | `series.open` folder → `parcels.set` colour by diameter → `charts.show` → `export.movie` series |
+| SPH run | `series.open` folder → `particles.set` colour, slab and a fixed range → `export.movie` series |
 | solver convergence | `runs.open` (two runs) → `runs.plot` → `runs.export` csv |
 | STL to KoflCraft | `mesh.open part.stl` → `patch.select_plane` / `patch.grow` per opening → `prepare.auto` `{"step": "patches"}` → `edge.propose` `{"cell_size": …}` → `edge.set` / `feature.small` where needed → `prepare.save` `{"path": …}` + `patch.export_stl` → `kofl mesh` |
 | a 50 M cell result | `blocks.make` (if not blocked) → `mesh.open` (overview) → `slice.set` → `region.set` box → `field.derive` → `probe.add` |
@@ -572,6 +578,9 @@ settings (SET001). `--live` has no bridge on Windows yet (LIVE001).
 | SpaceMouse on Windows and Linux | not built | macOS through the 3Dconnexion driver |
 | MCP cancellation | not built | keep calls short; long movies headless |
 | a porous structure in a session file | not kept | save it (`porous.save`) and open it again (`porous.open`) |
+| clicks and probes on SPH particles | not built: they pass through them | read values from the colour bar and `particles.set` `slab`, `body` |
+| the liquid surface of SPH particles | the next stage | the particles at size 1 to 1.5 (`particles.set` `scale`) |
+| shadows cast by SPH particles | not built | — |
 | clicks, measurements and probes on the porous preview | not built: they pass through it | make the exact surface (`porous.surface`): clicks land on it |
 | graded walls, a housing around the structure, several zones shown at once | later stages of the porous plan | the first zone of the file is shown |
 | shadows cast by the porous preview onto the mesh or the ground | not built: the preview is not in the shadow maps (its own walls shade each other) | make the exact surface (`porous.surface`) as a geometry: it casts |

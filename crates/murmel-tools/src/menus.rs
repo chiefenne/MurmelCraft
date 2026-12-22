@@ -53,6 +53,7 @@ pub fn menus() -> Vec<Menu> {
                 Sub("menu-recent", vec![Entry::Recent, S, C("recent.clear")]),
                 C("window.series_open"),
                 C("window.parcels_open"),
+                C("window.particles_open"),
                 C("window.devices_open"),
                 C("window.charts_open"),
                 C("window.runs_open"),
@@ -381,6 +382,16 @@ pub fn menus() -> Vec<Menu> {
                         C("parcels.set:toggle"),
                         C("parcels.set:size"),
                         C("parcels.clear"),
+                    ],
+                ),
+                Sub(
+                    "menu-particles",
+                    vec![
+                        C("window.particles"),
+                        C("particles.set:toggle"),
+                        C("particles.set:walls"),
+                        C("particles.set:slab"),
+                        C("particles.clear"),
                     ],
                 ),
                 Sub(

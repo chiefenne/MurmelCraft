@@ -5107,3 +5107,60 @@ fn material_in_the_menus_of_the_case_and_an_added_geometry() {
         assert_eq!(h.state().render.target, target, "{row}");
     }
 }
+
+/// Invariant: SPH particles work in a window without a mesh: opening a
+/// file shows the panel with named controls and the particles' own named
+/// colour bar; the walls, the slab and hiding go through `particles.set`
+/// (one undo step each); File ▸ Export image applies; removing them
+/// leaves the panel with its open button. Breaks if a row of the panel
+/// loses its name or calls nothing, or if the bar waited for a mesh; the
+/// tool test (`particle_tools_need_no_mesh`) does not click.
+#[test]
+fn sph_particles_without_a_mesh() {
+    let dir = std::env::temp_dir().join(format!("murmel-sph-window-{}", std::process::id()));
+    murmel_tools::bench::make_particles(2000, 1, &dir).unwrap();
+    let mut h = harness();
+    let app = h.state_mut();
+    app.call("mesh.close", serde_json::json!({}));
+    let path = dir.join("sph/particles_000000.vtkhdf");
+    app.call("particles.open", serde_json::json!({ "path": path }));
+    h.run_steps(3);
+    assert!(h.state().session.mesh.is_none());
+    assert_eq!(problems(&h), Vec::<String>::new(), "the panel");
+    assert!(
+        named_from(&h, "Colour bar of the SPH particles: "),
+        "the colour bar"
+    );
+    let undo = |h: &Harness<'_, MurmelApp>| h.state().session.journal.undo.len();
+    let before = undo(&h);
+    let view = |h: &Harness<'_, MurmelApp>| {
+        let p = h.state().session.particles.as_ref().unwrap();
+        p.view().clone()
+    };
+    h.get_by_role_and_label(Role::CheckBox, "Slab").click();
+    h.run_steps(3);
+    assert!(view(&h).slab.is_some());
+    assert_eq!(problems(&h), Vec::<String>::new(), "with a slab");
+    h.get_by_label("Walls").click();
+    h.run_steps(3);
+    assert_eq!(view(&h).show, murmel_engine::particles::Show::Wall);
+    h.get_by_role_and_label(Role::CheckBox, "Shown").click();
+    h.run_steps(3);
+    assert!(!view(&h).enabled);
+    assert_eq!(undo(&h), before + 3);
+    assert!(
+        !named_from(&h, "Colour bar of the SPH particles: "),
+        "no bar while hidden"
+    );
+    let export = murmel_tools::commands::commands()
+        .into_iter()
+        .find(|c| c.id == "window.copy_image")
+        .unwrap();
+    assert_eq!(h.state().applies(&export), Ok(()));
+    h.get_by_label("Remove the SPH particles").click();
+    h.run_steps(3);
+    assert!(h.state().session.particles.is_none());
+    assert!(named(&h, "Open SPH particles…"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "the empty panel");
+    let _ = std::fs::remove_dir_all(dir);
+}

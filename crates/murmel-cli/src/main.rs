@@ -10,6 +10,7 @@
 //! murmel diag codes
 //! murmel info
 //! murmel bench make --cells N --out DIR [--formats vtu,polymesh-binary,…]
+//! murmel bench make --particles N --out DIR [--steps K]
 //! murmel bench run MESH [--repeat N] [--no-render] [--no-fields] [--size WxH] [--json]
 //! murmel blocks make MESH --out FILE [--block-cells N]
 //! murmel spacemouse list | probe [--source …] [--raw]
@@ -45,9 +46,13 @@ const USAGE: &str = "Usage: murmel COMMAND
                                         blocked is a blocked VTKHDF file written
                                         without the mesh in memory, any size up
                                         to 684 M cells
+  murmel bench make --particles N --out DIR [--steps K]
+                                        write a made-up splash of about N SPH
+                                        particles, K steps of it with series.json
   murmel bench run MESH [--repeat N] [--no-render] [--no-fields] [--size WxH] [--json]
                                         time reading, the surface, picking and
-                                        drawing of a mesh (docs/performance.md)
+                                        drawing of a mesh (docs/performance.md),
+                                        or of a particle file (sph/particles_*.vtkhdf)
   murmel blocks make MESH --out FILE [--block-cells N]
                                         write MESH and its fields as a blocked
                                         VTKHDF file (docs/blocked-vtkhdf.md), the
@@ -240,6 +245,20 @@ fn bench(args: &[&str]) -> Result<ExitCode, String> {
     let flag = |name: &str| args.iter().position(|a| *a == name);
     let value = |name: &str| flag(name).and_then(|i| args.get(i + 1)).copied();
     match args.first() {
+        Some(&"make") if flag("--particles").is_some() => {
+            let whole = |name: &str| -> Result<Option<usize>, String> {
+                value(name)
+                    .map(|v| v.replace('_', "").parse())
+                    .transpose()
+                    .map_err(|_| format!("{name} takes a whole number"))
+            };
+            let count = whole("--particles")?.ok_or("--particles takes a whole number")?;
+            let steps = whole("--steps")?.unwrap_or(1);
+            let out = value("--out").ok_or("bench make needs --out DIR")?;
+            let out = std::path::Path::new(out);
+            print(&murmel_tools::bench::make_particles(count, steps, out)?);
+            Ok(ExitCode::SUCCESS)
+        }
         Some(&"make") => {
             let cells: usize = value("--cells")
                 .ok_or("bench make needs --cells N")?
@@ -297,7 +316,15 @@ fn bench(args: &[&str]) -> Result<ExitCode, String> {
                     h.parse().map_err(|_| "--size takes WxH")?,
                 ];
             }
-            let report = murmel_tools::bench::run(std::path::Path::new(mesh), &opts)?;
+            let path = std::path::Path::new(mesh);
+            let particles = path
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("particles_"));
+            let report = if particles {
+                murmel_tools::bench::run_particles(path, &opts)?
+            } else {
+                murmel_tools::bench::run(path, &opts)?
+            };
             if flag("--json").is_some() {
                 print(&report);
             } else {

@@ -1,0 +1,285 @@
+//! The SPH particles panel: docked at the right edge, shown when a
+//! particle file opens. What shows (fluid, walls, one body, a slab), its
+//! colour, size, colour map and range. The colour bar's title opens the
+//! same rows. Every change calls a tool (`particles.open`,
+//! `particles.set`, `particles.clear`), and nothing here needs a mesh.
+
+use egui::{RichText, Role, Ui, WidgetInfo};
+use murmel_engine::particles::{MAX_SCALE, Show};
+use serde_json::{Value, json};
+
+use crate::app::MurmelApp;
+use crate::style::color;
+
+type Calls = Vec<(&'static str, Value)>;
+
+fn set(x: Value) -> (&'static str, Value) {
+    ("particles.set", x)
+}
+
+/// A number with its label; the new value when it changed.
+fn number(ui: &mut Ui, label: &str, value: f64, speed: f64, unit: &str) -> Option<f64> {
+    let mut x = value;
+    ui.horizontal(|ui| {
+        ui.label(label);
+        let r = ui.add(egui::DragValue::new(&mut x).speed(speed).suffix(unit));
+        r.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, label));
+    });
+    (x != value).then_some(x)
+}
+
+impl MurmelApp {
+    /// Ask for a particle file and show it.
+    pub(crate) fn particles_open_dialog(&mut self) {
+        let mut d = rfd::FileDialog::new()
+            .set_title(self.i18n.tr("cmd-particles-open"))
+            .add_filter(self.i18n.tr("open-filter-vtkhdf"), &["vtkhdf", "hdf", "h5"]);
+        // FoehnCraft writes them to the sph folder beside the result.
+        if let Some(dir) = self
+            .session
+            .mesh
+            .as_ref()
+            .and_then(|m| m.path.parent())
+            .map(|p| p.join("sph"))
+            .filter(|p| p.is_dir())
+        {
+            d = d.set_directory(dir);
+        }
+        if let Some(p) = d.pick_file() {
+            self.call("particles.open", json!({ "path": p }));
+        }
+    }
+
+    /// The docked panel.
+    pub(crate) fn particles_panel(&mut self, ui: &mut Ui) {
+        let secondary = color(self.palette(ui.ctx()).text_secondary);
+        let mut calls = Calls::new();
+        let (mut open, mut dialog) = (true, false);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(self.i18n.tr("particles-title")).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .small_button(self.i18n.tr("particles-hide"))
+                    .on_hover_text(self.i18n.tr("particles-hide-tip"))
+                    .clicked()
+                {
+                    open = false;
+                }
+            });
+        });
+        ui.separator();
+        egui::ScrollArea::vertical()
+            .id_salt("particles-rows")
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    dialog = ui.button(self.i18n.tr("cmd-particles-open")).clicked();
+                    if self.session.particles.is_some()
+                        && ui.button(self.i18n.tr("cmd-particles-clear")).clicked()
+                    {
+                        calls.push(("particles.clear", json!({})));
+                    }
+                });
+                if let Some(p) = &self.session.particles {
+                    let file = p.view().path.file_name().unwrap_or_default();
+                    ui.label(file.to_string_lossy());
+                    let small = |ui: &mut Ui, text: String| {
+                        ui.label(RichText::new(text).small().color(secondary));
+                    };
+                    small(
+                        ui,
+                        self.i18n.tr_args(
+                            "particles-count",
+                            &[
+                                ("drawn", p.drawn_count().into()),
+                                ("total", p.file.len().into()),
+                            ],
+                        ),
+                    );
+                    let key = if p.file.spacing_given {
+                        "particles-spacing"
+                    } else {
+                        "particles-spacing-estimated"
+                    };
+                    let spacing = crate::panels::number(p.file.spacing);
+                    small(ui, self.i18n.tr_args(key, &[("spacing", spacing.into())]));
+                    let mut on = p.view().enabled;
+                    if ui
+                        .checkbox(&mut on, self.i18n.tr("particles-shown"))
+                        .changed()
+                    {
+                        calls.push(set(json!({ "enabled": on })));
+                    }
+                    ui.separator();
+                    self.particle_menu(ui, &mut calls);
+                } else {
+                    ui.label(self.i18n.tr("particles-none"));
+                }
+            });
+        self.show_particles = open;
+        for (tool, input) in calls {
+            self.call(tool, input);
+        }
+        if dialog {
+            self.particles_open_dialog();
+        }
+    }
+
+    /// The settings of the particles, shared by the panel and the title
+    /// of their colour bar.
+    pub(crate) fn particle_menu(&self, ui: &mut Ui, calls: &mut Calls) {
+        let Some(p) = &self.session.particles else {
+            return;
+        };
+        let (v, f) = (p.view(), &p.file);
+        ui.set_min_width(240.0);
+        // Which particles.
+        if f.kind.is_some() {
+            ui.label(RichText::new(self.i18n.tr("particles-show")).small());
+            ui.horizontal(|ui| {
+                for s in Show::ALL {
+                    let text = self.i18n.tr(&format!("particles-show-{}", s.key()));
+                    if ui.selectable_label(v.show == s, text).clicked() && v.show != s {
+                        calls.push(set(json!({ "show": s.key() })));
+                    }
+                }
+            });
+        }
+        if let Some(bodies) = &f.body {
+            let label = self.i18n.tr("particles-body");
+            let mut on = v.body.is_some();
+            if ui.checkbox(&mut on, &label).changed() {
+                let first = bodies.first().copied().unwrap_or(0);
+                calls.push(set(json!({ "body": on.then_some(first) })));
+            }
+            if let Some(b) = v.body
+                && let Some(x) = number(ui, &label, f64::from(b), 0.05, "")
+            {
+                let x = x.round().clamp(0.0, f64::from(u32::MAX)) as u32;
+                if x != b {
+                    calls.push(set(json!({ "body": x })));
+                }
+            }
+        }
+        // Colour: solid, or a field (a vector by its magnitude or a
+        // component).
+        let label = self.i18n.tr("particles-color");
+        ui.label(RichText::new(&label).small());
+        let solid = self.i18n.tr("tree-stream-solid");
+        let now = v.color.as_ref().map_or(solid.clone(), |c| c.name.clone());
+        crate::field::pick(ui, "particles-color", &label, &now, |ui| {
+            if ui.selectable_label(v.color.is_none(), &solid).clicked() && v.color.is_some() {
+                calls.push(set(json!({ "color": "solid" })));
+            }
+            for c in &f.columns {
+                let on = v.color.as_ref().is_some_and(|x| x.name == c.name);
+                if ui.selectable_label(on, &c.name).clicked() && !on {
+                    calls.push(set(json!({ "color": c.name })));
+                }
+            }
+        });
+        if let Some(choice) = &v.color
+            && f.column(&choice.name).is_some_and(|c| c.components == 3)
+        {
+            let label = self.i18n.tr("particles-component");
+            let name =
+                |c: murmel_mesh::Component| self.i18n.tr(&format!("field-component-{}", c.name()));
+            ui.label(RichText::new(&label).small());
+            crate::field::pick(
+                ui,
+                "particles-component",
+                &label,
+                &name(choice.component),
+                |ui| {
+                    for c in murmel_mesh::Component::ALL {
+                        let on = choice.component == c;
+                        if ui.selectable_label(on, name(c)).clicked() && !on {
+                            calls.push(set(json!({ "component": c.name() })));
+                        }
+                    }
+                },
+            );
+        }
+        let label = self.i18n.tr("particles-scale");
+        if let Some(x) = number(ui, &label, v.scale, 0.02, "") {
+            calls.push(set(json!({ "scale": x.clamp(0.01, MAX_SCALE) })));
+        }
+        // The slab: its axis, middle and thickness.
+        ui.separator();
+        let mut on = v.slab.is_some();
+        if ui
+            .checkbox(&mut on, self.i18n.tr("particles-slab"))
+            .changed()
+        {
+            calls.push(set(if on {
+                json!({ "slab": {} })
+            } else {
+                json!({ "slab": null })
+            }));
+        }
+        if let Some(s) = v.slab {
+            ui.horizontal(|ui| {
+                for (k, axis) in ["x", "y", "z"].into_iter().enumerate() {
+                    let on = s.normal[k] == 1.0;
+                    if ui.selectable_label(on, axis).clicked() && !on {
+                        calls.push(set(json!({ "slab": { "axis": axis } })));
+                    }
+                }
+            });
+            let step = f.spacing * 0.25;
+            let label = self.i18n.tr("particles-slab-at");
+            if let Some(x) = number(ui, &label, s.at, step, " m") {
+                calls.push(set(json!({ "slab": { "at": x } })));
+            }
+            let label = self.i18n.tr("particles-slab-thickness");
+            if let Some(x) = number(ui, &label, s.thickness, step, " m")
+                && x > 0.0
+            {
+                calls.push(set(json!({ "slab": { "thickness": x } })));
+            }
+        }
+        if v.color.is_none() {
+            return;
+        }
+        ui.separator();
+        // The colour map, its direction and the range.
+        let label = self.i18n.tr("field-map");
+        ui.label(RichText::new(&label).small());
+        let current = match &v.map {
+            Some(id) => self.i18n.tr(&format!("colormap-{id}")),
+            None => self.i18n.tr("parcels-map-auto"),
+        };
+        ui.horizontal(|ui| {
+            crate::field::pick(ui, "particles-map", &label, &current, |ui| {
+                let auto = self.i18n.tr("parcels-map-auto");
+                if ui.selectable_label(v.map.is_none(), auto).clicked() {
+                    calls.push(set(json!({ "map": "auto" })));
+                }
+                for id in murmel_engine::colormap::ids() {
+                    let on = v.map.as_deref() == Some(id);
+                    let text = self.i18n.tr(&format!("colormap-{id}"));
+                    if ui.selectable_label(on, text).clicked() && !on {
+                        calls.push(set(json!({ "map": id })));
+                    }
+                }
+            });
+            let mut rev = v.reverse;
+            if ui
+                .checkbox(&mut rev, self.i18n.tr("field-reverse"))
+                .changed()
+            {
+                calls.push(set(json!({ "reverse": rev })));
+            }
+        });
+        let modes = ["field", "shown", "symmetric", "fixed"].map(|k| {
+            let key = match k {
+                "field" => "particles-range-file".to_string(),
+                _ => format!("field-range-{k}"),
+            };
+            (k, self.i18n.tr(&key))
+        });
+        crate::field::range_rows(ui, &self.i18n, v.range, &modes, p.color_range(), &mut |x| {
+            calls.push(set(x));
+        });
+    }
+}

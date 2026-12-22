@@ -1,7 +1,9 @@
 //! Time series (D268, first milestone): the results of one run at many
-//! time steps, each step a fields file, a parcel file or both. A series
+//! time steps, each step a fields file, a parcel file, a file of SPH
+//! particles ([`crate::particles`]) or several of them. A series
 //! comes from FoehnCraft's manifest `series.json` or from a folder of
-//! `fields_<step>.vtkhdf` and `spray/parcels_<step>.vtkhdf`; the tools
+//! `fields_<step>.vtkhdf`, `spray/parcels_<step>.vtkhdf` and
+//! `sph/particles_<step>.vtkhdf`; the tools
 //! `series.open`, `series.go` and `series.play` walk it and the window's
 //! player bar plays it.
 //!
@@ -12,7 +14,8 @@
 //! {"format": "foehncraft.series", "format_version": 1, "case": "spray_duct",
 //!  "entries": [{"step": 50, "time": 0.25,
 //!               "files": {"fields": "fields_000050.vtkhdf",
-//!                         "parcels": "spray/parcels_000050.vtkhdf"}}]}
+//!                         "parcels": "spray/parcels_000050.vtkhdf",
+//!                         "particles": "sph/particles_000050.vtkhdf"}}]}
 //! ```
 //!
 //! Paths are relative to the manifest's folder; entries are sorted by
@@ -37,6 +40,10 @@ pub const FORMAT_VERSION: u64 = 1;
 pub const MANIFEST: &str = "series.json";
 /// The devices file's name in an output folder's `spray` folder.
 pub const DEVICES: &str = "devices.vtu";
+/// What the numbered files of a folder begin with.
+const FIELDS: &str = "fields_";
+const PARCELS: &str = "parcels_";
+const PARTICLES: &str = "particles_";
 /// The most entries a series may have (a manifest is read whole).
 pub const MAX_ENTRIES: usize = 100_000;
 /// The largest manifest read, in bytes.
@@ -53,6 +60,7 @@ pub struct Entry {
     pub time: Option<f64>,
     pub fields: Option<PathBuf>,
     pub parcels: Option<PathBuf>,
+    pub particles: Option<PathBuf>,
 }
 
 /// How the player plays (the window follows it; the command line and
@@ -153,6 +161,8 @@ struct ManifestFiles {
     fields: Option<String>,
     #[serde(default)]
     parcels: Option<String>,
+    #[serde(default)]
+    particles: Option<String>,
 }
 
 impl Series {
@@ -222,9 +232,10 @@ impl Series {
                     path.display()
                 )));
             }
-            if e.files.fields.is_none() && e.files.parcels.is_none() {
+            let f = &e.files;
+            if f.fields.is_none() && f.parcels.is_none() && f.particles.is_none() {
                 return Err(SeriesError(format!(
-                    "step {} of {} names no file (files.fields or files.parcels)",
+                    "step {} of {} names no file (files.fields, files.parcels or files.particles)",
                     e.step,
                     path.display()
                 )));
@@ -234,6 +245,7 @@ impl Series {
                 time: e.time,
                 fields: e.files.fields.map(|f| dir.join(f)),
                 parcels: e.files.parcels.map(|f| dir.join(f)),
+                particles: e.files.particles.map(|f| dir.join(f)),
             });
         }
         entries.sort_by_key(|e| e.step);
@@ -250,11 +262,12 @@ impl Series {
     }
 
     /// The numbered files of an output folder: `fields_<step>.vtkhdf`
-    /// in it and `spray/parcels_<step>.vtkhdf` (or `parcels_<step>.vtkhdf`
-    /// in it), matched by step.
+    /// in it, `spray/parcels_<step>.vtkhdf` (or `parcels_<step>.vtkhdf`
+    /// in it) and `sph/particles_<step>.vtkhdf` (or
+    /// `particles_<step>.vtkhdf` in it), matched by step.
     fn folder(dir: &Path) -> Result<Series, SeriesError> {
         let mut steps: BTreeMap<u64, Entry> = BTreeMap::new();
-        let mut add = |d: &Path, prefix: &str, parcels: bool| -> Result<(), SeriesError> {
+        let mut add = |d: &Path, prefix: &str| -> Result<(), SeriesError> {
             let Ok(list) = std::fs::read_dir(d) else {
                 return Ok(());
             };
@@ -274,18 +287,21 @@ impl Series {
                     time: None,
                     fields: None,
                     parcels: None,
+                    particles: None,
                 });
-                if parcels {
-                    e.parcels = Some(f.path());
-                } else {
-                    e.fields = Some(f.path());
+                match prefix {
+                    PARCELS => e.parcels = Some(f.path()),
+                    PARTICLES => e.particles = Some(f.path()),
+                    _ => e.fields = Some(f.path()),
                 }
             }
             Ok(())
         };
-        add(dir, "fields_", false)?;
-        add(dir, "parcels_", true)?;
-        add(&dir.join("spray"), "parcels_", true)?;
+        add(dir, FIELDS)?;
+        add(dir, PARCELS)?;
+        add(&dir.join("spray"), PARCELS)?;
+        add(dir, PARTICLES)?;
+        add(&dir.join("sph"), PARTICLES)?;
         let entries: Vec<Entry> = steps.into_values().collect();
         let mut s = Self::made(dir, Source::Folder, None, entries)?;
         let devices = dir.join("spray").join(DEVICES);
@@ -301,7 +317,7 @@ impl Series {
     ) -> Result<Series, SeriesError> {
         if entries.is_empty() {
             return Err(SeriesError(format!(
-                "{} holds no time steps (a series.json, or files fields_<step>.vtkhdf and spray/parcels_<step>.vtkhdf)",
+                "{} holds no time steps (a series.json, or files fields_<step>.vtkhdf, spray/parcels_<step>.vtkhdf and sph/particles_<step>.vtkhdf)",
                 path.display()
             )));
         }
@@ -393,6 +409,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("murmel-series-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("spray")).unwrap();
+        std::fs::create_dir_all(d.join("sph")).unwrap();
         d
     }
 
@@ -407,7 +424,8 @@ mod tests {
         std::fs::write(
             d.join(MANIFEST),
             r#"{"format":"foehncraft.series","format_version":1,"case":"duct","written_by":"x",
-               "entries":[{"step":20,"time":0.2,"files":{"fields":"fields_000020.vtkhdf"}},
+               "entries":[{"step":30,"files":{"particles":"sph/particles_000030.vtkhdf"}},
+                          {"step":20,"time":0.2,"files":{"fields":"fields_000020.vtkhdf"}},
                           {"step":10,"time":0.1,"extra":1,"files":{"fields":"fields_000010.vtkhdf","parcels":"spray/parcels_000010.vtkhdf"}}]}"#,
         )
         .unwrap();
@@ -416,7 +434,11 @@ mod tests {
         assert_eq!(s.case.as_deref(), Some("duct"));
         assert_eq!(
             s.entries.iter().map(|e| e.step).collect::<Vec<_>>(),
-            [10, 20]
+            [10, 20, 30]
+        );
+        assert_eq!(
+            s.entries[2].particles,
+            Some(d.join("sph/particles_000030.vtkhdf"))
         );
         assert_eq!(
             s.entries[0].parcels,
@@ -434,6 +456,8 @@ mod tests {
             "spray/parcels_000005.vtkhdf",
             "spray/parcels_000010.vtkhdf",
             "spray/parcels_x.vtkhdf",
+            "sph/particles_000020.vtkhdf",
+            "sph/particles_000040.vtkhdf",
         ] {
             std::fs::write(d.join(f), b"").unwrap();
         }
@@ -441,11 +465,13 @@ mod tests {
         assert_eq!(s.source, Source::Folder);
         assert_eq!(
             s.entries.iter().map(|e| e.step).collect::<Vec<_>>(),
-            [5, 10, 20]
+            [5, 10, 20, 40]
         );
         assert!(s.entries[0].fields.is_none());
         assert!(s.entries[1].fields.is_some() && s.entries[1].parcels.is_some());
         assert!(s.entries[2].parcels.is_none());
+        assert!(s.entries[2].fields.is_some() && s.entries[2].particles.is_some());
+        assert!(s.entries[3].fields.is_none() && s.entries[3].particles.is_some());
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -527,6 +553,7 @@ mod tests {
             time: None,
             fields: Some(PathBuf::from("f")),
             parcels: None,
+            particles: None,
         };
         let mut s =
             Series::made(Path::new("x"), Source::Folder, None, vec![e(1), e(2), e(3)]).unwrap();

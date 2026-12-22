@@ -84,6 +84,7 @@ pages!(
     "arrows",
     "streamlines",
     "parcels",
+    "particles",
     "devices",
     "series",
     "charts",

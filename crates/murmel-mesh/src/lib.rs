@@ -26,6 +26,7 @@ pub mod hilbert;
 mod numbers;
 pub mod par;
 pub mod parcels;
+pub mod particles;
 pub mod polymesh;
 pub mod profile;
 pub mod stl;

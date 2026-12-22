@@ -122,6 +122,8 @@ pub struct FieldTokens {
     pub stream: Rgb,
     /// Spray parcels in their own colour.
     pub parcel: Rgb,
+    /// SPH particles in their own colour.
+    pub particle: Rgb,
     /// The surface of injector devices.
     pub device: Rgb,
     /// The hole axes and cone outlines of injector devices.
@@ -376,7 +378,7 @@ pub struct MeshColors {
     pub measure: UserGizmo,
     /// Field colouring and the colours of what draws inside the mesh
     /// (`none`, `edge`, `line`, `outline`, `arrow`, `stream`, `parcel`,
-    /// `device`, `device_line`, `block`, `block_read`, `geometry`, `datum`,
+    /// `particle`, `device`, `device_line`, `block`, `block_read`, `geometry`, `datum`,
     /// `porous`, `edge_keep`, `edge_relax`, `edge_unmarked`, `edge_loose`,
     /// `zone_stop`, `zone_poor`, `zone_cap`, `zone_ghost`) to a colour.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -508,6 +510,7 @@ impl Tokens {
                 "arrow" => &mut f.arrow,
                 "stream" => &mut f.stream,
                 "parcel" => &mut f.parcel,
+                "particle" => &mut f.particle,
                 "device" => &mut f.device,
                 "device_line" => &mut f.device_line,
                 "block" => &mut f.block,

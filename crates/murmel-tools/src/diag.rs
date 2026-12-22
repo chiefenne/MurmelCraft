@@ -991,6 +991,30 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "SPH001",
+        severity: Severity::Error,
+        meaning: "No SPH particles are open.",
+        fix: Some(
+            "Open a particle file (FoehnCraft's sph/particles_<step>.vtkhdf) with particles.open.",
+        ),
+    },
+    Code {
+        code: "SPH002",
+        severity: Severity::Error,
+        meaning: "The particle file has no field of this name (to colour by, or to filter by kind or body).",
+        fix: Some(
+            "The message lists the fields of the file; particles.open's result lists them too.",
+        ),
+    },
+    Code {
+        code: "SPH003",
+        severity: Severity::Error,
+        meaning: "A particle setting is out of range: a scale not above 0 or above 100, a slab without a direction or a thickness above 0, an unknown colour map or a fixed range not min < max.",
+        fix: Some(
+            "Give a scale above 0 up to 100, a slab's axis or normal with a thickness above 0, a map of field.style's list or auto, and min < max.",
+        ),
+    },
+    Code {
         code: "PORO001",
         severity: Severity::Error,
         meaning: "The porous structure is refused: KoflCraft's check of the file (koflcraft.porous 1.0) found problems, listed with where they are.",

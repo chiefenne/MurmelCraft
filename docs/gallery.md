@@ -31,6 +31,7 @@ Contents:
 [Spray series](#spray-series) ·
 [Spray device](#spray-device) ·
 [Spray charts](#spray-charts) ·
+[SPH particles](#sph-particles) ·
 [Run monitor](#run-monitor) ·
 [Chat in the window](#chat-in-the-window) ·
 [Ratsch](#ratsch)
@@ -132,6 +133,15 @@ Charts and statistics of a spray run below the view: the liquid mass flow throug
 
 
 <p align="center"><a href="../assets/readme/spray-charts.png"><img src="../assets/readme/spray-charts.png" width="800" alt="The MurmelCraft window with a FoehnCraft spray in a duct seen from the top. Below the view, a chart of the liquid mass flow through six datums over time, each line rising as the spray reaches its datum and settling between 2 and 10 g/s, with a pink cursor at step 150; beside it the statistics at step 150: 7.50 g injected, 4.36 g in the flow, 2.25 g left the domain, 890 mg on walls, 1744 parcels, D32 in the flow 79.9 µm, penetration 760 mm"></a></p>
+
+## SPH particles
+
+About a million particles with no mesh, coloured by speed, and the same particles cut to a slab and coloured by pressure (`particles.open`, `particles.set`; [recipe](recipes/everyday.md#sph-particles)). The splash is a made-up shape from `murmel bench make --particles`, not a computed flow.
+
+
+<p align="center"><a href="../assets/readme/sph-particles.png"><img src="../assets/readme/sph-particles.png" width="800" alt="A block of water made of about a million small spheres, seen from above and one side: seven tongues of a splash rise in a ring near its far end, green to yellow and fast at their tips, from a calm dark violet surface; no mesh, the colour bar at the upper left gives the speed up to 5 m/s"></a></p>
+
+<p align="center"><a href="../assets/readme/sph-slab.png"><img src="../assets/readme/sph-slab.png" width="800" alt="A thin upright slab cut lengthwise through the same splash with two sharp crests, its particles coloured by pressure from dark blue at the free surface to orange at the bottom under the crests"></a></p>
 
 ## Run monitor
 

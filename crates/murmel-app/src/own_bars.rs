@@ -63,6 +63,7 @@ impl MurmelApp {
                     (a.field.clone(), ARROW_KEYS)
                 }
                 Owner::Parcels => (String::new(), PARCEL_KEYS),
+                Owner::Particles => (String::new(), PARTICLE_KEYS),
             };
             let labels: Vec<(f64, String)> = ramp
                 .ticks
@@ -98,6 +99,11 @@ impl MurmelApp {
                     .parcels
                     .as_ref()
                     .map_or("field", |v| v.range.key()),
+                Owner::Particles => self
+                    .session
+                    .particles
+                    .as_ref()
+                    .map_or("field", |p| p.view().range.key()),
                 _ => self.session.display.style_of(&name).range.key(),
             };
             ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
@@ -129,6 +135,7 @@ impl MurmelApp {
                                     }
                                     Owner::Arrows => self.arrow_bar_menu(ui, &mut calls),
                                     Owner::Parcels => self.parcel_menu(ui, &mut calls),
+                                    Owner::Particles => self.particle_menu(ui, &mut calls),
                                 });
                             });
                         r.on_hover_text(self.i18n.tr(keys.tip)).widget_info(|| {
@@ -178,6 +185,7 @@ impl MurmelApp {
                         ui.label(
                             RichText::new(match (owner, range_key) {
                                 (Owner::Parcels, "field") => self.i18n.tr("parcels-range-file"),
+                                (Owner::Particles, "field") => self.i18n.tr("particles-range-file"),
                                 _ => self.i18n.tr(&format!("field-range-{range_key}")),
                             })
                             .small()
@@ -243,6 +251,12 @@ const PARCEL_KEYS: Keys = Keys {
     settings: "parcel-settings-name",
     tip: "parcel-settings-tip",
     legend: "parcel-legend-name",
+};
+
+const PARTICLE_KEYS: Keys = Keys {
+    settings: "particle-settings-name",
+    tip: "particle-settings-tip",
+    legend: "particle-legend-name",
 };
 
 const ARROW_KEYS: Keys = Keys {

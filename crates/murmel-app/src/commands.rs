@@ -123,6 +123,8 @@ impl MurmelApp {
                 "window.export_movie" => self.movie.open = true,
                 "window.derived" => self.open_derived(),
                 "window.porous" => self.open_porous(),
+                "window.particles" => self.show_particles = !self.show_particles,
+                "window.particles_open" => self.particles_open_dialog(),
                 "window.porous_window" => self.porous_own_window(!self.porous.own),
                 "window.render" => self.open_render(),
                 "window.render_window" => self.render_own_window(!self.render.own),

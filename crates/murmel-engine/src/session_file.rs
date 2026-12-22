@@ -36,7 +36,8 @@
 //! (since 1.34; 1.32 and 1.33 are the blocking editor's, on its own
 //! branch), the sun, shadows and ambient occlusion (since 1.35), smooth shading
 //! and its crease angle (since 1.36), the up direction and the floor (since
-//! 1.37), scenery and scale factors among the added geometries (since 1.38), the user's mesh
+//! 1.37), scenery and scale factors among the added geometries (since 1.38), the
+//! SPH particles shown, with or without a mesh (since 1.39), the user's mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
@@ -69,7 +70,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.38";
+pub const SESSION_VERSION: &str = "1.39";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -280,6 +281,12 @@ pub struct SessionFile {
     /// as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<crate::look::Look>,
+    /// The SPH particles shown (1.39), with or without a mesh: their path
+    /// relative to the session file's folder, the absolute one beside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub particles: Option<crate::particles::ParticleView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub particles_absolute: Option<PathBuf>,
 }
 
 /// `path` made absolute from the working folder, without touching the
@@ -517,6 +524,14 @@ impl SessionFile {
             }),
             chats: s.chat.chats.clone(),
             look: (s.look != crate::look::Look::default()).then_some(s.look),
+            particles: s.particles.as_ref().map(|p| {
+                let abs = absolute(&p.view().path);
+                crate::particles::ParticleView {
+                    path: relative(&dir, &abs).unwrap_or(abs),
+                    ..p.view().clone()
+                }
+            }),
+            particles_absolute: s.particles.as_ref().map(|p| absolute(&p.view().path)),
         }
     }
 
@@ -679,6 +694,12 @@ impl SessionFile {
                 crate::parcel::MAX_SCALE
             )));
         }
+        if f.particles.as_ref().is_some_and(|v| !v.valid()) {
+            return Err(Refused(format!(
+                "particles: a scale above 0 up to {}, and a slab with a unit normal and a thickness above 0",
+                crate::particles::MAX_SCALE
+            )));
+        }
         if let Some(r) = &f.series
             && !(r.rate.is_finite()
                 && (crate::series::MIN_RATE..=crate::series::MAX_RATE).contains(&r.rate))
@@ -745,6 +766,18 @@ impl SessionFile {
         let rel = absolute(&dir.join(&v.path));
         let abs = self.display.parcels_absolute.clone();
         Some(match abs {
+            Some(a) if !rel.exists() && a.exists() => a,
+            _ => rel,
+        })
+    }
+
+    /// The particle file to read: relative to `file`'s folder if that
+    /// exists, else the absolute path saved.
+    pub fn particles_path(&self, file: &Path) -> Option<PathBuf> {
+        let v = self.particles.as_ref()?;
+        let dir = absolute(file).parent().map(Path::to_path_buf)?;
+        let rel = absolute(&dir.join(&v.path));
+        Some(match self.particles_absolute.clone() {
             Some(a) if !rel.exists() && a.exists() => a,
             _ => rel,
         })
@@ -851,6 +884,18 @@ impl Session {
                 missing.push(format!("derived field {name}: {}", e.message()));
             }
         }
+        // The particles, their file read again (the caller put the path
+        // to read in place, `SessionFile::particles_path`).
+        self.particles = f.particles.and_then(|v| {
+            let path = v.path.clone();
+            let p = murmel_mesh::particles::Particles::read(&path)
+                .and_then(|file| crate::particles::Particles::new(file, v));
+            if p.is_err() {
+                missing.push(format!("particles:{}", path.display()));
+            }
+            p.ok()
+        });
+        self.display.particles_shown = self.particles.as_ref().is_some_and(|p| p.view().enabled);
         let d = &mut self.display;
         let s = f.display;
         d.color_by = s.color_by;
@@ -1294,6 +1339,8 @@ mod tests {
                 material: crate::look::Preset::Chrome.material(),
                 ..Default::default()
             }),
+            particles: None,
+            particles_absolute: None,
         };
         assert!(SessionFile::parse(&ok.to_json()).is_ok());
         let with = |f: &dyn Fn(&mut serde_json::Value)| {
