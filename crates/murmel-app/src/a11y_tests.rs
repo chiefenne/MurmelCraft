@@ -3974,10 +3974,14 @@ fn prepare_panel_walks_its_steps() {
         Vec::<String>::new(),
         "Edges step, a line selected"
     );
-    h.key_press(egui::Key::R);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::K);
     h.run_steps(3);
     let st = murmel_engine::prepare::status(&h.state().session);
-    assert_eq!(st.edges.map(|e| e.by_hand), Some(1), "R marks by hand");
+    assert_eq!(
+        st.edges.map(|e| e.by_hand),
+        Some(1),
+        "Shift + K marks by hand"
+    );
     // Undo goes back over the mark.
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
     h.run_steps(3);
@@ -4201,7 +4205,7 @@ fn spacemouse_window_names_and_switches() {
         h.state().keys_of("view.fit"),
         ["F", "SpaceMouse2", "SpaceMouse1"]
     );
-    assert_eq!(h.state().keys_of("view.standard:home"), ["Home"]);
+    assert_eq!(h.state().keys_of("view.standard:home"), ["Home", "R"]);
     h.state_mut().bind_button(1, None);
     h.run_steps(2);
     assert_eq!(h.state().keys_of("view.fit"), ["F", "SpaceMouse2"]);

@@ -30,7 +30,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Alt + M` | Reconnect SpaceMouse | `spacemouse.reconnect` `{}` |
 | `F`, `SpaceMouse2` | Fit view | `view.fit` `{}` |
 | `W` | Zoom to box (rubber band) | window, then `view.zoom_box` |
-| `Home`, `SpaceMouse1` | Home view | `view.standard` `{"view":"home"}` |
+| `Home`, `R`, `SpaceMouse1` | Home view | `view.standard` `{"view":"home"}` |
 | `Alt + 1` | Front | `view.standard` `{"view":"front"}` |
 | `Ctrl + Alt + 1` | Back | `view.standard` `{"view":"back"}` |
 | `Alt + 3` | Right | `view.standard` `{"view":"right"}` |
@@ -104,7 +104,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Ctrl + Shift + Z` | Redo | `journal.redo` (input from the session) |
 | `Shift + B` | Prepare for meshing | window, then `prepare.status` |
 | `K` | Keep the selected lines | `edge.set` (input from the session) |
-| `R` | Relax the selected lines | `edge.set` (input from the session) |
+| `Shift + K` | Relax the selected lines | `edge.set` (input from the session) |
 | `U` | Selected lines back to automatic | `edge.set` (input from the session) |
 | `J` | Go to the next small feature | window, then `feature.go` |
 | `Shift + J` | Go to the previous small feature | window, then `feature.go` |

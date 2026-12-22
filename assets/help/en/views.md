@@ -9,7 +9,7 @@ Look along a standard direction: front, back, left, right, top, bottom and the c
 
 ## Standard views and the view cube
 
-- **Home view** returns to the starting view.
+- **Home view** returns to the starting view (Home, or R; F fits, so F then R is a full reset).
 - The six faces, and the corners between them, are in View ▸ Standard views and in the palette.
 - On the **view cube**, a click on a face, edge or corner turns to that view, and the arrows beside it roll or turn the view by 90°.
 - **Orbit** and **Pan** commands step the view with the arrow keys when the viewport has the focus.

@@ -517,7 +517,9 @@ pub fn commands() -> Vec<Command> {
             "view.standard:home",
             "cmd-home",
             "view",
-            &["Home", "SpaceMouse1"],
+            // R beside F: fit, then home, is the full view reset (the
+            // maintainer's request of 2026-12-22).
+            &["Home", "R", "SpaceMouse1"],
             Tool("view.standard", json!({"view": "home"})),
         ),
     ];
@@ -2566,7 +2568,7 @@ pub fn commands() -> Vec<Command> {
         "edge.set:relax",
         "cmd-edge-set-relax",
         "patch",
-        &["R"],
+        &["Shift+K"],
         Dynamic("edge.set", |s| {
             lines_selected(s).then(|| json!({"class": "relax", "selected": true}))
         }),
@@ -3335,7 +3337,11 @@ mod tests {
         );
         assert_eq!(
             key_of("view.standard:home"),
-            Some(vec!["Home".to_string(), "SpaceMouse1".to_string()])
+            Some(vec![
+                "Home".to_string(),
+                "R".to_string(),
+                "SpaceMouse1".to_string()
+            ])
         );
         assert_eq!(key_of("view.projection:next"), Some(vec!["5".to_string()]));
         assert_eq!(

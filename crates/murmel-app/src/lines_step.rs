@@ -3,7 +3,7 @@
 //! cards of 2026-12-10): the detection slider (live lines while it
 //! moves, stored and proposed again when it is let go), the cell size
 //! the proposal is made for, the line classes with their counts and
-//! eyes, the selection with Keep (K), Relax (R) and Automatic (U), a
+//! eyes, the selection with Keep (K), Relax (Shift + K) and Automatic (U), a
 //! click, Shift or Ctrl click and a drag box to select lines in the
 //! view, the tip of the line under the pointer, the rings at loose
 //! ends; and the list of small features, those that stop the mesh

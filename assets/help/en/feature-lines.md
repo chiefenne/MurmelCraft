@@ -13,7 +13,7 @@ The lines where the surface turns sharply, and the places smaller than the cells
 - **Cell size** and **Min size**: the proposal depends on the cell size the mesh will have. The min size is the smallest cell in gaps; left empty it is a sixth of the cell size. **Propose for this cell size** (or Auto) marks every line keep or relax; **Find lines only** finds them without a proposal.
 - **The classes**: keep (thick, amber), relax (thin, grey, dashed), unmarked (thin, blue) and loose ends (red rings where a line stops on a smooth surface). Each has an eye.
 - **Picking**: click a line, Shift + click adds, Ctrl (Cmd) + click takes away, a drag draws a box of lines (Shift adds, Ctrl or Cmd takes away). The line under the pointer is outlined and its tip says its class, length, how much the surface turns there, and why the rule chose it.
-- **Keep** (K), **Relax** (R) and **Automatic** (U) mark the selected lines. A mark you set stays when the proposal runs again; Automatic gives the line back to the rule. Borders of the surface and between two patches are always kept.
+- **Keep** (K), **Relax** (Shift + K) and **Automatic** (U) mark the selected lines. A mark you set stays when the proposal runs again; Automatic gives the line back to the rule. Borders of the surface and between two patches are always kept.
 
 After a mark the proposal runs again, so the numbers of the lines can change.
 
