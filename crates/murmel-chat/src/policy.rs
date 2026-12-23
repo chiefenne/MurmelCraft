@@ -14,7 +14,7 @@ use serde_json::Value;
 pub const RULES_FILE: &str = "murmel-agents.toml";
 
 /// The subfolders of the project folder the assistant may write in.
-pub const WRITE_FOLDERS: &[&str] = &["exports", "meshes", "runs"];
+pub const WRITE_FOLDERS: &[&str] = &["exports", "meshes", "runs", "scripts", "cases"];
 
 /// What a call does, for the approval.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -222,7 +222,7 @@ impl Rules {
 }
 
 /// The folders an assistant may use: it reads below `home` and writes
-/// only in its `exports`, `meshes` and `runs` subfolders.
+/// only in its subfolders [`WRITE_FOLDERS`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Roots {
     /// The project folder (the session file's folder); `None` until a
@@ -496,7 +496,7 @@ mod tests {
     }
 
     /// Invariant: reads stay below the project folder, writes go only to
-    /// exports, meshes and runs (a bare name to exports), and `..` cannot
+    /// the write folders (a bare name to exports), and `..` cannot
     /// climb out. Breaks when the check compares text before folding
     /// `..`, or a bare name lands beside the session file.
     #[test]

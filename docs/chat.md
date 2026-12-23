@@ -527,11 +527,11 @@ Every call is judged before it runs (the maintainer's choice of
 | Kind | Examples | Rule |
 |---|---|---|
 | Look | turn the view, colour, slice, read a file in the project or in a folder you added | runs |
-| Write | a new picture or file in `exports/`, `meshes/` or `runs/` | runs |
+| Write | a new picture or file in one of the project's [write folders](#folders-and-files), a text file the assistant writes or changes there (its earlier version is kept) | runs |
 | Overwrite or close | replace a file, close the mesh, load a session, change a setting, edit patches | asks |
 | Long job | a movie, a blocked copy of a mesh, a FoehnCraft post run | asks |
 | Outside your folders, reading | a path that is neither in the project folder nor in *Folders and files* | asks |
-| Outside your folders, writing | anywhere but the project's `exports/`, `meshes/` and `runs/` | refused, always |
+| Outside your folders, writing | anywhere but the project's write folders | refused, always |
 
 A call that asks shows a card pinned above the message box, so it is
 never scrolled out of sight: it names the step in plain words, the
@@ -567,7 +567,7 @@ One card covers the whole call: for a mesh build from an STL outside your
 folders it says that the call starts a long job *and* reads that file.
 `outside = "refuse"` under `[actions]` refuses such calls without
 asking; `allow` there still asks, so nothing outside your folders is
-ever read unasked. Writing outside the project's three folders is always
+ever read unasked. Writing outside the project's write folders is always
 refused, whatever the file says.
 
 At most 60 calls run in one answer; the rest are refused, so a confused
@@ -578,14 +578,44 @@ assistant cannot loop for ever.
 The programs work with the folders and files listed in the *Folders and
 files* band of the side panel (the maintainer's choices of 2026-12-09).
 
-**The project folder** is the first row. In MurmelCraft's window it is
-the folder of the session file saved or loaded last, or else the folder
-of the open mesh; in Ratsch you choose it with a click on the row. The
-programs read everything there and below, and write new files only in
-its `exports/`, `meshes/` and `runs/` subfolders (created when needed).
-A bare file name such as `flow.png` goes to `exports/flow.png`. With no
-project folder every call that names a path is refused: open a mesh,
-save the session, or choose a folder in Ratsch.
+**The project folder** is the first row. Click it to choose one, in
+MurmelCraft and in Ratsch; no mesh needs to be open. In MurmelCraft's
+window, until you choose, it is the folder of the session file saved or
+loaded last, or else the folder of the mesh that was open when the chat
+began, so a result the assistant opens does not move it. Your choice
+holds until the window closes (`chat.set_project` does the same from the
+command line and over MCP). The programs read everything there and below,
+and write new files only in its five **write folders**, created when
+needed:
+
+| Folder | Holds |
+|---|---|
+| `exports/` | pictures, movies, tables, notes; a bare file name such as `flow.png` goes here |
+| `meshes/` | KoflCraft's meshes |
+| `runs/` | FoehnCraft's runs |
+| `scripts/` | Python scripts (a bare `.py` name goes here) |
+| `cases/` | FoehnCraft case files (a bare `.toml` name goes here) |
+
+With no project folder every call that names a path is refused, and an
+empty chat offers *Choose a project folder…*.
+
+**Text files.** The assistant can write, change, read and list text files
+itself: a script, a case file, a table, a note. That works with every
+assistant, in both windows. Each file is a step, such as *Write a file
+scripts/fins.py, 42 lines*; click it for the text and *Copy*.
+
+- Writing and changing run without a question, because nothing gets
+  lost: when a file is replaced, its earlier version goes to a folder
+  `earlier` beside it (`scripts/earlier/fins.1.py`, then `fins.2.py`).
+  Delete those folders whenever you like.
+- Hidden files (a name that starts with a dot, such as `.env`) are
+  neither listed nor read, and a link that leads out of your folders is
+  not followed.
+- The text of a file the assistant reads goes to the assistant's service
+  as part of the chat, unlike meshes and results, of which only the names
+  do. With a *Local model* it stays on your computer. Keep text that must
+  not leave outside the project folder.
+- One file holds at most 2 MB of text; long files are read in parts.
 
 **More folders and files to read.** Geometry, older runs or a reference
 mesh often lie elsewhere. Add them in any of three ways:
@@ -613,8 +643,8 @@ layers* means the file you dropped. Click a chip's cross to take it out
 of the message (it stays in the list); click a row of the band to name
 it in a later message.
 
-**Only names cross the chat.** The chat never reads or copies your
-files. It hands the assistant and the programs a file's *path*; the
+**Only names of meshes and results cross the chat.** The chat never
+reads or copies them. It hands the assistant and the programs a file's *path*; the
 program that needs the file opens it from the disk itself. So there is
 **no limit on the size** of a mesh, an STL or a result (see *No size
 limit on files* above), and nothing is stored a second time.
@@ -732,10 +762,10 @@ Compact, Normal or Roomy).
 | *the assistant ended without an answer* | the assistant sent nothing back, without naming a problem | send the message again; if it stays silent, choose another assistant or model |
 | *the assistant ended without writing an answer; its steps are above* | it only made calls | ask it to go on, or what it found |
 | the assistant says it cannot use the web | the globe is crossed out, or this assistant has no web search | click the globe, or choose Claude Code, Codex, the Claude API or the OpenAI API |
-| *refused: … is outside the folders it may write* | a program wanted to write outside the project's `exports/`, `meshes/` or `runs/` | ask for the result in the project folder; folders you added are read only |
+| *refused: … is outside the folders it may write* | a program wanted to write outside the project's [write folders](#folders-and-files) | ask for the result in the project folder; folders you added are read only |
 | the side panel is gone | the chat is narrower than 640 points | click *Show chats, folders and programs* at the left of the chat's title, or make the chat wider |
 | a dropped file opens in the viewer | the drop landed outside the chat panel | drop it on the chat, or use the paper clip |
-| every path refused | no project folder yet | open a mesh or save the session; in Ratsch click the first row of *Folders and files* |
+| every path refused, or the assistant says it cannot write files | no project folder yet | click the first row of *Folders and files* and choose one |
 | *nobody can answer here* | the line ran from the command line and needed an answer | allow the kind in `murmel-agents.toml`, or use the window |
 | `CHAT001` | that assistant is not known or not available | choose another with the assistant chip; for Claude Code see [Claude Code](#claude-code) |
 | *Claude Code ended without an answer; is it signed in?* | Claude Code is not signed in, or could not reach Anthropic | run `claude` once in a terminal and sign in |

@@ -44,7 +44,7 @@ pub fn relay_if_asked() -> Option<i32> {
 pub const SYSTEM: &str = "You drive MurmelCraft, the desktop viewer of KoflCraft meshes and \
 FoehnCraft results, through its tools. Each tool's id names an area and a verb (view.fit, \
 display.color_by, slice.set); where tool names cannot hold a dot they read view__fit. Paths are relative to the project folder; write new files in \
-exports/, meshes/ or runs/ there. Call view.screenshot to see the view. Tools named kofl.* are KoflCraft's (the mesher: \
+exports/, meshes/, runs/, scripts/ or cases/ there. Call view.screenshot to see the view. Tools named kofl.* are KoflCraft's (the mesher: \
 it writes meshes in meshes/), foehn.* are FoehnCraft's (the solver: it runs cases in runs/); open \
 their results with mesh.open. Some calls wait for the \
 person's approval; a refused call says so in its result: do not try it another way. Answer \
@@ -541,9 +541,42 @@ fn rules_home(s: &Session) -> Result<PathBuf, Diagnostic> {
     s.chat_roots().home.ok_or_else(|| {
         Diagnostic::new(
             "CHAT008",
-            "no project folder yet: save the session or open a mesh first",
+            "no project folder yet: choose one (chat.set_project), save the session or open a \
+             mesh first",
         )
     })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectInput {
+    path: Option<String>,
+}
+
+/// Work in the project folder `path` from now on; without a path, in
+/// the folder of the session or the mesh again.
+pub(crate) fn chat_set_project(input: Value, s: &mut Session) -> Run {
+    let i: ProjectInput = parse(input)?;
+    if s.chat.busy() {
+        return Err(Diagnostic::new(
+            "CHAT002",
+            "the assistant is still answering; stop it before choosing another folder",
+        ));
+    }
+    s.chat_project = match i.path.filter(|p| !p.is_empty()) {
+        Some(p) => {
+            let dir = std::fs::canonicalize(&p)
+                .map_err(|e| Diagnostic::new("CHAT008", format!("{p}: {e}")))?;
+            if !dir.is_dir() {
+                return Err(Diagnostic::new("CHAT008", format!("{p} is no folder")));
+            }
+            Some(dir)
+        }
+        None => None,
+    };
+    s.chat.rules = Default::default();
+    load_rules(s)?;
+    Ok(json!({"project": s.chat_roots().home, "read": read_json(&s.chat)}))
 }
 
 /// Let the programs of the chat read a folder or file beside the
@@ -639,8 +672,11 @@ pub(crate) fn chat_send(input: Value, s: &mut Session) -> Run {
         Some(b) if provider != "commands" => b,
         _ => brain_for(&provider, &i.text, s)?,
     };
-    // a new chat reads the rules beside the project
+    // a new chat reads the rules beside the project, and stays there
+    // whatever it opens
     if s.chat.chat().is_none_or(|c| c.entries.is_empty()) {
+        s.chat_began_in = None;
+        s.chat_began_in = s.chat_roots().home;
         load_rules(s)?;
     }
     if s.chat.system.is_empty() {
@@ -847,6 +883,56 @@ mod tests {
     fn providers_are_the_shared_assistants() {
         assert_eq!(PROVIDERS[0].0, "commands");
         assert_eq!(&PROVIDERS[1..], murmel_chat::providers::ASSISTANTS);
+    }
+
+    /// Invariant: the chat's project is the folder you chose, else the
+    /// session file's, else the one of the mesh open when the chat began,
+    /// and a mesh opened later does not move it; a folder that is none is
+    /// refused and changes nothing. Breaks when opening a run's result
+    /// sends the assistant's next file into the run's folder.
+    #[test]
+    fn the_project_stays_where_the_chat_began() {
+        let dir = std::env::temp_dir().join(format!("murmel-project-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-fixtures/channel/foehncraft.vtu");
+        for d in ["a/runs/x", "b"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        let dir = dir.canonicalize().unwrap();
+        for d in ["a", "a/runs/x"] {
+            std::fs::copy(&fixture, dir.join(d).join("m.vtu")).unwrap();
+        }
+        let mut s = Session::new(murmel_engine::Tokens::builtin().unwrap());
+        let run = |id: &str, input: Value, s: &mut Session| crate::call(id, input, s);
+        assert_eq!(s.chat_roots().home, None);
+        assert!(run("mesh.open", json!({"path": dir.join("a/m.vtu")}), &mut s).ok());
+        assert_eq!(s.chat_roots().home, Some(dir.join("a")));
+        assert!(run("chat.send", json!({"text": "view top"}), &mut s).ok());
+        assert!(
+            run(
+                "mesh.open",
+                json!({"path": dir.join("a/runs/x/m.vtu")}),
+                &mut s
+            )
+            .ok()
+        );
+        assert_eq!(s.chat_roots().home, Some(dir.join("a")), "moved");
+        // a new chat begins where the window is now
+        assert!(run("chat.new", json!({}), &mut s).ok());
+        assert!(run("chat.send", json!({"text": "view top"}), &mut s).ok());
+        assert_eq!(s.chat_roots().home, Some(dir.join("a/runs/x")));
+        let e = run("chat.set_project", json!({"path": dir.join("b")}), &mut s);
+        assert!(e.ok(), "{:?}", e.diagnostics);
+        assert_eq!(s.chat_roots().home, Some(dir.join("b")));
+        for bad in ["b/none", "a/m.vtu"] {
+            let e = run("chat.set_project", json!({"path": dir.join(bad)}), &mut s);
+            assert!(!e.ok(), "{bad}");
+        }
+        assert_eq!(s.chat_roots().home, Some(dir.join("b")));
+        assert!(run("chat.set_project", json!({}), &mut s).ok());
+        assert_eq!(s.chat_roots().home, Some(dir.join("a/runs/x")));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Invariant: the offline assistant runs each typed line as its

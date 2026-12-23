@@ -28,7 +28,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::brain::{Brain, Link, ToolSpec, TurnRequest};
-use crate::claude_code::{In, Proc, find_program, last_user, launch};
+use crate::claude_code::{In, Proc, Started, find_program, last_user, launch};
 use crate::relay::{self, Request};
 use crate::web::{WebEnd, WebStep};
 
@@ -107,6 +107,8 @@ pub struct Codex {
     pub model: Option<String>,
     /// Whether it runs with its web search (from the turn's request).
     pub web: bool,
+    /// What it was started with; a change starts it anew.
+    started: Started,
     /// Servers of your own configuration to switch off.
     pub own_servers: Vec<String>,
     cwd: PathBuf,
@@ -131,6 +133,7 @@ impl Codex {
             session,
             model: None,
             web: false,
+            started: Started::default(),
             own_servers: own_servers(),
             cwd: std::env::temp_dir().join("murmel-chat-codex"),
             proc: None,
@@ -460,9 +463,11 @@ impl Brain for Codex {
             .ok_or("nothing to send")?
             .to_string();
         self.tools.clone_from(&req.tools);
-        if self.web != req.web {
-            // chosen when it starts: start it anew, the thread is resumed
+        let now = Started::of(&req);
+        if self.started != now {
+            // the thread is resumed
             self.halt();
+            self.started = now;
             self.web = req.web;
         }
         if self.proc.is_none()

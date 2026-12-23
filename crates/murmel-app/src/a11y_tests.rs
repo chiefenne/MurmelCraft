@@ -7,6 +7,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{AccessKitNode, NodeT as _, Queryable as _};
 
 use crate::app::MurmelApp;
+use serde_json::json;
 
 fn channel() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -4579,6 +4580,29 @@ fn chat_panel_runs_typed_lines() {
         (after - before).abs() < 2.0,
         "Send at {after} after the question, {before} before"
     );
+}
+
+/// Invariant: in a window without a mesh or a session the empty chat
+/// offers to choose a project folder, by a named button; with a project
+/// it is gone. Breaks when a user who starts from an empty window has no
+/// visible way to let the assistant write files.
+#[test]
+fn an_empty_chat_offers_a_project_folder() {
+    let mut h = harness();
+    h.state_mut().call_envelope("mesh.close", json!({}));
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::S);
+    h.run_steps(3);
+    let label = "Choose a project folder…";
+    assert!(named(&h, label));
+    let problems_now = problems(&h);
+    assert!(problems_now.is_empty(), "{problems_now:?}");
+    let e = h.state_mut().call_envelope(
+        "chat.set_project",
+        json!({"path": env!("CARGO_MANIFEST_DIR")}),
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    h.run_steps(2);
+    assert!(!named(&h, label));
 }
 
 /// Invariant (the maintainer's card of 2026-12-09): the chat's title row

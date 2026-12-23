@@ -112,11 +112,10 @@ pub struct Program {
 /// What the window tells the panel each frame.
 pub struct View<'a> {
     pub look: Look,
-    /// The project folder: read and, in `meshes`, `runs` and `exports`,
-    /// written.
+    /// The project folder: read and, in its
+    /// [`crate::policy::WRITE_FOLDERS`], written.
     pub project: Option<&'a Path>,
-    /// Whether the project row offers another folder (the standalone
-    /// window; MurmelCraft's is its session's folder).
+    /// Whether the project row offers another folder.
     pub choose_project: bool,
     pub programs: &'a [Program],
     pub logos: &'a Logos,
@@ -197,12 +196,12 @@ pub const ENGLISH: &[(&str, &str)] = &[
     ("chat-project-tag", "project"),
     (
         "chat-project-tip",
-        "The programs read here and write in its meshes, runs and exports folders",
+        "The chat reads here and writes in its meshes, runs, exports, scripts and cases folders",
     ),
     ("chat-project-none", "No project folder"),
     (
         "chat-project-none-tip",
-        "The programs need a project folder: they read there and write in its meshes, runs and exports folders",
+        "The chat needs a project folder: it reads there and writes in its meshes, runs, exports, scripts and cases folders. Click to choose one",
     ),
     ("chat-read-folder", "Add folder…"),
     (
@@ -237,6 +236,17 @@ pub const ENGLISH: &[(&str, &str)] = &[
     ("chat-provider", "Assistant"),
     ("chat-provider-tip", "Choose the assistant and its model"),
     ("chat-pictures", "Send pictures"),
+    ("chat-project-choose", "Choose a project folder…"),
+    (
+        "chat-project-why",
+        "Without one the assistant can neither write files nor use KoflCraft and FoehnCraft.",
+    ),
+    ("tool-files-write", "Write a file"),
+    ("tool-files-edit", "Change a file"),
+    ("tool-files-read", "Read a file"),
+    ("tool-files-list", "Look into a folder"),
+    ("chat-copy", "Copy"),
+    ("chat-file-becomes", "becomes"),
     ("chat-web", "Search the web"),
     (
         "chat-web-tip",
@@ -467,7 +477,7 @@ pub fn show(
         foot.left_top() + vec2(main.width(), 0.0),
     );
     look::child(ui, body, |ui| {
-        talk::show(ui, conv, state, view, tr, waiting.as_deref());
+        talk::show(ui, conv, state, view, tr, waiting.as_deref(), &mut out);
     });
     let ((), used) = look::child(ui, foot, |ui| {
         composer::foot(ui, conv, state, view, tr, waiting.as_deref(), &mut out);

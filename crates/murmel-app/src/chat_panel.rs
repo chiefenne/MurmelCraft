@@ -323,7 +323,7 @@ impl MurmelApp {
         let view = View {
             look,
             project: home.as_deref(),
-            choose_project: false,
+            choose_project: true,
             programs: &programs,
             logos: &logos,
             home: "murmel",
@@ -378,9 +378,18 @@ impl MurmelApp {
                     self.chat_add_paths(picked.unwrap_or_default(), attach);
                     continue;
                 }
-                // the window's project is its session's folder, its
-                // theme its own setting: neither is offered here
-                Action::ChooseProject | Action::ToggleTheme => continue,
+                Action::ChooseProject => {
+                    let mut d = rfd::FileDialog::new();
+                    if let Some(h) = self.session.chat_roots().home {
+                        d = d.set_directory(h);
+                    }
+                    match d.pick_folder() {
+                        Some(p) => ("chat.set_project", json!({"path": p})),
+                        None => continue,
+                    }
+                }
+                // the window's theme is its own setting
+                Action::ToggleTheme => continue,
                 Action::RemoveRead(p) => ("chat.forget_read", json!({"path": p})),
             };
             let key_changed = matches!(tool, "chat.set_key" | "chat.forget_key");

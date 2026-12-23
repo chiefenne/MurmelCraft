@@ -12,6 +12,7 @@ pub mod brain;
 pub mod claude_code;
 pub mod codex;
 pub mod conversation;
+pub mod files;
 pub mod hub;
 pub mod keys;
 pub mod model;
