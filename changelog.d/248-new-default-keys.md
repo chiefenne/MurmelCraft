@@ -1,0 +1,1 @@
+- A built-in key added in a later version now joins your saved shortcuts, unless another command has it; keys you took away stay away. This brings **R** (home view) to shortcut lists saved before it existed, and **Shift + K** (relax lines) likewise.

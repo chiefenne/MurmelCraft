@@ -260,7 +260,8 @@ window, `murmel` and the MCP server.
   window (record a key by pressing it; a key that is taken warns with
   Replace or Cancel), through `settings.set_keys` and
   `settings.set_bindings`, or by hand in settings.toml (`[keys]`) and
-  `navigation.toml`.
+  `navigation.toml`. A built-in key a later version adds joins your saved
+  list when no other command has it.
 - A 3Dconnexion SpaceMouse moves the model the way you push the cap
   (object mode; camera mode moves the eye), one undo step per gesture.
   As with the mouse, it turns about the point under the cursor and
