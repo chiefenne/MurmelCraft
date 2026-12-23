@@ -275,7 +275,7 @@ fn files(
     if !is_open {
         return;
     }
-    // the project folder: read, and written in meshes, runs and exports
+    // the project folder: read, and written in its write folders
     look::row(ui, look, false, |ui| {
         look::glyph(ui, icon::FOLDER_OPEN, 14.0, look.files.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

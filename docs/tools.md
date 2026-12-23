@@ -139,6 +139,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `chat.models` | 1 | read | The models to choose from for an assistant (the one chosen unless provider names another): Claude Code's model names, or the models of the local servers that answer (Ollama, LM Studio, yours), with the one chosen. |
 | `chat.set_key` | 1 | read | Keep the API key of a service that takes one (provider: anthropic or openai) in the system's keychain: Keychain on macOS, Credential Manager on Windows, the Secret Service on Linux. The environment variable (ANTHROPIC_API_KEY, OPENAI_API_KEY) wins when it is set. The key never goes into a settings or session file, a chat or a result: results show its last four characters. |
 | `chat.forget_key` | 1 | read | Take the API key of a service (provider: anthropic or openai) out of the system's keychain. An environment variable stays: unset it yourself. |
+| `chat.set_project` | 1 | read | Choose the project folder of the chat (path, an existing folder): the assistant reads there and writes in its exports, meshes, runs, scripts and cases folders, and the folder's murmel-agents.toml holds the rules. Without a path the chat works in the folder of the session file, or of the open mesh, again. It holds until the window closes. Meant for you: an assistant cannot call it from the chat, and over the MCP server the path must lie in the server's own read roots. |
 | `chat.allow_read` | 1 | read | Let the programs of the chat (MurmelCraft, KoflCraft, FoehnCraft) read a folder (with all below it) or a single file beside the project folder, read only: the chat sends them only names, never the bytes. The path is kept in the project's murmel-agents.toml ([read]) and counts in MurmelCraft's window and in Ratsch; the programs' servers restart with the new list. Meant for you: an assistant cannot call it from the chat, and over the MCP server the path must lie in the server's own read roots. |
 | `chat.forget_read` | 1 | read | Take a folder or file out of the list of what the programs of the chat may read beside the project folder (path as listed by chat.list). |
 | `chat.show` | 1 | read | The entries of a chat (the one shown unless id names another), from entry from on: your lines, the answers, each call with its state and result, the questions and notes. |
@@ -6223,6 +6224,21 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `chat.set_project`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
 ### `chat.allow_read`
 
 ```json
@@ -9272,7 +9288,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `CHAT005` | error | murmel-agents.toml beside the session could not be read: it is not TOML or names an unknown kind or rule. | Fix or delete the file; kinds are look, write, overwrite, long, outside; rules allow, ask, refuse. |
 | `CHAT006` | error | No local model server answers, or it has no model. | Start Ollama or LM Studio's server and download a model, or name your server with settings.set_chat local_url. |
 | `CHAT007` | error | The system's keychain cannot keep or give the API key, or the environment variable hides a kept key. | Unlock the keychain (on Linux start a Secret Service such as GNOME Keyring or KWallet), or set ANTHROPIC_API_KEY / OPENAI_API_KEY instead. |
-| `CHAT008` | error | The chat's list of readable folders and files cannot change: there is no project folder yet, or the path is neither a file nor a folder. | Save the session or open a mesh first; name a path that exists. |
+| `CHAT008` | error | The chat's project folder or its list of readable folders and files cannot change: there is no project folder yet, or the path is no folder (the list also takes a file). | Choose a project folder (chat.set_project), save the session or open a mesh; name a path that exists. |
 | `SET001` | error | A settings file could not be written, or no config folder is known. | Set MURMEL_CONFIG_DIR to a writable folder. |
 | `SET002` | error | The navigation bindings bind one input to two actions. | Give each gesture, button and modifier combination one action. |
 | `SET003` | error | A value cannot be a default: its kind has no such value, it does not fit, or it belongs to one mesh or field. | settings.get lists the values each kind can keep as a default (defaultable). |

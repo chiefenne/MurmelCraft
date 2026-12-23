@@ -3255,6 +3255,10 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
         "the list of folders the chat may read is a file, not undone",
     ),
     (
+        "chat.set_project",
+        "where the chat works, not the model or the view",
+    ),
+    (
         "chat.forget_read",
         "the list of folders the chat may read is a file, not undone",
     ),
@@ -5195,6 +5199,17 @@ pub static TOOLS: &[Tool] = &[
             )
         },
         run: crate::chat::chat_forget_key,
+    },
+    Tool {
+        id: "chat.set_project",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-chat-set-project",
+        summary: "Choose the project folder of the chat (path, an existing folder): the assistant reads there and writes in its exports, meshes, runs, scripts and cases folders, and the folder's murmel-agents.toml holds the rules. Without a path the chat works in the folder of the session file, or of the open mesh, again. It holds until the window closes. Meant for you: an assistant cannot call it from the chat, and over the MCP server the path must lie in the server's own read roots.",
+        outputs: &[],
+        reads: &["path"],
+        input_schema: || object(json!({"path": {"type": "string"}}), &[]),
+        run: crate::chat::chat_set_project,
     },
     Tool {
         id: "chat.allow_read",

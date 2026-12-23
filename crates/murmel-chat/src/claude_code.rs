@@ -67,6 +67,19 @@ pub(crate) enum In {
     Relay(Request),
 }
 
+/// What an agent app is started with: the web switch, the instructions
+/// and the names of the tools.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Started(bool, String, Vec<String>);
+
+impl Started {
+    pub(crate) fn of(req: &TurnRequest) -> Self {
+        let mut names: Vec<String> = req.tools.iter().map(|t| t.name.clone()).collect();
+        names.sort();
+        Self(req.web, req.system.clone(), names)
+    }
+}
+
 /// A running agent app (`claude -p`, `codex app-server`).
 pub(crate) struct Proc {
     child: Child,
@@ -215,6 +228,9 @@ pub struct ClaudeCode {
     pub model: Option<String>,
     /// Whether it runs with its web tools (from the turn's request).
     pub web: bool,
+    /// What it was started with: an agent app takes the instructions and
+    /// lists the tools once, so a change of either starts it anew.
+    started: Started,
     /// Web steps under way.
     web_steps: Vec<WebStep>,
     /// The folder Claude Code starts in.
@@ -238,6 +254,7 @@ impl ClaudeCode {
             session,
             model: None,
             web: false,
+            started: Started::default(),
             web_steps: Vec::new(),
             cwd: std::env::temp_dir().join("murmel-chat-claude"),
             proc: None,
@@ -491,10 +508,11 @@ impl Brain for ClaudeCode {
         if let Ok(mut t) = self.tools.lock() {
             t.clone_from(&req.tools);
         }
-        if self.web != req.web {
-            // the web tools are chosen when it starts: start it anew, the
-            // session goes on with --resume
+        let now = Started::of(&req);
+        if self.started != now {
+            // the session goes on with --resume
             self.halt();
+            self.started = now;
             self.web = req.web;
         }
         if self.proc.is_none() {

@@ -404,12 +404,24 @@ impl Conversation {
         chat.provider = provider.into();
         chat.entries.push(Entry::User { text: text.into() });
         let history = Self::history(chat);
-        let infos = host.tools();
+        let mut infos = host.tools();
+        let project = host.roots().home.is_some();
+        if project {
+            infos.extend(crate::files::tools());
+        }
         let req = TurnRequest {
-            system: [self.system.as_str(), crate::web::note(provider, self.web)]
-                .join("\n\n")
-                .trim()
-                .to_string(),
+            system: [
+                self.system.as_str(),
+                if project {
+                    crate::files::NOTE
+                } else {
+                    crate::files::NO_PROJECT
+                },
+                crate::web::note(provider, self.web),
+            ]
+            .join("\n\n")
+            .trim()
+            .to_string(),
             web: self.web && crate::web::can_search(provider),
             history,
             tools: infos
@@ -604,7 +616,11 @@ impl Conversation {
             );
             return;
         };
-        let judged = judge(&info, &input, &host.roots());
+        let judged = if crate::files::is_own(&tool) {
+            crate::files::judge(&info, &input, &host.roots())
+        } else {
+            judge(&info, &input, &host.roots())
+        };
         let over = turn.calls > MAX_CALLS;
         let rule = if over || (judged.kind == Kind::Outside && judged.ask_read.is_empty()) {
             // only a read outside your folders can be allowed on a card
@@ -772,6 +788,13 @@ impl Conversation {
             }
         }
         let start = Instant::now();
+        if crate::files::is_own(tool) {
+            // the chat's own tools, the same in every window
+            let mut o = crate::files::call(tool, &judged.input, &host.roots());
+            o.seconds = start.elapsed().as_secs_f64();
+            self.finish(chat, id, tool, judged, o);
+            return;
+        }
         if let Some(deferred) = host.call_later(tool, &judged.input, asked) {
             let entry = Entry::Call {
                 id: id.into(),
@@ -1127,6 +1150,71 @@ mod tests {
 
     fn script(turns: Vec<Vec<Step>>) -> Box<dyn Brain> {
         Box::new(ScriptBrain::new(turns))
+    }
+
+    /// Invariant (the maintainer's plan of 2026-12-23): with a project
+    /// folder every assistant has the chat's own file tools, a write runs
+    /// without a question and never reaches the window's tools, and the
+    /// assistant is told where files go. Without a project folder there
+    /// are none and it is told how to get one. Breaks when a window has
+    /// to know the file tools for them to work.
+    #[test]
+    fn the_assistant_writes_files_in_the_project() {
+        let home = std::env::temp_dir().join(format!("murmel-chat-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let step = || {
+            Step::Call(
+                "files.write".into(),
+                json!({"path": "a.py", "text": "n = 8"}),
+            )
+        };
+        let mut h = Host {
+            home: Some(home.clone()),
+            ..Default::default()
+        };
+        let mut c = Conversation::default();
+        c.send(
+            "write",
+            "script",
+            script(vec![vec![step(), step()]]),
+            &mut h,
+        )
+        .unwrap();
+        assert!(h.ran.is_empty());
+        let shown: Vec<_> = c
+            .chat()
+            .unwrap()
+            .entries
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Call { state, summary, .. } => Some((*state, summary.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (CallState::Finished, "scripts/a.py, 1 line"),
+                (CallState::Finished, "scripts/a.py, unchanged"),
+            ]
+        );
+        assert_eq!(
+            std::fs::read_to_string(home.join("scripts/a.py")).unwrap(),
+            "n = 8"
+        );
+        let mut h = Host::default();
+        let mut c = Conversation::default();
+        c.send("write", "script", script(vec![vec![step()]]), &mut h)
+            .unwrap();
+        let hist = Conversation::history(c.chat().unwrap());
+        assert!(
+            hist.iter()
+                .any(|m| matches!(m, Message::Result { content, .. }
+                    if content.contains("no tool files.write"))),
+            "{hist:?}"
+        );
+        let _ = std::fs::remove_dir_all(home);
     }
 
     /// Invariant: on the command line a turn waits for its answer, runs

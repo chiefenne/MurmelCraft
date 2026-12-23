@@ -1525,6 +1525,12 @@ pub struct Session {
     /// The session file saved or loaded last; its folder is the project
     /// the chat may use ([`Session::chat_roots`]).
     pub session_path: Option<PathBuf>,
+    /// The project folder you chose for the chat (`chat.set_project`);
+    /// it comes before the session file's folder.
+    pub chat_project: Option<PathBuf>,
+    /// The folder of the mesh that was open when the chat began: a result
+    /// the chat opens later does not move the project.
+    pub chat_began_in: Option<PathBuf>,
     /// The chats with an assistant and the answer under way (`chat.*`,
     /// crate murmel-chat), kept in the session file (1.31).
     pub chat: murmel_chat::Conversation,
@@ -1539,15 +1545,21 @@ fn new_conversation() -> murmel_chat::Conversation {
 }
 
 impl Session {
-    /// The folder the chat's assistant may use (the maintainer's card of
-    /// 2026-12-09): the session file's folder, else the open mesh's.
+    /// The folder the chat's assistant may use: the one you chose, else
+    /// the session file's folder, else the open mesh's (the maintainer's
+    /// card of 2026-12-09), as it was when the chat began.
     pub fn chat_roots(&self) -> murmel_chat::Roots {
+        let of = |file: &std::path::Path| {
+            crate::session_file::absolute(file)
+                .parent()
+                .map(std::path::Path::to_path_buf)
+        };
         let home = self
-            .session_path
-            .as_deref()
-            .or(self.mesh.as_ref().map(|m| m.path.as_path()))
-            .map(crate::session_file::absolute)
-            .and_then(|p| p.parent().map(std::path::Path::to_path_buf));
+            .chat_project
+            .clone()
+            .or_else(|| self.session_path.as_deref().and_then(of))
+            .or_else(|| self.chat_began_in.clone())
+            .or_else(|| self.mesh.as_ref().and_then(|m| of(&m.path)));
         murmel_chat::Roots {
             home,
             ..Default::default()
@@ -1619,6 +1631,8 @@ impl Session {
             cache_dir: None,
             probe_blocks: crate::probe_blocks::Cache::default(),
             session_path: None,
+            chat_project: None,
+            chat_began_in: None,
             chat: new_conversation(),
         }
     }

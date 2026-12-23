@@ -6,6 +6,7 @@ use egui::{Align, Frame, Layout, Margin, RichText, Role, ScrollArea, Sense, Ui, 
 use serde_json::Value;
 
 use super::look::{self, Look, icon};
+use super::markdown::code_block;
 use super::{Action, PanelState, View, logos, markdown};
 use crate::conversation::Conversation;
 use crate::model::{Answer, CallState, Entry, split_files};
@@ -144,6 +145,7 @@ pub(super) fn show(
     view: &View<'_>,
     tr: &dyn Fn(&str) -> String,
     waiting: Option<&str>,
+    out: &mut Vec<Action>,
 ) {
     let look = &view.look;
     // the scroll bar moves the entries; the room they scroll in stays
@@ -164,7 +166,7 @@ pub(super) fn show(
                     ui.spacing_mut().item_spacing.y = 4.0;
                     look::scale_text(ui, conv.text_size.factor());
                     let Some(chat) = conv.chat().filter(|c| !c.entries.is_empty()) else {
-                        empty(ui, state, view, tr, conv.provider == "commands");
+                        empty(ui, state, view, tr, conv.provider == "commands", out);
                         return;
                     };
                     let all = blocks(&chat.entries);
@@ -200,6 +202,7 @@ fn empty(
     view: &View<'_>,
     tr: &dyn Fn(&str) -> String,
     typed: bool,
+    out: &mut Vec<Action>,
 ) {
     let look = &view.look;
     ui.add_space(18.0);
@@ -215,6 +218,22 @@ fn empty(
     ui.add_space(2.0);
     ui.label(RichText::new(tr("chat-empty")).color(look.dim));
     ui.add_space(8.0);
+    if view.project.is_none() && view.choose_project {
+        let r = ui.add(
+            egui::Button::new(RichText::new(tr("chat-project-choose")).color(look.accent))
+                .fill(look.raised)
+                .corner_radius(8.0),
+        );
+        if r.clicked() {
+            out.push(Action::ChooseProject);
+        }
+        ui.label(
+            RichText::new(tr("chat-project-why"))
+                .small()
+                .color(look.faint),
+        );
+        ui.add_space(8.0);
+    }
     // typed commands for the offline assistant, plain words for the others
     let keys: &[&str] = if typed {
         &["chat-example-1", "chat-example-2"]
@@ -574,6 +593,8 @@ fn call_row(
             if crate::web::is_web(c.tool) {
                 // the assistant's own search, none of the programs'
                 look::glyph(ui, icon::GLOBE, 14.0, look.dim);
+            } else if crate::files::is_own(c.tool) {
+                look::glyph(ui, icon::FILE, 14.0, look.dim);
             } else if let Some(t) = view.logos.get(program) {
                 ui.add(egui::Image::new(t).fit_to_exact_size(vec2(14.0, 14.0)));
             }
@@ -662,6 +683,10 @@ fn call_row(
                     web_detail(ui, look, tr, &c);
                     return;
                 }
+                if crate::files::is_own(c.tool) && c.state != CallState::Failed {
+                    file_detail(ui, look, tr, &c);
+                    return;
+                }
                 ui.label(RichText::new(c.tool).small().monospace().color(look.dim));
                 ui.label(RichText::new(tr("chat-input-label")).small().strong());
                 ui.label(RichText::new(pretty(c.input)).small().monospace());
@@ -720,15 +745,61 @@ fn web_detail(ui: &mut Ui, look: &Look, tr: &dyn Fn(&str) -> String, c: &CallRow
     }
 }
 
+/// An opened file step: the text as it stands in the file, to copy.
+fn file_detail(ui: &mut Ui, look: &Look, tr: &dyn Fn(&str) -> String, c: &CallRow<'_>) {
+    let text = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
+    let named = text(c.result, "path");
+    let name = if named.is_empty() {
+        c.input["path"].as_str().unwrap_or_default().to_string()
+    } else {
+        named
+    };
+    let parts: Vec<String> = match c.tool {
+        crate::files::WRITE => vec![text(c.input, "text")],
+        crate::files::EDIT => vec![text(c.input, "old_text"), text(c.input, "new_text")],
+        crate::files::READ => vec![text(c.result, "text")],
+        _ => {
+            ui.label(RichText::new(pretty(c.result)).small().monospace());
+            return;
+        }
+    };
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(&name).small().monospace().color(look.dim));
+        if let Some(e) = c.result["earlier"].as_str() {
+            ui.label(RichText::new(format!("← {e}")).small().color(look.faint));
+        }
+        let copy = parts.last().filter(|t| !t.is_empty());
+        if let Some(t) = copy
+            && ui.small_button(tr("chat-copy")).clicked()
+        {
+            ui.ctx().copy_text(t.clone());
+        }
+    });
+    for (i, p) in parts.iter().enumerate() {
+        if i > 0 {
+            ui.label(
+                RichText::new(tr("chat-file-becomes"))
+                    .small()
+                    .color(look.dim),
+            );
+        }
+        if !p.is_empty() {
+            code_block(ui, look, &cut(p));
+        }
+    }
+}
+
 /// JSON for people, cut when long.
 fn pretty(v: &Value) -> String {
-    let s = serde_json::to_string_pretty(v).unwrap_or_else(|_| v.to_string());
+    cut(&serde_json::to_string_pretty(v).unwrap_or_else(|_| v.to_string()))
+}
+
+/// The start of a long text.
+fn cut(s: &str) -> String {
     const MAX: usize = 4000;
-    if s.chars().count() <= MAX {
-        s
-    } else {
-        let cut: String = s.chars().take(MAX).collect();
-        format!("{cut}\n…")
+    match s.char_indices().nth(MAX) {
+        Some((i, _)) => format!("{}\n…", &s[..i]),
+        None => s.to_string(),
     }
 }
 

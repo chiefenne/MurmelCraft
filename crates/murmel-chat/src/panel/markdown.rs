@@ -72,7 +72,7 @@ pub fn markdown(ui: &mut Ui, look: &Look, text: &str) {
 }
 
 /// A fenced block: monospace on a raised ground, as wide as the text.
-fn code_block(ui: &mut Ui, look: &Look, block: &str) {
+pub(super) fn code_block(ui: &mut Ui, look: &Look, block: &str) {
     Frame::new()
         .fill(look.raised)
         .corner_radius(6.0)

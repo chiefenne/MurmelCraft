@@ -23,7 +23,11 @@ Press **Shift + S**, or choose Window ▸ *Chat*, with or without a mesh open. T
 
 ## Folders and files
 
-The programs read the project folder (the folder of the saved session, or else of the open mesh) and write new files only in its `exports/`, `meshes/` and `runs/`. To let them read more, drop files or folders on the chat, or use the paper clip in the message box, or **+** in the band. A folder counts with everything in it. What you add is read only and is named in your message as a chip. The chat hands the programs only the names; each program reads the file from the disk itself, so a mesh or an STL may be of any size.
+The programs read the project folder and write new files only in its `exports/`, `meshes/`, `runs/`, `scripts/` and `cases/`. Click the first row of the band to choose the project folder; until you do, it is the folder of the saved session, or else of the mesh that was open when the chat began.
+
+The assistant writes, changes and reads text files there itself: scripts, FoehnCraft case files, tables. Click such a step for the text and *Copy*. A file that is replaced keeps its earlier version in a folder `earlier` beside it. Hidden files are left alone. The text of a file it reads goes to the assistant's service, so keep text that must not leave outside the project folder.
+
+To let them read more, drop files or folders on the chat, or use the paper clip in the message box, or **+** in the band. A folder counts with everything in it. What you add is read only and is named in your message as a chip. The chat hands the programs only the names; each program reads the file from the disk itself, so a mesh or an STL may be of any size.
 
 ## Assistants
 
@@ -43,12 +47,12 @@ The globe beside the assistant chip lets the assistant search the web and read p
 
 ## Ratsch, the chat on its own
 
-`ratsch`, beside `murmelcraft` and `murmel`, is the same chat in a window of its own for all three programs. It drives this window while it is open (each change is an undo step here), else MurmelCraft runs headless for it, and KoflCraft and FoehnCraft as above. Choose its project folder with a click on the first row of *Folders and files*; the same rules, folders, `murmel-agents.toml` and keychain keys count in both.
+`ratsch`, beside `murmelcraft` and `murmel`, is the same chat in a window of its own for all three programs. It drives this window while it is open (each change is an undo step here), else MurmelCraft runs headless for it, and KoflCraft and FoehnCraft as above. Its project folder is chosen the same way; the same rules, folders, `murmel-agents.toml` and keychain keys count in both.
 
 ## What runs and what asks
 
 - **Look**: views, colours, slices, reading files in the project folder and in the folders you added. Runs.
-- **Write**: a new file in `exports/`, `meshes/` or `runs/` of the project. Runs.
+- **Write**: a new file in one of the five folders of the project the chat writes in, or a text file changed there with its earlier version kept. Runs.
 - **Overwrite or close**: replacing a file, closing the mesh, loading a session, changing settings. Asks.
 - **Long job**: a movie, a blocked copy, a mesh build, a solver run. Asks.
 - **Outside your folders**: reading asks, with *Allow once*, *Add its folder for good* and *Refuse*; writing is always refused.

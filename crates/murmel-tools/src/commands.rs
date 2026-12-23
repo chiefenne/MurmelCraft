@@ -3020,6 +3020,10 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
         "chat.allow_read",
         "the chat panel's Add folder and Add file buttons (a path chosen in a dialog)",
     ),
+    (
+        "chat.set_project",
+        "the chat panel's project row (a folder chosen in a dialog)",
+    ),
     ("chat.forget_read", "the chat panel's Remove buttons"),
     (
         "settings.set_chat",
