@@ -83,10 +83,10 @@ model, mark where the fluid goes in and out, and get the flow space as
 one closed surface whose patches lie on the CAD faces, ready for
 KoflCraft; the solid parts stay with their names and materials. It is
 built in six stages, each on the maintainer's go: 1 STEP import and
-resolution, 2 the flow space of one part, 3 several parts, 4 KoflCraft
-meshes it, 5 FoehnCraft takes it over, 6 flow around a body. **KC** below
-is KoflCraft, **FC** FoehnCraft; the ids in brackets are their
-requirements.
+resolution, 2 the flow space of one part, saved, meshed and solved,
+3 assemblies, 4 STL housings and changed CAD files, 5 solid parts for
+heat transfer, 6 flow around a body. **KC** below is KoflCraft, **FC**
+FoehnCraft; the ids in brackets are their requirements.
 
 | Id | Status | Requirement | Waits for |
 |---|---|---|---|
@@ -106,9 +106,9 @@ requirements.
 | FS-14 | D | **Extensions.** Each opening can be extended by a straight duct of a length; off unless chosen. | stage 2 |
 | FS-15 | D | **Touching parts** are cut along their contact. Gaps wider than the file's tolerance are listed one by one, to close or to keep (KC MD-09, MD-10). | stage 3 |
 | FS-16 | D | **Solid parts** keep their name, kind and material beside the flow space; they are saved now and meshed later (KC MD-07). | stage 3 |
-| FS-17 | D | **STL housings take the same steps.** An STL is in millimetres unless changed (KC PS-28 to PS-34). | stage 2 |
+| FS-17 | D | **STL housings take the same steps.** An STL is in millimetres unless changed (KC PS-28 to PS-34). | stage 4 |
 | FS-18 | D | **One readable file** (TOML) beside the STEP file holds every choice, and both programs read it. For STEP it takes the place of the surface file that PM-21 names (KC MD-15). | stage 2 |
-| FS-19 | D | **A changed STEP file** keeps every choice that still fits; the rest is listed. | stage 3 |
-| FS-20 | D | **KoflCraft meshes the flow space** from that file, its walls on the exact CAD faces (KC STP-07, PM-21). | stage 4 (KC) |
-| FS-21 | D | **FoehnCraft gets** names, roles, kinds and materials with the mesh, and a starter case (FC-12, BC-05). | stage 5 (KC, FC) |
+| FS-19 | D | **A changed STEP file** keeps every choice that still fits; the rest is listed. | stage 4 |
+| FS-20 | D | **KoflCraft meshes the flow space** from that file, its walls on the exact CAD faces (KC STP-07, PM-21). | stage 2 (KC) |
+| FS-21 | D | **FoehnCraft gets** names, roles, kinds and materials with the mesh, and a starter case (FC-12, BC-05). | stage 2 (KC); kinds and materials stage 5 (KC, FC) |
 | FS-22 | D | **Flow around a body** in a box with a size and side names (KC MD-06). | stage 6 |
