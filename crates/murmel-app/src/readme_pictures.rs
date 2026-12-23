@@ -37,6 +37,7 @@ fn window(spacemouse: bool, height: f32) -> Harness<'static, MurmelApp> {
         .wgpu()
         .build_eframe(move |cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = None;
             app.bridge_path = None;
             // No device threads: the SpaceMouse's events are sent by hand.
@@ -237,6 +238,7 @@ fn readme_run_monitor() {
         .wgpu()
         .build_eframe(move |cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = None;
             app.bridge_path = None;
             app
@@ -350,6 +352,7 @@ fn readme_chat() {
         .wgpu()
         .build_eframe(move |cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = None;
             app.bridge_path = None;
             app

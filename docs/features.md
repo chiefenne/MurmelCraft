@@ -196,8 +196,10 @@ window, `murmel` and the MCP server.
   iso-surfaces, arrows, streamlines, regions, measurements and probes,
   each with an
   eye, a context menu and double click to fit; H hides, I isolates.
-- Picking of cells and faces and a Properties panel (P) for the mesh,
+- Picking of cells and faces and a Properties panel for the mesh,
   any item, a cell, a face or a probe, with the field values of results.
+  The panel is hidden until you click the i button in the toolbar (or
+  press P).
 - Orbit about the point under the cursor, pan, zoom to the cursor, zoom
   to box (rubber band: W or the toolbar, then drag), fit, home, the three projection modes (default: perspective with orthographic
   faces), cursor coordinates, and a view cube with all 26 views and roll

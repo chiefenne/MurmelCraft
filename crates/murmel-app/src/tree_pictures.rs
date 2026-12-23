@@ -28,6 +28,7 @@ fn shot(theme: &str, height: f32) {
         .wgpu()
         .build_eframe(move |cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = None;
             app.bridge_path = None;
             app.session.spacemouse = Default::default();

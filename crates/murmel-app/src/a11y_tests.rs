@@ -21,6 +21,7 @@ fn harness() -> Harness<'static, MurmelApp> {
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(|cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = None;
             app.bridge_path = None;
             app.open_path(channel());
@@ -160,6 +161,45 @@ fn every_control_has_a_clean_name() {
     h.state_mut().error = Some(murmel_tools::Diagnostic::new("MESH001", "test"));
     h.run_steps(2);
     assert_eq!(problems(&h), Vec::<String>::new(), "status error");
+}
+
+/// Invariant: the properties are hidden in a new window, stay hidden
+/// when a mesh opens and an item is selected, and show and hide with the
+/// i button of the toolbar. Breaks when the panel starts shown or
+/// something other than the person opens it; the other window tests
+/// switch the panel on themselves.
+#[test]
+fn properties_show_only_when_asked() {
+    // The pane, not the button of the same name.
+    let pane = |h: &Harness<'_, MurmelApp>| {
+        h.root().children_recursive().any(|n| {
+            let a = n.accesskit_node();
+            a.role() == Role::Pane && a.label().as_deref() == Some("Properties")
+        })
+    };
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1440.0, 900.0))
+        .build_eframe(|cc| {
+            let mut app = MurmelApp::new(cc, None).unwrap();
+            app.session.config_dir = None;
+            app.bridge_path = None;
+            app
+        });
+    h.run_steps(2);
+    assert!(!pane(&h), "hidden at the start");
+    h.state_mut().open_path(channel());
+    h.run_steps(3);
+    assert!(h.state().session.mesh.is_some());
+    assert!(!pane(&h), "hidden after opening");
+    h.state_mut()
+        .call("select.item", json!({"item": "patch:inlet"}));
+    h.run_steps(2);
+    assert!(!pane(&h), "hidden after selecting");
+    for shown in [true, false] {
+        h.get_by_role_and_label(Role::Button, "Properties").click();
+        h.run_steps(2);
+        assert_eq!(pane(&h), shown, "the i button");
+    }
 }
 
 /// Invariant: F6 visits title bar, toolbar, model tree, viewport,
@@ -1525,6 +1565,7 @@ fn large_meshes_open_in_the_background() {
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(|cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = None;
             app.bridge_path = None;
             app.background_bytes = 0;
@@ -2421,6 +2462,7 @@ fn readme_chart_panel() {
         .wgpu()
         .build_eframe(|cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = None;
             app.bridge_path = None;
             app
@@ -2489,6 +2531,7 @@ fn regions_on_an_overview_in_the_window() {
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(move |cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = Some(config);
             app.bridge_path = None;
             app.session.memory_budget = Some(1e-9);
@@ -2581,6 +2624,7 @@ fn slices_on_an_overview_in_the_window() {
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(move |cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = Some(config);
             app.bridge_path = None;
             app.session.memory_budget = Some(1e-9);
@@ -2678,6 +2722,7 @@ fn probes_on_an_overview_in_the_window() {
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(move |cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = Some(config);
             app.bridge_path = None;
             app.session.memory_budget = Some(1e-9);
@@ -2744,6 +2789,7 @@ fn streamlines_on_an_overview_in_the_window() {
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(move |cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = Some(config);
             app.bridge_path = None;
             app.session.memory_budget = Some(1e-9);
@@ -2809,6 +2855,7 @@ fn slices_on_an_overview_are_cut_in_the_window() {
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(move |cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = Some(config);
             app.bridge_path = None;
             app.session.memory_budget = Some(1e-9);
@@ -2892,6 +2939,7 @@ fn a_large_mesh_that_is_not_blocked_is_offered_for_conversion() {
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(move |cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = Some(config);
             app.bridge_path = None;
             app.session.memory_budget = Some(1e-9);
@@ -2966,6 +3014,7 @@ fn block_boxes_in_the_window() {
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(move |cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = Some(config);
             app.bridge_path = None;
             app.session.memory_budget = Some(1e-9);
@@ -3052,6 +3101,7 @@ fn overview_in_the_window() {
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(move |cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = Some(config);
             app.bridge_path = None;
             // A budget of a byte: the file needs more.
@@ -3815,6 +3865,7 @@ fn stl_harness_of(file: &str) -> Harness<'static, MurmelApp> {
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(move |cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = None;
             app.bridge_path = None;
             app.open_path(stl.clone());
@@ -4679,6 +4730,7 @@ fn the_chat_opens_without_a_mesh() {
         .with_size(egui::vec2(1440.0, 900.0))
         .build_eframe(|cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = None;
             app.bridge_path = None;
             app
@@ -4804,6 +4856,7 @@ fn chat_pictures() {
         .wgpu()
         .build_eframe(|cc| {
             let mut app = MurmelApp::new(cc, None).unwrap();
+            app.show_props = true;
             app.session.config_dir = None;
             app.bridge_path = None;
             app.open_path(channel());
