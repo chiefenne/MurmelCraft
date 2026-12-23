@@ -780,7 +780,7 @@ of the modules in `scripts/` it imports:
 
 A script that changed after the card was shown does not run. While it
 runs, its step shows the last line it printed; click the step for all of
-its output. **Stop** ends it with everything it started. An error goes
+its output. **Stop** (or the cross of its job) ends it with everything it started. An error goes
 back to the assistant, which can correct the script and ask again.
 
 **The fence.** The operating system holds a script inside these limits,
@@ -813,6 +813,33 @@ exact command on it. It installs from PyPI, only ready-made packages
 Homebrew's, gets an environment in the project instead (`.venv`), which
 the scripts then use. To do it yourself, type the command from the card
 in a terminal.
+
+## Long runs in the background
+
+A mesh build, a solver run or a script that takes longer than 20 seconds
+goes on in the background (the maintainer's choice of 2026-12-23), so the
+chat stays free:
+
+- A row above the message box shows each job: what runs, its progress or
+  the last line it printed, and for how long. The **cross** at its end
+  ends that job; *Stop* beside the message box ends only the answer.
+- You can go on writing in the same chat, or in another one.
+- When a job ends, the assistant is told its outcome and goes on by
+  itself: it looks at the result, corrects what failed or shows you the
+  fields. A small note in the chat marks where that happened. Whatever
+  asks before it runs still asks. After ten such answers without a line
+  from you it waits for you.
+- To watch a solver run, ask for its residuals: the assistant opens the
+  run folder in the [run monitor](guide.md), which follows the run.
+
+Jobs belong to the window: closing it ends them, and another project
+folder can be chosen only when none runs. A FoehnCraft run that was ended
+can go on from its last checkpoint if the case writes them.
+`chat.list` names the jobs under `state`, `chat.stop` with `job` ends one.
+Lines sent from the command line (`murmel call chat.send`) wait for each
+call instead.
+
+## Meshes and solver runs
 
 Meshes and solver runs do not go through scripts: KoflCraft and
 FoehnCraft have their own tools in the chat.

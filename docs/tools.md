@@ -131,7 +131,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `help.get` | 1 | read | The help of a command, a tool or a topic (`id`, as in system.commands, the keys table, or a page name such as clip): its title, one-line tip, keys, the rich tip shown after a moment, the whole manual text (Markdown), related pages and the manual's chapter. In English. |
 | `settings.set_help` | 1 | write-files | When tips appear: tip_ms, how long the pointer rests on a control before its tip shows (250 by default), and rich_ms, how much longer before the tip shows more (1000); 0 to 10000 each. Writes settings.toml in the config folder. |
 | `chat.send` | 1 | write-files | Send a line to the chat's assistant (provider: commands, the offline reader of typed commands, unless settings.set_chat chose another). The assistant answers and calls MurmelCraft's tools; what looks and writes new files in the project's exports/, meshes/ or runs/ runs, what overwrites, closes, takes long or reads a path outside the project folder and its readable list asks first, and what would write outside the project is refused (rules in murmel-agents.toml beside the session). Without a window nobody can answer a question, so those calls are refused. Returns the new entries of the chat. |
-| `chat.stop` | 1 | read | Stop the assistant's answer: a call waiting for your answer is refused and the assistant is told to end; a call already running finishes. |
+| `chat.stop` | 1 | read | Stop the assistant's answer: a call waiting for your answer is refused, a call under way is ended and the assistant is told to end. Jobs in the background run on; with job (its id, from chat.list) only that job is ended. |
 | `chat.new` | 1 | read | Start a new chat (an empty one is reused); the others stay in the session. |
 | `chat.select` | 1 | read | Show the chat with this id (chat.list names them). |
 | `chat.answer` | 1 | write-files | Answer the question the assistant asked before a call: once runs it, always runs it and every later call of its kind in this project (written to murmel-agents.toml beside the session), refuse tells the assistant no. |
@@ -6091,7 +6091,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 ```json
 {
   "additionalProperties": false,
-  "properties": {},
+  "properties": {
+    "job": {
+      "type": "string"
+    }
+  },
   "required": [],
   "type": "object"
 }

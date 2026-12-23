@@ -271,28 +271,7 @@ pub fn tools_for(provider: &str, s: &Session, extra: &[PathBuf]) -> Vec<ToolInfo
 /// Start a program's tool (`kofl.…`, `foehn.…`) on a thread of its own;
 /// none for MurmelCraft's own tools.
 pub fn call_later(tool: &str, input: &Value, yours: bool) -> Option<murmel_chat::Deferred> {
-    let (server, name, cancel) = {
-        let mut h = HUB.lock().ok()?;
-        let hub = h.as_mut()?;
-        hub.fresh(tool, input);
-        let (server, name) = hub.route(tool)?;
-        (server, name, hub.cancel.clone())
-    };
-    let (tx, rx) = std::sync::mpsc::channel();
-    let progress = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-    let p = progress.clone();
-    let input = input.clone();
-    let spawned = std::thread::Builder::new()
-        .name("murmel-hub-call".into())
-        .spawn(move || {
-            let o = server.call(&name, input, yours, &cancel, p);
-            let _ = tx.send(o);
-        });
-    spawned.ok()?;
-    Some(murmel_chat::Deferred {
-        outcome: rx,
-        progress,
-    })
+    HUB.lock().ok()?.as_mut()?.call_later(tool, input, yours)
 }
 
 /// A card let a call read `paths` outside your folders: KoflCraft and
@@ -302,15 +281,6 @@ pub fn grant_read(paths: &[PathBuf]) {
         && let Some(hub) = h.as_mut()
     {
         hub.grant(paths);
-    }
-}
-
-/// Stop the programs' calls under way.
-pub fn stop_programs() {
-    if let Ok(mut h) = HUB.lock()
-        && let Some(hub) = h.as_mut()
-    {
-        hub.stop();
     }
 }
 
@@ -557,10 +527,10 @@ struct ProjectInput {
 /// the folder of the session or the mesh again.
 pub(crate) fn chat_set_project(input: Value, s: &mut Session) -> Run {
     let i: ProjectInput = parse(input)?;
-    if s.chat.busy() {
+    if s.chat.active() {
         return Err(Diagnostic::new(
             "CHAT002",
-            "the assistant is still answering; stop it before choosing another folder",
+            "an answer or a job is under way; stop it before choosing another folder",
         ));
     }
     s.chat_project = match i.path.filter(|p| !p.is_empty()) {
@@ -637,6 +607,7 @@ fn state_json(conv: &Conversation) -> Value {
     json!({
         "current": conv.current,
         "busy": conv.busy(),
+        "jobs": conv.jobs(),
         "waiting": conv.waiting().map(|(id, tool, kind)| json!({"call": id, "tool": tool, "kind": kind})),
         "provider": conv.provider,
         "pictures": conv.pictures,
@@ -710,9 +681,23 @@ pub(crate) fn chat_models(input: Value, s: &mut Session) -> Run {
     Ok(v)
 }
 
-pub(crate) fn chat_stop(_input: Value, s: &mut Session) -> Run {
-    stop_programs();
-    let stopped = s.chat.stop();
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StopInput {
+    job: Option<String>,
+}
+
+pub(crate) fn chat_stop(input: Value, s: &mut Session) -> Run {
+    let i: StopInput = parse(input)?;
+    let stopped = match i.job {
+        Some(j) => {
+            s.chat
+                .stop_job(&j)
+                .map_err(|m| Diagnostic::new("CHAT003", m))?;
+            true
+        }
+        None => s.chat.stop(),
+    };
     Ok(json!({"stopped": stopped, "state": state_json(&s.chat)}))
 }
 

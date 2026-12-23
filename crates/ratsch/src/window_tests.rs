@@ -429,6 +429,74 @@ fn a_script_is_shown_before_it_runs() {
     let _ = std::fs::remove_dir_all(&project);
 }
 
+/// Invariant (the maintainer's card of 2026-12-23): a script that takes
+/// long goes on as a job above the message box, with what it printed and
+/// a named button that ends it, while the box takes and sends the next
+/// line. Breaks when the running job is out of sight or keeps the window
+/// busy. The conversation's own test has no window.
+#[test]
+fn a_long_script_runs_beside_the_chat() {
+    let config = tmp("job-config");
+    let project = tmp("job-project");
+    let mut h = harness(config.clone(), project.clone());
+    if murmel_chat::python::find("", &murmel_chat::Roots::default()).is_err() {
+        eprintln!("skipped: no Python on this computer");
+        return;
+    }
+    std::fs::create_dir_all(project.join("scripts")).unwrap();
+    std::fs::write(
+        project.join("scripts/slow.py"),
+        "import time\nprint('step 3 of 200', flush=True)\ntime.sleep(60)\n",
+    )
+    .unwrap();
+    h.state_mut().conv.background_after = std::time::Duration::from_millis(500);
+    h.state_mut().test_brain = Some(Box::new(|| -> Box<dyn Brain> {
+        Box::new(ScriptBrain::new(vec![
+            vec![
+                Step::Call("python.run".into(), json!({"script": "slow.py"})),
+                Step::Say("It runs; I tell you when it is done.".into()),
+            ],
+            vec![Step::Say("You ended it after a few steps.".into())],
+        ]))
+    }));
+    h.get_by_label("Message").focus();
+    h.run_steps(1);
+    h.get_by_label("Message").type_text("run the study");
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    settle(&mut h);
+    h.get_by_label("Run once").click();
+    h.run_steps(2);
+    settle(&mut h);
+    assert!(!h.state().conv.busy());
+    assert!(shows(&h, "step 3 of 200"), "{:?}", h.state().conv.jobs());
+    let end = "End this job: Run a Python script";
+    let row = h.get_by_label(end).rect();
+    let send = h.get_by_label("Send").rect();
+    assert!(send.bottom() - row.top() < 220.0, "the row took the room");
+    let p = problems(&h);
+    assert!(p.is_empty(), "{p:?}");
+    if let Some(d) = std::env::var_os("RATSCH_PYTHON_PICTURES") {
+        h.render()
+            .unwrap()
+            .save(std::path::Path::new(&d).join("job.png"))
+            .unwrap();
+    }
+    h.get_by_label(end).click();
+    for _ in 0..1500 {
+        h.step();
+        if !h.state().conv.active() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    h.run_steps(2);
+    assert!(h.query_by_label(end).is_none());
+    assert!(shows(&h, "You ended it after a few steps."));
+    let _ = std::fs::remove_dir_all(&config);
+    let _ = std::fs::remove_dir_all(&project);
+}
+
 /// A brain that answers only once the test lets it.
 struct Held(std::sync::Arc<std::sync::atomic::AtomicBool>);
 

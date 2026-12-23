@@ -279,6 +279,11 @@ mod tests {
 /// message (what you dropped in or attached).
 pub const FILES_MARK: &str = "Files and folders for this message:";
 
+/// How a message of the chat itself to the assistant begins: a job in
+/// the background ended. It stands where your messages do, but is not
+/// yours and shows as a note.
+pub const JOB_MARK: &str = "Message of the chat, not of the person: ";
+
 /// `text` with the paths you attached named after it, one per line, the
 /// way the assistant reads them and [`split_files`] finds them again.
 pub fn with_files(text: &str, paths: &[std::path::PathBuf]) -> String {

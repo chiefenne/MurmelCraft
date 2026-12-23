@@ -161,7 +161,7 @@ impl MurmelApp {
                 .set_wake(std::sync::Arc::new(move || c.request_repaint()));
             self.chat_wake = true;
         }
-        if !self.session.chat.busy() {
+        if !self.session.chat.active() {
             return;
         }
         let provider = self.session.chat.provider.clone();
@@ -175,7 +175,7 @@ impl MurmelApp {
         // a call may have loaded a session with chats of its own: the
         // conversation under way stays
         self.session.chat = conv;
-        if self.session.chat.busy() {
+        if self.session.chat.active() {
             // the brain's thread wakes the window when it sends; this
             // keeps the spinner turning between
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
@@ -343,6 +343,7 @@ impl MurmelApp {
             let (tool, input) = match a {
                 Action::Send(text) => ("chat.send", json!({"text": text})),
                 Action::Stop => ("chat.stop", json!({})),
+                Action::StopJob(id) => ("chat.stop", json!({"job": id})),
                 Action::Answer { id, answer } => {
                     ("chat.answer", json!({"call": id, "answer": answer}))
                 }

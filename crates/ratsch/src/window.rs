@@ -85,26 +85,7 @@ impl ToolHost for Host<'_> {
     }
 
     fn call_later(&mut self, tool: &str, input: &Value, yours: bool) -> Option<Deferred> {
-        let (server, name, cancel) = {
-            let mut h = self.hub.lock().ok()?;
-            h.fresh(tool, input);
-            let (server, name) = h.route(tool)?;
-            (server, name, h.cancel.clone())
-        };
-        let (tx, rx) = std::sync::mpsc::channel();
-        let progress = Arc::new(Mutex::new(String::new()));
-        let p = progress.clone();
-        let input = input.clone();
-        std::thread::Builder::new()
-            .name("ratsch-call".into())
-            .spawn(move || {
-                let _ = tx.send(server.call(&name, input, yours, &cancel, p));
-            })
-            .ok()?;
-        Some(Deferred {
-            outcome: rx,
-            progress,
-        })
+        self.hub.lock().ok()?.call_later(tool, input, yours)
     }
 
     fn roots(&self) -> Roots {
@@ -244,8 +225,8 @@ impl RatschApp {
         if self.project.as_ref() == Some(&p) {
             return;
         }
-        if self.conv.busy() {
-            self.problem = Some("stop the answer before choosing another folder".into());
+        if self.conv.active() {
+            self.problem = Some("stop the answer or the job before choosing another folder".into());
             return;
         }
         self.keep_chats();
@@ -368,10 +349,12 @@ impl RatschApp {
         match a {
             Action::Send(text) => self.send(&text),
             Action::Stop => {
-                if let Ok(mut h) = self.hub.lock() {
-                    h.stop();
-                }
                 self.conv.stop();
+            }
+            Action::StopJob(id) => {
+                if let Err(e) = self.conv.stop_job(&id) {
+                    self.problem = Some(e);
+                }
             }
             Action::Answer { id, answer } => {
                 let mut conv = std::mem::take(&mut self.conv);
@@ -490,13 +473,13 @@ impl RatschApp {
             self.conv.set_wake(Arc::new(move || c.request_repaint()));
             self.wake_set = true;
         }
-        if self.conv.busy() {
+        if self.conv.active() {
             let mut conv = std::mem::take(&mut self.conv);
             conv.pump(&mut self.host());
             self.conv = conv;
             ctx.request_repaint_after(Duration::from_millis(250));
         }
-        let busy = self.conv.busy();
+        let busy = self.conv.active();
         if self.was_busy && !busy {
             self.keep_chats();
             self.looked = None;
@@ -552,7 +535,7 @@ impl RatschApp {
     fn program(&self, i: usize) -> Program {
         let (prefix, name, _) = PROGRAMS[i];
         let s = self.status.get(i).cloned().unwrap_or_default();
-        let working = self.conv.busy()
+        let working = self.conv.active()
             && self.conv.chat().is_some_and(|c| {
                 c.entries.iter().any(|e| {
                     matches!(e, murmel_chat::Entry::Call { tool, state, .. }
@@ -651,6 +634,11 @@ impl RatschApp {
 impl eframe::App for RatschApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         RatschApp::ui(self, ui);
+    }
+
+    fn on_exit(&mut self) {
+        self.conv.shut_down();
+        self.keep_chats();
     }
 }
 

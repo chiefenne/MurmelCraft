@@ -25,7 +25,7 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 
 use crate::claude_code::find_program;
-use crate::conversation::Outcome;
+use crate::conversation::{Deferred, Outcome};
 use crate::policy::{Kind, ToolInfo};
 
 /// A program the hub can start.
@@ -236,9 +236,9 @@ pub struct Server {
     waiting: Arc<Mutex<HashMap<u64, Sender<Value>>>>,
     /// Progress messages by progress token.
     progress: Arc<Mutex<HashMap<u64, Arc<Mutex<String>>>>>,
-    /// Whether the call under way was allowed by you (its questions are
-    /// answered yes).
-    yours: Arc<AtomicBool>,
+    /// The call last started, when you allowed it (its questions are
+    /// answered yes), else 0: a job may run on while others start.
+    yours: Arc<AtomicU64>,
     next: AtomicU64,
     /// The tools, as the server listed them.
     pub tools: Vec<Value>,
@@ -311,7 +311,7 @@ impl Server {
         let stderr_pipe = child.stderr.take();
         let waiting: Arc<Mutex<HashMap<u64, Sender<Value>>>> = Default::default();
         let progress: Arc<Mutex<HashMap<u64, Arc<Mutex<String>>>>> = Default::default();
-        let yours = Arc::new(AtomicBool::new(false));
+        let yours = Arc::new(AtomicU64::new(0));
         let stderr = Arc::new(Mutex::new(String::new()));
         if let Some(mut err) = stderr_pipe {
             let keep = stderr.clone();
@@ -371,7 +371,7 @@ impl Server {
                     } else if v.get("id").is_some() {
                         let answer = match method.as_str() {
                             "elicitation/create" => json!({"jsonrpc": "2.0", "id": v["id"],
-                                "result": answer_question(&v["params"], yours.load(Ordering::Relaxed))}),
+                                "result": answer_question(&v["params"], yours.load(Ordering::Relaxed) != 0)}),
                             "ping" => json!({"jsonrpc": "2.0", "id": v["id"], "result": {}}),
                             "roots/list" => json!({"jsonrpc": "2.0", "id": v["id"], "result": {"roots": []}}),
                             _ => json!({"jsonrpc": "2.0", "id": v["id"],
@@ -478,7 +478,8 @@ impl Server {
         if let Ok(mut p) = self.progress.lock() {
             p.insert(id, progress);
         }
-        self.yours.store(yours, Ordering::Relaxed);
+        self.yours
+            .store(if yours { id } else { 0 }, Ordering::Relaxed);
         let arguments = match &self.home {
             Some(home) if self.prefix != "murmel" => in_project(arguments, home),
             _ => arguments,
@@ -511,7 +512,9 @@ impl Server {
                 }
             },
         };
-        self.yours.store(false, Ordering::Relaxed);
+        let _ = self
+            .yours
+            .compare_exchange(id, 0, Ordering::Relaxed, Ordering::Relaxed);
         if let Ok(mut p) = self.progress.lock() {
             p.remove(&id);
         }
@@ -670,8 +673,6 @@ pub struct Hub {
     pub servers: Vec<Arc<Server>>,
     /// Why a program did not start, by name.
     pub problems: Vec<String>,
-    /// Set to stop the calls under way.
-    pub cancel: Arc<AtomicBool>,
     /// Start MurmelCraft's own server too (the standalone chat window;
     /// MurmelCraft's window runs its tools itself).
     pub murmel: bool,
@@ -849,10 +850,26 @@ impl Hub {
             .map(|s| (s.clone(), rest.to_string()))
     }
 
-    /// Stop every call under way; new calls run again.
-    pub fn stop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-        self.cancel = Arc::new(AtomicBool::new(false));
+    /// Start a program's tool on a thread of its own; none when no
+    /// program has it.
+    pub fn call_later(&mut self, tool: &str, input: &Value, yours: bool) -> Option<Deferred> {
+        self.fresh(tool, input);
+        let (server, name) = self.route(tool)?;
+        let (tx, rx) = mpsc::channel();
+        let progress = Arc::new(Mutex::new(String::new()));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (p, c, input) = (progress.clone(), cancel.clone(), input.clone());
+        std::thread::Builder::new()
+            .name("murmel-hub-call".into())
+            .spawn(move || {
+                let _ = tx.send(server.call(&name, input, yours, &c, p));
+            })
+            .ok()?;
+        Some(Deferred {
+            outcome: rx,
+            progress,
+            cancel,
+        })
     }
 }
 
