@@ -2002,7 +2002,9 @@ fn foehncraft_fields_from_the_window() {
     std::fs::write(dir.join("restart.h5"), b"").unwrap();
     std::fs::write(dir.join("case.resolved.toml"), b"").unwrap();
     // stand-ins for foehn: one that writes the result again, one that
-    // takes its time
+    // takes its time. The slow one writes its file itself, as foehn does:
+    // a `touch` is a process of its own, which outlives a stopped shell
+    // and can make the file after Cancel removed it.
     let fake = |name: &str, body: String| {
         let p = dir.join(name);
         std::fs::write(
@@ -2016,7 +2018,7 @@ fn foehncraft_fields_from_the_window() {
         p
     };
     let quick = fake("foehn", format!("cp \"{}\" \"$FILE\"", fixture.display()));
-    let slow = fake("slow-foehn", "touch \"$FILE\"; sleep 30".into());
+    let slow = fake("slow-foehn", ": > \"$FILE\"; exec sleep 30".into());
     let ready = |h: &mut Harness<'_, MurmelApp>, program: &std::path::Path| {
         let s = &h.state().session;
         let mesh = s.mesh.as_ref().unwrap().path.clone();
@@ -2043,10 +2045,18 @@ fn foehncraft_fields_from_the_window() {
     h.run_steps(3);
     assert!(h.state().foehn_job.is_some(), "running");
     assert!(named(&h, "Cancel foehn post derive"));
+    let part = dir.join("derived.writing.vtkhdf");
+    for _ in 0..500 {
+        if part.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(part.exists(), "there is a file to remove");
     h.get_by_label("Cancel foehn post derive").click();
     h.run_steps(3);
     assert!(h.state().foehn_job.is_none(), "stopped");
-    assert!(!dir.join("derived.writing.vtkhdf").exists());
+    assert!(!part.exists());
     assert!(!dir.join("derived.vtkhdf").exists());
     // A run read in
     ready(&mut h, &quick);
