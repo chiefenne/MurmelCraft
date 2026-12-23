@@ -1855,6 +1855,11 @@ pub(crate) fn icon_button(
 }
 
 impl eframe::App for MurmelApp {
+    /// The chat's scripts and jobs end with the window.
+    fn on_exit(&mut self) {
+        self.session.chat.shut_down();
+    }
+
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.now = ctx.input(|i| i.time);

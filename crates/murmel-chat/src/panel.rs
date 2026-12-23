@@ -70,6 +70,8 @@ pub enum Action {
     RemoveRead(String),
     /// Choose the project folder (the standalone window).
     ChooseProject,
+    /// End a job in the background, by its id.
+    StopJob(String),
     /// Choose the Python that runs the scripts (true: with a dialog;
     /// false: automatic again).
     Python(bool),
@@ -249,6 +251,13 @@ pub const ENGLISH: &[(&str, &str)] = &[
     ("tool-files-read", "Read a file"),
     ("tool-files-list", "Look into a folder"),
     ("chat-copy", "Copy"),
+    ("chat-job-stop", "End this job"),
+    (
+        "chat-job-tip",
+        "Runs in the background. You can keep writing; the assistant is told when it ends and goes on",
+    ),
+    ("tool-jobs-list", "Look at the running jobs"),
+    ("tool-jobs-stop", "End a job"),
     ("chat-file-becomes", "becomes"),
     ("chat-web", "Search the web"),
     (

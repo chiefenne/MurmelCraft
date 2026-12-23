@@ -748,17 +748,13 @@ pub fn tail(s: &str, max: usize) -> String {
 }
 
 /// Start a call already judged and allowed, on a thread of its own;
-/// `stop` ends it with all it started.
-pub fn call_later(
-    tool: &str,
-    input: &Value,
-    roots: &Roots,
-    chosen: &str,
-    stop: Arc<AtomicBool>,
-) -> Deferred {
+/// its `cancel` ends it with all it started.
+pub fn call_later(tool: &str, input: &Value, roots: &Roots, chosen: &str) -> Deferred {
     let (tx, rx) = mpsc::channel();
     let progress = Arc::new(Mutex::new(String::new()));
     let p = progress.clone();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let stop = cancel.clone();
     let (tool, input, roots, chosen) = (
         tool.to_string(),
         input.clone(),
@@ -790,6 +786,7 @@ pub fn call_later(
     Deferred {
         outcome: rx,
         progress,
+        cancel,
     }
 }
 
@@ -1152,11 +1149,11 @@ mod tests {
         std::fs::write(roots.home.as_ref().unwrap().join("scripts/t.py"), text).unwrap();
         let j = judge(RUN, &json!({"script": "t.py", "args": args}), roots, "");
         assert_eq!(j.kind, Kind::Python, "{}", j.why);
-        done(RUN, &j.input, roots, Arc::default())
+        done(RUN, &j.input, roots)
     }
 
-    fn done(tool: &str, input: &Value, roots: &Roots, stop: Arc<AtomicBool>) -> Outcome {
-        call_later(tool, input, roots, "", stop)
+    fn done(tool: &str, input: &Value, roots: &Roots) -> Outcome {
+        call_later(tool, input, roots, "")
             .outcome
             .recv_timeout(Duration::from_secs(60))
             .unwrap()
@@ -1212,7 +1209,7 @@ mod tests {
         let j = judge(RUN, &json!({"script": "t.py"}), &r, "");
         assert!(j.why.contains("scripts/t.py"), "{}", j.why);
         std::fs::write(d.join("p/scripts/t.py"), "print('other')").unwrap();
-        let o = done(RUN, &j.input, &r, Arc::default());
+        let o = done(RUN, &j.input, &r);
         assert!(!o.ok && o.summary.contains("changed"), "{o:?}");
         let _ = std::fs::remove_dir_all(d);
     }
@@ -1231,15 +1228,14 @@ mod tests {
             print('started', flush=True)\ntime.sleep(60)\n";
         std::fs::write(d.join("p/scripts/t.py"), text).unwrap();
         let j = judge(RUN, &json!({"script": "t.py"}), &r, "");
-        let stop = Arc::new(AtomicBool::new(false));
-        let call = call_later(RUN, &j.input, &r, "", stop.clone());
+        let call = call_later(RUN, &j.input, &r, "");
         let beat = d.join("p/exports/beat");
         let t = Instant::now();
         while !beat.exists() && t.elapsed() < Duration::from_secs(30) {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(call.progress.lock().unwrap().contains("started"));
-        stop.store(true, Ordering::Relaxed);
+        call.cancel.store(true, Ordering::Relaxed);
         let o = call.outcome.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!((o.ok, o.summary.as_str()), (false, "stopped"));
         std::thread::sleep(Duration::from_millis(200));

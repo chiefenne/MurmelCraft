@@ -68,6 +68,10 @@ On macOS, and on Linux with Bubblewrap, the system fences the script in: it read
 
 *Chat settings* names the Python: automatic is the project's `.venv`, else the first one found. When a package is missing the assistant can offer to install it; that asks every time and shows the command.
 
+## Long runs in the background
+
+A mesh build, a solver run or a script that takes longer than 20 seconds goes on in the background. A row above the message box shows it with its progress; the cross at its end ends it. You can keep writing. When it ends, the assistant is told and goes on by itself. Closing the window ends the jobs.
+
 ## Steps, undo and sessions
 
 The calls of one answer are gathered in a box of steps, each in plain words with the program's logo; click the box's head to fold it and a step to see its input and result. Each call that changes the view is an undo step of its own, so Ctrl + Z takes the assistant's steps back one by one. The chats are kept in the session file; keys and pictures never are.

@@ -9,7 +9,7 @@ use super::look::{self, Look, icon};
 use super::markdown::code_block;
 use super::{Action, PanelState, View, logos, markdown};
 use crate::conversation::Conversation;
-use crate::model::{Answer, CallState, Entry, split_files};
+use crate::model::{Answer, CallState, Entry, JOB_MARK, split_files};
 
 /// The height of the head.
 pub(super) const HEAD: f32 = 40.0;
@@ -126,6 +126,11 @@ fn blocks(entries: &[Entry]) -> Vec<Block<'_>> {
     let mut out: Vec<Block<'_>> = Vec::new();
     for e in entries {
         match e {
+            // the chat's own word to the assistant, not yours
+            Entry::User { text } if text.starts_with(JOB_MARK) => {
+                let t = &text[JOB_MARK.len()..];
+                out.push(Block::Note(t.split_once(". ").map_or(t, |(l, _)| l), false));
+            }
             Entry::User { text } => out.push(Block::You(text)),
             Entry::Assistant { text } => out.push(Block::Says(text)),
             Entry::Note { text, problem } => out.push(Block::Note(text, *problem)),
@@ -366,7 +371,7 @@ pub(super) fn step_name(tool: &str, home: &str, tr: &dyn Fn(&str) -> String) -> 
 }
 
 /// 38 s, 1 min 12 s.
-fn seconds_words(s: f64) -> String {
+pub(super) fn seconds_words(s: f64) -> String {
     if s < 60.0 {
         if s < 10.0 {
             format!("{s:.1} s")
@@ -380,7 +385,7 @@ fn seconds_words(s: f64) -> String {
 }
 
 /// `35% meshing` as (0.35, "meshing").
-fn percent(summary: &str) -> Option<(f32, &str)> {
+pub(super) fn percent(summary: &str) -> Option<(f32, &str)> {
     let (n, rest) = summary.split_once('%')?;
     let v: f32 = n.trim().parse().ok()?;
     (0.0..=100.0)

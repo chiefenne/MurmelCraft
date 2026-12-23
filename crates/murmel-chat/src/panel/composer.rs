@@ -34,6 +34,7 @@ pub(super) fn foot(
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 6.0;
+            jobs(ui, conv, view, tr, out);
             if let Some(id) = waiting {
                 ask_card(ui, conv, view, tr, id, out);
             }
@@ -51,6 +52,70 @@ pub(super) fn foot(
             }
             message_box(ui, conv, state, view, tr, out);
         });
+}
+
+/// The jobs in the background, one row each: what runs, how far it is,
+/// for how long, and a button that ends it.
+fn jobs(
+    ui: &mut Ui,
+    conv: &Conversation,
+    view: &View<'_>,
+    tr: &dyn Fn(&str) -> String,
+    out: &mut Vec<Action>,
+) {
+    let look = &view.look;
+    for j in conv.jobs() {
+        let (id, tool) = (
+            j["job"].as_str().unwrap_or_default(),
+            j["tool"].as_str().unwrap_or_default(),
+        );
+        let name = talk::step_name(tool, view.home, tr);
+        Frame::new()
+            .fill(look.raised)
+            .corner_radius(8.0)
+            .inner_margin(Margin::symmetric(10, 4))
+            .show(ui, |ui| {
+                // as tall as its row, not as the room left
+                let size = vec2(ui.available_width(), look.row);
+                ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+                    let end = format!("{}: {name}", tr("chat-job-stop"));
+                    if look::icon_button(ui, look, icon::X, &end).clicked() {
+                        out.push(Action::StopJob(id.into()));
+                    }
+                    let s = j["seconds"].as_f64().unwrap_or_default();
+                    ui.label(
+                        RichText::new(if s < 60.0 {
+                            format!("{s:.0} s")
+                        } else {
+                            talk::seconds_words(s)
+                        })
+                        .small()
+                        .color(look.faint),
+                    );
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        look::dot(ui, look.warn, false);
+                        if let Some(t) = view.logos.get(logos::program_of(tool, view.home))
+                            && !crate::python::is_own(tool)
+                        {
+                            ui.add(egui::Image::new(t).fit_to_exact_size(vec2(14.0, 14.0)));
+                        }
+                        ui.label(RichText::new(&name).size(12.5))
+                            .on_hover_text(format!("{}\n{id}: {tool}", tr("chat-job-tip")));
+                        let said = j["progress"].as_str().unwrap_or_default();
+                        let words = match talk::percent(said) {
+                            Some((part, rest)) => format!("{:.0} % {rest}", part * 100.0),
+                            None => said.to_string(),
+                        };
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(words).small().monospace().color(look.dim),
+                            )
+                            .truncate(),
+                        );
+                    });
+                });
+            });
+    }
 }
 
 /// The question about call `id`: what would run, in which program, of

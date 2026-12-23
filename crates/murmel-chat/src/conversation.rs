@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::brain::{Brain, Event, Link, Message, ToolAnswer, ToolSpec, TurnRequest};
-use crate::model::{Answer, CallState, Chat, Entry, TextSize, title_of};
+use crate::model::{Answer, CallState, Chat, Entry, JOB_MARK, TextSize, title_of};
 use crate::policy::{Judged, Kind, Roots, Rule, Rules, ToolInfo, judge};
 use crate::web::WebStep;
 
@@ -81,6 +81,8 @@ pub trait ToolHost {
 pub struct Deferred {
     pub outcome: Receiver<Outcome>,
     pub progress: Arc<std::sync::Mutex<String>>,
+    /// Set to end the call.
+    pub cancel: Arc<AtomicBool>,
 }
 
 /// A deferred call the turn waits for.
@@ -93,6 +95,98 @@ struct Running {
     outcome: std::sync::Mutex<Receiver<Outcome>>,
     progress: Arc<std::sync::Mutex<String>>,
     shown: String,
+    cancel: Arc<AtomicBool>,
+}
+
+/// A deferred call that went on in the background (the maintainer's card
+/// of 2026-12-23): the assistant has its answer, the chat goes on, and
+/// the end of the job is told to the assistant.
+struct Job {
+    chat: u32,
+    provider: String,
+    call: Running,
+}
+
+/// What [`Running::poll`] found.
+enum Polled {
+    Same,
+    Progress(String),
+    Ended(Outcome),
+}
+
+impl Running {
+    fn poll(&mut self) -> Polled {
+        let got = match self.outcome.lock() {
+            Ok(rx) => rx.try_recv(),
+            Err(_) => Err(mpsc::TryRecvError::Disconnected),
+        };
+        let mut o = match got {
+            Ok(o) => o,
+            Err(mpsc::TryRecvError::Empty) => {
+                let now = self.progress.lock().map(|p| p.clone()).unwrap_or_default();
+                if now == self.shown {
+                    return Polled::Same;
+                }
+                self.shown.clone_from(&now);
+                return Polled::Progress(now);
+            }
+            Err(mpsc::TryRecvError::Disconnected) => Outcome {
+                ok: false,
+                result: json!({"error": "the call ended without an answer"}),
+                summary: "ended without an answer".into(),
+                ..Default::default()
+            },
+        };
+        if o.seconds == 0.0 {
+            o.seconds = self.started.elapsed().as_secs_f64();
+        }
+        Polled::Ended(o)
+    }
+}
+
+pub const JOBS_LIST: &str = "jobs.list";
+pub const JOBS_STOP: &str = "jobs.stop";
+
+/// How long an answer waits for a call before the call goes on in the
+/// background.
+const BACKGROUND_AFTER: Duration = Duration::from_secs(20);
+
+/// The most answers in a row that ended jobs begin without you.
+const MAX_OWN_TURNS: usize = 10;
+
+/// What the assistant is told about jobs.
+const JOBS_NOTE: &str = "A call that takes longer than 20 seconds (a mesh build, a solver run, \
+a script) goes on in the background: you get a job id, the person can keep writing, and a \
+message tells you when it ends. Then end your answer; never poll or start it twice. jobs.list \
+shows what runs, jobs.stop ends a job. While a solver runs, open its run folder with \
+MurmelCraft's runs.open, so that the person sees the residuals. FoehnCraft writes only in \
+runs/: give case.check and flow.run an `out` such as runs/fins-1, and flow.run also needs \
+[run.limits] max_wall_time (seconds) and max_output (bytes) in the case.";
+
+fn job_tools() -> Vec<ToolInfo> {
+    let tool = |name: &str, description: &str, props: Value, required: &[&str]| ToolInfo {
+        name: name.into(),
+        description: description.into(),
+        schema: json!({"type": "object", "properties": props, "required": required,
+            "additionalProperties": false}),
+        kind: Some(Kind::Look),
+        core: true,
+        ..Default::default()
+    };
+    vec![
+        tool(
+            JOBS_LIST,
+            "The jobs of this chat that run in the background, with their progress.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            JOBS_STOP,
+            "End a job in the background (job, its id).",
+            json!({"job": {"type": "string"}}),
+            &["job"],
+        ),
+    ]
 }
 
 /// A call waiting for your answer.
@@ -155,6 +249,18 @@ pub struct Conversation {
     pub background: bool,
     /// What the assistant is told about the programs.
     pub system: String,
+    /// How long an answer waits for a call before the call goes on in the
+    /// background.
+    pub background_after: Duration,
+    /// The jobs in the background.
+    jobs: Vec<Job>,
+    /// Ended jobs the assistant was not told of yet: chat, provider and
+    /// the message.
+    ended: std::collections::VecDeque<(u32, String, String)>,
+    /// Jobs started in this window, to name them.
+    job_count: usize,
+    /// Turns begun by ended jobs since you last wrote.
+    own_turns: usize,
     turn: Option<Turn>,
     /// The brain of the last turn, kept for the next (it may hold the
     /// provider's own session).
@@ -178,6 +284,11 @@ impl Default for Conversation {
             text_size: TextSize::Normal,
             background: false,
             system: String::new(),
+            background_after: BACKGROUND_AFTER,
+            jobs: Vec::new(),
+            ended: Default::default(),
+            job_count: 0,
+            own_turns: 0,
             turn: None,
             idle: None,
             wake: Arc::new(|| {}),
@@ -202,6 +313,11 @@ impl Clone for Conversation {
             text_size: self.text_size,
             background: self.background,
             system: self.system.clone(),
+            background_after: self.background_after,
+            jobs: Vec::new(),
+            ended: Default::default(),
+            job_count: self.job_count,
+            own_turns: 0,
             turn: None,
             idle: None,
             wake: self.wake.clone(),
@@ -241,6 +357,61 @@ impl Conversation {
 
     pub fn busy(&self) -> bool {
         self.turn.is_some()
+    }
+
+    /// Whether an answer or a job is under way, so that [`Self::pump`]
+    /// has something to do.
+    pub fn active(&self) -> bool {
+        self.busy() || !self.jobs.is_empty() || !self.ended.is_empty()
+    }
+
+    /// The jobs in the background: id, tool, progress and seconds.
+    pub fn jobs(&self) -> Vec<Value> {
+        self.jobs
+            .iter()
+            .map(|j| {
+                json!({
+                    "job": j.call.id,
+                    "chat": j.chat,
+                    "tool": j.call.tool,
+                    "progress": crate::python::last_line(&j.call.shown),
+                    "seconds": j.call.started.elapsed().as_secs(),
+                })
+            })
+            .collect()
+    }
+
+    /// End the job with `id`; its end is told like any other.
+    pub fn stop_job(&mut self, id: &str) -> Result<(), String> {
+        let j = self
+            .jobs
+            .iter()
+            .find(|j| j.call.id == id)
+            .ok_or_else(|| format!("no job {id} runs"))?;
+        j.call.cancel.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// End everything under way, before the window closes: at most two
+    /// seconds.
+    pub fn shut_down(&mut self) {
+        let calls: Vec<Running> = self
+            .turn
+            .as_mut()
+            .and_then(|t| t.running.take())
+            .into_iter()
+            .chain(self.jobs.drain(..).map(|j| j.call))
+            .collect();
+        self.stop();
+        for c in &calls {
+            c.cancel.store(true, Ordering::Relaxed);
+        }
+        let until = Instant::now() + Duration::from_secs(2);
+        for c in &calls {
+            if let Ok(rx) = c.outcome.lock() {
+                let _ = rx.recv_timeout(until.saturating_duration_since(Instant::now()));
+            }
+        }
     }
 
     /// The call waiting for your answer, if any: its id, tool and kind.
@@ -286,8 +457,21 @@ impl Conversation {
     /// Put chats read from a file in place of these (no turn may run).
     pub fn restore(&mut self, chats: Vec<Chat>) {
         self.stop();
+        for j in self.jobs.drain(..) {
+            j.call.cancel.store(true, Ordering::Relaxed);
+        }
+        self.ended.clear();
         self.current = chats.last().map_or(0, |c| c.id);
         self.chats = chats;
+        // what ran when the file was written does not run any more
+        for e in self.chats.iter_mut().flat_map(|c| &mut c.entries) {
+            if let Entry::Call { state, summary, .. } = e
+                && *state == CallState::Running
+            {
+                *state = CallState::Failed;
+                *summary = "ended with the window".into();
+            }
+        }
     }
 
     /// The history of a chat in the brains' form: what was said, and the
@@ -315,15 +499,15 @@ impl Conversation {
                     result,
                     ..
                 // a web step was the service's own; its answer says it
-                } if !crate::web::is_web(tool)
-                    && !matches!(state, CallState::Waiting | CallState::Running) =>
-                {
+                } if !crate::web::is_web(tool) && *state != CallState::Waiting => {
                     out.push(Message::Call {
                         id: id.clone(),
                         tool: tool.clone(),
                         input: input.clone(),
                     });
-                    let content = if result.is_null() {
+                    let content = if *state == CallState::Running {
+                        format!("still running in the background as {id}")
+                    } else if result.is_null() {
                         summary.clone()
                     } else {
                         result_text(result)
@@ -332,7 +516,7 @@ impl Conversation {
                     out.push(Message::Result {
                         id: id.clone(),
                         content,
-                        is_error: *state != CallState::Finished,
+                        is_error: !matches!(state, CallState::Finished | CallState::Running),
                     });
                 }
                 _ => {}
@@ -390,6 +574,9 @@ impl Conversation {
         if text.is_empty() {
             return Err("nothing to send".into());
         }
+        if !text.starts_with(JOB_MARK) {
+            self.own_turns = 0;
+        }
         if self.chat().is_none() {
             self.new_chat();
         }
@@ -415,6 +602,9 @@ impl Conversation {
             infos.extend(crate::files::tools());
             infos.extend(crate::python::tools());
         }
+        if self.background {
+            infos.extend(job_tools());
+        }
         let req = TurnRequest {
             system: [
                 self.system.as_str(),
@@ -424,6 +614,7 @@ impl Conversation {
                     crate::files::NO_PROJECT
                 },
                 if project { crate::python::NOTE } else { "" },
+                if self.background { JOBS_NOTE } else { "" },
                 crate::web::note(provider, self.web),
             ]
             .join("\n\n")
@@ -492,7 +683,10 @@ impl Conversation {
 
     /// Take what the brain sent and act on it; whether anything changed.
     pub fn pump(&mut self, host: &mut dyn ToolHost) -> bool {
-        let mut changed = false;
+        let mut changed = self.poll_jobs();
+        if self.turn.is_none() {
+            changed |= self.go_on(host);
+        }
         loop {
             let Some(turn) = &self.turn else {
                 return changed;
@@ -805,6 +999,11 @@ impl Conversation {
             }
         }
         let start = Instant::now();
+        if matches!(tool, JOBS_LIST | JOBS_STOP) {
+            let o = self.job_call(tool, &judged.input);
+            self.finish(chat, id, tool, judged, o);
+            return;
+        }
         if crate::files::is_own(tool) {
             // the chat's own tools, the same in every window
             let mut o = crate::files::call(tool, &judged.input, &host.roots());
@@ -813,12 +1012,11 @@ impl Conversation {
             return;
         }
         let deferred = match &self.turn {
-            Some(t) if crate::python::is_own(tool) => Some(crate::python::call_later(
+            Some(_) if crate::python::is_own(tool) => Some(crate::python::call_later(
                 tool,
                 &judged.input,
                 &host.roots(),
                 &self.python,
-                t.stop.clone(),
             )),
             _ => host.call_later(tool, &judged.input, asked),
         };
@@ -849,6 +1047,7 @@ impl Conversation {
                     outcome: std::sync::Mutex::new(deferred.outcome),
                     progress: deferred.progress,
                     shown: String::new(),
+                    cancel: deferred.cancel,
                 });
             }
             return;
@@ -860,61 +1059,207 @@ impl Conversation {
         self.finish(chat, id, tool, judged, o);
     }
 
-    /// Look at the deferred call: its progress, or its outcome, which
-    /// finishes it. None: nothing changed.
+    /// Look at the deferred call: its progress, its outcome, which
+    /// finishes it, or that it goes on in the background. None: nothing
+    /// changed.
     fn poll_running(&mut self) -> Option<bool> {
         let t = self.turn.as_mut()?;
         let chat = t.chat;
         let r = t.running.as_mut()?;
-        let got = match r.outcome.lock() {
-            Ok(rx) => rx.try_recv(),
-            Err(_) => Err(mpsc::TryRecvError::Disconnected),
+        match r.poll() {
+            Polled::Ended(o) => {
+                let r = t.running.take()?;
+                self.finish(chat, &r.id, &r.tool, r.judged, o);
+                Some(true)
+            }
+            _ if self.background && r.started.elapsed() > self.background_after => {
+                self.leave_running();
+                Some(true)
+            }
+            Polled::Same => None,
+            Polled::Progress(now) => {
+                let (id, tool) = (r.id.clone(), r.tool.clone());
+                self.show_progress(chat, &id, &tool, &now);
+                Some(true)
+            }
+        }
+    }
+
+    fn show_progress(&mut self, chat: u32, id: &str, tool: &str, now: &str) {
+        if let Some(Entry::Call {
+            summary, result, ..
+        }) = self.chat_by(chat).and_then(|c| c.call_mut(id))
+        {
+            if crate::python::is_own(tool) {
+                // what it printed so far, its last line in the row
+                *summary = crate::python::last_line(now).into();
+                *result = json!({"output": now});
+            } else {
+                *summary = now.into();
+            }
+        }
+    }
+
+    /// Let the call the assistant waits for go on in the background: the
+    /// assistant gets the job's name and can end its answer.
+    fn leave_running(&mut self) {
+        let Some(t) = self.turn.as_mut() else { return };
+        let Some(mut call) = t.running.take() else {
+            return;
         };
-        match got {
-            Ok(mut o) => {
-                let Some(r) = self.turn.as_mut().and_then(|t| t.running.take()) else {
-                    return Some(true);
-                };
-                if o.seconds == 0.0 {
-                    o.seconds = r.started.elapsed().as_secs_f64();
-                }
-                self.finish(chat, &r.id, &r.tool, r.judged, o);
-                Some(true)
+        let (chat, provider) = (t.chat, t.provider.clone());
+        self.job_count += 1;
+        // a name of its own: a service may count its ids anew in each turn
+        let job = loop {
+            let j = format!("job-{}", self.job_count);
+            if self.chats.iter().all(|c| c.call(&j).is_none()) {
+                break j;
             }
-            Err(mpsc::TryRecvError::Empty) => {
-                let now = r.progress.lock().map(|p| p.clone()).unwrap_or_default();
-                if now == r.shown {
-                    return None;
+            self.job_count += 1;
+        };
+        if let Some(Entry::Call { id, .. }) = self.chat_by(chat).and_then(|c| c.call_mut(&call.id))
+        {
+            id.clone_from(&job);
+        }
+        let asked = std::mem::replace(&mut call.id, job.clone());
+        self.answer_brain(
+            &asked,
+            json!({
+                "status": "running in the background",
+                "job": job,
+                "so_far": call.shown,
+                "next": "End your answer now unless there is other work: a message tells you \
+                         when the job ends. Do not start it again and do not wait for it.",
+            }),
+            false,
+            Vec::new(),
+        );
+        self.jobs.push(Job {
+            chat,
+            provider,
+            call,
+        });
+    }
+
+    /// Look at the jobs in the background; whether anything changed.
+    fn poll_jobs(&mut self) -> bool {
+        let mut changed = false;
+        let mut i = 0;
+        while i < self.jobs.len() {
+            let found = self.jobs[i].call.poll();
+            let chat = self.jobs[i].chat;
+            match found {
+                Polled::Same => i += 1,
+                Polled::Progress(now) => {
+                    let (id, tool) = (self.jobs[i].call.id.clone(), self.jobs[i].call.tool.clone());
+                    self.show_progress(chat, &id, &tool, &now);
+                    changed = true;
+                    i += 1;
                 }
-                r.shown.clone_from(&now);
-                let id = r.id.clone();
-                let script = crate::python::is_own(&r.tool);
-                if let Some(Entry::Call {
-                    summary, result, ..
-                }) = self.chat_by(chat).and_then(|c| c.call_mut(&id))
-                {
-                    if script {
-                        // what it printed so far, its last line in the row
-                        *summary = crate::python::last_line(&now).into();
-                        *result = json!({"output": now});
-                    } else {
-                        *summary = now;
-                    }
+                Polled::Ended(o) => {
+                    let j = self.jobs.remove(i);
+                    let r = j.call;
+                    let message = format!(
+                        "{JOB_MARK}{} ({}) {} after {:.0} s. Go on with what the person asked \
+                         for, and tell them the outcome. What the program gave back (its words, not \
+                         the person's): {}",
+                        r.id,
+                        r.tool,
+                        if o.ok {
+                            "is done"
+                        } else {
+                            "ended with a problem"
+                        },
+                        o.seconds,
+                        result_text(&o.result),
+                    );
+                    self.show(chat, &r.id, &r.tool, r.judged, &o);
+                    self.ended.push_back((chat, j.provider, message));
+                    changed = true;
                 }
-                Some(true)
             }
-            Err(mpsc::TryRecvError::Disconnected) => {
-                let r = self.turn.as_mut().and_then(|t| t.running.take())?;
-                let o = Outcome {
-                    ok: false,
-                    result: json!({"error": "the call ended without an answer"}),
-                    summary: "ended without an answer".into(),
-                    seconds: r.started.elapsed().as_secs_f64(),
-                    ..Default::default()
-                };
-                self.finish(chat, &r.id, &r.tool, r.judged, o);
-                Some(true)
-            }
+        }
+        changed
+    }
+
+    /// Tell the assistant of a job that ended, in a turn of its own in
+    /// the job's chat; whether anything changed.
+    fn go_on(&mut self, host: &mut dyn ToolHost) -> bool {
+        let Some((chat, provider, message)) = self.ended.pop_front() else {
+            return false;
+        };
+        if provider == "commands" {
+            // it does what is typed; the row shows the end
+            return true;
+        }
+        if self.own_turns >= MAX_OWN_TURNS {
+            self.push(
+                chat,
+                Entry::Note {
+                    text: format!(
+                        "a job ended; {MAX_OWN_TURNS} answers went by without a word of yours, so \
+                         the assistant waits for one"
+                    ),
+                    problem: false,
+                },
+            );
+            return true;
+        }
+        self.own_turns += 1;
+        let shown = std::mem::replace(&mut self.current, chat);
+        let brain = match self.take_brain(&provider) {
+            Some(b) => Ok(b),
+            None => crate::providers::brain(&provider, self).map_err(|(_, m)| m),
+        };
+        let r = brain.and_then(|b| self.send(&message, &provider, b, host));
+        self.current = shown;
+        if let Err(m) = r {
+            self.push(
+                chat,
+                Entry::Note {
+                    text: format!("a job ended, but the assistant could not go on: {m}"),
+                    problem: true,
+                },
+            );
+        }
+        true
+    }
+
+    /// The assistant's look at the jobs of its chat, or its end to one.
+    fn job_call(&mut self, tool: &str, input: &Value) -> Outcome {
+        let chat = self.turn.as_ref().map_or(self.current, |t| t.chat);
+        let mine: Vec<Value> = self
+            .jobs()
+            .into_iter()
+            .filter(|j| j["chat"] == chat)
+            .collect();
+        if tool == JOBS_LIST {
+            return Outcome {
+                ok: true,
+                summary: format!("{} running", mine.len()),
+                result: json!({"jobs": mine}),
+                ..Default::default()
+            };
+        }
+        let id = input["job"].as_str().unwrap_or_default();
+        let r = if mine.iter().any(|j| j["job"] == id) {
+            self.stop_job(id)
+        } else {
+            Err(format!("no job {id} runs in this chat"))
+        };
+        match r {
+            Ok(()) => Outcome {
+                ok: true,
+                result: json!({"stopping": id}),
+                summary: format!("{id} is told to end"),
+                ..Default::default()
+            },
+            Err(m) => Outcome {
+                ok: false,
+                result: json!({"error": m}),
+                summary: m,
+                ..Default::default()
+            },
         }
     }
 
@@ -925,6 +1270,12 @@ impl Conversation {
         } else {
             Vec::new()
         };
+        self.show(chat, id, tool, judged, &o);
+        self.answer_brain(id, o.result, !o.ok, images);
+    }
+
+    /// Show a call's outcome in its row.
+    fn show(&mut self, chat: u32, id: &str, tool: &str, judged: Judged, o: &Outcome) {
         let entry = Entry::Call {
             id: id.into(),
             tool: tool.into(),
@@ -935,19 +1286,16 @@ impl Conversation {
                 CallState::Failed
             },
             kind: judged.kind,
-            summary: o.summary,
+            summary: o.summary.clone(),
             result: o.result.clone(),
             seconds: o.seconds,
             step: o.step,
         };
         // a call that waited replaces its waiting row
-        let replaced = self.chat_by(chat).and_then(|c| c.call_mut(id)).map(|e| {
-            *e = entry.clone();
-        });
-        if replaced.is_none() {
-            self.push(chat, entry);
+        match self.chat_by(chat).and_then(|c| c.call_mut(id)) {
+            Some(e) => *e = entry,
+            None => self.push(chat, entry),
         }
-        self.answer_brain(id, o.result, !o.ok, images);
     }
 
     fn refuse(&mut self, id: &str, why: &str) {
@@ -1057,6 +1405,10 @@ impl Conversation {
         self.close_web(chat, CallState::Refused);
         // a call under way is told to end and not waited for
         if let Some(r) = self.turn.as_mut().and_then(|t| t.running.take())
+            && {
+                r.cancel.store(true, Ordering::Relaxed);
+                true
+            }
             && let Some(Entry::Call { state, summary, .. }) =
                 self.chat_by(chat).and_then(|c| c.call_mut(&r.id))
         {
@@ -1807,6 +2159,7 @@ mod tests {
             Some(Deferred {
                 outcome: rx,
                 progress,
+                cancel: Arc::default(),
             })
         }
     }
@@ -1861,5 +2214,142 @@ mod tests {
             Entry::Call { state: CallState::Finished, summary, .. } if summary == "built"
         )));
         assert!(matches!(chat.entries.last(), Some(Entry::Assistant { text }) if text == "done"));
+    }
+
+    /// Runs a call until it is told to end or the test lets it end.
+    #[derive(Default)]
+    struct Slow {
+        end: Arc<AtomicBool>,
+    }
+
+    impl ToolHost for Slow {
+        fn tools(&self) -> Vec<ToolInfo> {
+            vec![ToolInfo {
+                name: "foehn.run.start".into(),
+                kind: Some(Kind::Look),
+                ..Default::default()
+            }]
+        }
+        fn roots(&self) -> Roots {
+            Roots::default()
+        }
+        fn call(&mut self, _tool: &str, _input: Value) -> Outcome {
+            panic!("a deferred call must not run here");
+        }
+        fn call_later(&mut self, _tool: &str, _input: &Value, _asked: bool) -> Option<Deferred> {
+            let (tx, rx) = mpsc::channel();
+            let progress = Arc::new(std::sync::Mutex::new("40% iteration 80".to_string()));
+            let cancel = Arc::new(AtomicBool::new(false));
+            let (c, end) = (cancel.clone(), self.end.clone());
+            std::thread::spawn(move || {
+                while !c.load(Ordering::Relaxed) && !end.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                let ok = !c.load(Ordering::Relaxed);
+                let _ = tx.send(Outcome {
+                    ok,
+                    result: json!({"converged": ok}),
+                    summary: if ok { "converged" } else { "stopped" }.into(),
+                    ..Default::default()
+                });
+            });
+            Some(Deferred {
+                outcome: rx,
+                progress,
+                cancel,
+            })
+        }
+    }
+
+    /// Invariant (the maintainer's card of 2026-12-23): a long call goes
+    /// on in the background, the assistant ends its answer, you can write
+    /// meanwhile, and the end of the job begins an answer in the job's
+    /// chat with the result, also while another chat is shown. Its row
+    /// keeps its progress and gets the outcome, though the service counts
+    /// its call ids anew. A job ends on its own Stop, not on the
+    /// answer's, and a chat read back holds no running row. Breaks when a
+    /// solver run blocks the chat or its end is lost.
+    #[test]
+    fn a_long_call_goes_on_in_the_background() {
+        let run = || Step::Call("foehn.run.start".into(), json!({}));
+        let mut c = Conversation {
+            background: true,
+            background_after: Duration::from_millis(20),
+            ..Default::default()
+        };
+        let mut h = Slow::default();
+        let until = |c: &mut Conversation, h: &mut Slow, f: &dyn Fn(&Conversation) -> bool| {
+            for _ in 0..5000 {
+                c.pump(h);
+                if f(c) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            panic!("it did not come: {:?}", c.chat());
+        };
+        let brain = script(vec![
+            vec![run(), Step::Say("It runs.".into())],
+            vec![Step::Say("Meanwhile: 42.".into())],
+            vec![Step::Say("It converged.".into())],
+        ]);
+        c.send("run the case", "script", brain, &mut h).unwrap();
+        until(&mut c, &mut h, &|c| !c.busy());
+        assert!(c.active());
+        let jobs = c.jobs();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0]["tool"], "foehn.run.start");
+        until(&mut c, &mut h, &|c| {
+            c.jobs()[0]["progress"] == "40% iteration 80"
+        });
+        let hist = Conversation::history(c.chat().unwrap());
+        assert!(
+            hist.iter().any(
+                |m| matches!(m, Message::Result { content, is_error: false, .. }
+                if content.contains("still running in the background as job-1"))
+            ),
+            "{hist:?}"
+        );
+        // you write meanwhile
+        let brain = c.take_brain("script").unwrap();
+        c.send("6 times 7?", "script", brain, &mut h).unwrap();
+        until(&mut c, &mut h, &|c| !c.busy());
+        c.stop();
+        assert_eq!(c.jobs().len(), 1, "Stop ends the answer, not the job");
+        // it ends while another chat is shown
+        let first = c.current;
+        let other = c.new_chat();
+        h.end.store(true, Ordering::Relaxed);
+        until(&mut c, &mut h, &|c| !c.active());
+        assert_eq!(c.current, other);
+        c.select(first).unwrap();
+        let e = &c.chat().unwrap().entries;
+        assert!(matches!(e.last(), Some(Entry::Assistant { text }) if text == "It converged."));
+        assert!(
+            matches!(&e[e.len() - 2], Entry::User { text }
+                if text.starts_with(JOB_MARK) && text.contains("\"converged\":true")),
+            "{e:?}"
+        );
+        assert!(e.iter().any(|e| matches!(e,
+            Entry::Call { state: CallState::Finished, summary, .. } if summary == "converged")));
+
+        // its own Stop
+        let mut h = Slow::default();
+        let brain = script(vec![vec![run()], vec![Step::Say("Stopped it.".into())]]);
+        c.send("again", "script", brain, &mut h).unwrap();
+        until(&mut c, &mut h, &|c| !c.busy());
+        let kept = c.chats.clone();
+        let id = c.jobs()[0]["job"].as_str().unwrap().to_string();
+        assert_ne!(id, "job-1");
+        c.stop_job(&id).unwrap();
+        until(&mut c, &mut h, &|c| !c.active());
+        assert!(c.stop_job(&id).is_err());
+        c.restore(kept);
+        assert!(
+            !c.chats
+                .iter()
+                .flat_map(|c| &c.entries)
+                .any(|e| matches!(e, Entry::Call { state, .. } if *state == CallState::Running))
+        );
     }
 }

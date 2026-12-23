@@ -2317,7 +2317,7 @@ fn session_load(input: Value, s: &mut Session) -> Run {
     let mut missing = s.restore(f);
     s.session_path = Some(absolute(&i.path));
     // The session's chats; one under way keeps going in its own.
-    if !s.chat.busy() {
+    if !s.chat.active() {
         s.chat.restore(chats);
     }
     // The series walked, at the step shown (its files are open already).
@@ -5109,10 +5109,10 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-chat-stop",
-        summary: "Stop the assistant's answer: a call waiting for your answer is refused and the assistant is told to end; a call already running finishes.",
+        summary: "Stop the assistant's answer: a call waiting for your answer is refused, a call under way is ended and the assistant is told to end. Jobs in the background run on; with job (its id, from chat.list) only that job is ended.",
         outputs: &[],
         reads: &[],
-        input_schema: || object(json!({}), &[]),
+        input_schema: || object(json!({"job": {"type": "string"}}), &[]),
         run: crate::chat::chat_stop,
     },
     Tool {
