@@ -199,15 +199,17 @@ fn readme_spacemouse() {
 /// The Flow space step of Prepare for meshing on a part drawn as metal:
 /// `flow-openings.png` with the openings Auto proposed, `flow-space.png`
 /// with the space the fluid fills as the model. `MURMEL_README_STEP` is
-/// the STEP file (KoflCraft's heat exchanger,
-/// `test-fixtures/heat-exchanger/SHELL_TUBE_HX.step`), the optional
-/// `MURMEL_README_PART` the part of a file with several.
+/// the STEP file (the heat exchanger `test-fixtures/step/SHELL_TUBE_HX.step`),
+/// the optional `MURMEL_README_PART` the part of a file with several, and
+/// `MURMEL_README_SPACES` the names its spaces get (`water,air`): then
+/// there is a picture of each alone, `flow-space-water.png`.
 #[test]
 #[ignore = "picture: needs MURMEL_README_STEP and MURMEL_README_OUT and a GPU or lavapipe"]
 fn flow_space_pictures() {
     let step = env_path("MURMEL_README_STEP");
+    let size = env_numbers("MURMEL_README_SIZE", &SIZE);
     let mut h = Harness::builder()
-        .with_size(egui::vec2(SIZE[0], SIZE[1]))
+        .with_size(egui::vec2(size[0], size[1]))
         .with_pixels_per_point(2.0)
         .with_render_cursor(false)
         .wgpu()
@@ -226,9 +228,17 @@ fn flow_space_pictures() {
         .open_prepare(murmel_engine::prepare::Step::FlowSpace);
     let mut input = json!({});
     if let Ok(part) = std::env::var("MURMEL_README_PART") {
-        input["part"] = json!(part);
+        input["parts"] = json!([part]);
     }
     call(&mut h, "flow.propose", input);
+    let spaces = std::env::var("MURMEL_README_SPACES").unwrap_or_default();
+    let spaces: Vec<&str> = spaces.split(',').filter(|s| !s.is_empty()).collect();
+    for (k, name) in spaces.iter().enumerate() {
+        let now = h.state().session.flow_facts_whole().unwrap().spaces[k]
+            .name
+            .clone();
+        call(&mut h, "flow.space", json!({"space": now, "name": name}));
+    }
     h.run_steps(3);
     let view = std::env::var("MURMEL_README_VIEW").unwrap_or_else(|_| "front_right_top".into());
     call(&mut h, "view.standard", json!({"view": view}));
@@ -237,6 +247,18 @@ fn flow_space_pictures() {
     call(&mut h, "flow.use", json!({"on": true}));
     h.run_steps(3);
     save(&mut h, "flow-space.png");
+    for name in &spaces {
+        for other in &spaces {
+            let input = json!({"space": other, "take": true});
+            call(&mut h, "flow.space", input);
+        }
+        for other in spaces.iter().filter(|o| *o != name) {
+            let input = json!({"space": other, "take": false});
+            call(&mut h, "flow.space", input);
+        }
+        h.run_steps(3);
+        save(&mut h, &format!("flow-space-{name}.png"));
+    }
 }
 
 /// Drag with the primary button from `from` to `to` (a window's title bar

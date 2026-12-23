@@ -40,7 +40,8 @@
 //! SPH particles shown, with or without a mesh (since 1.39; as the
 //! liquid's surface and with a section since 1.40), the resolution the
 //! faces of a STEP file are cut at (since 1.41), the openings marked on
-//! it and whether its flow space is shown (since 1.42), the user's mesh
+//! it and whether its flow space is shown (since 1.42), the parts of an
+//! assembly, their gaps and the names of its spaces (since 1.43), the user's mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
@@ -75,7 +76,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.42";
+pub const SESSION_VERSION: &str = "1.43";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 

@@ -434,6 +434,8 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Mark openings | window, then `flow.mark` |
 | palette | Mark inner walls | window, then `flow.inside` |
 | palette | Use the flow space, or show the part | `flow.use` (input from the session) |
+| palette | Close all gaps between the parts | `flow.gap` (input from the session) |
+| palette | Keep all gaps between the parts | `flow.gap` (input from the session) |
 | palette | Save flow space file | window, then `flow.save` |
 | palette | Load flow space file… | window, then `flow.load` |
 | palette | Auto: the rest becomes walls | `prepare.auto` (input from the session) |

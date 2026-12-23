@@ -269,7 +269,10 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
 - **The flow space of a CAD part** (format 1.42) is `mesh.flow_space`,
   `{"choices": "…", "used": true}`: the openings, ducts and named walls
   as the text of the file `flow.save` writes (`koflcraft.flow-space`),
-  and whether the flow space is shown or the part. The openings are marked again on loading; when the STEP file
+  and whether the flow space is shown or the part. Since format 1.43 the
+  text also holds the parts taken together, with their kinds and
+  materials, the gaps between them and the names of the spaces
+  (`koflcraft.flow-space` 1.1). The openings are marked again on loading; when the STEP file
   changed since (SESS003) they are left out, because its edges may have
   other numbers. A session without it shows the file as it opens.
 - **Block boxes** (format 1.16): `display.show_blocks` is `true` while

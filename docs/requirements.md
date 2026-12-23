@@ -15,7 +15,7 @@ so a requirement both tools share reads the same in both.
 The column *Waits for* names what has to exist first. **crate** is the
 shared feature-edge crate `mesh-features` in the KoflCraft repository:
 MurmelCraft takes it as a git dependency (pinned to KoflCraft commit
-922f354 since 2026-12-23, first c5fd430; a tag once KoflCraft releases it) and does
+14d69be since 2026-12-23, first c5fd430; a tag once KoflCraft releases it) and does
 not write its own version of what the crate computes (PM-07). Where the
 crate is the only thing a row waited for, the column is now empty.
 
@@ -85,7 +85,7 @@ KoflCraft; the solid parts stay with their names and materials. It is
 built in six stages, each on the maintainer's go: 1 STEP import and
 resolution, 2 the flow space of one part, saved, meshed and solved,
 3 assemblies, 4 STL housings and changed CAD files, 5 solid parts for
-heat transfer, 6 flow around a body; 1 and 2 are built. **KC** below is
+heat transfer, 6 flow around a body; 1 to 3 are built. **KC** below is
 KoflCraft, **FC** FoehnCraft; the ids in brackets are their requirements.
 
 | Id | Status | Requirement | Waits for |
@@ -104,8 +104,8 @@ KoflCraft, **FC** FoehnCraft; the ids in brackets are their requirements.
 | FS-12 | D | **A leak is shown with its place,** never closed silently (KC MD-08). | |
 | FS-13 | D | **Caps.** Openings are closed with a cap, flat or not; caps that are already in the CAD model are used, with their names (KC MD-19). | |
 | FS-14 | D | **Extensions.** Each opening can be extended by a straight duct of a length; off unless chosen. | |
-| FS-15 | D | **Touching parts** are cut along their contact. Gaps wider than the file's tolerance are listed one by one, to close or to keep (KC MD-09, MD-10). | stage 3 |
-| FS-16 | D | **Solid parts** keep their name, kind and material beside the flow space; they are saved now and meshed later (KC MD-07). | stage 3 |
+| FS-15 | D | **Touching parts** are cut along their contact. Gaps wider than the file's tolerance are listed one by one, to close or to keep (KC MD-09, MD-10). | |
+| FS-16 | D | **Solid parts** keep their name, kind and material beside the flow space; they are saved now and meshed later (KC MD-07). | |
 | FS-17 | D | **STL housings take the same steps.** An STL is in millimetres unless changed (KC PS-28 to PS-34). | stage 4 |
 | FS-18 | D | **One readable file** (TOML) beside the STEP file holds every choice, and both programs read it. For STEP it takes the place of the surface file that PM-21 names (KC MD-15). | |
 | FS-19 | D | **A changed STEP file** keeps every choice that still fits; the rest is listed. | stage 4 |

@@ -18,6 +18,7 @@ when it was written.
 | [A picture of a result, the same every run](#result-picture) |
 | [Name the patches of an STL for KoflCraft](#name-stl-patches) |
 | [Take the flow space out of a part drawn as metal](#flow-space) |
+| [Take the water and the air side out of an assembly](#assembly) |
 | [Look into a large result through a region](#large-result) |
 | [Compare two solver runs and keep the numbers](#compare-runs) |
 | [A porous structure for KoflCraft, its picture and its unit cell](#porous-structure) |
@@ -103,9 +104,39 @@ the outlet a straight duct of 40 mm, makes the space the model and writes
 `flow.find` lists every hole with its CAD edges, how likely it is an
 opening and why. To mark one by hand use `flow.mark` with
 `{"at": {"edge": 12}}`; `flow.status` says whether the space is closed,
-and names the hole when it is not. With several solid parts in the file
-give `part`. Then mesh it: `kofl mesh flanged_elbow.flow.toml out`. In the
+and names the hole when it is not. Several solid parts are taken
+together, see the next recipe. Then mesh it: `kofl mesh flanged_elbow.flow.toml out`. In the
 window the same is the Flow space step of Prepare for meshing.
+
+<a id="assembly"></a>
+## Take the water and the air side out of an assembly
+
+A pipe in two halves runs through a tank with two ports, with 0.1 mm of
+play where it goes through the walls. Water flows in the pipe, air in the
+tank round it. MurmelCraft takes the solids together, finds the two spaces
+and lists the gaps between the parts; here all of them are closed. The
+file then holds both spaces, and KoflCraft meshes one at a time.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "loose_pipe.step"}},
+  {"tool": "flow.propose", "input": {}},
+  {"tool": "flow.gap", "input": {"state": "close"}},
+  {"tool": "flow.space", "input": {"space": "fluid_1", "name": "air"}},
+  {"tool": "flow.space", "input": {"space": "fluid_2", "name": "water"}},
+  {"tool": "flow.solid", "input": {"material": "steel"}},
+  {"tool": "flow.use", "input": {"on": true}},
+  {"tool": "flow.save", "input": {}},
+  {"tool": "view.screenshot", "input": {"view": "iso", "path": "assembly.png"}}
+]
+```
+
+`flow.status` gives each space with its volume on the exact CAD faces and
+each gap with its two parts, its width and its place. To decide on one gap
+alone give its number, `{"gaps": [0], "state": "keep"}`: the fluid then
+goes into it. Then mesh the fluids one after the other:
+`kofl mesh loose_pipe.flow.toml water --space water` and
+`kofl mesh loose_pipe.flow.toml air --space air`.
 
 <a id="large-result"></a>
 ## Look into a large result through a region

@@ -435,6 +435,8 @@ pub fn menus() -> Vec<Menu> {
                         C("flow.propose"),
                         C("window.flow_mark"),
                         C("window.flow_inside"),
+                        C("flow.gap:close"),
+                        C("flow.gap:keep"),
                         C("flow.use"),
                         S,
                         C("window.flow_save"),

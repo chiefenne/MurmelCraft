@@ -1,6 +1,6 @@
-//! The flow space of a CAD part as a surface model, and reader for the file
+//! The flow space of CAD parts as a surface model, and reader for the file
 //! that keeps the choices behind it (`housing.flow.toml`; requirements
-//! FS-09 to FS-14, FS-18). The search for the openings, the caps, the ducts and
+//! FS-09 to FS-16, FS-18). The search for the openings, the caps, the ducts and
 //! the file itself are KoflCraft's crate `mesh-flow`, so both programs make
 //! the same flow space of the same file.
 //!
@@ -8,7 +8,9 @@
 //! space it makes: a surface model like a STEP file ([`crate::step`]) whose
 //! CAD faces are those the fluid touches, turned round, the caps of the
 //! openings and the walls of their ducts, one patch per opening and named
-//! wall. The STEP file's own model stays with it ([`Taken`]), so the
+//! wall. Several parts are joined where they touch, and the spaces between
+//! them (the air side and the water side of a heat exchanger) are bodies of
+//! that one model, each by its name. The STEP file's own model stays with it ([`Taken`]), so the
 //! choices can be changed. Where they make no flow space (a hole is open
 //! and not marked) the part opens instead, its choices with it, and the
 //! warning `MESH036` says why. A file that cannot be read, or whose STEP
@@ -17,17 +19,18 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub use mesh_flow::file::{FORMAT, SUFFIX, WALL, clean_name, duct_name, free_name};
+pub use mesh_flow::file::{FORMAT, SUFFIX, WALL, clean_name, duct_name, free_name, wall_name};
 pub use mesh_flow::{
-    Domain, FlowFile, Found, Leak, Marked, NamedWall, Opening, Openings, Part, Rank, Refusal, Rim,
-    Role, Source, SourceFile, Vec3, propose, solids,
+    Domain, FlowFile, Found, Gap, GapChoice, GapState, Kind, Leak, Marked, NamedWall, Opening,
+    Openings, Part, Rank, Refusal, Rim, Role, Solid, Source, SourceFile, Vec3, gaps, propose,
+    shown_solids, solid_parts, solids,
 };
 use mesh_step::step::StepBrep;
 
 use crate::step::{Resolution, StepModel};
 use crate::{FileHash, Mesh, MeshError, Patch, PatchRole};
 
-/// The metadata key of a flow space: the part it was taken out of. Its
+/// The metadata key of a flow space: the parts it was taken out of. Its
 /// facets are not those of the STEP file, so no patch map fits.
 pub const PART_KEY: &str = "step_flow_space";
 
@@ -41,6 +44,16 @@ pub struct Taken {
     /// The points of every CAD edge of the part's file, as
     /// [`StepModel::edge_lines`] of it.
     pub lines: Arc<Vec<Vec<[f64; 3]>>>,
+}
+
+/// Parts joined and ready to look for openings.
+pub struct PartBox(pub Part);
+
+impl std::fmt::Debug for PartBox {
+    // without its triangles
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Part({:?})", self.0.name())
+    }
 }
 
 /// Whether `path` names a flow space file, by its ending (`.flow.toml`).
@@ -78,9 +91,15 @@ pub fn flow_role(role: PatchRole) -> Option<Role> {
 }
 
 /// The flow space `domain` as a surface model, its faces cut at
-/// `resolution`: `mesh` is the open model of the same STEP file (the part or
-/// a flow space of it), which gives the file, its hash and its metadata.
-pub fn take(mesh: &Mesh, domain: Domain, resolution: Resolution) -> Result<Mesh, MeshError> {
+/// `resolution`: `mesh` is the open model of the same STEP file (the parts or
+/// a flow space of them), which gives the file, its hash and its metadata,
+/// and `parts` are the names of the solids it was taken out of.
+pub fn take(
+    mesh: &Mesh,
+    domain: Domain,
+    parts: &[String],
+    resolution: Resolution,
+) -> Result<Mesh, MeshError> {
     let model = step_of(mesh)?;
     let part = model
         .taken
@@ -91,14 +110,11 @@ pub fn take(mesh: &Mesh, domain: Domain, resolution: Resolution) -> Result<Mesh,
         space,
         patches,
         patch_of,
+        gaps: _,
     } = domain;
     let mut metadata = mesh.metadata.clone();
     metadata.remove(crate::surface_file::COLORS_KEY);
-    let body = space.brep.bodies.first();
-    metadata.insert(
-        PART_KEY.into(),
-        body.map_or_else(String::new, |b| b.part.clone()),
-    );
+    metadata.insert(PART_KEY.into(), parts.join(", "));
     let mut out = crate::step::cut(Arc::new(space.brep), resolution, metadata)?;
     out.files = mesh.files.clone();
     out.file_blake3 = mesh.file_blake3.clone();
@@ -156,6 +172,18 @@ pub fn step_beside(path: &Path) -> Option<PathBuf> {
     Some(path.with_file_name(file.source.file))
 }
 
+/// Give `file` what it leaves to the STEP file `brep`: the names of the
+/// parts `part` joins, and a kind and a material for each.
+pub fn complete(file: &mut FlowFile, brep: &StepBrep, part: &Part) -> Result<(), String> {
+    file.source.parts = part.names().to_vec();
+    let names: Vec<&str> = part.names().iter().map(String::as_str).collect();
+    let said = std::mem::take(&mut file.solids);
+    file.solids = (solid_parts(brep, &names)?.into_iter())
+        .map(|s| said.iter().find(|o| o.name == s.name).cloned().unwrap_or(s))
+        .collect();
+    Ok(())
+}
+
 /// Read the flow space file at `path` and the STEP file beside it as the
 /// flow space it makes.
 pub fn read_flow_space(path: &Path, hash: bool) -> Result<Mesh, MeshError> {
@@ -166,7 +194,7 @@ pub fn read_flow_space(path: &Path, hash: bool) -> Result<Mesh, MeshError> {
     let bytes = std::fs::read(path).map_err(|e| unreadable(path, &e))?;
     let text = std::str::from_utf8(&bytes)
         .map_err(|_| refused("the flow space file is not UTF-8 text".into()))?;
-    let file = FlowFile::read(text).map_err(refused)?;
+    let mut file = FlowFile::read(text).map_err(refused)?;
     let beside = path.with_file_name(&file.source.file);
     let step = std::fs::read(&beside).map_err(|e| {
         refused(format!(
@@ -180,10 +208,12 @@ pub fn read_flow_space(path: &Path, hash: bool) -> Result<Mesh, MeshError> {
         .insert("step_name".into(), file.source.file.clone());
     let part = {
         let model = step_of(&mesh)?;
-        Part::new(&model.brep, Some(&file.source.part)).map_err(refused)?
+        let part = file.part(&model.brep).map_err(refused)?;
+        complete(&mut file, &model.brep, &part).map_err(refused)?;
+        part
     };
     match file.domain_of(&part) {
-        Ok(domain) => mesh = take(&mesh, domain, file.resolution)?,
+        Ok(domain) => mesh = take(&mesh, domain, part.names(), file.resolution)?,
         Err(e) => mesh.warnings.push(MeshError::new(
             "MESH036",
             format!("the part is shown, not its flow space: {e}"),
@@ -198,6 +228,7 @@ pub fn read_flow_space(path: &Path, hash: bool) -> Result<Mesh, MeshError> {
     }
     if let Some(model) = mesh.step.as_mut().and_then(Arc::get_mut) {
         model.flow_file = Some(Arc::new(file));
+        model.flow_part = Some(Arc::new(PartBox(part)));
     }
     Ok(mesh)
 }

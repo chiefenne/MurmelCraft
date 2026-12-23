@@ -15,7 +15,7 @@ use crate::app::MurmelApp;
 use crate::style::color;
 
 /// The status as the panel read it, and for which model state.
-pub type StatusCache = ((u64, u64, bool, Option<std::path::PathBuf>), Status);
+pub type StatusCache = ((u64, u64, bool, Option<std::path::PathBuf>, bool), Status);
 
 /// The height of the foot row.
 const FOOT: f32 = 40.0;
@@ -100,6 +100,7 @@ impl MurmelApp {
             e.is_some_and(|e| e.unsaved()),
             e.and_then(|e| e.saved_to.clone())
                 .or_else(|| self.session.mesh.as_ref().map(|m| m.path.clone())),
+            self.session.flow_measured(),
         );
         if let Some((k, st)) = &self.prepare_cache
             && *k == key
@@ -315,7 +316,7 @@ impl MurmelApp {
                 let b = self.tip_as(b, "prepare.auto", Some(label), line);
                 if b.clicked() {
                     if flow {
-                        self.flow_auto(st);
+                        self.flow_auto();
                     } else if lines_step && typed.is_some() {
                         let min = self
                             .lines

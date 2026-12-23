@@ -82,7 +82,8 @@ pub enum Kind {
     /// 2026-12-13, "Defaults + named presets").
     Export,
     /// How finely the CAD faces of a STEP file are cut into triangles when
-    /// it opens (FS-05): a preset and an angle, no length of one model.
+    /// it opens (FS-05): a preset and an angle, no length of one model; and
+    /// whether several parts keep a wall patch each (FS-15).
     Step,
 }
 
@@ -184,7 +185,7 @@ impl Kind {
             Kind::Monitor => &["plots", "x", "x_log", "follow"],
             Kind::Schlieren => &["look", "sensitivity", "angle", "line_of_sight"],
             Kind::Export => &crate::export_look::KEYS,
-            Kind::Step => &["preset", "angle_deg"],
+            Kind::Step => &["preset", "angle_deg", "wall_per_part"],
         }
     }
 

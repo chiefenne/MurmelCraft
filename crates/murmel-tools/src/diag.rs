@@ -907,15 +907,13 @@ const OWN: &[Code] = &[
     Code {
         code: "FLOW001",
         severity: Severity::Error,
-        meaning: "A flow space is taken out of a solid part of a STEP file, and there is none: another kind of file is open, the STEP file holds surfaces only, or it has several solid parts and none is chosen.",
-        fix: Some(
-            "Open the STEP file (mesh.open); with several parts name one (flow.find with part; flow.status lists parts).",
-        ),
+        meaning: "A flow space is taken out of a solid part of a STEP file, and there is none: another kind of file is open, the STEP file holds surfaces only, or a part named is no solid part of it.",
+        fix: Some("Open the STEP file (mesh.open); flow.status lists its solid parts."),
     },
     Code {
         code: "FLOW002",
         severity: Severity::Error,
-        meaning: "Nothing there can be marked: no CAD edge or face, an edge inside a wall, a face without a hole, an opening name that does not exist, or no likely opening at all.",
+        meaning: "Nothing there can be marked: no CAD edge or face, an edge inside a wall, a face without a hole, the name of an opening, a part or a space that does not exist, or no likely opening at all.",
         fix: Some(
             "flow.find lists every opening of the part with its CAD edges; flow.at says what one points at.",
         ),
@@ -941,6 +939,14 @@ const OWN: &[Code] = &[
         severity: Severity::Error,
         meaning: "The flow space file cannot be read or written: it belongs to another STEP file, the STEP file changed on disk, the path is not beside it or does not end in .flow.toml, or a file is there that was not written here.",
         fix: Some("The message says which; overwrite true replaces a file that is there."),
+    },
+    Code {
+        code: "FLOW006",
+        severity: Severity::Error,
+        meaning: "A gap between two parts cannot be decided on like that: its number is not in the list, it cannot be closed because its two sides are no parallel faces, or the widest gap to list is no length.",
+        fix: Some(
+            "flow.status lists the gaps with what can be done about each; one that cannot be closed is kept, or closed in the CAD tool.",
+        ),
     },
     Code {
         code: "PREP001",

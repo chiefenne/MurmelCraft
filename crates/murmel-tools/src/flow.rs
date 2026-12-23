@@ -1,17 +1,19 @@
-//! The `flow.*` tools: the flow space of a CAD part (requirements FS-09 to
-//! FS-14, FS-18, the Flow space step of the Prepare for meshing panel). Openings
-//! are found and marked on the part, closed with caps, extended by straight
-//! ducts, and the space behind them becomes the model the later steps work
-//! on. The search, the caps and the file are KoflCraft's crate `mesh-flow`
+//! The `flow.*` tools: the flow space of CAD parts (requirements FS-09 to
+//! FS-16, FS-18, the Flow space step of the Prepare for meshing panel).
+//! Openings are found and marked on the parts, closed with caps, extended by
+//! straight ducts, and the space behind them becomes the model the later
+//! steps work on. Several parts are taken together: their gaps are closed or
+//! kept one by one, each space has a name, and each part a kind and a
+//! material. The search, the caps and the file are KoflCraft's crate `mesh-flow`
 //! ([`murmel_engine::flow_space`]), so `kofl mesh PART.flow.toml` meshes
 //! what is seen here.
 
 use std::path::PathBuf;
 
 use murmel_engine::Session;
-use murmel_engine::flow_space::{At, Edit};
+use murmel_engine::flow_space::{At, Edit, FlowFacts};
 use murmel_mesh::MeshError;
-use murmel_mesh::flow_space::Role;
+use murmel_mesh::flow_space::{GapState, Kind, Role};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -23,7 +25,11 @@ fn diag(e: MeshError) -> Diagnostic {
 }
 
 fn facts(s: &Session) -> Value {
-    json!(s.flow_facts())
+    json!(if s.flow_waits {
+        s.flow_facts_whole()
+    } else {
+        s.flow_facts()
+    })
 }
 
 /// The openings, the spaces they make or why they make none, and what is
@@ -45,33 +51,46 @@ fn number() -> Value {
     json!({"type": "integer", "minimum": 0})
 }
 
+fn edges() -> Value {
+    json!({"type": "array", "items": number(), "minItems": 1})
+}
+
+fn point() -> Value {
+    json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3})
+}
+
 fn at_schema(what: &str) -> Value {
     json!({
         "description": what,
         "oneOf": [
             object(json!({"edge": number()}), &["edge"]),
-            object(json!({"edges": {"type": "array", "items": number(), "minItems": 1}}), &["edges"]),
+            object(json!({"edges": edges()}), &["edges"]),
+            object(json!({"edge_near": object(json!({"edge": number(), "near": point()}), &["edge", "near"])}), &["edge_near"]),
+            object(json!({"rim": object(json!({"edges": edges(), "centre": point()}), &["edges", "centre"])}), &["rim"]),
             object(json!({"face": number()}), &["face"]),
-            object(json!({"point": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}}), &["point"]),
+            object(json!({"point": point()}), &["point"]),
             object(json!({"ndc": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}}), &["ndc"]),
         ]
     })
 }
 
-const POINTING: &str = "a CAD edge of the opening by its number in the STEP file (edge), all CAD edges round it (edges), the CAD face the hole is in (face), a point on that face (point, metres: the hole nearest it), or a point of the view (ndc, -1..1, y up: the CAD edge there, else the face)";
+const POINTING: &str = "a CAD edge of the opening by its number in the STEP file (edge), all CAD edges round it (edges), either with a place where another part cuts the edge into several rims (edge_near: a point on the rim; rim: its centre, as flow.find gives them), the CAD face the hole is in (face), a point on that face (point, metres: the hole nearest it), or a point of the view (ndc, -1..1, y up: the CAD edge there, else the face)";
 
-fn part_property() -> Value {
-    json!({"type": "string", "description": "the solid part of the STEP file; default the one chosen, else the only one there is"})
+fn names(what: &str) -> Value {
+    json!({"type": "array", "items": {"type": "string"}, "minItems": 1, "description": what})
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PartIn {
-    part: Option<String>,
+struct PartsIn {
+    parts: Option<Vec<String>>,
 }
 
-pub(crate) fn part_schema() -> Value {
-    object(json!({"part": part_property()}), &[])
+pub(crate) fn parts_schema() -> Value {
+    object(
+        json!({"parts": names("the solid parts of the STEP file taken together; default those chosen, else all the file shows")}),
+        &[],
+    )
 }
 
 // ---- flow.status, flow.find, flow.at ------------------------------------------
@@ -81,13 +100,14 @@ pub(crate) fn flow_status(input: Value, s: &mut Session) -> Run {
     #[serde(deny_unknown_fields)]
     struct In {}
     let _: In = parse(input)?;
-    Ok(json!({"flow": facts(s), "saves_to": s.flow_path()}))
+    Ok(json!({"flow": s.flow_facts_whole(), "saves_to": s.flow_path()}))
 }
 
 pub(crate) fn flow_find(input: Value, s: &mut Session) -> Run {
-    let i: PartIn = parse(input)?;
-    let (part, openings) = s.flow_found(i.part.as_deref()).map_err(diag)?;
-    Ok(json!({"part": part, "openings": openings}))
+    let i: PartsIn = parse(input)?;
+    let (ready, openings) = s.flow_found(i.parts.as_deref()).map_err(diag)?;
+    let gaps = s.flow_gap_list(&ready);
+    Ok(json!({"parts": ready.names(), "openings": openings, "gaps": gaps}))
 }
 
 #[derive(Deserialize)]
@@ -108,10 +128,131 @@ pub(crate) fn flow_at(input: Value, s: &mut Session) -> Run {
 // ---- the marks -----------------------------------------------------------------
 
 pub(crate) fn flow_propose(input: Value, s: &mut Session) -> Run {
-    let i: PartIn = parse(input)?;
-    s.flow_propose(i.part.as_deref()).map_err(diag)?;
+    let i: PartsIn = parse(input)?;
+    s.flow_propose(i.parts.as_deref()).map_err(diag)?;
     done(s, json!({}))
 }
+
+// ---- several parts ---------------------------------------------------------------
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChosenIn {
+    parts: Option<Vec<String>>,
+    wall_per_part: Option<bool>,
+}
+
+pub(crate) fn chosen_schema() -> Value {
+    object(
+        json!({
+            "parts": names("the solid parts the flow space is taken out of, all of them; what was marked stays where these parts still have it"),
+            "wall_per_part": {"type": "boolean", "description": "whether the walls of each part are a patch of their own (PART_wall), not all one patch wall"},
+        }),
+        &[],
+    )
+}
+
+pub(crate) fn flow_parts(input: Value, s: &mut Session) -> Run {
+    let i: ChosenIn = parse(input)?;
+    if i.parts.is_none() && i.wall_per_part.is_none() {
+        return Err(Diagnostic::new("TOOL002", "give parts or wall_per_part"));
+    }
+    let n = (s.flow_parts(i.parts.as_deref(), i.wall_per_part)).map_err(diag)?;
+    done(s, json!({"removed": n}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GapIn {
+    gaps: Option<Vec<usize>>,
+    state: Option<GapState>,
+    limit: Option<f64>,
+}
+
+pub(crate) fn gap_schema() -> Value {
+    object(
+        json!({
+            "gaps": {"type": "array", "items": number(), "description": "the gaps by their place in flow.gaps of flow.status, counted from 0; without it all of them"},
+            "state": {"type": "string", "enum": ["ask", "close", "keep"], "description": "close: the two parts are taken as touching there; keep: the fluid goes into it; ask: not decided"},
+            "limit": {"type": "number", "minimum": 0, "description": "the widest gap that is listed, metres; 0 for the usual one (0.3 % of the size of the parts)"},
+        }),
+        &[],
+    )
+}
+
+pub(crate) fn flow_gap(input: Value, s: &mut Session) -> Run {
+    let i: GapIn = parse(input)?;
+    if i.state.is_none() && i.limit.is_none() {
+        return Err(Diagnostic::new("TOOL002", "give state or limit"));
+    }
+    if i.state.is_none() && i.gaps.is_some() {
+        return Err(Diagnostic::new("TOOL002", "give the state these gaps get"));
+    }
+    s.flow_gaps(i.gaps.as_deref(), i.state, i.limit)
+        .map_err(diag)?;
+    let left = (s.flow_facts()).map_or(0, |f| f.gaps.iter().filter(|g| g.asks()).count());
+    done(s, json!({"to_decide": left}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpaceIn {
+    space: String,
+    name: Option<String>,
+    take: Option<bool>,
+}
+
+pub(crate) fn space_schema() -> Value {
+    object(
+        json!({
+            "space": {"type": "string", "description": "the name of a space in flow.status"},
+            "name": {"type": "string", "description": "its new name; openings named after the space follow it"},
+            "take": {"type": "boolean", "description": "whether it is part of the model and of the file; one space at least stays"},
+        }),
+        &["space"],
+    )
+}
+
+pub(crate) fn flow_space(input: Value, s: &mut Session) -> Run {
+    let i: SpaceIn = parse(input)?;
+    if i.name.is_none() && i.take.is_none() {
+        return Err(Diagnostic::new("TOOL002", "give name or take"));
+    }
+    s.flow_space(&i.space, i.name.as_deref(), i.take)
+        .map_err(diag)?;
+    done(s, json!({}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SolidIn {
+    parts: Option<Vec<String>>,
+    kind: Option<Kind>,
+    material: Option<String>,
+}
+
+pub(crate) fn solid_schema() -> Value {
+    object(
+        json!({
+            "parts": names("the parts by name; without it all the flow space is taken out of"),
+            "kind": {"type": "string", "enum": Kind::ALL.map(Kind::name), "description": "what the part is for a solver"},
+            "material": {"type": "string", "description": "what it is made of, in the words you want; empty for not known"},
+        }),
+        &[],
+    )
+}
+
+pub(crate) fn flow_solid(input: Value, s: &mut Session) -> Run {
+    let i: SolidIn = parse(input)?;
+    if i.kind.is_none() && i.material.is_none() {
+        return Err(Diagnostic::new("TOOL002", "give kind or material"));
+    }
+    s.flow_solid(i.parts.as_deref(), i.kind, i.material.as_deref())
+        .map_err(diag)?;
+    done(s, json!({}))
+}
+
+// ---- one opening -----------------------------------------------------------------
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -153,6 +294,7 @@ struct EditIn {
     extend: Option<f64>,
     #[serde(default)]
     flip: bool,
+    space: Option<String>,
 }
 
 pub(crate) fn edit_schema() -> Value {
@@ -163,6 +305,7 @@ pub(crate) fn edit_schema() -> Value {
             "role": role_schema(),
             "extend": {"type": "number", "minimum": 0, "description": "the length of the straight duct in front of it, metres; 0 for none"},
             "flip": {"type": "boolean", "description": "turn its direction round: the fluid is on the other side of it"},
+            "space": {"type": "string", "description": "the name of the space it leads into; openings of one space have the same, openings that must stay apart another one; empty for none"},
         }),
         &["opening"],
     )
@@ -175,11 +318,12 @@ pub(crate) fn flow_edit(input: Value, s: &mut Session) -> Run {
         role: i.role,
         extend: i.extend,
         flip: i.flip,
+        space: i.space,
     };
     if edit == Edit::default() {
         return Err(Diagnostic::new(
             "TOOL002",
-            "give what to change: name, role, extend or flip",
+            "give what to change: name, role, extend, flip or space",
         ));
     }
     s.flow_edit(&i.opening, &edit).map_err(diag)?;
@@ -273,21 +417,34 @@ pub(crate) fn save_schema() -> Value {
 pub(crate) fn flow_save(input: Value, s: &mut Session) -> Run {
     let i: SaveIn = parse(input)?;
     let path = s.flow_save(i.path.as_deref(), i.overwrite).map_err(diag)?;
-    let closed = s.flow_facts().is_some_and(|f| f.closed);
     let name = path
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    done(
-        s,
-        json!({
-            "files": [path],
-            "next": if closed {
-                format!("kofl mesh {name} OUT meshes it on the exact CAD faces")
-            } else {
-                "the openings make no closed space yet (flow.problem says why): KoflCraft refuses the file until they do".into()
-            },
-        }),
-    )
+    let next = s.flow_facts().map(|f| next_step(&f, &name));
+    done(s, json!({"files": [path], "next": next}))
+}
+
+/// What to do with the file `name`: how KoflCraft meshes it, or what is
+/// still open.
+fn next_step(f: &FlowFacts, name: &str) -> String {
+    let taken: Vec<&str> = (f.spaces.iter().filter(|s| s.taken))
+        .map(|s| s.name.as_str())
+        .collect();
+    let left = f.gaps.iter().filter(|g| g.asks()).count();
+    if !f.closed {
+        "the openings make no closed space yet (flow.problem says why): KoflCraft refuses the file until they do".into()
+    } else if left > 0 {
+        format!(
+            "{left} gaps between the parts wait for an answer (flow.gap: close or keep): KoflCraft refuses the file until they have one"
+        )
+    } else if let [_] | [] = taken[..] {
+        format!("kofl mesh {name} OUT meshes it on the exact CAD faces")
+    } else {
+        format!(
+            "kofl mesh {name} OUT --space NAME meshes one of the spaces on the exact CAD faces: {}",
+            taken.join(", ")
+        )
+    }
 }
 
 #[derive(Deserialize)]
@@ -678,6 +835,218 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures/stl/box-named.stl");
         run(&mut s, "mesh.open", json!({"path": stl}));
         assert_eq!(refused(&mut s, "flow.find", json!({})).0, "FLOW001");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Of a pipe in two halves through a tank, the numbers of the CAD
+    /// kernel (mm³) with every gap closed.
+    const SHELL: f64 = 57604.867681;
+    const TUBE: f64 = 4021.238597;
+
+    /// The volume of the space `name` in mm³.
+    fn volume(flow: &Value, name: &str) -> f64 {
+        let all = flow["spaces"].as_array().unwrap();
+        let s = all.iter().find(|s| s["name"] == name);
+        s.unwrap_or_else(|| panic!("{name} in {all:#?}"))["volume"]
+            .as_f64()
+            .unwrap()
+            * 1e9
+    }
+
+    fn close_to(got: f64, want: f64) {
+        assert!((got / want - 1.0).abs() < 3e-5, "{got}, not {want}");
+    }
+
+    /// Invariant (FS-11, FS-15, FS-16, FS-18): a pipe through a tank gives
+    /// two spaces at once, the air in the tank and the water in the pipe,
+    /// with the volumes of the CAD kernel; the three gaps between the parts
+    /// are listed with their width, and KoflCraft waits until each has an
+    /// answer; closing them changes no volume, keeping the one between the
+    /// halves joins water and air and is refused with its place; a space
+    /// gets a name that its openings follow, and can be left out; kind and
+    /// material of the parts, the names and the answers are in the file and
+    /// come back from it and from a session; each change is one undo step.
+    /// Breaks when a gap is closed silently, or two fluids become one.
+    #[test]
+    fn two_fluids_and_three_gaps_of_an_assembly() {
+        let (dir, step) = folder("assembly", "loose_pipe.step");
+        let mut s = session();
+        run(&mut s, "mesh.open", json!({"path": step}));
+        let r = run(&mut s, "flow.find", json!({}));
+        assert_eq!(
+            r["parts"],
+            json!(["tank", "pipe_left", "pipe_right", "float"])
+        );
+        let gaps = r["gaps"].as_array().unwrap();
+        assert_eq!(gaps.len(), 3, "{gaps:#?}");
+        for g in gaps {
+            let wide = g["width"][1].as_f64().unwrap();
+            assert!((wide - 1e-4).abs() < 1e-9, "{g:#?}");
+        }
+
+        let r = run(&mut s, "flow.propose", json!({}));
+        let flow = &r["flow"];
+        assert_eq!(flow["closed"], true, "{:#?}", flow["problem"]);
+        close_to(volume(flow, "fluid_1"), SHELL);
+        close_to(volume(flow, "fluid_2"), TUBE);
+        let wet = flow["gaps"].as_array().unwrap().iter();
+        assert_eq!(wet.filter(|g| g["wet"] == true).count(), 3);
+        let r = run(&mut s, "flow.save", json!({}));
+        let next = r["next"].as_str().unwrap();
+        assert!(next.starts_with("3 gaps"), "{next}");
+
+        // names: the openings called after the space follow it
+        for (space, name) in [("fluid_1", "air"), ("fluid_2", "water")] {
+            run(&mut s, "flow.space", json!({"space": space, "name": name}));
+        }
+        let r = run(&mut s, "flow.gap", json!({"state": "close"}));
+        assert_eq!(r["to_decide"], 0);
+        let flow = &r["flow"];
+        assert_eq!(flow["openings"][0]["name"], "air_inlet");
+        assert_eq!(flow["openings"][3]["space"], "water");
+        close_to(volume(flow, "air"), SHELL);
+        close_to(volume(flow, "water"), TUBE);
+
+        // the gap between the halves lets the water into the tank
+        let gaps = flow["gaps"].as_array().unwrap();
+        let halves = (gaps.iter())
+            .position(|g| g["parts"] == json!(["pipe_left", "pipe_right"]))
+            .unwrap();
+        let r = run(
+            &mut s,
+            "flow.gap",
+            json!({"gaps": [halves], "state": "keep"}),
+        );
+        let problem = &r["flow"]["problem"];
+        assert_eq!(
+            (&r["flow"]["closed"], &problem["gap"]),
+            (&json!(false), &json!(halves)),
+            "{problem:#?}"
+        );
+        let why = problem["message"].as_str().unwrap();
+        assert!(why.contains("air") && why.contains("water"), "{why}");
+        assert_eq!(run(&mut s, "prepare.undo", json!({}))["undone"], "flow.gap");
+
+        // what the parts are, beside the space
+        let steel = json!({"parts": ["pipe_left", "pipe_right"], "material": "steel"});
+        run(&mut s, "flow.solid", steel);
+        let r = run(
+            &mut s,
+            "flow.solid",
+            json!({"parts": ["float"], "kind": "porous"}),
+        );
+        let part = |r: &Value, k: usize, key: &str| r["flow"]["parts"][k][key].clone();
+        assert_eq!(part(&r, 1, "material"), "steel");
+        assert_eq!(part(&r, 3, "kind"), "porous");
+
+        // both in the model, or one of them
+        run(&mut s, "flow.use", json!({"on": true}));
+        let both = names(&mut s);
+        assert_eq!(
+            both[..4],
+            ["air_inlet", "air_outlet", "water_inlet", "water_outlet"]
+        );
+        assert!(both.contains(&"tank_wall".to_string()), "{both:?}");
+        run(&mut s, "flow.space", json!({"space": "air", "take": false}));
+        assert_eq!(
+            names(&mut s),
+            [
+                "water_inlet",
+                "water_outlet",
+                "pipe_left_wall",
+                "pipe_right_wall"
+            ]
+        );
+        let e = refused(
+            &mut s,
+            "flow.space",
+            json!({"space": "water", "take": false}),
+        );
+        assert_eq!(e.0, "FLOW003");
+        let r = run(&mut s, "flow.save", json!({}));
+        assert!(r["next"].as_str().unwrap().starts_with("kofl mesh loose"));
+
+        // the file and a session bring all of it back
+        let kept = dir.join("pipe.murmel");
+        run(&mut s, "session.save", json!({"path": kept}));
+        let flow = run(&mut s, "flow.status", json!({}))["flow"].clone();
+        for path in [dir.join("loose_pipe.flow.toml"), kept] {
+            let mut t = session();
+            let load = path.extension().is_some_and(|e| e == "murmel");
+            let tool = if load { "session.load" } else { "mesh.open" };
+            run(&mut t, tool, json!({"path": path}));
+            assert_eq!(names(&mut t), names(&mut s), "{tool}");
+            let there = run(&mut t, "flow.status", json!({}))["flow"].clone();
+            for key in ["parts", "inside", "wall_per_part", "used", "closed"] {
+                assert_eq!(there[key], flow[key], "{tool} {key}");
+            }
+            let of = |flow: &Value, list: &str, key: &str| -> Vec<Value> {
+                let all = flow[list].as_array().unwrap().iter();
+                all.map(|x| x[key].clone()).collect()
+            };
+            for (list, key) in [
+                ("gaps", "state"),
+                ("gaps", "wet"),
+                ("openings", "name"),
+                ("openings", "space"),
+                ("spaces", "name"),
+                ("spaces", "taken"),
+            ] {
+                let (a, b) = (of(&there, list, key), of(&flow, list, key));
+                assert_eq!(a, b, "{tool} {list} {key}");
+            }
+            close_to(volume(&there, "water"), TUBE);
+            if !load {
+                assert_eq!(there["file"]["unsaved_changes"], false);
+            }
+        }
+
+        // without the pipe there is one space, and what it held is gone
+        let r = run(&mut s, "flow.parts", json!({"parts": ["tank"]}));
+        assert_eq!(r["removed"], 2, "{r:#?}");
+        assert_eq!(r["flow"]["gaps"], json!([]));
+        for (tool, input, code) in [
+            ("flow.parts", json!({"parts": ["nobody"]}), "FLOW001"),
+            ("flow.parts", json!({}), "TOOL002"),
+            ("flow.gap", json!({"gaps": [7], "state": "keep"}), "FLOW006"),
+            ("flow.gap", json!({"gaps": [0]}), "TOOL002"),
+            ("flow.space", json!({"space": "x", "take": true}), "FLOW002"),
+            (
+                "flow.solid",
+                json!({"parts": ["float"], "kind": "fluid"}),
+                "FLOW002",
+            ),
+        ] {
+            assert_eq!(
+                refused(&mut s, tool, input.clone()).0,
+                code,
+                "{tool} {input}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Invariant (FS-11, FS-15): the air side and the water side of a whole
+    /// shell-and-tube heat exchanger come out of the open CAD file at once,
+    /// with the air side Gmsh gives (1,166,661 mm³), and the metal's walls
+    /// are named after its parts. Breaks when parts that touch are not cut
+    /// along their contact.
+    #[test]
+    fn both_sides_of_a_heat_exchanger() {
+        let (dir, step) = folder("exchanger", "SHELL_TUBE_HX.step");
+        let mut s = session();
+        run(&mut s, "mesh.open", json!({"path": step}));
+        let r = run(&mut s, "flow.propose", json!({}));
+        let flow = &r["flow"];
+        assert_eq!(flow["gaps"], json!([]));
+        close_to(volume(flow, "fluid_2"), 1_166_661.0);
+        close_to(volume(flow, "fluid_1"), 1_483_856.0);
+        run(&mut s, "flow.use", json!({"on": true}));
+        let all = names(&mut s);
+        assert_eq!(all.len(), 4 + 13, "{all:?}");
+        assert!(all.contains(&"housing_wall".to_string()));
+        run(&mut s, "flow.parts", json!({"wall_per_part": false}));
+        assert_eq!(names(&mut s).len(), 5);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -245,7 +245,10 @@ window, `murmel` and the MCP server.
   themselves or marked with a click on an edge, closed, extended by
   straight ducts, holes left open shown, and the space behind them as the
   model; kept in a readable file (`.flow.toml`) beside the STEP file that
-  KoflCraft meshes from.
+  KoflCraft meshes from. Of an assembly the parts are taken together: each
+  fluid (the water side and the air side of a heat exchanger) is a space
+  with its own name, every gap between two parts is listed to close or to
+  keep, and each part keeps its name, kind and material.
 - STL surfaces (File, Import, "STL surface…"): ASCII and binary, named
   solids as patches, checks for holes, winding and volume as warnings;
   MurmelCraft's surface file of a surface and its patches (`.vtkhdf`,

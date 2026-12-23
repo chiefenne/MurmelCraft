@@ -123,9 +123,13 @@ pub(crate) fn settings_set_default(input: Value, s: &mut Session) -> Run {
                 Kind::Monitor => serde_json::to_value(&s.runs.spec).ok(),
                 // The resolution of the open STEP file; its lengths belong
                 // to that model and are no default.
-                Kind::Step => s
-                    .step_model()
-                    .and_then(|m| serde_json::to_value(m.resolution).ok()),
+                Kind::Step => s.step_model().and_then(|m| {
+                    let mut v = serde_json::to_value(m.resolution).ok()?;
+                    let per_part = s.flow_facts()?.wall_per_part;
+                    v.as_object_mut()?
+                        .insert("wall_per_part".into(), json!(per_part));
+                    Some(v)
+                }),
                 _ => None,
             };
             (kind, current)

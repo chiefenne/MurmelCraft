@@ -70,6 +70,8 @@ pub struct StepModel {
     pub taken: Option<Arc<Taken>>,
     /// The choices of the flow space file the model was opened from.
     pub flow_file: Option<Arc<FlowFile>>,
+    /// The parts that file takes together, joined.
+    pub flow_part: Option<Arc<crate::flow_space::PartBox>>,
 }
 
 /// What an open STEP file holds and how finely it is cut: the facts of the
@@ -180,6 +182,7 @@ pub fn at_resolution(mesh: &Mesh, resolution: Resolution) -> Result<Mesh, MeshEr
     if let Some(cut) = out.step.as_mut().and_then(Arc::get_mut) {
         cut.taken = step.taken.clone();
         cut.flow_file = step.flow_file.clone();
+        cut.flow_part = step.flow_part.clone();
     }
     Ok(out)
 }
@@ -282,6 +285,7 @@ pub(crate) fn cut(
         brep,
         taken: None,
         flow_file: None,
+        flow_part: None,
     };
     mesh.warnings.extend(model.warnings());
     mesh.step = Some(Arc::new(model));
