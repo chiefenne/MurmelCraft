@@ -209,15 +209,17 @@ pub fn call(tool: &str, input: &Value, roots: &Roots) -> Outcome {
 
 type Done = Result<(Value, String), String>;
 
-/// `p` as the person knows it: relative to the project where it can be.
+/// `p` as the person knows it: relative to the project where it can be,
+/// with `/` on every system, as the assistant writes it.
 pub(crate) fn shown(p: &Path, roots: &Roots) -> String {
-    roots
-        .home
-        .as_deref()
-        .and_then(|h| p.strip_prefix(h).ok())
-        .unwrap_or(p)
-        .display()
-        .to_string()
+    match roots.home.as_deref().and_then(|h| p.strip_prefix(h).ok()) {
+        Some(r) => r
+            .iter()
+            .map(|c| c.to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/"),
+        None => p.display().to_string(),
+    }
 }
 
 /// Whether a part of `p` below the folder it is judged by is hidden.

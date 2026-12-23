@@ -588,7 +588,7 @@ mod tests {
         assert_eq!(j.kind, Kind::Write);
         assert_eq!(
             j.input["path"],
-            home.join("exports/new.png").display().to_string()
+            home.join("exports").join("new.png").display().to_string()
         );
         assert_eq!(
             judge(&shot, &json!({"path": "old.png"}), &roots).kind,

@@ -615,6 +615,11 @@ fn finish_within(c: Command, limit: Duration) -> Result<String, String> {
     }
 }
 
+/// What a program printed, with one kind of line end on every system.
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).replace("\r\n", "\n")
+}
+
 /// How a program ended.
 struct Ended {
     /// None: stopped or killed.
@@ -671,7 +676,7 @@ fn watch(mut c: Command, heard: &dyn Fn(&str), stop: &dyn Fn() -> bool) -> Resul
             Err(mpsc::RecvTimeoutError::Disconnected) => true,
         };
         if news {
-            heard(&String::from_utf8_lossy(&bytes));
+            heard(&text(&bytes));
         }
         if ended.is_none() {
             if stop() {
@@ -700,7 +705,7 @@ fn watch(mut c: Command, heard: &dyn Fn(&str), stop: &dyn Fn() -> bool) -> Resul
     }
     Ok(Ended {
         code,
-        output: String::from_utf8_lossy(&bytes).into_owned(),
+        output: text(&bytes),
     })
 }
 
@@ -834,7 +839,7 @@ fn run(
     clean(&mut c, &py.exe, &scratch.0, py.user_base.as_deref());
     let before = written(home);
     let r = watch(c, heard, stop)?;
-    let made = made_since(home, &before);
+    let made = made_since(roots, &before);
     let output = tail(&r.output, MAX_OUTPUT);
     let mut result = json!({
         "exit_code": r.code,
@@ -935,11 +940,14 @@ fn written(home: &Path) -> HashMap<PathBuf, SystemTime> {
 
 /// The files that are new or changed since `before`, as the person knows
 /// them.
-fn made_since(home: &Path, before: &HashMap<PathBuf, SystemTime>) -> Vec<String> {
+fn made_since(roots: &Roots, before: &HashMap<PathBuf, SystemTime>) -> Vec<String> {
+    let Some(home) = roots.home.as_deref() else {
+        return Vec::new();
+    };
     let mut out: Vec<String> = written(home)
         .iter()
         .filter(|(p, t)| before.get(*p) != Some(t))
-        .filter_map(|(p, _)| Some(p.strip_prefix(home).ok()?.display().to_string()))
+        .map(|(p, _)| files::shown(p, roots))
         .collect();
     out.sort();
     let n = out.len();
