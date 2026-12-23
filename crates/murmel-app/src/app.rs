@@ -307,6 +307,7 @@ impl MurmelApp {
             session.page = st.page;
             session.chat.provider = st.chat.provider;
             session.chat.pictures = st.chat.pictures;
+            session.chat.web = st.chat.web;
             session.chat.models = st.chat.models;
             session.chat.local_url = st.chat.local_url;
             session.chat.cost_cap_usd = st.chat.cost_cap_usd;

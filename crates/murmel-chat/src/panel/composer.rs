@@ -316,6 +316,7 @@ fn message_box(
                             });
                         }
                     });
+                    web_button(ui, conv, look, tr, out);
                     assistant(ui, conv, state, look, tr, out);
                     if conv.waiting().is_some() {
                         ui.add(
@@ -333,22 +334,62 @@ fn message_box(
                             .truncate(),
                         );
                     } else {
+                        // with text to send, the key that sends it stands
+                        // out: Enter alone sends nothing
+                        let mac = cfg!(target_os = "macos");
+                        let ready = !state.input.trim().is_empty();
+                        let (key, color) = match (ready, mac) {
+                            (true, true) => ("chat-keys-send-mac", look.accent),
+                            (true, false) => ("chat-keys-send", look.accent),
+                            (false, true) => ("chat-keys-mac", look.faint),
+                            (false, false) => ("chat-keys", look.faint),
+                        };
                         ui.add(
-                            egui::Label::new(
-                                RichText::new(tr(if cfg!(target_os = "macos") {
-                                    "chat-keys-mac"
-                                } else {
-                                    "chat-keys"
-                                }))
-                                .small()
-                                .color(look.faint),
-                            )
-                            .truncate(),
+                            egui::Label::new(RichText::new(tr(key)).small().color(color))
+                                .truncate(),
                         );
                     }
                 });
             });
         });
+}
+
+/// The globe beside the assistant: whether it may search the web, and a
+/// click changes it. Dimmed for an assistant without a web search.
+fn web_button(
+    ui: &mut Ui,
+    conv: &Conversation,
+    look: &Look,
+    tr: &dyn Fn(&str) -> String,
+    out: &mut Vec<Action>,
+) {
+    let can = crate::web::can_search(&conv.provider);
+    let on = can && conv.web;
+    let color = if on { look.accent } else { look.faint };
+    let glyph = RichText::new(icon::GLOBE).font(look::icons(15.0));
+    let button = egui::Button::new(glyph.color(color))
+        .frame(false)
+        .min_size(vec2(26.0, 26.0));
+    let r = ui
+        .add_enabled(can, button)
+        .on_hover_text(tr(if on {
+            "chat-web-is-on"
+        } else {
+            "chat-web-is-off"
+        }))
+        .on_disabled_hover_text(tr("chat-web-none"));
+    r.widget_info(|| WidgetInfo::selected(Role::CheckBox, can, on, tr("chat-web")));
+    if !on {
+        // a stroke across it, so that the colour is not all that tells
+        let c = r.rect.center();
+        ui.painter().line_segment(
+            [c + vec2(-7.0, 7.0), c + vec2(7.0, -7.0)],
+            Stroke::new(1.5, color),
+        );
+    }
+    if r.clicked() {
+        out.push(Action::Web(!conv.web));
+    }
 }
 
 /// The assistant and its model as one chip; a click opens the choice.

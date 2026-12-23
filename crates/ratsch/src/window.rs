@@ -191,6 +191,7 @@ impl RatschApp {
         conv.models.clone_from(&settings.models);
         conv.local_url.clone_from(&settings.local_url);
         conv.pictures = settings.pictures;
+        conv.web = settings.web;
         conv.cost_cap_usd = settings.cost_cap_usd;
         conv.text_size = settings.text_size;
         conv.background = true;
@@ -412,6 +413,11 @@ impl RatschApp {
             Action::Pictures(on) => {
                 self.conv.pictures = on;
                 self.settings.pictures = on;
+                self.save_settings();
+            }
+            Action::Web(on) => {
+                self.conv.web = on;
+                self.settings.web = on;
                 self.save_settings();
             }
             // only MurmelCraft's docked chat moves into a window

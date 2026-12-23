@@ -152,6 +152,11 @@ fn the_claude_api_calls_a_tool_and_answers() {
     assert!(s[0].0.contains("anthropic-version: "));
     assert_eq!(s[0].1["tools"][0]["name"], "view__fit");
     assert_eq!(s[0].1["tools"][0]["eager_input_streaming"], true);
+    let tools = s[0].1["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|t| t["type"] == "web_search_20250305"));
+    // the page reader takes no address from a tool's result
+    let fetch = tools.iter().find(|t| t["name"] == "web_fetch").unwrap();
+    assert_eq!(fetch["url_sources"]["client_tool_results"]["type"], "none");
     let second = s[1].1["messages"].as_array().unwrap();
     assert_eq!(second[1]["content"][0]["signature"], "S");
     assert_eq!(second[2]["content"][0]["tool_use_id"], "tu1");
@@ -208,6 +213,70 @@ fn the_openai_api_calls_a_tool_and_answers() {
     assert!(s[0].0.contains("authorization: bearer sk-test"));
     assert_eq!(s[0].1["tools"][0]["name"], "view__fit");
     assert_eq!(s[1].1["previous_response_id"], "resp_1");
+    for r in s.iter() {
+        assert_eq!(r.1["tools"][1]["type"], "web_search");
+        assert_eq!(r.1["include"][0], "web_search_call.action.sources");
+    }
     assert_eq!(s[1].1["input"][0]["type"], "function_call_output");
     assert_eq!(s[1].1["input"][0]["call_id"], "fc1");
+}
+
+fn paused_events(n: usize) -> Vec<Value> {
+    let start = json!({"type": "message_start", "message": {"usage": {"input_tokens": 10}}});
+    let end = |why: &str| json!({"type": "message_delta", "delta": {"stop_reason": why}, "usage": {"output_tokens": 1}});
+    if n == 1 {
+        vec![
+            start,
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {}}}),
+            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": "{\"query\":\"q\"}"}}),
+            json!({"type": "content_block_stop", "index": 0}),
+            end("pause_turn"),
+        ]
+    } else {
+        vec![
+            start,
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "web_search_tool_result", "tool_use_id": "s1", "content": [{"type": "web_search_result", "url": "https://a.org", "title": "A"}]}}),
+            json!({"type": "content_block_stop", "index": 0}),
+            json!({"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}}),
+            json!({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "Found."}}),
+            json!({"type": "content_block_stop", "index": 1}),
+            end("end_turn"),
+        ]
+    }
+}
+
+/// Invariant: a web search the Claude API pauses goes on: the paused
+/// answer is sent back unchanged and the search's step ends with the
+/// pages of the next request. Breaks when a long search ends the turn
+/// without an answer. With the switch off no web tool is offered.
+#[test]
+fn a_paused_web_search_goes_on() {
+    for web in [true, false] {
+        let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+        let port = serve(seen.clone(), paused_events);
+        let brain = Messages {
+            key: "sk-ant-test".into(),
+            model: "claude-sonnet-5-5".into(),
+            url: format!("http://127.0.0.1:{port}/v1/messages"),
+        };
+        let mut conv = Conversation::default();
+        conv.web = web;
+        let mut host = Host { ran: Vec::new() };
+        conv.send("search", "anthropic", Box::new(brain), &mut host)
+            .unwrap();
+        let s = seen.lock().unwrap();
+        assert_eq!(s.len(), 2);
+        assert_eq!(
+            s[0].1["tools"].as_array().unwrap().len(),
+            if web { 3 } else { 1 }
+        );
+        assert_eq!(s[1].1["messages"][1]["content"][0]["input"]["query"], "q");
+        let chat = conv.chat().unwrap();
+        let steps = chat.entries.iter().filter(|e| {
+            matches!(e, Entry::Call { tool, state: CallState::Finished, result, .. }
+                if tool == "web.search" && result["pages"][0]["title"] == "A")
+        });
+        assert_eq!(steps.count(), 1);
+        assert!(matches!(chat.entries.last(), Some(Entry::Assistant { text }) if text == "Found."));
+    }
 }

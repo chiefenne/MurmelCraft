@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use crate::brain::{Brain, Event, Link, Message, ToolAnswer, ToolSpec, TurnRequest};
 use crate::model::{Answer, CallState, Chat, Entry, TextSize, title_of};
 use crate::policy::{Judged, Kind, Roots, Rule, Rules, ToolInfo, judge};
+use crate::web::WebStep;
 
 /// Tool calls one turn may make; past them every call is refused, so a
 /// brain that loops cannot run on.
@@ -115,6 +116,8 @@ struct Turn {
     /// A deferred call under way; the brain waits for it.
     running: Option<Running>,
     calls: usize,
+    /// When each web step under way started, by its id.
+    web: HashMap<String, Instant>,
 }
 
 /// The chats and the turn under way.
@@ -128,6 +131,9 @@ pub struct Conversation {
     /// Whether pictures may go to the assistant (card of 2026-12-09:
     /// on, with a switch).
     pub pictures: bool,
+    /// Whether the assistant may search the web with its own search (card
+    /// of 2026-12-23: on, with a switch); [`crate::web`].
+    pub web: bool,
     /// The model chosen for each provider that has several (`local` →
     /// `qwen3`, `claude-code` → `sonnet`); none: the provider's default.
     pub models: std::collections::BTreeMap<String, String>,
@@ -161,6 +167,7 @@ impl Default for Conversation {
             rules: Rules::default(),
             provider: String::new(),
             pictures: true,
+            web: true,
             models: Default::default(),
             local_url: String::new(),
             cost_cap_usd: 0.0,
@@ -183,6 +190,7 @@ impl Clone for Conversation {
             rules: self.rules.clone(),
             provider: self.provider.clone(),
             pictures: self.pictures,
+            web: self.web,
             models: self.models.clone(),
             local_url: self.local_url.clone(),
             cost_cap_usd: self.cost_cap_usd,
@@ -301,7 +309,10 @@ impl Conversation {
                     summary,
                     result,
                     ..
-                } if !matches!(state, CallState::Waiting | CallState::Running) => {
+                // a web step was the service's own; its answer says it
+                } if !crate::web::is_web(tool)
+                    && !matches!(state, CallState::Waiting | CallState::Running) =>
+                {
                     out.push(Message::Call {
                         id: id.clone(),
                         tool: tool.clone(),
@@ -395,7 +406,11 @@ impl Conversation {
         let history = Self::history(chat);
         let infos = host.tools();
         let req = TurnRequest {
-            system: self.system.clone(),
+            system: [self.system.as_str(), crate::web::note(provider, self.web)]
+                .join("\n\n")
+                .trim()
+                .to_string(),
+            web: self.web && crate::web::can_search(provider),
             history,
             tools: infos
                 .iter()
@@ -435,6 +450,7 @@ impl Conversation {
             pending: None,
             running: None,
             calls: 0,
+            web: HashMap::new(),
         });
         if !self.background {
             while self.busy() {
@@ -552,6 +568,7 @@ impl Conversation {
                     }
                 }
                 Event::Call { id, tool, input } => self.on_call(id, tool, input, host),
+                Event::Web(step) => self.on_web(chat_id, step),
                 Event::Done => self.end(None),
                 Event::Failed(m) => self.end(Some(m)),
             }
@@ -651,6 +668,66 @@ impl Conversation {
                 );
                 if let Some(t) = self.turn.as_mut() {
                     t.pending = Some(Pending { id, tool, judged });
+                }
+            }
+        }
+    }
+
+    /// Show a web step of the assistant's service: when it starts, and
+    /// again under the same id when it ended.
+    fn on_web(&mut self, chat: u32, step: WebStep) {
+        let key = format!("web-{}", step.id);
+        let started = match self.turn.as_mut() {
+            Some(t) if step.end.is_none() => {
+                t.web.insert(key.clone(), Instant::now());
+                None
+            }
+            Some(t) => t.web.remove(&key),
+            None => None,
+        };
+        let (state, result) = match &step.end {
+            None => (CallState::Running, Value::Null),
+            Some(e) if !e.problem.is_empty() => (CallState::Failed, json!({"problem": e.problem})),
+            Some(e) => (
+                CallState::Finished,
+                json!({"pages": e.sources.iter()
+                    .map(|s| json!({"title": s.title, "url": s.url}))
+                    .collect::<Vec<_>>()}),
+            ),
+        };
+        let entry = Entry::Call {
+            id: key.clone(),
+            tool: step.tool.clone(),
+            input: step.input.clone(),
+            state,
+            kind: Kind::Look,
+            summary: step.summary(),
+            result,
+            seconds: started.map_or(0.0, |s| s.elapsed().as_secs_f64()),
+            step: None,
+        };
+        // only a row still under way is replaced: a service may count its
+        // ids anew in each turn
+        match self.chat_by(chat).and_then(|c| c.call_mut(&key)) {
+            Some(
+                e @ Entry::Call {
+                    state: CallState::Running,
+                    ..
+                },
+            ) => *e = entry,
+            _ => self.push(chat, entry),
+        }
+    }
+
+    /// No web step runs on after its turn: mark those still open.
+    fn close_web(&mut self, chat: u32, how: CallState) {
+        if let Some(c) = self.chat_by(chat) {
+            for e in &mut c.entries {
+                if let Entry::Call { tool, state, .. } = e
+                    && *state == CallState::Running
+                    && crate::web::is_web(tool)
+                {
+                    *state = how;
                 }
             }
         }
@@ -910,6 +987,7 @@ impl Conversation {
             self.refuse(&p.id, "stopped");
         }
         let chat = self.turn.as_ref().map_or(self.current, |t| t.chat);
+        self.close_web(chat, CallState::Refused);
         self.push(
             chat,
             Entry::Note {
@@ -922,10 +1000,50 @@ impl Conversation {
         true
     }
 
+    /// What to say when the last turn of `chat` ended well but wrote no
+    /// answer. The typed commands answer with their steps alone.
+    fn silent(&mut self, chat: u32, provider: &str) -> Option<String> {
+        let c = self.chat_by(chat)?;
+        let from = c
+            .entries
+            .iter()
+            .rposition(|e| matches!(e, Entry::User { .. }))?;
+        let (mut wrote, mut steps) = (false, false);
+        for e in &c.entries[from..] {
+            match e {
+                Entry::Assistant { text } => wrote |= !text.trim().is_empty(),
+                Entry::Call { .. } => steps = true,
+                _ => {}
+            }
+        }
+        if wrote || (steps && provider == "commands") {
+            return None;
+        }
+        Some(if steps {
+            "the assistant ended without writing an answer; its steps are above. Ask it to \
+             go on, or what it found"
+                .into()
+        } else {
+            "the assistant ended without an answer. Send the message again; if it stays \
+             silent, choose another assistant or model below the message box"
+                .into()
+        })
+    }
+
     fn end(&mut self, problem: Option<String>) {
         let Some(mut t) = self.turn.take() else {
             return;
         };
+        self.close_web(
+            t.chat,
+            if problem.is_some() {
+                CallState::Failed
+            } else {
+                CallState::Finished
+            },
+        );
+        // a turn never ends without a word
+        let problem = problem.or_else(|| self.silent(t.chat, &t.provider));
         if let Some(m) = problem {
             self.push(
                 t.chat,
@@ -1056,6 +1174,96 @@ mod tests {
         // the next turn's history has the calls with their results
         let hist = Conversation::history(chat);
         assert!(hist.iter().any(|m| matches!(m, Message::Result { is_error: true, content, .. } if content.contains("nobody can answer"))));
+    }
+
+    /// Invariant: a turn that ends without a word says so in the chat, in
+    /// other words when it only made calls; the typed commands may answer
+    /// with their steps alone. Breaks when a message gets no reaction at
+    /// all (the maintainer's report of 2026-12-22).
+    #[test]
+    fn no_turn_ends_in_silence() {
+        let last = |provider: &str, steps: Vec<Step>| {
+            let mut c = Conversation::default();
+            c.send("go", provider, script(vec![steps]), &mut Host::default())
+                .unwrap();
+            c.chat().unwrap().entries.last().cloned().unwrap()
+        };
+        let fit = || Step::Call("view.fit".into(), json!({}));
+        let note = |e: &Entry, part: &str| matches!(e, Entry::Note { text, problem: true } if text.contains(part));
+        assert!(note(&last("script", vec![]), "without an answer"));
+        assert!(note(
+            &last("script", vec![Step::Say("  ".into())]),
+            "without an answer"
+        ));
+        assert!(note(&last("script", vec![fit()]), "steps are above"));
+        assert!(matches!(last("commands", vec![fit()]), Entry::Call { .. }));
+        assert!(matches!(
+            last("script", vec![Step::Say("Hi".into()), fit()]),
+            Entry::Call { .. }
+        ));
+    }
+
+    /// Invariant (card of 2026-12-23): a web search is one row that runs,
+    /// then holds its pages; one still open when the turn ends does not
+    /// run on; it is not sent back as a call, which the services refuse;
+    /// and the assistant is told whether it may search. Breaks when a
+    /// search shows twice, spins for ever, or the switch does not reach
+    /// the assistant.
+    #[test]
+    fn a_web_search_is_one_step() {
+        use crate::web::{Source, WebEnd, WebStep};
+        let s = WebStep::search("1", "oscillator");
+        let page = Source {
+            title: "A".into(),
+            url: "https://a.org".into(),
+        };
+        let end = WebEnd {
+            sources: vec![page],
+            ..Default::default()
+        };
+        let mut c = Conversation::default();
+        c.send(
+            "look it up",
+            "script",
+            script(vec![vec![
+                Step::Web(s.clone()),
+                Step::Web(s.clone().ended(end)),
+                Step::Web(WebStep::open("1", "https://a.org")),
+                Step::Say("Found.".into()),
+            ]]),
+            &mut Host::default(),
+        )
+        .unwrap();
+        let chat = c.chat().unwrap();
+        let rows: Vec<_> = chat
+            .entries
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Call {
+                    tool,
+                    state,
+                    summary,
+                    result,
+                    ..
+                } => Some((tool.as_str(), *state, summary.as_str(), result.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(rows[0].0, "web.search");
+        assert_eq!(rows[0].2, "oscillator (1 page)");
+        assert_eq!(rows[0].3["pages"][0]["url"], "https://a.org");
+        assert!(rows.iter().all(|r| r.1 == CallState::Finished));
+        assert_eq!(Conversation::history(chat).len(), 2);
+
+        for (provider, on, may, says) in [
+            ("claude-code", true, true, "You can search"),
+            ("claude-code", false, false, "switched it off"),
+            ("local", true, false, "no web search"),
+        ] {
+            assert!(crate::web::note(provider, on).contains(says));
+            assert_eq!(on && crate::web::can_search(provider), may);
+        }
     }
 
     /// Invariant (the maintainer's card of 2026-12-09): a call that reads

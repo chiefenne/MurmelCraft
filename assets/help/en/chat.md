@@ -19,7 +19,7 @@ Press **Shift + S**, or choose Window ▸ *Chat*, with or without a mesh open. T
 - *Folders and files*: the project folder and what you added to it.
 - *Programs*: MurmelCraft, KoflCraft and FoehnCraft and what each can do now.
 
-*Chat settings* at the foot holds *Send pictures*, the *Text size* of the conversation and the API key.
+*Chat settings* at the foot holds *Send pictures*, *Search the web*, the *Text size* of the conversation and the API key.
 
 ## Folders and files
 
@@ -31,9 +31,11 @@ Click the assistant chip in the message box to choose who answers and with which
 
 *Claude Code* understands sentences. It runs on your computer with your own Claude sign-in: install it, run `claude` once in a terminal to sign in, then choose it here. It can use only MurmelCraft's tools, and each of its calls goes through the same rules.
 
-*OpenAI Codex* works the same way with your ChatGPT sign-in: install Codex, run `codex` once in a terminal to sign in, then choose it here. Its own shell and tools are off; it uses only MurmelCraft's tools.
+*OpenAI Codex* works the same way with your ChatGPT sign-in: install Codex, run `codex` once in a terminal to sign in, then choose it here. Its own shell and file tools are off; it uses MurmelCraft's tools and, with the globe on, its web search.
 
 With any assistant but *Typed commands* the chat also drives KoflCraft and FoehnCraft when they are installed: their tools appear as `kofl.…` and `foehn.…`, meshes go to `meshes/` and runs to `runs/` of the project, and builds and runs ask first, then go on in the background with a progress bar in their step.
+
+The globe beside the assistant chip lets the assistant search the web and read pages: coloured is on, crossed out is off, dimmed means this assistant has none (*Local model* and *Typed commands*). Each search is a step; click it for its pages as links. The search runs at the assistant's service, so switch it off for a confidential project.
 
 *Local model* talks to Ollama, LM Studio or another compatible server on your computer; nothing leaves it.
 

@@ -283,6 +283,80 @@ fn the_side_panel_folds_in_a_narrow_window() {
     let _ = std::fs::remove_dir_all(&project);
 }
 
+/// Invariant (card of 2026-12-23): the globe beside the assistant says
+/// whether it may search the web, a click changes it and the choice is
+/// kept for the next start; it cannot be pressed for an assistant without
+/// a web search; a search shows as a step whose pages open as links, and
+/// a page the answer names is a link. Breaks when the switch does not
+/// reach the conversation or its settings, or the sources cannot be
+/// opened.
+#[test]
+fn the_web_switch_and_the_sources() {
+    use murmel_chat::web::{Source, WebEnd, WebStep};
+    let config = tmp("web-config");
+    let project = tmp("web-project");
+    let mut h = harness(config.clone(), project.clone());
+    assert_eq!(h.state().conv.provider, "claude-code");
+    assert!(h.state().conv.web);
+    h.get_by_label("Search the web").click();
+    h.run_steps(2);
+    assert!(!h.state().conv.web);
+    assert!(!crate::store::Settings::read(&config).0.web);
+    h.get_by_label("Search the web").click();
+    h.run_steps(2);
+    assert!(h.state().conv.web);
+
+    h.state_mut().test_brain = Some(Box::new(|| -> Box<dyn Brain> {
+        let s = WebStep::search("1", "fluidic oscillator geometry");
+        let end = WebEnd {
+            sources: vec![Source {
+                title: "Fluidic oscillators".into(),
+                url: "https://example.org/oscillator".into(),
+            }],
+            ..Default::default()
+        };
+        Box::new(ScriptBrain::new(vec![vec![
+            Step::Web(s.clone()),
+            Step::Web(s.ended(end)),
+            Step::Say("See [this page](https://example.org/oscillator).".into()),
+        ]]))
+    }));
+    h.get_by_label("Message").focus();
+    h.run_steps(1);
+    h.get_by_label("Message").type_text("check online");
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    settle(&mut h);
+    assert!(h.query_by_label("this page").is_some());
+    // the answer ended: its steps are folded
+    h.get_by_label_contains("1 step").click();
+    h.run_steps(2);
+    let row = h
+        .get_all_by_role(egui::accesskit::Role::Button)
+        .find(|n| n.accesskit_node().label().as_deref() == Some("Search the web"))
+        .map(|n| n.click());
+    assert!(row.is_some(), "the search is a row");
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("Fluidic oscillators (example.org)")
+            .is_some()
+    );
+    let p = problems(&h);
+    assert!(p.is_empty(), "{p:?}");
+    if let Some(dir) = std::env::var_os("RATSCH_WEB_PICTURE") {
+        h.render().unwrap().save(dir).unwrap();
+    }
+
+    h.state_mut().conv.provider = "local".into();
+    h.run_steps(2);
+    let off = h
+        .get_all_by_label("Search the web")
+        .any(|n| n.accesskit_node().is_disabled());
+    assert!(off, "a local model has no web search");
+    let _ = std::fs::remove_dir_all(&config);
+    let _ = std::fs::remove_dir_all(&project);
+}
+
 /// A brain that answers only once the test lets it.
 struct Held(std::sync::Arc<std::sync::atomic::AtomicBool>);
 

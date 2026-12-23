@@ -374,6 +374,7 @@ impl Brain for Commands {
                 }
                 Step::Fail(m) => return Err(m),
                 Step::Cost(usd) => link.cost(usd),
+                Step::Web(w) => link.web(w),
             }
         }
         Ok(())
@@ -606,6 +607,7 @@ fn state_json(conv: &Conversation) -> Value {
         "waiting": conv.waiting().map(|(id, tool, kind)| json!({"call": id, "tool": tool, "kind": kind})),
         "provider": conv.provider,
         "pictures": conv.pictures,
+        "web": conv.web && murmel_chat::web::can_search(&conv.provider),
         "read": read_json(conv),
     })
 }

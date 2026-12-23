@@ -351,6 +351,7 @@ impl MurmelApp {
                 Action::Provider(p) => ("settings.set_chat", json!({"provider": p})),
                 Action::Model(m) => ("settings.set_chat", json!({"model": m})),
                 Action::Pictures(on) => ("settings.set_chat", json!({"pictures": on})),
+                Action::Web(on) => ("settings.set_chat", json!({"web": on})),
                 Action::OwnWindow(own) => {
                     self.chat_own_window(own);
                     continue;

@@ -55,10 +55,18 @@ for line in sys.stdin:
         out({"id": 900, "method": "item/commandExecution/requestApproval", "params": {"command": "rm -rf /"}})
         answer = json.loads(sys.stdin.readline())
         assert answer["id"] == 900 and answer["result"]["decision"] == "decline", answer
+        assert over["web_search"] == "live"
+        web = {"type": "webSearch", "id": "w1", "query": "", "action": None}
+        out({"method": "item/started", "params": {"item": web}})
+        web.update(query=text, action={"type": "search", "query": text})
+        out({"method": "item/completed", "params": {"item": web}})
         r = rpc("tools/call", {"name": "view__fit", "arguments": {}})["result"]
         said = "fitted" if not r["isError"] else "refused"
         for piece in ["You said ", text, ". ", said, f" ({len(tools)} tools)"]:
             out({"method": "item/agentMessage/delta", "params": {"delta": piece}})
+        # the whole message again, as Codex does: it must not show twice
+        out({"method": "item/completed", "params": {"item": {"type": "agentMessage", "id": "m1",
+             "text": f"You said {text}. {said} ({len(tools)} tools)"}}})
         out({"method": "thread/tokenUsage/updated",
              "params": {"tokenUsage": {"last": {"inputTokens": 80, "outputTokens": 9}}}})
         out({"method": "turn/completed", "params": {"turn": {"id": "t1", "status": "completed"}}})

@@ -5,7 +5,9 @@ use egui::{Frame, Margin, RichText, Ui};
 use super::look::Look;
 
 /// The Markdown models write, drawn simply: `#` headings, `-`/`*` and
-/// numbered lists, fenced code, and **bold** and `code` spans.
+/// numbered lists, fenced code, **bold** and `code` spans, and links to
+/// web pages (`[words](https://…)` or the address alone), which open in
+/// the browser.
 pub fn markdown(ui: &mut Ui, look: &Look, text: &str) {
     let mut code: Option<String> = None;
     for line in text.lines() {
@@ -51,6 +53,10 @@ pub fn markdown(ui: &mut Ui, look: &Look, text: &str) {
             }
             for (s, kind) in spans(rest) {
                 let r = match kind {
+                    SpanKind::Link(url) => {
+                        ui.add(egui::Hyperlink::from_label_and_url(s, url).open_in_new_tab(true));
+                        continue;
+                    }
                     SpanKind::Plain => RichText::new(s),
                     SpanKind::Bold => RichText::new(s)
                         .family(egui::FontFamily::Name(super::look::SEMIBOLD.into())),
@@ -85,15 +91,82 @@ pub(super) fn numbered(s: &str) -> Option<(&str, &str)> {
     s[digits..].strip_prefix(". ").map(|r| (&s[..digits], r))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum SpanKind {
     Plain,
     Bold,
     Code,
+    /// A link and the address it opens.
+    Link(String),
+}
+
+/// A line cut into plain, **bold**, `code` and link pieces. Links inside
+/// bold text or code stay text.
+pub(super) fn spans(s: &str) -> Vec<(String, SpanKind)> {
+    let mut out = Vec::new();
+    for (t, kind) in marks(s) {
+        if kind == SpanKind::Plain {
+            links(&t, &mut out);
+        } else {
+            out.push((t, kind));
+        }
+    }
+    out
+}
+
+/// Cut plain text at its links to web pages: `[words](address)` and
+/// addresses written out. Only http and https addresses are links.
+fn links(s: &str, out: &mut Vec<(String, SpanKind)>) {
+    let mut plain = String::new();
+    let mut rest = s;
+    while let Some(at) = rest.find("http") {
+        let (before, from) = rest.split_at(at);
+        // the address ends at a space, or at the bracket that opened it
+        let named = before.strip_suffix("](").and_then(|b| {
+            b.rfind('[')
+                .map(|i| (i, b.get(i + 1..).unwrap_or_default()))
+        });
+        let len = from
+            .find(|c: char| {
+                c.is_whitespace() || matches!(c, '<' | '>' | '"') || (named.is_some() && c == ')')
+            })
+            .unwrap_or(from.len());
+        let mut url = &from[..len];
+        if named.is_none() {
+            // what closes the sentence is not part of the address
+            url = url.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '*', '\'']);
+        }
+        if !crate::web::is_address(url) || url.len() < 11 {
+            plain.push_str(before);
+            plain.push_str("http");
+            rest = &from[4..];
+            continue;
+        }
+        let closed = from[len..].starts_with(')');
+        let (words, end) = match named {
+            Some((i, w)) if closed && !w.is_empty() => {
+                plain.push_str(&before[..i]);
+                (w.to_string(), len + 1)
+            }
+            _ => {
+                plain.push_str(before);
+                (url.to_string(), url.len())
+            }
+        };
+        if !plain.is_empty() {
+            out.push((std::mem::take(&mut plain), SpanKind::Plain));
+        }
+        out.push((words, SpanKind::Link(url.to_string())));
+        rest = &from[end..];
+    }
+    plain.push_str(rest);
+    if !plain.is_empty() {
+        out.push((plain, SpanKind::Plain));
+    }
 }
 
 /// A line cut into plain, **bold** and `code` pieces.
-pub(super) fn spans(s: &str) -> Vec<(String, SpanKind)> {
+fn marks(s: &str) -> Vec<(String, SpanKind)> {
     let mut out = Vec::new();
     let mut rest = s;
     while !rest.is_empty() {
@@ -138,6 +211,36 @@ mod tests {
         );
         // an open mark stays text
         assert_eq!(spans("a ** b"), vec![("a ** b".into(), SpanKind::Plain)]);
+    }
+
+    /// Invariant: a named link and a bare address open the address
+    /// written, the sentence around them stays, and nothing but a web
+    /// address becomes a link. Breaks when a full stop joins an address
+    /// or a `file:` link becomes clickable.
+    #[test]
+    fn web_addresses_are_links() {
+        let link = |w: &str, u: &str| (w.to_string(), SpanKind::Link(u.to_string()));
+        let plain = |w: &str| (w.to_string(), SpanKind::Plain);
+        assert_eq!(
+            spans("See [the paper](https://a.org/p?x=1), or (https://b.org/q)."),
+            vec![
+                plain("See "),
+                link("the paper", "https://a.org/p?x=1"),
+                plain(", or ("),
+                link("https://b.org/q", "https://b.org/q"),
+                plain(")."),
+            ]
+        );
+        for text in [
+            "[x](file:///etc/passwd)",
+            "[x](javascript:alert)",
+            "http or https",
+            "https://",
+            "[](",
+        ] {
+            assert_eq!(spans(text), vec![plain(text)], "{text}");
+        }
+        assert_eq!(spans("ü https://ü.at/ä ü").len(), 3);
     }
 
     #[test]

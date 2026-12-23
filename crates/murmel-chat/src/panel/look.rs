@@ -39,6 +39,7 @@ pub mod icon {
     pub const FOLDER_TREE: &str = "\u{E340}";
     pub const SUN: &str = "\u{E17C}";
     pub const MOON: &str = "\u{E122}";
+    pub const GLOBE: &str = "\u{E0EB}";
     pub const SQUARE: &str = "\u{E16B}";
 }
 
