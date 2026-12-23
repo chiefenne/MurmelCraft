@@ -4227,10 +4227,15 @@ fn flow_space_step_marks_the_openings() {
         h.key_press(egui::Key::Enter);
         h.run_steps(3);
     };
-    let plain = flow(&h).spaces[0].volume;
+    // measured beside the window, which shows it once it is there
+    let volume = |h: &Harness<'_, MurmelApp>| {
+        let f = h.state().session.flow_facts_whole().unwrap();
+        f.spaces[0].volume.unwrap()
+    };
+    let plain = volume(&h);
     type_in(&mut h, "Length of the duct at outlet (mm)", "15");
     assert_eq!(flow(&h).openings[1].extend, 0.015);
-    assert!(flow(&h).spaces[0].volume > 1.05 * plain);
+    assert!(volume(&h) > 1.05 * plain);
     type_in(&mut h, "Name of outlet", "to_pump");
     assert_eq!(opened(&h), ["inlet", "to_pump"]);
 
@@ -4273,6 +4278,101 @@ fn flow_space_step_marks_the_openings() {
     h.run_steps(2);
     says(&h, "Closed, but the model is still the part");
     assert_eq!(problems(&h), Vec::<String>::new(), "Check step");
+}
+
+/// Invariant (FS-15, FS-16): of a tank with a pipe through it, in two
+/// halves and with some play, the step's Auto gives two spaces, each with a
+/// row for its name; the gaps are listed with the two parts and their
+/// width, Close on one answers that one, and the step says how many still
+/// wait; a name typed for a space, a material for a part and the kind of
+/// all of them reach the choices; a tick taken away leaves the part out;
+/// the button makes both spaces the model. Every control has a name of its
+/// own. Breaks when a row acts on another gap, space or part.
+#[test]
+fn flow_space_step_takes_both_sides_of_an_assembly() {
+    let mut h = stl_harness_of("../step/loose_pipe.step");
+    let flow = |h: &Harness<'_, MurmelApp>| h.state().session.flow_facts().unwrap();
+    let says = |h: &Harness<'_, MurmelApp>, text: &str| {
+        let n = h.query_all_by(|n| {
+            [n.value(), n.label()]
+                .iter()
+                .flatten()
+                .any(|v| v.contains(text))
+        });
+        assert!(n.count() > 0, "{text}");
+    };
+    // folded away at first: an assembly can have many
+    h.get_by_label("Parts: 4 of 4 taken").click();
+    h.run_steps(8);
+    assert_eq!(problems(&h), Vec::<String>::new(), "the parts");
+    h.get_by_role_and_label(Role::Button, "Auto").click();
+    h.run_steps(3);
+    let f = flow(&h);
+    assert_eq!(f.spaces.len(), 2, "{:?}", f.problem);
+    says(&h, "Gaps between the parts: 3, 3 to decide");
+    says(&h, "3 gaps between the parts wait");
+    assert_eq!(problems(&h), Vec::<String>::new(), "two spaces");
+
+    let press = |h: &mut Harness<'_, MurmelApp>, role: Role, label: &str| {
+        h.get_by_role_and_label(role, label).scroll_to_me();
+        h.run_steps(20);
+        h.get_by_role_and_label(role, label).click();
+        h.run_steps(3);
+    };
+    let type_in = |h: &mut Harness<'_, MurmelApp>, label: &str, text: &str| {
+        h.get_by_role_and_label(Role::TextInput, label)
+            .scroll_to_me();
+        h.run_steps(20);
+        h.get_by_role_and_label(Role::TextInput, label).focus();
+        h.run_steps(1);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.run_steps(1);
+        h.get_by_role_and_label(Role::TextInput, label)
+            .type_text(text);
+        h.run_steps(1);
+        h.key_press(egui::Key::Enter);
+        h.run_steps(3);
+    };
+    let halves = "pipe_left and pipe_right, 0.1 mm apart";
+    press(&mut h, Role::Button, &format!("Close: {halves}"));
+    let closed: Vec<bool> = (flow(&h).gaps.iter())
+        .map(|g| g.state == murmel_mesh::flow_space::GapState::Close)
+        .collect();
+    let of_halves: Vec<bool> = (flow(&h).gaps.iter())
+        .map(|g| g.parts == ["pipe_left", "pipe_right"])
+        .collect();
+    assert_eq!(closed, of_halves);
+    says(&h, "Gaps between the parts: 3, 2 to decide");
+    press(&mut h, Role::Button, "Close all gaps between the parts");
+    let left = flow(&h).gaps.iter().filter(|g| g.asks()).count();
+    assert_eq!(left, 0, "{:?}", h.state().error);
+
+    type_in(&mut h, "Name of the space fluid_2", "water");
+    assert_eq!(flow(&h).spaces[1].name, "water");
+    assert_eq!(flow(&h).openings[2].name, "water_inlet");
+    type_in(&mut h, "Material of pipe_left", "copper");
+    assert_eq!(flow(&h).parts[1].material, "copper");
+    assert_eq!(flow(&h).parts[2].material, "");
+    type_in(&mut h, "Material of All parts", "steel");
+    assert!(flow(&h).parts.iter().all(|p| p.material == "steel"));
+    press(&mut h, Role::CheckBox, "A wall patch for every part");
+    assert!(!flow(&h).wall_per_part);
+
+    press(&mut h, Role::Button, "Use the flow space");
+    assert!(h.state().session.flow_used(), "{:?}", h.state().error);
+    assert_eq!(problems(&h), Vec::<String>::new(), "both spaces used");
+    press(
+        &mut h,
+        Role::CheckBox,
+        "Take fluid_1 into the model and the file",
+    );
+    let taken: Vec<bool> = flow(&h).spaces.iter().map(|s| s.taken).collect();
+    assert_eq!(taken, [false, true], "{:?}", h.state().error);
+    press(&mut h, Role::Button, "Show the part");
+    press(&mut h, Role::CheckBox, "float");
+    let chosen: Vec<bool> = flow(&h).parts.iter().map(|p| p.chosen).collect();
+    assert_eq!(chosen, [true, true, true, false]);
+    assert_eq!(problems(&h), Vec::<String>::new(), "a part left out");
 }
 
 /// Invariant (problem zones, the maintainer's cards of 2026-12-11): the

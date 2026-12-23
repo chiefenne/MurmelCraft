@@ -277,6 +277,7 @@ impl MurmelApp {
         let tokens = Tokens::builtin()?;
         style::install(&cc.egui_ctx, &tokens);
         let mut session = Session::new(tokens);
+        session.flow_waits = false;
         // The window opens a mesh first and hashes its files afterwards
         // (remembering them, so an unchanged file is not hashed again),
         // and a clip plane being dragged is cut on the GPU while the exact

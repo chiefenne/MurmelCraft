@@ -1454,6 +1454,9 @@ pub struct Session {
     pub agents: bool,
     /// Where settings tools write; `None` disables them.
     pub config_dir: Option<PathBuf>,
+    /// Whether the `flow.*` tools wait until the volume of a flow space is
+    /// worked out. The window does not: it shows the volume once it is there.
+    pub flow_waits: bool,
     /// Where new items start (`settings.set_default`, settings.toml).
     pub defaults: crate::defaults::Defaults,
     /// Your formulas (`settings.keep_formula`, settings.toml).
@@ -1692,6 +1695,7 @@ impl Session {
             surface_revision: 0,
             agents: true,
             config_dir: crate::settings::config_dir(),
+            flow_waits: true,
             defaults: crate::defaults::Defaults::default(),
             formulas: Vec::new(),
             export_presets: Default::default(),
@@ -2112,7 +2116,7 @@ impl Session {
         if l.mesh.cell_count() == 0 && l.overview.is_none() && !l.mesh.boundary.is_empty() {
             self.remember_names(&l.mesh, None);
         }
-        self.mesh.insert(OpenMesh {
+        let open = OpenMesh {
             path: l.path,
             built_for: self.display.clone(),
             mesh: Arc::new(l.mesh),
@@ -2127,7 +2131,13 @@ impl Session {
             block_file,
             overview: l.overview.map(Arc::new),
             blocks: None,
-        })
+        };
+        // The spaces a flow space file makes are walked and measured once,
+        // not each time somebody asks for them.
+        if (open.mesh.step.as_ref()).is_some_and(|m| m.flow_file.is_some()) {
+            self.patches = Some(crate::patches::Editor::of(&open));
+        }
+        self.mesh.insert(open)
     }
 
     /// Read the patch colours remembered in `config_dir`, when the

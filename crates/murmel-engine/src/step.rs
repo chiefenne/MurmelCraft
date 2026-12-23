@@ -23,14 +23,27 @@ use crate::patches::{Facets, Facetting, Table, UNASSIGNED, patch};
 pub const TOOL: &str = "step.set_resolution";
 
 /// The resolution a STEP file opens at, as your defaults keep it
-/// (`[defaults.step]`): a preset and an angle. Lengths belong to one model
-/// and are no default.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// (`[defaults.step]`): a preset and an angle, and how the walls of several
+/// parts are named. Lengths belong to one model and are no default.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StepSettings {
     pub preset: Preset,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub angle_deg: Option<f64>,
+    /// Whether the walls of every part are a patch of their own where a
+    /// flow space is taken out of several.
+    pub wall_per_part: bool,
+}
+
+impl Default for StepSettings {
+    fn default() -> Self {
+        StepSettings {
+            preset: Preset::default(),
+            angle_deg: None,
+            wall_per_part: true,
+        }
+    }
 }
 
 impl StepSettings {
@@ -43,6 +56,9 @@ impl StepSettings {
                 .and_then(Preset::named)
                 .unwrap_or_default(),
             angle_deg: get("angle_deg").and_then(|v| v.as_f64()),
+            wall_per_part: get("wall_per_part")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true),
         }
     }
 }

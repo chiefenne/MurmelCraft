@@ -323,6 +323,8 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Find the openings → `flow.propose`
   - Mark openings → `flow.mark`
   - Mark inner walls → `flow.inside`
+  - Close all gaps between the parts → `flow.gap`
+  - Keep all gaps between the parts → `flow.gap`
   - Use the flow space, or show the part → `flow.use`
   - Save flow space file → `flow.save`
   - Load flow space file… → `flow.load`

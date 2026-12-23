@@ -283,7 +283,7 @@ A STEP file has a step of its own before Heal (the maintainer's card of
 [requirements.md](requirements.md)); an STL and a surface file keep the
 five steps above. It shows what the file holds, sets the resolution
 (stage 1 of the flow space plan), and takes the flow space out of a solid
-part (stage 2).
+part (stage 2) or of several together (stage 3).
 
 - **Facts:** the program that wrote the file, its length unit, bodies, CAD
   faces by kind, materials, bodies the file hides (shown all the same),
@@ -307,7 +307,7 @@ part (stage 2).
   resolution (`step_*`), but no CAD faces, so its resolution can no longer
   change; the patch map (`patch.save` with a `.json` path) goes with the
   STEP file to KoflCraft.
-- **Openings** (FS-09 to FS-14): Auto proposes them on the solid part
+- **Openings** (FS-09 to FS-14): Auto proposes them on the solid parts
   chosen; a click on a CAD edge or an end face marks one, Shift + click
   takes edges one by one until they close. Each has a name, a role
   (Closed fills the hole) and a straight duct. They are drawn over the
@@ -315,16 +315,30 @@ part (stage 2).
 - **Closed or open:** after every change the space is walked again over the
   CAD faces. A hole left open is named with its size, drawn, and marked or
   closed with a button; nothing is closed silently. Several spaces that do
-  not touch wait for a wall the fluid touches.
+  not touch each have a name and can be taken or left out.
+- **Several parts** (FS-15, FS-16): parts that touch are cut along their
+  contact and are one from there on. A gap wider than the file's tolerance
+  and narrower than 0.3 % of the parts' size (or a width of your own) is
+  listed with its two parts, its width and its place, and is closed or
+  kept one by one (the maintainer's card 9). A gap the fluid gets to that
+  nobody decided on is shown closed, and KoflCraft refuses the file. An
+  opening carries the name of its space, so a way from the water to the
+  air is a mistake that is shown, not a bigger space. Each part has a kind
+  and a material, from the STEP file at first; its walls are a patch of
+  their own (`PART_wall`) unless the switch is off.
+- **Volumes** are measured on the exact CAD faces, on a thread of their
+  own: seconds for free-form faces, and the panel shows them when they
+  are there.
 - **Use the flow space** swaps the model for the space, with the openings
   and the wall as patches (`flow.use`), so every later step works on it;
   back again is the same button, or Undo. Names and roles changed in the
   Patches step are those of the openings, and parts of the wall named
   there go into the file.
 - **The file** is `part.flow.toml` beside the STEP file
-  (`koflcraft.flow-space` 1.0, FS-18), the Save of the panel once openings
-  are marked. It holds the resolution, the openings by CAD edge, the ducts
-  and the named walls, and the BLAKE3 of the STEP file: a changed STEP file
+  (`koflcraft.flow-space` 1.1, FS-18), the Save of the panel once openings
+  are marked. It holds the resolution, the parts, the gaps, the openings by
+  CAD edge, the ducts and the named walls, and the BLAKE3 of the STEP file: a changed STEP file
   is refused until stage 4 (FS-19).
 - The search, the caps, the walk and the file are KoflCraft's crate
-  `mesh-flow` (FS-01); `kofl mesh part.flow.toml` makes the same space.
+  `mesh-flow` (FS-01); `kofl mesh part.flow.toml` makes the same space, with several of them the
+  one `--space` names.

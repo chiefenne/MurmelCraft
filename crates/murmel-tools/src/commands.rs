@@ -199,6 +199,11 @@ fn resolution(s: &Session, preset: Preset) -> Option<Value> {
     s.step_model().map(|_| json!({"preset": preset}))
 }
 
+/// Whether gaps between the parts of the open STEP file are listed.
+fn any_gap(s: &Session) -> bool {
+    s.flow_facts().is_some_and(|f| !f.gaps.is_empty())
+}
+
 /// Whether the open mesh is a surface model the patch tools edit.
 fn surface_open(s: &Session) -> bool {
     s.mesh
@@ -2726,6 +2731,23 @@ pub fn commands() -> Vec<Command> {
             (f.used || f.closed).then(|| json!({"on": !f.used}))
         }),
     ));
+    // the gaps between the parts of an assembly, all at once (FS-15)
+    v.push(cmd(
+        "flow.gap:close",
+        "cmd-flow-gap-close",
+        "patch",
+        &[],
+        Dynamic("flow.gap", |s| {
+            any_gap(s).then(|| json!({"state": "close"}))
+        }),
+    ));
+    v.push(cmd(
+        "flow.gap:keep",
+        "cmd-flow-gap-keep",
+        "patch",
+        &[],
+        Dynamic("flow.gap", |s| any_gap(s).then(|| json!({"state": "keep"}))),
+    ));
     for (id, label, tool) in [
         ("window.flow_save", "cmd-flow-save", "flow.save"),
         ("window.flow_load", "cmd-flow-load", "flow.load"),
@@ -3236,6 +3258,18 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
     (
         "flow.remove",
         "needs an opening: its Remove button in the Flow space step",
+    ),
+    (
+        "flow.parts",
+        "the part list of the Flow space step has a switch per part",
+    ),
+    (
+        "flow.space",
+        "needs a space: its name box and its switch in the Flow space step",
+    ),
+    (
+        "flow.solid",
+        "needs a kind or a material: the part list of the Flow space step",
     ),
     (
         "patch.at",

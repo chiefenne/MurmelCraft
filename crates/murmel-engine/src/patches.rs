@@ -1430,6 +1430,21 @@ fn remap(d: &mut crate::Display, moves: &[Option<u32>]) {
         .collect();
 }
 
+impl Editor {
+    /// The editor of the open model `m`, saved in the file it was read
+    /// from where that keeps its patches.
+    pub(crate) fn of(m: &crate::session::OpenMesh) -> Editor {
+        let mut e = Editor::new(&m.mesh);
+        if m.mesh.metadata.contains_key("murmelcraft_surface") {
+            e.saved_to = Some(m.path.clone());
+        }
+        if let Some(f) = m.mesh.step.as_ref().and_then(|x| x.flow_file.as_ref()) {
+            e.flow_saved = Some((m.path.clone(), (**f).clone()));
+        }
+        e
+    }
+}
+
 impl crate::Session {
     /// The editor of the open surface model, made when it is first
     /// asked for: PATCH005 without one (no mesh, or a mesh of volume
@@ -1442,14 +1457,7 @@ impl crate::Session {
             ));
         };
         if self.patches.is_none() {
-            let mut e = Editor::new(&m.mesh);
-            if m.mesh.metadata.contains_key("murmelcraft_surface") {
-                e.saved_to = Some(m.path.clone());
-            }
-            if let Some(f) = m.mesh.step.as_ref().and_then(|x| x.flow_file.as_ref()) {
-                e.flow_saved = Some((m.path.clone(), (**f).clone()));
-            }
-            self.patches = Some(e);
+            self.patches = Some(Editor::of(m));
         }
         self.patches
             .as_mut()
