@@ -35,11 +35,68 @@ pub const MAX_READ_CHARS: usize = 40_000;
 /// The most entries one listing gives back.
 pub const MAX_ENTRIES: usize = 400;
 
+pub const STARTER: &str = "files.starter";
+
+/// A tested script or case to begin from.
+struct Starter {
+    name: &'static str,
+    what: &'static str,
+    packages: &'static [&'static str],
+    text: &'static str,
+}
+
+impl Starter {
+    /// Its first lines: a script's docstring, a case's leading comment.
+    fn how(&self) -> String {
+        if self.name.ends_with(".py") {
+            return self
+                .text
+                .split("\"\"\"")
+                .nth(1)
+                .unwrap_or_default()
+                .trim()
+                .into();
+        }
+        self.text
+            .lines()
+            .map_while(|l| l.strip_prefix('#'))
+            .map(|l| l.strip_prefix(' ').unwrap_or(l))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+const STARTERS: [Starter; 3] = [
+    Starter {
+        name: "finned_pipe.py",
+        what: "the metal of a pipe with fins, each fin with its own length, thickness and angle, \
+               as STEP and STL",
+        packages: &["build123d"],
+        text: include_str!("../starters/finned_pipe.py"),
+    },
+    Starter {
+        name: "finned_pipe.toml",
+        what: "the FoehnCraft case for air across a pipe with fins and water inside, with the \
+               KoflCraft calls that make its mesh and solver settings that converge: begin here \
+               for a heat exchanger",
+        packages: &[],
+        text: include_str!("../starters/finned_pipe.toml"),
+    },
+    Starter {
+        name: "fin_efficiency.py",
+        what: "each fin's efficiency from a FoehnCraft result with metal and air, printed as a \
+               table and written into a copy of the result as 3D fields",
+        packages: &["numpy", "h5py"],
+        text: include_str!("../starters/fin_efficiency.py"),
+    },
+];
+
 /// What the assistant is told about these tools.
 pub const NOTE: &str = "Text files in the project are yours to handle with files.write, \
 files.edit, files.read and files.list: put scripts in scripts/, FoehnCraft case files in \
 cases/ and tables or notes in exports/. A file you replace keeps its earlier version. Look at \
-what is there before you write over it.";
+what is there before you write over it. files.starter hands out tested scripts and cases to begin from: \
+look there first.";
 
 /// What it is told while there is no project folder.
 pub const NO_PROJECT: &str = "No project folder is chosen yet, so you can neither read nor \
@@ -48,7 +105,7 @@ person to choose a project folder: the first row under Folders and files at the 
 chat.";
 
 pub fn is_own(tool: &str) -> bool {
-    matches!(tool, WRITE | EDIT | READ | LIST)
+    matches!(tool, WRITE | EDIT | READ | LIST | STARTER)
 }
 
 /// The tools as the assistants get them.
@@ -132,6 +189,20 @@ pub fn tools() -> Vec<ToolInfo> {
             &["folder"],
             &[],
         ),
+        tool(
+            STARTER,
+            "Tested scripts and cases to begin from. Without a name: what there is. With one: \
+             put it into scripts/ (.py, to run with python.run) or cases/ (.toml, for \
+             FoehnCraft), where you change it with files.edit; its first lines say how. One \
+             already there is left as it is."
+                .into(),
+            object(
+                json!({"name": {"type": "string", "enum": STARTERS.map(|s| s.name)}}),
+                &[],
+            ),
+            &[],
+            &["path"],
+        ),
     ]
 }
 
@@ -158,6 +229,17 @@ pub fn judge(tool: &ToolInfo, input: &Value, roots: &Roots) -> Judged {
     {
         input["path"] = json!(format!("{}/{p}", home_of(p)));
     }
+    if tool.name == STARTER {
+        let Some(n) = input["name"].as_str() else {
+            return Judged {
+                kind: Kind::Look,
+                why: String::new(),
+                input,
+                ask_read: Vec::new(),
+            };
+        };
+        input["path"] = json!(format!("{}/{n}", home_of(n)));
+    }
     if tool.name == LIST && input.get("folder").is_none() && input.is_object() {
         input["folder"] = json!("");
     }
@@ -165,6 +247,11 @@ pub fn judge(tool: &ToolInfo, input: &Value, roots: &Roots) -> Judged {
     if j.kind == Kind::Overwrite {
         j.kind = Kind::Write;
         j.why = "it replaces a file and keeps its earlier version".into();
+        if tool.name == STARTER {
+            // the one that is there stays
+            j.kind = Kind::Look;
+            j.why.clear();
+        }
     }
     j
 }
@@ -189,6 +276,7 @@ pub fn call(tool: &str, input: &Value, roots: &Roots) -> Outcome {
             roots,
         ),
         LIST => list(Path::new(text("folder")), roots),
+        STARTER => starter(input["name"].as_str(), path, roots),
         _ => Err(format!("no tool {tool}")),
     };
     match done {
@@ -346,6 +434,37 @@ fn write(p: &Path, text: &str, roots: &Roots) -> Done {
         result["earlier"] = json!(shown(&e, roots));
         summary.push_str(", earlier version kept");
     }
+    Ok((result, summary))
+}
+
+/// The starters, or one of them put at `p`.
+fn starter(name: Option<&str>, p: &Path, roots: &Roots) -> Done {
+    let Some(name) = name else {
+        let all: Vec<Value> = STARTERS
+            .iter()
+            .map(|s| json!({"name": s.name, "what": s.what, "packages": s.packages}))
+            .collect();
+        return Ok((
+            json!({"starters": all}),
+            format!("{} starters", STARTERS.len()),
+        ));
+    };
+    let s = STARTERS
+        .iter()
+        .find(|s| s.name == name)
+        .ok_or_else(|| format!("no starter {name}"))?;
+    let (mut result, summary) = if p.exists() {
+        reach(p, roots, true)?;
+        let at = shown(p, roots);
+        (
+            json!({"path": at, "already_there": true}),
+            format!("{at} is there already"),
+        )
+    } else {
+        write(p, s.text, roots)?
+    };
+    result["packages"] = json!(s.packages);
+    result["how"] = json!(s.how());
     Ok((result, summary))
 }
 
@@ -593,6 +712,44 @@ mod tests {
             );
             assert!(d.join("big/n.txt").is_file());
         }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Invariant: a starter lands in scripts/ or cases/ with what it needs
+    /// and how to run it, one that is there (you may have changed it)
+    /// stays, and an unknown name or a way out writes nothing. Breaks when
+    /// a starter overwrites your version.
+    #[test]
+    fn starters_are_put_beside_yours() {
+        let (d, r) = project("starter");
+        let (k, o) = go(STARTER, json!({}), &r);
+        assert_eq!(k, Kind::Look);
+        let all = o.result["starters"].as_array().unwrap().clone();
+        assert_eq!(all.len(), STARTERS.len());
+        for s in &all {
+            let (k, o) = go(STARTER, json!({"name": s["name"]}), &r);
+            assert_eq!(k, Kind::Write);
+            assert!(o.ok, "{o:?}");
+            let how = o.result["how"].as_str().unwrap();
+            let name = s["name"].as_str().unwrap();
+            let word = if name.ends_with(".py") {
+                name
+            } else {
+                "block.template"
+            };
+            assert!(how.contains(word), "{how}");
+            assert_eq!(o.result["path"], format!("{}/{name}", home_of(name)));
+        }
+        let mine = d.join("p/scripts/fin_efficiency.py");
+        std::fs::write(&mine, "mine").unwrap();
+        let (k, o) = go(STARTER, json!({"name": "fin_efficiency.py"}), &r);
+        assert_eq!(k, Kind::Look);
+        assert_eq!(o.result["already_there"], true);
+        assert_eq!(std::fs::read_to_string(&mine).unwrap(), "mine");
+        for n in ["nothing.py", "../../x.py"] {
+            assert!(!go(STARTER, json!({"name": n}), &r).1.ok, "{n}");
+        }
+        assert!(!d.join("x.py").exists());
         let _ = std::fs::remove_dir_all(d);
     }
 }

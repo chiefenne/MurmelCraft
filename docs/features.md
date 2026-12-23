@@ -301,6 +301,9 @@ window, `murmel` and the MCP server.
   cost and an optional cost cap. The same chat drives KoflCraft and
   FoehnCraft through their MCP servers, builds and runs in the
   background with progress and Stop. Chats are kept in the session.
+  The assistant can search the web, write text files and cases in the
+  project, and run Python scripts with your own Python, fenced in and
+  shown on a card first; long runs leave the chat free.
 - *Ratsch*, the same chat in a small window of its own (`ratsch`,
   [chat.md](chat.md#ratsch-the-standalone-chat-window)), with the logos of
   all three programs: it drives the open MurmelCraft window (or

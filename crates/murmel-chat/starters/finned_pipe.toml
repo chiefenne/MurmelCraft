@@ -1,0 +1,136 @@
+# Air across a pipe with fins, water inside: a case for KoflCraft's finned pipe.
+#
+# 1. kofl.block.template lays out the blocks (metres, fins evenly spaced or a
+#    list of {"angle", "thickness", "length"}):
+#      {"config": {"template": "finned_pipe", "outer_diameter": 0.02,
+#         "wall_thickness": 0.002, "length": 0.06,
+#         "fins": {"count": 8, "thickness": 0.001, "length": 0.02},
+#         "air_box": {"upstream": 0.08, "downstream": 0.16, "side": 0.08}},
+#       "output": "meshes/fins/pipe.json"}
+# 2. kofl.mesh.build with geometry meshes/fins/pipe.json and output
+#    meshes/fins/mesh makes the mesh that [mesh] names below.
+# 3. foehn.case.check, then foehn.flow.run, with out = runs/fins.
+# 4. The starter script fin_efficiency.py with runs/fins/fields.vtkhdf.
+#
+# Assumed, so tell the person and change it to what they say: air at 60 °C,
+# aluminium 6061-T6, 20 mm as the outer diameter.
+# The run is good when it converged and the first-law block of its log shows
+# as much heat from the air into the metal as from the metal into the water.
+# Convection is first order ("upwind"), which smears the wake: say so with the
+# numbers. Second order ("linear-upwind") did not settle on this mesh; on one
+# with 46,400 cells it gave a tenth less heat.
+
+case_format = "0.7"
+
+[mesh]
+file = "../meshes/fins/mesh/foehncraft.vtkhdf"
+renumber = "rcm"
+
+[fluid]
+material = "air"
+temperature = 333.15
+
+[materials.aluminium]
+kind = "solid"
+description = "aluminium 6061-T6"
+density = 2700.0
+specific_heat = 896.0
+conductivity = 167.0
+
+[regions.air]
+kind = "fluid"
+zones = ["air"]
+material = "air"
+[regions.air.initial]
+temperature = "inlet"
+
+[regions.water]
+kind = "fluid"
+zones = ["water"]
+material = "water"
+temperature = 293.15
+[regions.water.initial]
+velocity = [0.0, 0.0, 0.5]
+
+[regions.metal]
+kind = "solid"
+zones = ["metal"]
+material = "aluminium"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[energy]
+initial = 293.15
+temperature_dependent = false
+turbulent_prandtl = 0.85
+wall_function = "kader"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+k = 0.001
+omega = 50.0
+
+[boundary.air_inlet]
+type = "velocity-inlet"
+velocity = [2.0, 0.0, 0.0]
+turbulence_intensity = 0.02
+turbulence_length_scale = 0.004
+[boundary.air_inlet.energy]
+temperature = 333.15
+
+[boundary.air_outlet]
+type = "static-pressure-outlet"
+pressure = 101325.0
+turbulence_intensity = 0.02
+turbulence_length_scale = 0.004
+
+[boundary.air_side_y0]
+type = "symmetry"
+[boundary.air_side_y1]
+type = "symmetry"
+
+[boundary.air_z0]
+type = "periodic"
+partner = "air_z1"
+[boundary.air_z1]
+type = "periodic"
+
+[boundary.metal_z0]
+type = "periodic"
+partner = "metal_z1"
+[boundary.metal_z1]
+type = "periodic"
+
+# 0.5 m/s of water: density 998.2 kg/m³ x 2.011 cm² of bore
+[boundary.water_z0]
+type = "periodic"
+partner = "water_z1"
+mass_flow = 0.1003
+[boundary.water_z0.energy]
+periodic = "heat-flux"
+bulk_temperature = 293.15
+[boundary.water_z1]
+type = "periodic"
+
+[solver]
+algorithm = "coupled"
+tolerance = 1e-5
+max_iterations = 400
+log_every = 20
+[solver.momentum]
+scheme = "upwind"
+
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-10
+max_iter = 300
+
+[output]
+vtkhdf = true
+wall_csv = false
+
+[run.limits]
+max_wall_time = 3000.0
+max_output = 1e9

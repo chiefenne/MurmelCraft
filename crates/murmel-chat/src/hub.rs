@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 
 use crate::claude_code::find_program;
 use crate::conversation::{Deferred, Outcome};
-use crate::policy::{Kind, ToolInfo};
+use crate::policy::{Kind, ToolInfo, real};
 
 /// A program the hub can start.
 #[derive(Clone, Debug, PartialEq)]
@@ -697,7 +697,9 @@ pub struct Hub {
 /// project, or holds a `/` and its folder is there (a new output such as
 /// `meshes/duct`); words (`auto`), numbers, `key=value` settings and
 /// options stay as they are, and so does a bare new name, which the
-/// program puts below its write root as before.
+/// program puts below its write root as before. A new output in a new
+/// folder of a write folder (`meshes/fins/pipe.json`) gets its folder:
+/// the programs write only into folders that are there.
 pub fn in_project(v: Value, home: &Path) -> Value {
     match v {
         Value::String(s) => {
@@ -707,6 +709,9 @@ pub fn in_project(v: Value, home: &Path) -> Value {
                 && !s.starts_with('-')
                 && !s.contains(['=', '\n']);
             let p = home.join(rel);
+            if plain && s.contains('/') {
+                make_parent(home, rel);
+            }
             let named = p.exists() || (s.contains('/') && p.parent().is_some_and(Path::is_dir));
             if plain && named {
                 Value::String(p.to_string_lossy().into_owned())
@@ -721,6 +726,27 @@ pub fn in_project(v: Value, home: &Path) -> Value {
                 .collect(),
         ),
         other => other,
+    }
+}
+
+/// Make the folder of the new file `rel` when it lies in a write folder of
+/// the project, also by the links on the way.
+fn make_parent(home: &Path, rel: &Path) {
+    let parts: Option<Vec<&std::ffi::OsStr>> = rel
+        .components()
+        .map(|c| match c {
+            std::path::Component::Normal(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    let Some(up) = home.join(rel).parent().map(Path::to_path_buf) else {
+        return;
+    };
+    if let Some(first) = parts.as_ref().and_then(|p| p.first())
+        && crate::policy::WRITE_FOLDERS.iter().any(|f| first == f)
+        && real(&up).starts_with(real(&home.join(first)))
+    {
+        let _ = std::fs::create_dir_all(up);
     }
 }
 
@@ -914,6 +940,25 @@ mod tests {
         assert_eq!(out["set"], json!(["solver.max_iterations=10"]));
         assert_eq!(out["layers"], json!(3));
         assert_eq!(out["absolute"], json!("/elsewhere/a.stl"));
+        // a new folder in a write folder is made, no other
+        for (p, there) in [
+            ("meshes/fins/a/pipe.json", true),
+            ("notes/pipe.json", false),
+            ("meshes/../far/pipe.json", false),
+        ] {
+            let out = in_project(json!(p), &home);
+            assert_eq!(out == json!(at(p)), there, "{out}");
+            assert_eq!(home.join(p).parent().unwrap().is_dir(), there, "{p}");
+        }
+        #[cfg(unix)]
+        {
+            let far = home.with_extension("far");
+            std::fs::create_dir_all(&far).unwrap();
+            std::os::unix::fs::symlink(&far, home.join("meshes/out")).unwrap();
+            in_project(json!("meshes/out/new/pipe.json"), &home);
+            assert!(!far.join("new").exists(), "a link leads out");
+            let _ = std::fs::remove_dir_all(&far);
+        }
         let _ = std::fs::remove_dir_all(&home);
     }
 
