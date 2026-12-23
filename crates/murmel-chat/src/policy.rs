@@ -29,16 +29,21 @@ pub enum Kind {
     Overwrite,
     /// Starts a long job: a mesh build, a solver run, a movie.
     Long,
+    /// Runs a Python script or installs packages: always asks (the
+    /// maintainer's card of 2026-12-23), or, for scripts in the fence,
+    /// once a chat ([`crate::python`]).
+    Python,
     /// Names a path outside the folders the assistant may use.
     Outside,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 6] = [
         Kind::Look,
         Kind::Write,
         Kind::Overwrite,
         Kind::Long,
+        Kind::Python,
         Kind::Outside,
     ];
 
@@ -48,6 +53,7 @@ impl Kind {
             Kind::Write => "write",
             Kind::Overwrite => "overwrite",
             Kind::Long => "long",
+            Kind::Python => "python",
             Kind::Outside => "outside",
         }
     }
@@ -56,7 +62,7 @@ impl Kind {
     pub fn default_rule(self) -> Rule {
         match self {
             Kind::Look | Kind::Write => Rule::Allow,
-            Kind::Overwrite | Kind::Long | Kind::Outside => Rule::Ask,
+            Kind::Overwrite | Kind::Long | Kind::Python | Kind::Outside => Rule::Ask,
         }
     }
 }
@@ -73,7 +79,9 @@ pub enum Rule {
 /// Your rules: the kinds you changed. A call that reads outside your
 /// folders asks (the maintainer's card of 2026-12-09) or, with
 /// `outside = "refuse"`, is refused; it never runs without asking,
-/// whatever the file says. A write outside is always refused.
+/// whatever the file says. A write outside is always refused. A Python
+/// script asks in each chat in the same way: a file that came with a
+/// project never lets scripts run unseen.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Rules {
     #[serde(default)]
@@ -115,7 +123,7 @@ impl Rules {
             .get(&kind)
             .copied()
             .unwrap_or_else(|| kind.default_rule());
-        if kind == Kind::Outside && rule == Rule::Allow {
+        if matches!(kind, Kind::Outside | Kind::Python) && rule == Rule::Allow {
             return Rule::Ask;
         }
         rule
@@ -210,9 +218,11 @@ impl Rules {
         };
         let body = toml::to_string(&f).map_err(|e| e.to_string())?;
         let text = format!(
-            "# What the chat may do without asking (look, write, overwrite, long, outside):\n\
+            "# What the chat may do without asking (look, write, overwrite, long,\n\
+             # python, outside):\n\
              # allow, ask or refuse. Written by \"Always allow\". outside: reading a path\n\
              # outside your folders asks (or refuse); writing there is always refused.\n\
+             # python: a script asks in each chat (or refuse).\n\
              # [read]: folders and files beside the project that the programs may read\n\
              # (never write); added with Add folder / Add file in the chat.\n{body}"
         );
@@ -258,6 +268,24 @@ fn fold(p: &Path) -> PathBuf {
     out
 }
 
+/// `p` with its links followed, as far as it exists.
+pub(crate) fn real(p: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut at = p;
+    loop {
+        if let Ok(r) = at.canonicalize() {
+            return rest.iter().rev().fold(r, |a: PathBuf, n| a.join(n));
+        }
+        match (at.parent(), at.file_name()) {
+            (Some(up), Some(n)) => {
+                rest.push(n.to_os_string());
+                at = up;
+            }
+            _ => return p.to_path_buf(),
+        }
+    }
+}
+
 impl Roots {
     pub fn write_dirs(&self) -> Vec<PathBuf> {
         self.home
@@ -296,7 +324,17 @@ impl Roots {
         } else {
             fold(&home.join(rel))
         };
-        if self.write_dirs().iter().any(|d| abs.starts_with(d)) {
+        let dirs = self.write_dirs();
+        if dirs.iter().any(|d| abs.starts_with(d)) {
+            // a script may have made a link that leads out
+            let to = real(&abs);
+            if !dirs.iter().any(|d| to.starts_with(real(d))) {
+                return Place::Outside(format!(
+                    "{} is a link that leads out of the project, to {}",
+                    abs.display(),
+                    to.display()
+                ));
+            }
             Place::Inside(abs)
         } else {
             Place::Outside(format!(
@@ -403,6 +441,7 @@ pub fn judge(tool: &ToolInfo, input: &Value, roots: &Roots) -> Judged {
             Kind::Write => "it writes a new file in the project".into(),
             Kind::Overwrite => "it changes or replaces what you have open".into(),
             Kind::Long => "it starts a long job".into(),
+            Kind::Python => "it runs Python".into(),
             Kind::Outside => "it reaches outside your folders".into(),
         };
     }
@@ -549,7 +588,7 @@ mod tests {
         assert_eq!(j.kind, Kind::Write);
         assert_eq!(
             j.input["path"],
-            home.join("exports/new.png").display().to_string()
+            home.join("exports").join("new.png").display().to_string()
         );
         assert_eq!(
             judge(&shot, &json!({"path": "old.png"}), &roots).kind,
@@ -570,11 +609,16 @@ mod tests {
         assert!(j.ask_read.is_empty());
         // a read outside your folders can be allowed on a card, and the
         // question says what the call is besides; a write outside cannot
-        let j = judge(&open, &json!({"path": "/elsewhere/m.vtu"}), &roots);
+        let far = if cfg!(windows) {
+            r"C:\elsewhere\m.vtu"
+        } else {
+            "/elsewhere/m.vtu"
+        };
+        let j = judge(&open, &json!({"path": far}), &roots);
         assert_eq!(j.kind, Kind::Outside);
-        assert_eq!(j.ask_read, vec![PathBuf::from("/elsewhere/m.vtu")]);
+        assert_eq!(j.ask_read, vec![PathBuf::from(far)]);
         assert!(j.why.contains("replaces what you have open"), "{}", j.why);
-        assert!(j.why.contains("/elsewhere/m.vtu"), "{}", j.why);
+        assert!(j.why.contains(far), "{}", j.why);
         let copy = ToolInfo {
             name: "mesh.copy".into(),
             reads: vec!["from".into()],

@@ -19,7 +19,7 @@ Press **Shift + S**, or choose Window ▸ *Chat*, with or without a mesh open. T
 - *Folders and files*: the project folder and what you added to it.
 - *Programs*: MurmelCraft, KoflCraft and FoehnCraft and what each can do now.
 
-*Chat settings* at the foot holds *Send pictures*, *Search the web*, the *Text size* of the conversation and the API key.
+*Chat settings* at the foot holds *Send pictures*, *Search the web*, the Python for scripts, the *Text size* of the conversation and the API key.
 
 ## Folders and files
 
@@ -55,9 +55,18 @@ The globe beside the assistant chip lets the assistant search the web and read p
 - **Write**: a new file in one of the five folders of the project the chat writes in, or a text file changed there with its earlier version kept. Runs.
 - **Overwrite or close**: replacing a file, closing the mesh, loading a session, changing settings. Asks.
 - **Long job**: a movie, a blocked copy, a mesh build, a solver run. Asks.
+- **Python**: a script, or installing packages. Asks, with the script on the card.
 - **Outside your folders**: reading asks, with *Allow once*, *Add its folder for good* and *Refuse*; writing is always refused.
 
 A question shows as a card pinned above the message box: *Allow once* (Enter), *Always allow* (this kind of call from now on, kept in `murmel-agents.toml` in the project folder) or *Refuse* (Esc).
+
+## Python scripts
+
+The assistant can write a Python script into `scripts/` and run it with your own Python. A card shows the script first: *Run once*, *Allow scripts in this chat* (the later ones of this chat run without a card) or *Refuse*. *Stop* ends a script; its step shows what it prints.
+
+On macOS, and on Linux with Bubblewrap, the system fences the script in: it reads the project and the folders you added, writes only in the project's five folders, and has no network and none of your environment variables. On Windows there is no fence: the card says so, and every script asks.
+
+*Chat settings* names the Python: automatic is the project's `.venv`, else the first one found. When a package is missing the assistant can offer to install it; that asks every time and shows the command.
 
 ## Steps, undo and sessions
 

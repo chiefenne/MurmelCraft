@@ -593,7 +593,7 @@ fn call_row(
             if crate::web::is_web(c.tool) {
                 // the assistant's own search, none of the programs'
                 look::glyph(ui, icon::GLOBE, 14.0, look.dim);
-            } else if crate::files::is_own(c.tool) {
+            } else if crate::files::is_own(c.tool) || crate::python::is_own(c.tool) {
                 look::glyph(ui, icon::FILE, 14.0, look.dim);
             } else if let Some(t) = view.logos.get(program) {
                 ui.add(egui::Image::new(t).fit_to_exact_size(vec2(14.0, 14.0)));
@@ -683,6 +683,10 @@ fn call_row(
                     web_detail(ui, look, tr, &c);
                     return;
                 }
+                if crate::python::is_own(c.tool) {
+                    script_detail(ui, look, tr, &c);
+                    return;
+                }
                 if crate::files::is_own(c.tool) && c.state != CallState::Failed {
                     file_detail(ui, look, tr, &c);
                     return;
@@ -742,6 +746,33 @@ fn web_detail(ui: &mut Ui, look: &Look, tr: &dyn Fn(&str) -> String, c: &CallRow
             )
             .open_in_new_tab(true),
         );
+    }
+}
+
+/// An opened Python step: what ran, and what it printed (so far).
+fn script_detail(ui: &mut Ui, look: &Look, tr: &dyn Fn(&str) -> String, c: &CallRow<'_>) {
+    for f in c.input["files"].as_array().into_iter().flatten() {
+        let name = f["path"].as_str().unwrap_or_default();
+        ui.label(RichText::new(name).small().monospace().color(look.dim));
+        code_block(ui, look, &cut(f["text"].as_str().unwrap_or_default()));
+    }
+    for l in c.input["commands"].as_array().into_iter().flatten() {
+        code_block(ui, look, l.as_str().unwrap_or_default());
+    }
+    match c.result["output"].as_str() {
+        Some(o) => {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tr("chat-output-label")).small().strong());
+                if !o.is_empty() && ui.small_button(tr("chat-copy")).clicked() {
+                    ui.ctx().copy_text(o.to_string());
+                }
+            });
+            code_block(ui, look, &crate::python::tail(o, 4000));
+        }
+        None if !c.result.is_null() => {
+            ui.label(RichText::new(pretty(c.result)).small().monospace());
+        }
+        None => {}
     }
 }
 

@@ -78,7 +78,16 @@ fn ask_card(
     }) else {
         return;
     };
-    let program = logos::program_of(tool, view.home);
+    let input = conv
+        .chat()
+        .and_then(|c| c.call(id))
+        .map_or(&serde_json::Value::Null, |(_, i)| i);
+    let own = crate::python::is_own(tool);
+    let program = if own {
+        "python"
+    } else {
+        logos::program_of(tool, view.home)
+    };
     Frame::new()
         .fill(look.files.1)
         .stroke(Stroke::new(1.5, look.warn))
@@ -103,12 +112,13 @@ fn ask_card(
             let program_name = logos::PROGRAMS
                 .iter()
                 .find(|(p, _, _)| *p == program)
-                .map_or(program, |(_, n, _)| *n);
+                .map(|(_, n, _)| format!("{n} · "))
+                .unwrap_or_default();
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.label(
                     RichText::new(format!(
-                        "{program_name} · {} · ",
+                        "{program_name}{} · ",
                         tr(&format!("kind-{}", kind.id()))
                     ))
                     .small()
@@ -118,6 +128,9 @@ fn ask_card(
             });
             if !why.is_empty() {
                 ui.label(RichText::new(why).small());
+            }
+            if own {
+                script_text(ui, look, tr, tool, input);
             }
             ui.horizontal_wrapped(|ui| {
                 let mut answer = |a: Answer| {
@@ -129,7 +142,7 @@ fn ask_card(
                 let once = ui
                     .add(
                         egui::Button::new(
-                            RichText::new(tr("chat-once"))
+                            RichText::new(tr(if own { "chat-python-once" } else { "chat-once" }))
                                 .font(look::semibold(13.0))
                                 .color(look.side),
                         )
@@ -143,13 +156,18 @@ fn ask_card(
                 // a path outside your folders: "always" adds its folder
                 let always = if kind == Kind::Outside {
                     ("chat-read-always", "chat-read-always-tip")
+                } else if own {
+                    ("chat-python-always", "chat-python-always-tip")
                 } else {
                     ("chat-always", "chat-always-tip")
                 };
-                if ui
-                    .button(tr(always.0))
-                    .on_hover_text(tr(always.1))
-                    .clicked()
+                // an install and a script without a fence ask each time
+                let offered = !own || crate::python::may_allow(tool, input);
+                if offered
+                    && ui
+                        .button(tr(always.0))
+                        .on_hover_text(tr(always.1))
+                        .clicked()
                 {
                     answer(Answer::Always);
                 }
@@ -163,6 +181,57 @@ fn ask_card(
             });
             ui.label(RichText::new(tr("chat-ask-keys")).small().color(look.faint));
         });
+}
+
+/// What a Python call would run, as it stands in the files (the
+/// maintainer's card of 2026-12-23: the card shows the script), and
+/// whether the fence holds it.
+fn script_text(
+    ui: &mut Ui,
+    look: &Look,
+    tr: &dyn Fn(&str) -> String,
+    tool: &str,
+    input: &serde_json::Value,
+) {
+    let words = |k: &str| -> Vec<String> {
+        input[k]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(String::from))
+            .collect()
+    };
+    ScrollArea::vertical()
+        .id_salt("murmel-chat-script")
+        .max_height(220.0)
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            for c in words("commands") {
+                super::markdown::code_block(ui, look, &c);
+            }
+            for f in input["files"].as_array().into_iter().flatten() {
+                let name = f["path"].as_str().unwrap_or_default();
+                ui.label(RichText::new(name).small().monospace().color(look.dim));
+                super::markdown::code_block(ui, look, f["text"].as_str().unwrap_or_default());
+            }
+        });
+    let args = words("args");
+    if !args.is_empty() {
+        ui.label(
+            RichText::new(args.join(" "))
+                .small()
+                .monospace()
+                .color(look.dim),
+        );
+    }
+    if tool == crate::python::RUN {
+        let (key, color) = if input["fenced"] == true {
+            ("chat-python-fenced", look.dim)
+        } else {
+            ("chat-python-open", look.bad)
+        };
+        ui.label(RichText::new(tr(key)).small().color(color));
+    }
 }
 
 /// The message box: what you attached as chips, the text, and a row

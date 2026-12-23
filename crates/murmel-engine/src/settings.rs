@@ -132,6 +132,10 @@ pub struct ChatSettings {
     /// default, the maintainer's card of 2026-12-23).
     #[serde(default = "yes")]
     pub web: bool,
+    /// The Python that runs the assistant's scripts (its full path);
+    /// empty: the project's `.venv`, else the first found.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub python: String,
     /// The model chosen for each assistant that has several.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub models: std::collections::BTreeMap<String, String>,
@@ -162,6 +166,7 @@ impl Default for ChatSettings {
             provider: commands(),
             pictures: true,
             web: true,
+            python: String::new(),
             models: Default::default(),
             local_url: String::new(),
             cost_cap_usd: 0.0,

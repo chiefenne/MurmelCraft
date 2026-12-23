@@ -46,6 +46,8 @@ pub struct Settings {
     pub pictures: bool,
     /// Let the assistant search the web.
     pub web: bool,
+    /// The Python that runs the scripts (empty: found by itself).
+    pub python: String,
     /// The most a chat may cost in US dollars (0: no cap).
     pub cost_cap_usd: f64,
     /// The project folder last used.
@@ -63,6 +65,7 @@ impl Default for Settings {
             local_url: String::new(),
             pictures: true,
             web: true,
+            python: String::new(),
             cost_cap_usd: 0.0,
             project: None,
             dark: true,

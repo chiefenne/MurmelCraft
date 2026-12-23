@@ -351,6 +351,11 @@ impl MurmelApp {
                 Action::Provider(p) => ("settings.set_chat", json!({"provider": p})),
                 Action::Model(m) => ("settings.set_chat", json!({"model": m})),
                 Action::Pictures(on) => ("settings.set_chat", json!({"pictures": on})),
+                Action::Python(true) => match rfd::FileDialog::new().pick_file() {
+                    Some(p) => ("settings.set_chat", json!({"python": p})),
+                    None => continue,
+                },
+                Action::Python(false) => ("settings.set_chat", json!({"python": ""})),
                 Action::Web(on) => ("settings.set_chat", json!({"web": on})),
                 Action::OwnWindow(own) => {
                     self.chat_own_window(own);
