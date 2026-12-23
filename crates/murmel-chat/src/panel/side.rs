@@ -459,6 +459,30 @@ fn settings(
                 out.push(Action::Web(web));
             }
             ui.horizontal(|ui| {
+                ui.label(tr("chat-python"))
+                    .on_hover_text(tr("chat-python-tip"));
+                let name = tr("chat-python-choose");
+                let r = ui.button(&name).on_hover_text(tr("chat-python-tip"));
+                let said = format!("{}: {name}", tr("chat-python"));
+                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, said.clone()));
+                if r.clicked() {
+                    out.push(Action::Python(true));
+                }
+                if conv.python.is_empty() {
+                    ui.label(RichText::new(tr("chat-python-auto")).color(look.faint));
+                } else {
+                    let auto = format!("{}: {}", tr("chat-python"), tr("chat-python-auto"));
+                    if look::icon_button(ui, look, icon::X, &auto).clicked() {
+                        out.push(Action::Python(false));
+                    }
+                    ui.add(
+                        egui::Label::new(RichText::new(&conv.python).small().color(look.dim))
+                            .truncate(),
+                    )
+                    .on_hover_text(&conv.python);
+                }
+            });
+            ui.horizontal(|ui| {
                 ui.label(tr("chat-text-size"))
                     .on_hover_text(tr("chat-text-size-tip"));
                 for t in crate::model::TextSize::ALL {

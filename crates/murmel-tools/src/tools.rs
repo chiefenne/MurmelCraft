@@ -1664,6 +1664,7 @@ pub(crate) fn save_session_settings(s: &Session) -> Result<PathBuf, Diagnostic> 
                 provider: s.chat.provider.clone(),
                 pictures: s.chat.pictures,
                 web: s.chat.web,
+                python: s.chat.python.clone(),
                 models: s.chat.models.clone(),
                 local_url: s.chat.local_url.clone(),
                 cost_cap_usd: s.chat.cost_cap_usd,
@@ -2054,6 +2055,7 @@ struct SetChat {
     provider: Option<String>,
     pictures: Option<bool>,
     web: Option<bool>,
+    python: Option<String>,
     model: Option<String>,
     local_url: Option<String>,
     cost_cap_usd: Option<f64>,
@@ -2076,6 +2078,15 @@ fn settings_set_chat(input: Value, s: &mut Session) -> Run {
     }
     if let Some(w) = i.web {
         s.chat.web = w;
+    }
+    if let Some(p) = i.python {
+        if !p.is_empty() && !std::path::Path::new(&p).is_file() {
+            return Err(Diagnostic::new(
+                "TOOL002",
+                format!("python {p} is no program on this computer"),
+            ));
+        }
+        s.chat.python = p;
     }
     // the model of the assistant chosen (after a provider given with it)
     if let Some(m) = i.model {
@@ -2114,6 +2125,7 @@ fn settings_set_chat(input: Value, s: &mut Session) -> Run {
             "provider": s.chat.provider,
             "pictures": s.chat.pictures,
             "web": s.chat.web,
+            "python": s.chat.python,
             "models": s.chat.models,
             "local_url": s.chat.local_url,
             "cost_cap_usd": s.chat.cost_cap_usd,
@@ -5257,7 +5269,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-settings-set-chat",
-        summary: "Choose the chat's assistant (provider: commands, claude-code, local, anthropic, openai, codex), the model of that assistant (model; empty for its default; chat.models lists them), a local server of your own (local_url, its base URL up to /v1; empty: Ollama or LM Studio, found by themselves), whether pictures of the view go to it (pictures, on by default), whether it may search the web with its own search (web, on by default; Claude Code, Codex, the Claude API and the OpenAI API have one), the most one chat may cost with an API key (cost_cap_usd, US dollars at list prices; 0: no cap) and how large the conversation's text is in the window (text_size: small, normal, large). Applied live; writes settings.toml in the config folder.",
+        summary: "Choose the chat's assistant (provider: commands, claude-code, local, anthropic, openai, codex), the model of that assistant (model; empty for its default; chat.models lists them), a local server of your own (local_url, its base URL up to /v1; empty: Ollama or LM Studio, found by themselves), whether pictures of the view go to it (pictures, on by default), whether it may search the web with its own search (web, on by default; Claude Code, Codex, the Claude API and the OpenAI API have one), the Python that runs its scripts (python, the full path of the program; empty: the project's .venv, else the first found), the most one chat may cost with an API key (cost_cap_usd, US dollars at list prices; 0: no cap) and how large the conversation's text is in the window (text_size: small, normal, large). Applied live; writes settings.toml in the config folder.",
         outputs: &[],
         reads: &[],
         input_schema: || {
@@ -5266,6 +5278,7 @@ pub static TOOLS: &[Tool] = &[
                     "provider": {"type": "string"},
                     "pictures": {"type": "boolean"},
                     "web": {"type": "boolean"},
+                    "python": {"type": "string"},
                     "model": {"type": "string"},
                     "local_url": {"type": "string"},
                     "cost_cap_usd": {"type": "number", "minimum": 0},

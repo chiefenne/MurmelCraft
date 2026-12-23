@@ -192,6 +192,7 @@ impl RatschApp {
         conv.local_url.clone_from(&settings.local_url);
         conv.pictures = settings.pictures;
         conv.web = settings.web;
+        conv.python.clone_from(&settings.python);
         conv.cost_cap_usd = settings.cost_cap_usd;
         conv.text_size = settings.text_size;
         conv.background = true;
@@ -419,6 +420,18 @@ impl RatschApp {
                 self.conv.web = on;
                 self.settings.web = on;
                 self.save_settings();
+            }
+            Action::Python(choose) => {
+                let picked = if choose {
+                    rfd::FileDialog::new().pick_file()
+                } else {
+                    Some(PathBuf::new())
+                };
+                if let Some(p) = picked {
+                    self.conv.python = p.display().to_string();
+                    self.settings.python.clone_from(&self.conv.python);
+                    self.save_settings();
+                }
             }
             // only MurmelCraft's docked chat moves into a window
             Action::OwnWindow(_) => {}

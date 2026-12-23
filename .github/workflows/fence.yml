@@ -1,0 +1,54 @@
+name: Script fence
+
+# The chat runs Python scripts in a fence of the operating system
+# (crates/murmel-chat/src/fence.rs). Whether it holds shows only on that
+# system, so its attacks run on macOS and Linux, and the unfenced runner on
+# Windows, whenever one of its files changes. A few minutes; one crate.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - crates/murmel-chat/src/fence.rs
+      - crates/murmel-chat/src/files.rs
+      - crates/murmel-chat/src/policy.rs
+      - crates/murmel-chat/src/python.rs
+      - .github/workflows/fence.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fence-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
+jobs:
+  fence:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select stable Rust
+        run: rustup update stable && rustup default stable
+      - name: Cache the Cargo build
+        uses: Swatinem/rust-cache@v2
+      - name: Install Bubblewrap and let it make namespaces
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y -qq bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Tests of the files, the fence and the scripts
+        run: cargo test -p murmel-chat --lib -- python fence files policy --nocapture
+        env:
+          MURMEL_NEED_FENCE: ${{ runner.os != 'Windows' && '1' || '' }}

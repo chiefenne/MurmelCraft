@@ -70,6 +70,9 @@ pub enum Action {
     RemoveRead(String),
     /// Choose the project folder (the standalone window).
     ChooseProject,
+    /// Choose the Python that runs the scripts (true: with a dialog;
+    /// false: automatic again).
+    Python(bool),
     /// Light theme or dark (the standalone window).
     ToggleTheme,
 }
@@ -330,6 +333,31 @@ pub const ENGLISH: &[(&str, &str)] = &[
         "chat-always-tip",
         "Run this call and every later one of its kind in this project (saved in murmel-agents.toml)",
     ),
+    ("chat-python-once", "Run once"),
+    ("chat-python-always", "Allow scripts in this chat"),
+    (
+        "chat-python-always-tip",
+        "Run this script and every later one of this chat without asking. Each runs in the fence: it reads the project, writes only in its folders and has no network. A new chat asks again",
+    ),
+    (
+        "chat-python-fenced",
+        "Fenced in: it reads the project and the folders you added, writes only in the project's folders for the chat, no network.",
+    ),
+    (
+        "chat-python-open",
+        "NOT fenced in: this computer has no fence for scripts, so it can do whatever you can. Read it first.",
+    ),
+    ("chat-python", "Python for scripts"),
+    (
+        "chat-python-tip",
+        "Which Python runs the assistant's scripts. Automatic: the project's .venv, else the first Python found on this computer",
+    ),
+    ("chat-python-auto", "automatic"),
+    ("chat-python-choose", "Choose…"),
+    ("tool-python-run", "Run a Python script"),
+    ("tool-python-info", "Look for Python and its packages"),
+    ("tool-python-install", "Install Python packages"),
+    ("chat-output-label", "Output"),
     ("chat-read-always", "Add its folder for good"),
     (
         "chat-read-always-tip",
@@ -366,6 +394,7 @@ pub const ENGLISH: &[(&str, &str)] = &[
     ("kind-write", "write"),
     ("kind-overwrite", "overwrite or close"),
     ("kind-long", "long job"),
+    ("kind-python", "Python"),
     ("kind-outside", "outside your folders"),
 ];
 
@@ -506,6 +535,7 @@ mod tests {
             Kind::Write,
             Kind::Overwrite,
             Kind::Long,
+            Kind::Python,
             Kind::Outside,
         ] {
             let key = format!("kind-{}", k.id());

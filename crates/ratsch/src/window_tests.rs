@@ -63,7 +63,7 @@ fn problems(h: &Harness<'_, RatschApp>) -> Vec<String> {
 }
 
 fn settle(h: &mut Harness<'_, RatschApp>) {
-    for _ in 0..300 {
+    for _ in 0..1500 {
         h.step();
         let s = h.state();
         if !s.conv.busy() || s.conv.waiting().is_some() {
@@ -353,6 +353,78 @@ fn the_web_switch_and_the_sources() {
         .get_all_by_label("Search the web")
         .any(|n| n.accesskit_node().is_disabled());
     assert!(off, "a local model has no web search");
+    let _ = std::fs::remove_dir_all(&config);
+    let _ = std::fs::remove_dir_all(&project);
+}
+
+/// Invariant (the maintainer's cards of 2026-12-23): the assistant writes
+/// a script and asks to run it on a card that shows the script's text and
+/// whether it is fenced in; "Allow scripts in this chat" is offered only
+/// with a fence; "Run once" runs it, and the opened step shows what it
+/// printed. Breaks when a script could be allowed unseen. No other test
+/// draws this card.
+#[test]
+fn a_script_is_shown_before_it_runs() {
+    let config = tmp("py-config");
+    let project = tmp("py-project");
+    let mut h = harness(config.clone(), project.clone());
+    if murmel_chat::python::find("", &murmel_chat::Roots::default()).is_err() {
+        eprintln!("skipped: no Python on this computer");
+        return;
+    }
+    let text = "import math\n\nh, k, t, L = 35.0, 200.0, 1e-3, 0.02\n\
+                m = math.sqrt(2 * h / (k * t))\n\
+                print(f\"fin efficiency {math.tanh(m * L) / (m * L):.3f}\")\n";
+    h.state_mut().test_brain = Some(Box::new(move || -> Box<dyn Brain> {
+        Box::new(ScriptBrain::new(vec![vec![
+            Step::Call(
+                "files.write".into(),
+                json!({"path": "fin.py", "text": text}),
+            ),
+            Step::Call("python.run".into(), json!({"script": "fin.py"})),
+            Step::Say("The fin is 95 % efficient.".into()),
+        ]]))
+    }));
+    h.get_by_label("Message").focus();
+    h.run_steps(1);
+    h.get_by_label("Message").type_text("how good is the fin?");
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    settle(&mut h);
+    h.run_steps(3);
+    assert!(h.state().conv.waiting().is_some());
+    assert!(shows(&h, "math.tanh(m * L)"), "the card shows the script");
+    let fenced = murmel_chat::fence::fence().is_some();
+    assert_eq!(shows(&h, "Allow scripts in this chat"), fenced);
+    assert_eq!(shows(&h, "NOT fenced in"), !fenced);
+    let p = problems(&h);
+    assert!(p.is_empty(), "{p:?}");
+    let picture = |h: &mut Harness<'_, RatschApp>, name: &str| {
+        if let Some(d) = std::env::var_os("RATSCH_PYTHON_PICTURES") {
+            h.render()
+                .unwrap()
+                .save(std::path::Path::new(&d).join(name))
+                .unwrap();
+        }
+    };
+    picture(&mut h, "card.png");
+    h.get_by_label("Run once").click();
+    settle(&mut h);
+    h.get_by_label_contains("2 steps").click();
+    h.run_steps(2);
+    assert!(
+        shows(&h, "fin efficiency 0.956"),
+        "its last line is in the row"
+    );
+    h.get_all_by_label("Run a Python script")
+        .next()
+        .unwrap()
+        .click();
+    h.run_steps(3);
+    assert!(shows(&h, "Output"));
+    picture(&mut h, "steps.png");
+    let p = problems(&h);
+    assert!(p.is_empty(), "{p:?}");
     let _ = std::fs::remove_dir_all(&config);
     let _ = std::fs::remove_dir_all(&project);
 }

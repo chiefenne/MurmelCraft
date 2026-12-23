@@ -134,6 +134,9 @@ pub struct Conversation {
     /// Whether the assistant may search the web with its own search (card
     /// of 2026-12-23: on, with a switch); [`crate::web`].
     pub web: bool,
+    /// The Python that runs the assistant's scripts, as you chose it (its
+    /// full path); empty: the project's `.venv`, else the first found.
+    pub python: String,
     /// The model chosen for each provider that has several (`local` →
     /// `qwen3`, `claude-code` → `sonnet`); none: the provider's default.
     pub models: std::collections::BTreeMap<String, String>,
@@ -168,6 +171,7 @@ impl Default for Conversation {
             provider: String::new(),
             pictures: true,
             web: true,
+            python: String::new(),
             models: Default::default(),
             local_url: String::new(),
             cost_cap_usd: 0.0,
@@ -191,6 +195,7 @@ impl Clone for Conversation {
             provider: self.provider.clone(),
             pictures: self.pictures,
             web: self.web,
+            python: self.python.clone(),
             models: self.models.clone(),
             local_url: self.local_url.clone(),
             cost_cap_usd: self.cost_cap_usd,
@@ -408,6 +413,7 @@ impl Conversation {
         let project = host.roots().home.is_some();
         if project {
             infos.extend(crate::files::tools());
+            infos.extend(crate::python::tools());
         }
         let req = TurnRequest {
             system: [
@@ -417,6 +423,7 @@ impl Conversation {
                 } else {
                     crate::files::NO_PROJECT
                 },
+                if project { crate::python::NOTE } else { "" },
                 crate::web::note(provider, self.web),
             ]
             .join("\n\n")
@@ -618,6 +625,8 @@ impl Conversation {
         };
         let judged = if crate::files::is_own(&tool) {
             crate::files::judge(&info, &input, &host.roots())
+        } else if crate::python::is_own(&tool) {
+            crate::python::judge(&tool, &input, &host.roots(), &self.python)
         } else {
             judge(&info, &input, &host.roots())
         };
@@ -626,7 +635,15 @@ impl Conversation {
             // only a read outside your folders can be allowed on a card
             Rule::Refuse
         } else {
-            self.rules.rule(judged.kind)
+            match self.rules.rule(judged.kind) {
+                Rule::Ask
+                    if self.chat_by(chat).is_some_and(|c| c.scripts_allowed)
+                        && crate::python::may_allow(&tool, &judged.input) =>
+                {
+                    Rule::Allow
+                }
+                r => r,
+            }
         };
         match rule {
             Rule::Allow => {
@@ -795,7 +812,17 @@ impl Conversation {
             self.finish(chat, id, tool, judged, o);
             return;
         }
-        if let Some(deferred) = host.call_later(tool, &judged.input, asked) {
+        let deferred = match &self.turn {
+            Some(t) if crate::python::is_own(tool) => Some(crate::python::call_later(
+                tool,
+                &judged.input,
+                &host.roots(),
+                &self.python,
+                t.stop.clone(),
+            )),
+            _ => host.call_later(tool, &judged.input, asked),
+        };
+        if let Some(deferred) = deferred {
             let entry = Entry::Call {
                 id: id.into(),
                 tool: tool.into(),
@@ -861,10 +888,18 @@ impl Conversation {
                 }
                 r.shown.clone_from(&now);
                 let id = r.id.clone();
-                if let Some(Entry::Call { summary, .. }) =
-                    self.chat_by(chat).and_then(|c| c.call_mut(&id))
+                let script = crate::python::is_own(&r.tool);
+                if let Some(Entry::Call {
+                    summary, result, ..
+                }) = self.chat_by(chat).and_then(|c| c.call_mut(&id))
                 {
-                    *summary = now;
+                    if script {
+                        // what it printed so far, its last line in the row
+                        *summary = crate::python::last_line(&now).into();
+                        *result = json!({"output": now});
+                    } else {
+                        *summary = now;
+                    }
                 }
                 Some(true)
             }
@@ -982,6 +1017,15 @@ impl Conversation {
                 added.extend(p.judged.ask_read.iter().cloned());
                 host.grant_read(&added);
             }
+            Answer::Always if p.judged.kind == Kind::Python => {
+                // for this chat only, and only where the card offers it
+                if crate::python::may_allow(&p.tool, &p.judged.input) {
+                    let chat = self.turn.as_ref().map_or(self.current, |t| t.chat);
+                    if let Some(c) = self.chat_by(chat) {
+                        c.scripts_allowed = true;
+                    }
+                }
+            }
             Answer::Always => {
                 self.rules.kinds.insert(p.judged.kind, Rule::Allow);
                 if let Some(home) = host.roots().home
@@ -1011,6 +1055,14 @@ impl Conversation {
         }
         let chat = self.turn.as_ref().map_or(self.current, |t| t.chat);
         self.close_web(chat, CallState::Refused);
+        // a call under way is told to end and not waited for
+        if let Some(r) = self.turn.as_mut().and_then(|t| t.running.take())
+            && let Some(Entry::Call { state, summary, .. }) =
+                self.chat_by(chat).and_then(|c| c.call_mut(&r.id))
+        {
+            *state = CallState::Refused;
+            *summary = "stopped".into();
+        }
         self.push(
             chat,
             Entry::Note {
@@ -1214,6 +1266,76 @@ mod tests {
                     if content.contains("no tool files.write"))),
             "{hist:?}"
         );
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    /// Invariant (the maintainer's card of 2026-12-23): a script waits
+    /// for your answer with its text; "allow in this chat" lets the next
+    /// scripts of that chat run, but not an install, not another chat and
+    /// not a chat read back from a session, and writes no rule. Breaks
+    /// when one yes opens more than the chat it was given in.
+    #[test]
+    fn a_script_asks_until_its_chat_is_allowed() {
+        let home = std::env::temp_dir().join(format!("murmel-chat-py-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join("scripts")).unwrap();
+        std::fs::write(home.join("scripts/a.py"), "print(6 * 7)").unwrap();
+        let mut h = Host {
+            home: Some(home.clone()),
+            ..Default::default()
+        };
+        if crate::python::find("", &h.roots()).is_err() || crate::fence::fence().is_none() {
+            eprintln!("skipped: no Python or no fence on this computer");
+            return;
+        }
+        let mut c = Conversation {
+            background: true,
+            ..Default::default()
+        };
+        let step = || Step::Call("python.run".into(), json!({"script": "a.py"}));
+        let settle = |c: &mut Conversation, h: &mut Host| {
+            for _ in 0..20_000 {
+                c.pump(h);
+                if c.waiting().is_some() || !c.busy() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            panic!("no question and no end");
+        };
+        let install = Step::Call("python.install".into(), json!({"packages": ["numpy"]}));
+        let brain = script(vec![vec![step(), step(), install], vec![step()]]);
+        c.send("compute", "script", brain, &mut h).unwrap();
+        settle(&mut c, &mut h);
+        let id = c.waiting().expect("the first script asks").0.to_string();
+        let (_, input) = c.chat().unwrap().call(&id).unwrap();
+        assert_eq!(input["files"][0]["text"], "print(6 * 7)");
+        c.answer(&id, Answer::Always, &mut h).unwrap();
+        settle(&mut c, &mut h);
+        let (id, _, kind) = c.waiting().expect("an install asks all the same");
+        assert_eq!(kind, Kind::Python);
+        let id = id.to_string();
+        assert_eq!(c.chat().unwrap().call(&id).unwrap().0, "python.install");
+        c.answer(&id, Answer::Refuse, &mut h).unwrap();
+        settle(&mut c, &mut h);
+        let ran = c
+            .chat()
+            .unwrap()
+            .entries
+            .iter()
+            .filter(|e| matches!(e, Entry::Call { result, .. } if result["output"] == "42\n"))
+            .count();
+        assert_eq!(ran, 2, "{:?}", c.chat());
+        assert!(c.rules.kinds.is_empty());
+        let kept = serde_json::to_string(c.chat().unwrap()).unwrap();
+        let back: Chat = serde_json::from_str(&kept).unwrap();
+        assert!(!back.scripts_allowed);
+        c.new_chat();
+        c.send("compute", "script", script(vec![vec![step()]]), &mut h)
+            .unwrap();
+        settle(&mut c, &mut h);
+        assert!(c.waiting().is_some(), "another chat asks again");
+        c.stop();
         let _ = std::fs::remove_dir_all(home);
     }
 

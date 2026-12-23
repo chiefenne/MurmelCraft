@@ -157,9 +157,23 @@ pub struct Chat {
     /// id), to go on with it; empty for providers without one.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub session: String,
+    /// You allowed the assistant's scripts in this chat. Never kept in a
+    /// file: a chat opened again asks again.
+    #[serde(skip)]
+    pub scripts_allowed: bool,
 }
 
 impl Chat {
+    /// The tool and the input of the call with `id`, if any.
+    pub fn call(&self, id: &str) -> Option<(&str, &Value)> {
+        self.entries.iter().rev().find_map(|e| match e {
+            Entry::Call {
+                id: i, tool, input, ..
+            } if i == id => Some((tool.as_str(), input)),
+            _ => None,
+        })
+    }
+
     /// The call with `id`, if any.
     pub fn call_mut(&mut self, id: &str) -> Option<&mut Entry> {
         self.entries

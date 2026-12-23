@@ -78,7 +78,7 @@ pub(super) fn code_block(ui: &mut Ui, look: &Look, block: &str) {
         .corner_radius(6.0)
         .inner_margin(Margin::symmetric(10, 6))
         .show(ui, |ui| {
-            ui.label(RichText::new(block.trim_end()).monospace().small());
+            ui.label(RichText::new(block.trim_end()).small().monospace());
         });
 }
 

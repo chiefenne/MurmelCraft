@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::conversation::Outcome;
-use crate::policy::{Judged, Kind, Roots, ToolInfo, WRITE_FOLDERS, judge as judge_paths};
+use crate::policy::{Judged, Kind, Roots, ToolInfo, WRITE_FOLDERS, judge as judge_paths, real};
 
 pub const WRITE: &str = "files.write";
 pub const EDIT: &str = "files.edit";
@@ -210,7 +210,7 @@ pub fn call(tool: &str, input: &Value, roots: &Roots) -> Outcome {
 type Done = Result<(Value, String), String>;
 
 /// `p` as the person knows it: relative to the project where it can be.
-fn shown(p: &Path, roots: &Roots) -> String {
+pub(crate) fn shown(p: &Path, roots: &Roots) -> String {
     roots
         .home
         .as_deref()
@@ -232,24 +232,6 @@ fn hidden(p: &Path, roots: &Roots) -> bool {
     below
         .components()
         .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-}
-
-/// `p` with its links followed, as far as it exists.
-fn real(p: &Path) -> PathBuf {
-    let mut rest = Vec::new();
-    let mut at = p;
-    loop {
-        if let Ok(r) = at.canonicalize() {
-            return rest.iter().rev().fold(r, |a: PathBuf, n| a.join(n));
-        }
-        match (at.parent(), at.file_name()) {
-            (Some(up), Some(n)) => {
-                rest.push(n.to_os_string());
-                at = up;
-            }
-            _ => return p.to_path_buf(),
-        }
-    }
 }
 
 /// Refuse a path whose links lead out of the folders. A write folder may
@@ -280,6 +262,12 @@ fn reach(p: &Path, roots: &Roots, write: bool) -> Result<(), String> {
         ));
     }
     stays_inside(p, roots, write)
+}
+
+/// The text of a file the chat may read; an error for one that is none.
+pub(crate) fn text(p: &Path, roots: &Roots) -> Result<String, String> {
+    reach(p, roots, false)?;
+    text_of(p, roots)
 }
 
 /// The text of a file; an error for one that is none.
@@ -592,8 +580,8 @@ mod tests {
             symlink(&d, d.join("p/scripts/out")).unwrap();
             symlink(d.join("secret.txt"), d.join("p/s.txt")).unwrap();
             symlink(d.join("big"), d.join("p/runs")).unwrap();
-            let (_, o) = go(WRITE, json!({"path": "scripts/out/x.py", "text": "x"}), &r);
-            assert!(!o.ok && o.summary.contains("leads out"), "{o:?}");
+            let (k, _) = go(WRITE, json!({"path": "scripts/out/x.py", "text": "x"}), &r);
+            assert_eq!(k, Kind::Outside);
             assert!(!d.join("x.py").exists());
             assert!(!go(READ, json!({"path": "s.txt"}), &r).1.ok);
             assert!(

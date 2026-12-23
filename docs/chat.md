@@ -530,6 +530,7 @@ Every call is judged before it runs (the maintainer's choice of
 | Write | a new picture or file in one of the project's [write folders](#folders-and-files), a text file the assistant writes or changes there (its earlier version is kept) | runs |
 | Overwrite or close | replace a file, close the mesh, load a session, change a setting, edit patches | asks |
 | Long job | a movie, a blocked copy of a mesh, a FoehnCraft post run | asks |
+| Python | a script of the assistant, installing packages | asks, see [Python scripts](#python-scripts) |
 | Outside your folders, reading | a path that is neither in the project folder nor in *Folders and files* | asks |
 | Outside your folders, writing | anywhere but the project's write folders | refused, always |
 
@@ -569,6 +570,11 @@ folders it says that the call starts a long job *and* reads that file.
 asking; `allow` there still asks, so nothing outside your folders is
 ever read unasked. Writing outside the project's write folders is always
 refused, whatever the file says.
+
+**A Python script** is asked for with its text on the card. Its rule in
+`murmel-agents.toml` is `python`: `refuse` switches scripts off, `allow`
+still asks once in each chat, so a project from somebody else never runs
+scripts unseen.
 
 At most 60 calls run in one answer; the rest are refused, so a confused
 assistant cannot loop for ever.
@@ -616,6 +622,8 @@ scripts/fins.py, 42 lines*; click it for the text and *Copy*.
   do. With a *Local model* it stays on your computer. Keep text that must
   not leave outside the project folder.
 - One file holds at most 2 MB of text; long files are read in parts.
+
+**Python scripts**: see [the next section](#python-scripts).
 
 **More folders and files to read.** Geometry, older runs or a reference
 mesh often lie elsewhere. Add them in any of three ways:
@@ -753,6 +761,62 @@ size* in *Chat settings*; `chat.models` lists the models to choose from. The cha
 rows are as tall as the model tree's (**Settings**, *Tree rows*:
 Compact, Normal or Roomy).
 
+## Python scripts
+
+The assistant can write a Python script and run it (the maintainer's
+choices of 2026-12-23): build a geometry with build123d, compute a fin
+efficiency, turn a table into a plot. It works with every assistant that
+understands sentences, in MurmelCraft's chat and in Ratsch, and needs a
+project folder.
+
+**The card.** Before a script runs, a card shows its whole text, and that
+of the modules in `scripts/` it imports:
+
+- **Run once** (Enter): this script, this time.
+- **Allow scripts in this chat**: this script and every later one of the
+  same chat run without a card. A new chat, and a chat opened again from a
+  session, ask again.
+- **Refuse** (Esc).
+
+A script that changed after the card was shown does not run. While it
+runs, its step shows the last line it printed; click the step for all of
+its output. **Stop** ends it with everything it started. An error goes
+back to the assistant, which can correct the script and ask again.
+
+**The fence.** The operating system holds a script inside these limits,
+whatever its text says:
+
+| A script | |
+|---|---|
+| reads | the project folder without its hidden files, the folders and files you added, Python and the system's own files |
+| writes | the project's five [write folders](#folders-and-files) and a scratch folder that is removed afterwards |
+| cannot reach | the network, other programs, your home folder, your environment variables (where API keys may be) |
+
+- **macOS** has the fence built in (Seatbelt, `sandbox-exec`).
+- **Linux** uses Bubblewrap: `sudo apt install bubblewrap` (or your
+  distribution's package). Ubuntu 24.04 and later may forbid it to
+  ordinary users; the card then says *NOT fenced in*.
+- **Windows** has none. The card says *NOT fenced in* in red, and every
+  script asks: *Allow scripts in this chat* is not offered. Read a script
+  before you run it.
+
+**Which Python.** Your own; MurmelCraft downloads none. In this order:
+the one you chose under *Chat settings*, *Python for scripts* (`python`
+in `settings.set_chat`), the project's own `.venv`, the first `python3`
+on the `PATH`, then the usual folders of python.org, Homebrew, pyenv and
+conda. Some packages need a recent Python: build123d 0.15 wants 3.12 or later.
+
+**Packages.** When a package is missing, the assistant says which, and
+can offer to install it. That is a card of its own, every time, with the
+exact command on it. It installs from PyPI, only ready-made packages
+(wheels), into your Python. A Python that takes no packages, such as
+Homebrew's, gets an environment in the project instead (`.venv`), which
+the scripts then use. To do it yourself, type the command from the card
+in a terminal.
+
+Meshes and solver runs do not go through scripts: KoflCraft and
+FoehnCraft have their own tools in the chat.
+
 ## Troubleshooting
 
 | You see | Why | What to do |
@@ -763,6 +827,10 @@ Compact, Normal or Roomy).
 | *the assistant ended without writing an answer; its steps are above* | it only made calls | ask it to go on, or what it found |
 | the assistant says it cannot use the web | the globe is crossed out, or this assistant has no web search | click the globe, or choose Claude Code, Codex, the Claude API or the OpenAI API |
 | *refused: … is outside the folders it may write* | a program wanted to write outside the project's [write folders](#folders-and-files) | ask for the result in the project folder; folders you added are read only |
+| *no Python was found* | none in the usual places | install Python 3, or name yours under *Chat settings*, *Python for scripts* |
+| a script stops with *PermissionError* or *Read-only file system* | it wrote outside the project's write folders | the assistant is told; ask it to write to `exports/` |
+| a script stops with *ModuleNotFoundError* | your Python lacks a package | let the assistant install it (a card asks), or type the command it names |
+| the card says *NOT fenced in* | Windows, or Linux without a working Bubblewrap | on Linux install `bubblewrap`; else read the script before you run it |
 | the side panel is gone | the chat is narrower than 640 points | click *Show chats, folders and programs* at the left of the chat's title, or make the chat wider |
 | a dropped file opens in the viewer | the drop landed outside the chat panel | drop it on the chat, or use the paper clip |
 | every path refused, or the assistant says it cannot write files | no project folder yet | click the first row of *Folders and files* and choose one |
