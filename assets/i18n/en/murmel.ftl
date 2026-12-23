@@ -2806,6 +2806,7 @@ tool-files-write = Write a file
 tool-files-edit = Change a file
 tool-files-read = Read a file
 tool-files-list = Look into a folder
+tool-files-starter = Take a starter file
 chat-copy = Copy
 chat-job-stop = End this job
 chat-job-tip = Runs in the background. You can keep writing; the assistant is told when it ends and goes on

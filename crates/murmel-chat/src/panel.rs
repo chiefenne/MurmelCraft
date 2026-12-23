@@ -250,6 +250,7 @@ pub const ENGLISH: &[(&str, &str)] = &[
     ("tool-files-edit", "Change a file"),
     ("tool-files-read", "Read a file"),
     ("tool-files-list", "Look into a folder"),
+    ("tool-files-starter", "Take a starter file"),
     ("chat-copy", "Copy"),
     ("chat-job-stop", "End this job"),
     (

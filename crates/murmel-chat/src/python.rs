@@ -466,6 +466,14 @@ fn ask(exe: &Path) -> Result<Python, String> {
     let scratch = Scratch::new()?;
     let reach = Reach {
         cwd: scratch.0.clone(),
+        // the fence empties /tmp, where a project's .venv may lie
+        read: exe
+            .parent()
+            .and_then(Path::parent)
+            .filter(|d| d.parent().is_some())
+            .map(Path::to_path_buf)
+            .into_iter()
+            .collect(),
         write: vec![scratch.0.clone()],
         read_all: true,
         ..Default::default()

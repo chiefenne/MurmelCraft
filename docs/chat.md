@@ -814,6 +814,24 @@ Homebrew's, gets an environment in the project instead (`.venv`), which
 the scripts then use. To do it yourself, type the command from the card
 in a terminal.
 
+**Starters.** Tested scripts and cases that the assistant can put into
+`scripts/` or `cases/` and change for yours (`files.starter`). One that is
+there already, perhaps with your changes, stays as it is. Ask, for
+example, "which starters are there?".
+
+| Starter | Does | Needs |
+|---|---|---|
+| `finned_pipe.toml` | the FoehnCraft case for air across a pipe with fins and water inside, with the KoflCraft calls for its mesh and solver settings that converge | KoflCraft, FoehnCraft |
+| `finned_pipe.py` | the metal of a pipe with fins, each fin with its own length, thickness and angle, as STEP and STL | build123d |
+| `fin_efficiency.py` | each fin's efficiency from a FoehnCraft result with metal and air: a table, and the 3D fields `fin_efficiency` (one value per fin) and `fin_local` (cell by cell) in a copy of the result | numpy, h5py |
+
+The efficiency is the mean of (T − T_air) / (T_root − T_air) over the
+surface of the fin that air touches: the heat it gives off over the heat
+it would give off if all of it were as warm as its root, with one heat
+transfer coefficient over the whole fin. On a fin with the temperature of
+the textbook solution (thickness 1 mm, length 20 mm, m = 60 1/m) the script
+gives 0.693, the formula 0.691.
+
 ## Long runs in the background
 
 A mesh build, a solver run or a script that takes longer than 20 seconds
@@ -839,10 +857,43 @@ can go on from its last checkpoint if the case writes them.
 Lines sent from the command line (`murmel call chat.send`) wait for each
 call instead.
 
-## Meshes and solver runs
+## An example: a pipe with fins
 
-Meshes and solver runs do not go through scripts: KoflCraft and
-FoehnCraft have their own tools in the chat.
+One message can go from numbers to a picture. This one needs a project
+folder, KoflCraft and FoehnCraft beside MurmelCraft, a Python with numpy
+and h5py, and an assistant that understands sentences:
+
+> A heat exchanger element, periodic along the pipe: outer diameter 20 mm,
+> wall 2 mm, length 60 mm, with 8 fins, 1 mm thick and 20 mm long. Water at
+> 20 °C flows through it at 0.5 m/s, air at 60 °C across it at 2 m/s. Run a
+> steady case, compute the fin efficiency and show it as a 3D field.
+
+What happens, step by step:
+
+1. **Mesh.** KoflCraft's `block.template` `finned_pipe` lays out water,
+   metal and air in blocks and `mesh.build` meshes them. Every fin can have
+   its own angle, thickness and length, for a study later.
+2. **Case.** The assistant takes the starter `finned_pipe.toml` into
+   `cases/` and puts your values in. What you do not say it has to assume
+   (the starter: air at 60 °C, aluminium 6061), and it should tell you.
+3. **Run.** FoehnCraft checks the case, asks before it starts, and goes on
+   in the [background](#long-runs-in-the-background). Ask to "show the
+   residuals" to watch it.
+4. **Fin efficiency.** The starter `fin_efficiency.py` runs after your
+   card, prints a table and writes the fields into `runs/fins/fins.vtkhdf`.
+5. **Picture.** The assistant opens that file, shows only the metal and
+   colours it by `fin_efficiency` or `fin_local`.
+
+Before you trust the numbers, look at three things: the run converged; as
+much heat goes from the air into the metal as from the metal into the
+water (the first-law block at the end of FoehnCraft's log); and a finer
+mesh (`"refine": 2`) gives about the same.
+
+On KoflCraft's mesh of 165,168 cells the starter gives 9.5 W from the air
+into the water and a fin efficiency of 0.97. Its convection scheme is first
+order, which smears the wake; the second-order scheme did not settle to a
+steady result on this mesh, and gave the same efficiency within 0.003 on
+the way. There is no measurement to compare with yet.
 
 ## Troubleshooting
 

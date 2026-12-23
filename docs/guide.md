@@ -81,6 +81,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | have a script, a FoehnCraft case or a table written into my project ([chat.md](chat.md#folders-and-files); no mesh needed) | ask in the chat; the project folder is the first row of *Folders and files* | `chat.set_project`, then `chat.send` |
 | keep chatting while a mesh or a case runs, and be told when it is done ([chat.md](chat.md#long-runs-in-the-background)) | the job rows above the message box | `chat.list`, `chat.stop` with `job` |
 | have the assistant compute something with a Python script, fenced in and asked first ([chat.md](chat.md#python-scripts)) | ask in the chat; Chat settings ▸ *Python for scripts* | `settings.set_chat` with `python`, then `chat.send` |
+| go from a few numbers to a result: mesh, case, run and a field of my own ([a pipe with fins](chat.md#an-example-a-pipe-with-fins)) | ask in the chat, with a project folder and all three programs | `chat.send` |
 | let the assistant look something up online, with its sources ([chat.md](chat.md#search-the-web)) | the globe in the chat's message box | `settings.set_chat` with `web` |
 | let an assistant outside the window do it | Settings ▸ Agents | `murmel mcp`, `murmel mcp --live` |
 
