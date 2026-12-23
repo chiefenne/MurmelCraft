@@ -894,6 +894,7 @@ into the water and a fin efficiency of 0.97. Its convection scheme is first
 order, which smears the wake; the second-order scheme did not settle to a
 steady result on this mesh, and gave the same efficiency within 0.003 on
 the way. There is no measurement to compare with yet.
+[The gallery](gallery.md#pipe-with-fins) shows the pictures.
 
 ## Troubleshooting
 

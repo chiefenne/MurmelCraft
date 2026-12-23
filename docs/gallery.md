@@ -32,6 +32,7 @@ Contents:
 [Spray device](#spray-device) ·
 [Spray charts](#spray-charts) ·
 [SPH particles](#sph-particles) ·
+[Pipe with fins](#pipe-with-fins) ·
 [Run monitor](#run-monitor) ·
 [Chat in the window](#chat-in-the-window) ·
 [Ratsch](#ratsch)
@@ -145,6 +146,14 @@ About a million particles with no mesh, coloured by speed, and the same particle
 <p align="center"><a href="../assets/readme/sph-surface.png"><img src="../assets/readme/sph-surface.png" width="800" alt="Water as one smooth surface, coloured by speed: a calm dark violet column at the left runs down into a fast green sheet, which hits a block, shoots up as a thin torn wall with threads and round drops above it, and flows on past both sides of the block"></a></p>
 
 <p align="center"><a href="../assets/readme/sph-section.png"><img src="../assets/readme/sph-section.png" width="800" alt="The same water cut open lengthwise through its middle, coloured by pressure: dark at the free surface, orange along the floor and in the corner where the water meets the block"></a></p>
+
+## Pipe with fins
+
+Water in an aluminium pipe with eight fins, warm air across it: the case the chat sets up from one message ([the steps](chat.md#an-example-a-pipe-with-fins)), meshed by KoflCraft (165,168 cells) and solved by FoehnCraft. First the local fin efficiency on the metal, which a Python script wrote as a field: how far each point of a fin keeps the temperature difference to the air that its root has. Below it the temperature in the middle section. Water at 20 °C and 0.5 m/s, air at 60 °C and 2 m/s; first-order convection, one mesh, not compared with a measurement. Made by [tools/readme-finned-pipe](../tools/readme-finned-pipe/README.md); the case is also in [KoflCraft's examples](https://github.com/chiefenne/KoflCraft/tree/main/examples/gallery/block/finned-pipe).
+
+<p align="center"><a href="../assets/readme/finned-pipe-efficiency.png"><img src="../assets/readme/finned-pipe-efficiency.png" width="800" alt="A grey pipe standing upright with eight thin fins around it, coloured by the local fin efficiency: 1.00, red, where a fin meets the pipe, falling through yellow and green to about 0.95, dark blue, at most of the tips"></a></p>
+
+<p align="center"><a href="../assets/readme/finned-pipe-temperature.png"><img src="../assets/readme/finned-pipe-temperature.png" width="800" alt="A section across the pipe coloured by temperature: the water, the pipe and the eight fins are cold and blue near 294 K, the air between the fins is green to orange, and the red air at 333 K flows past from the left and leaves a slightly cooler, darker wake to the right"></a></p>
 
 ## Run monitor
 
