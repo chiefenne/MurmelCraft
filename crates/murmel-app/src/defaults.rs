@@ -156,6 +156,7 @@ impl MurmelApp {
                     (Kind::FieldStyle, "mode") => Some("field-mode"),
                     (Kind::FieldStyle, "range") => Some("field-range"),
                     (Kind::FieldStyle, "map") => Some("colormap"),
+                    (Kind::Step, "preset") => Some("resolution"),
                     (Kind::View, "render_mode") => Some("render-mode"),
                     (Kind::View, "projection") => Some("projection"),
                     (Kind::View, "mesh_look") => Some("mesh-look"),

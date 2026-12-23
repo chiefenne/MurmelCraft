@@ -100,6 +100,7 @@ pages!(
     "measure",
     "probes",
     "prepare",
+    "flow-space",
     "feature-lines",
     "problem-zones",
     "patches",

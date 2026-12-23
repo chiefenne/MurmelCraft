@@ -60,6 +60,9 @@ ParaView and VTK (checked with VTK 9.7.2) open it and colour it by
 /VTKHDF                     attributes: Type = "PolyData", Version = [2, 4],
                             murmelcraft_surface = "1.0", murmelcraft_version,
                             stl_sha256, stl_name, stl_format (the source STL)
+                            step_sha256, step_name, step_unit, step_system,
+                            step_resolution (the source STEP file and how
+                            finely its faces were cut, as JSON)
   NumberOfPoints [1]        the point count
   Points [n, 3]             f64
   Vertices, Lines, Strips   empty (NumberOfCells 0)

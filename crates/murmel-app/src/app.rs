@@ -212,6 +212,8 @@ pub struct MurmelApp {
     pub(crate) prepare_cache: Option<crate::prepare::StatusCache>,
     /// The Edges and Small features steps' own state.
     pub(crate) lines: crate::lines_step::LinesUi,
+    /// The Flow space step's own state: the boxes and the running cut.
+    pub(crate) resolution: crate::flow_space_step::ResolutionUi,
     /// `zone.list` as last read, and for which state ([`crate::zones_ui`]).
     pub(crate) zone_list: Option<(u64, serde_json::Value)>,
     /// The chat panel is open (Shift + S).
@@ -428,6 +430,7 @@ impl MurmelApp {
             prepare_step: murmel_engine::prepare::Step::Patches,
             prepare_cache: None,
             lines: Default::default(),
+            resolution: Default::default(),
             zone_list: None,
             show_chat: false,
             chat_own: false,
@@ -524,11 +527,14 @@ impl MurmelApp {
             // a volume mesh.
             if matches!(id, "mesh.open" | "mesh.close" | "session.load") {
                 self.show_prepare = id != "mesh.close" && self.patch_surface();
-                // at Heal while the import found something to heal, else
-                // straight at Patches (the maintainer's card of
-                // 2026-12-11)
+                // a CAD model starts at its flow space (the maintainer's
+                // card of 2026-12-23), an STL at Heal while the import
+                // found something to heal, else straight at Patches (his
+                // card of 2026-12-11)
                 let st = murmel_engine::prepare::status(&self.session);
-                self.prepare_step = if st.state(murmel_engine::prepare::Step::Heal)
+                self.prepare_step = if st.step_file.is_some() {
+                    murmel_engine::prepare::Step::FlowSpace
+                } else if st.state(murmel_engine::prepare::Step::Heal)
                     == murmel_engine::prepare::State::Done
                     || !st.surface
                 {
@@ -539,6 +545,7 @@ impl MurmelApp {
             }
             if matches!(id, "mesh.open" | "mesh.close" | "session.load") {
                 self.lines = Default::default();
+                self.resolution = Default::default();
             }
             // Undo and Redo of the panel go to the step of the edit.
             if matches!(id, "prepare.undo" | "prepare.redo")
@@ -754,6 +761,23 @@ impl MurmelApp {
             .add_filter(
                 self.i18n.tr("import-filter-vtk"),
                 &["vtu", "vtkhdf", "hdf", "h5"],
+            )
+            .pick_file();
+        if let Some(p) = picked {
+            self.open_path(p);
+        }
+    }
+
+    /// File ▸ Import ▸ STEP model: a CAD model (AP203, AP214 or AP242),
+    /// opened as the model to work on (the maintainer's card of
+    /// 2026-12-23), its faces cut into triangles at your default
+    /// resolution.
+    pub(crate) fn import_step_dialog(&mut self) {
+        let picked = self
+            .file_dialog(self.i18n.tr("import-step-title"))
+            .add_filter(
+                self.i18n.tr("import-filter-step"),
+                &["step", "stp", "STEP", "STP"],
             )
             .pick_file();
         if let Some(p) = picked {
@@ -2119,6 +2143,7 @@ impl eframe::App for MurmelApp {
         self.play_series(&ctx);
         self.read_steps_range(&ctx);
         self.poll_opening(&ctx);
+        self.poll_cutting(&ctx);
         self.poll_blocks(&ctx);
         self.poll_preview(&ctx);
         self.poll_probes(&ctx);

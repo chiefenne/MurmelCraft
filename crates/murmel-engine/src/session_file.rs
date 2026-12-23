@@ -38,7 +38,8 @@
 //! and its crease angle (since 1.36), the up direction and the floor (since
 //! 1.37), scenery and scale factors among the added geometries (since 1.38), the
 //! SPH particles shown, with or without a mesh (since 1.39; as the
-//! liquid's surface and with a section since 1.40), the user's mesh
+//! liquid's surface and with a section since 1.40), the resolution the
+//! faces of a STEP file are cut at (since 1.41), the user's mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
@@ -52,6 +53,7 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use murmel_mesh::Mesh;
+use murmel_mesh::step::Resolution;
 use serde::{Deserialize, Serialize};
 
 use crate::camera::Camera;
@@ -72,7 +74,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.40";
+pub const SESSION_VERSION: &str = "1.41";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -105,6 +107,10 @@ pub struct MeshRef {
     pub blake3: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+    /// The resolution the faces of a STEP file were cut at (1.41), when
+    /// that is not the normal one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<Resolution>,
 }
 
 impl MeshRef {
@@ -352,6 +358,7 @@ impl SessionFile {
                 absolute: abs,
                 blake3,
                 sha256,
+                resolution: m.mesh.step.as_ref().and_then(|x| x.resolution.unusual()),
             }
         });
         let d = &s.display;

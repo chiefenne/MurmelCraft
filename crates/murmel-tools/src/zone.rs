@@ -24,7 +24,7 @@ fn surface(s: &Session) -> Result<(), Diagnostic> {
     } else {
         Err(Diagnostic::new(
             "PATCH005",
-            "problem zones need an open surface model (an STL or a surface file)",
+            "problem zones need an open surface model (an STL, a STEP file or a surface file)",
         ))
     }
 }

@@ -30,6 +30,7 @@ pub mod parcels;
 pub mod particles;
 pub mod polymesh;
 pub mod profile;
+pub mod step;
 pub mod stl;
 pub mod surface_file;
 pub mod synth;
@@ -269,6 +270,7 @@ pub const CODES: &[(&str, &str, &str)] = &[
 /// open).
 pub const WARNINGS: &[&str] = &[
     "MESH011", "MESH022", "MESH023", "MESH024", "MESH025", "MESH026", "MESH027", "MESH030",
+    "MESH031", "MESH032",
 ];
 
 /// The type of a volume cell, classed by its faces (UI spec, Cell type).
@@ -563,12 +565,17 @@ pub struct Mesh {
     /// What the reader found wrong but showed anyway, each with its
     /// warning code ([`WARNINGS`]): an STL surface that is not closed,
     /// not manifold, wound both ways, of no positive volume, in several
-    /// pieces or with degenerate facets.
+    /// pieces or with degenerate facets; CAD faces of a STEP file that are
+    /// missing from the picture or coarser than asked.
     pub warnings: Vec<MeshError>,
     /// The feature lines of a surface file 1.1 ([`surface_file`]): the
     /// lines with their marks, the settings they were found with and the
     /// small features; `None` for every other file.
     pub features: Option<surface_file::FeatureLines>,
+    /// The CAD model behind the surface of a STEP file ([`step`]), the
+    /// CAD face of every facet and the resolution they were cut at;
+    /// `None` for every other file.
+    pub step: Option<std::sync::Arc<step::StepModel>>,
     /// The counts [`Mesh::summary`] returns, taken the first time they
     /// are asked for: the model tree and the legend ask on every frame,
     /// and counting millions of cells each time held frames back. A mesh
@@ -833,8 +840,8 @@ impl Mesh {
     }
 }
 
-/// Read a mesh: a `.vtu` file, an STL surface (`.stl`), a Fluent mesh
-/// (`.msh`), or an OpenFOAM mesh given by its case,
+/// Read a mesh: a `.vtu` file, an STL surface (`.stl`), a CAD model
+/// (`.step`, `.stp`, at the normal resolution), a Fluent mesh (`.msh`), or an OpenFOAM mesh given by its case,
 /// `constant` or `polyMesh` folder, a `.foam` file in the case or one of
 /// the polyMesh files ([`polymesh::is_openfoam`]).
 pub fn read(path: &Path) -> Result<Mesh, MeshError> {
@@ -854,6 +861,19 @@ pub fn read_results(path: &Path) -> Result<(Mesh, field::Results), MeshError> {
 /// its files afterwards ([`FileHash::of_file`]), since hashing a large
 /// file can take longer than reading it.
 pub fn read_results_with(path: &Path, hash: bool) -> Result<(Mesh, field::Results), MeshError> {
+    read_results_at(path, hash, step::Resolution::default())
+}
+
+/// As [`read_results_with`], the faces of a STEP file cut into triangles
+/// at `resolution` (every other file is as fine as it is).
+pub fn read_results_at(
+    path: &Path,
+    hash: bool,
+    resolution: step::Resolution,
+) -> Result<(Mesh, field::Results), MeshError> {
+    if step::is_step(path) {
+        return step::read_step_at(path, hash, resolution).map(|m| (m, field::Results::default()));
+    }
     if stl::is_stl(path) {
         return stl::read_stl_with(path, hash).map(|m| (m, field::Results::default()));
     }

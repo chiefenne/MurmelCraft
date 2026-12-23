@@ -1,7 +1,9 @@
-//! Prepare for meshing: the five steps that take an STL to a surface
+//! Prepare for meshing: the steps that take a CAD model or an STL to a surface
 //! KoflCraft can mesh (requirements PM-01 to PM-20,
 //! `docs/prepare-for-meshing.md`, `docs/heal-and-problem-zones.md`).
-//! Heal comes first (the maintainer's card of 2026-12-11); its checks
+//! A CAD model (a STEP file) starts with its flow space (FS-04, FS-05):
+//! what the file holds and how finely its faces are cut ([`crate::step`]);
+//! an STL has no such step. Heal comes first otherwise (the maintainer's card of 2026-12-11); its checks
 //! wait for KoflCraft's heal module and show the import checks' counts
 //! meanwhile. The Patches step is the patch editor
 //! ([`crate::patches`]); Edges and Small features are the feature lines
@@ -18,6 +20,8 @@ use crate::Session;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Step {
+    /// The CAD model and its resolution; only of a STEP file.
+    FlowSpace,
     Heal,
     Patches,
     Edges,
@@ -26,7 +30,8 @@ pub enum Step {
 }
 
 impl Step {
-    pub const ALL: [Step; 5] = [
+    pub const ALL: [Step; 6] = [
+        Step::FlowSpace,
         Step::Heal,
         Step::Patches,
         Step::Edges,
@@ -37,6 +42,7 @@ impl Step {
     /// The key of the step in tool inputs and command ids.
     pub fn key(self) -> &'static str {
         match self {
+            Step::FlowSpace => "flow_space",
             Step::Heal => "heal",
             Step::Patches => "patches",
             Step::Edges => "edges",
@@ -52,7 +58,9 @@ impl Step {
     /// The step a tool's undo step belongs to (the step bar jumps there
     /// on an undo or a redo).
     pub fn of_tool(tool: &str) -> Step {
-        if tool.starts_with("heal.") {
+        if tool.starts_with("step.") {
+            Step::FlowSpace
+        } else if tool.starts_with("heal.") {
             Step::Heal
         } else if tool.starts_with("edge.") {
             Step::Edges
@@ -66,6 +74,7 @@ impl Step {
     /// The step after this one; Check is the last.
     pub fn next(self) -> Step {
         match self {
+            Step::FlowSpace => Step::Heal,
             Step::Heal => Step::Patches,
             Step::Patches => Step::Edges,
             Step::Edges => Step::SmallFeatures,
@@ -255,7 +264,10 @@ pub struct FileStatus {
 pub struct Status {
     /// Whether a surface model the panel works on is open.
     pub surface: bool,
+    /// The steps of this model, in order (an STL has no flow space step).
     pub steps: Vec<StepStatus>,
+    /// The CAD model of a STEP file and its resolution.
+    pub step_file: Option<murmel_mesh::step::StepFacts>,
     pub heal: Option<HealStatus>,
     pub patches: Option<PatchesStatus>,
     pub edges: Option<EdgesStatus>,
@@ -320,6 +332,13 @@ pub fn status(s: &Session) -> Status {
         },
         unsaved_changes: editor.is_some_and(|e| e.unsaved()),
     };
+    let model = s.step_model().filter(|_| surface);
+    let step_file = model.map(|m| m.facts());
+    let flow_state = match model {
+        None => State::None,
+        Some(m) if !m.missing().is_empty() || !m.coarser().is_empty() => State::Look,
+        Some(_) => State::Done,
+    };
     let heal = s
         .mesh
         .as_ref()
@@ -363,30 +382,37 @@ pub fn status(s: &Session) -> Status {
     } else {
         State::Look
     };
+    let flow = step_file.is_some().then_some(StepStatus {
+        step: Step::FlowSpace,
+        state: flow_state,
+    });
+    let mut steps: Vec<StepStatus> = flow.into_iter().collect();
+    steps.extend([
+        StepStatus {
+            step: Step::Heal,
+            state: heal_state,
+        },
+        StepStatus {
+            step: Step::Patches,
+            state: patch_state,
+        },
+        StepStatus {
+            step: Step::Edges,
+            state: edge_state,
+        },
+        StepStatus {
+            step: Step::SmallFeatures,
+            state: small_state,
+        },
+        StepStatus {
+            step: Step::Check,
+            state: check,
+        },
+    ]);
     Status {
         surface,
-        steps: vec![
-            StepStatus {
-                step: Step::Heal,
-                state: heal_state,
-            },
-            StepStatus {
-                step: Step::Patches,
-                state: patch_state,
-            },
-            StepStatus {
-                step: Step::Edges,
-                state: edge_state,
-            },
-            StepStatus {
-                step: Step::SmallFeatures,
-                state: small_state,
-            },
-            StepStatus {
-                step: Step::Check,
-                state: check,
-            },
-        ],
+        steps,
+        step_file,
         heal,
         patches,
         edges,
@@ -448,11 +474,13 @@ mod tests {
         for s in Step::ALL {
             assert_eq!(Step::from_key(s.key()), Some(s));
         }
-        assert_eq!(Step::ALL[0], Step::Heal);
+        assert_eq!(Step::ALL[..2], [Step::FlowSpace, Step::Heal]);
+        assert_eq!(Step::FlowSpace.next(), Step::Heal);
         assert_eq!(Step::Heal.next(), Step::Patches);
         assert_eq!(Step::Patches.next(), Step::Edges);
         assert_eq!(Step::SmallFeatures.next(), Step::Check);
         assert_eq!(Step::Check.next(), Step::Check);
+        assert_eq!(Step::of_tool(crate::step::TOOL), Step::FlowSpace);
         assert_eq!(Step::of_tool("edge.set"), Step::Edges);
         assert_eq!(Step::of_tool("feature.small"), Step::SmallFeatures);
         assert_eq!(Step::of_tool("patch.rest"), Step::Patches);

@@ -115,6 +115,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | OpenFOAM polyMesh… | window, then `mesh.open` |
 | palette | Fluent mesh… | window, then `mesh.open` |
 | palette | VTK file… | window, then `mesh.open` |
+| palette | STEP model… | window, then `mesh.open` |
 | palette | STL surface… | window, then `mesh.open` |
 | palette | Clear the list of recent files | `recent.clear` `{}` |
 | palette | Clear the search history | `search.clear_history` `{}` |
@@ -420,11 +421,15 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Fit the selection | `view.fit` (input from the session) |
 | palette | Click picks cells | `select.filter` `{"target":"cell"}` |
 | palette | Click picks faces | `select.filter` `{"target":"face"}` |
+| palette | Prepare: Flow space | window, then `prepare.status` |
 | palette | Prepare: Heal | window, then `prepare.status` |
 | palette | Prepare: Patches | window, then `prepare.status` |
 | palette | Prepare: Edges | window, then `prepare.status` |
 | palette | Prepare: Small features | window, then `prepare.status` |
 | palette | Prepare: Check | window, then `prepare.status` |
+| palette | Coarse resolution | `step.set_resolution` (input from the session) |
+| palette | Normal resolution | `step.set_resolution` (input from the session) |
+| palette | Fine resolution | `step.set_resolution` (input from the session) |
 | palette | Auto: the rest becomes walls | `prepare.auto` (input from the session) |
 | palette | Auto: every step | `prepare.auto` (input from the session) |
 | palette | Undo the last preparing edit | `prepare.undo` (input from the session) |

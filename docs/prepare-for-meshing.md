@@ -275,3 +275,35 @@ Still needed from the crate (for the KoflCraft project):
    measured on 1 M triangles yet.
 6. An answer for non-manifold surfaces: `Surface::new` refuses them
    (MurmelCraft PREP004), so a broken STL gets no lines at all.
+
+## 13. Flow space (STEP files, 2026-12-23)
+
+A STEP file has a step of its own before Heal (the maintainer's card of
+2026-12-23; requirements FS-04 to FS-07 in
+[requirements.md](requirements.md)); an STL and a surface file keep the
+five steps above. It is stage 1 of the flow space plan: what the file
+holds, and the resolution. Marking openings and taking the flow space out
+of the solid come in stage 2, in the same step.
+
+- **Facts:** the program that wrote the file, its length unit, bodies, CAD
+  faces by kind, materials, bodies the file hides (shown all the same),
+  and what could not be read, with the reason.
+- **Resolution:** Coarse, Normal, Fine, or own values on top of a preset
+  (distance and longest edge in millimetres, angle in degrees). The
+  presets and the triangles are the crate `mesh-step`'s, shared with
+  KoflCraft. A right-click saves the preset or the angle as the default
+  (`[defaults.step]`).
+- **The cut runs on a thread;** the panel says so meanwhile. The change is
+  the tool `step.set_resolution`, one undo step of the panel. The undo
+  steps before it keep the triangles they were made on.
+- **What is carried over:** every CAD face goes whole to the patch that
+  held most of its area, as KoflCraft does when it meshes; the feature
+  lines are found again with their settings, and a mark or a small-feature
+  action set by hand goes to the line at the same place, within twice the
+  larger distance of the two resolutions. The result says which faces were
+  split and how many marks found no line.
+- **State:** done, or *look* when a part is missing or coarser than asked.
+- **Saving:** the surface file keeps the file's name, SHA-256 and
+  resolution (`step_*`), but no CAD faces, so its resolution can no longer
+  change; the patch map (`patch.save` with a `.json` path) goes with the
+  STEP file to KoflCraft.

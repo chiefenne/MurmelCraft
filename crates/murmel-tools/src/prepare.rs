@@ -29,7 +29,7 @@ fn surface(s: &Session) -> Result<(), Diagnostic> {
     } else {
         Err(Diagnostic::new(
             "PATCH005",
-            "Prepare for meshing needs an open surface model (an STL or a surface file)",
+            "Prepare for meshing needs an open surface model (an STL, a STEP file or a surface file)",
         ))
     }
 }
@@ -142,6 +142,12 @@ pub(crate) fn prepare_auto(input: Value, s: &mut Session) -> Run {
             Some(Step::Patches) => json!({"ran": [auto_patches(s)?], "waiting": []}),
             Some(step @ (Step::Edges | Step::SmallFeatures)) => {
                 json!({"ran": [auto_edges(s, step)?], "waiting": []})
+            }
+            Some(Step::FlowSpace) => {
+                return Err(Diagnostic::new(
+                    "PREP001",
+                    "the flow space step has no Auto yet: set the resolution with step.set_resolution",
+                ));
             }
             Some(Step::Check) => unreachable_step()?,
             None => {

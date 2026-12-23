@@ -15,7 +15,7 @@ so a requirement both tools share reads the same in both.
 The column *Waits for* names what has to exist first. **crate** is the
 shared feature-edge crate `mesh-features` in the KoflCraft repository:
 MurmelCraft takes it as a git dependency (pinned to KoflCraft commit
-e4994ca since 2026-12-23, first c5fd430; a tag once KoflCraft releases it) and does
+0ac9248 since 2026-12-23, first c5fd430; a tag once KoflCraft releases it) and does
 not write its own version of what the crate computes (PM-07). Where the
 crate is the only thing a row waited for, the column is now empty.
 
@@ -74,3 +74,41 @@ each heal check (its section 12).
 | PM-19 | D | **Heal for STEP.** Gaps between faces, sliver faces, tiny edges and open shells, and a tessellation in which every CAD edge is shared by its faces. Every heal item and every zone can carry a CAD face or edge id beside its triangles and points. MurmelCraft opens STEP itself (the maintainer's card of 2026-12-11, way B): KoflCraft's reader and tessellation move into a shared crate. Both tools use the identical crate for reading STEP and for its tessellation, unchanged (the maintainer, 2026-12-11). STL is built first. | KC (a shared STEP crate: its STP-01 to STP-06) |
 | PM-20 | D | **Run results come back.** A failed or poor `kofl mesh` run comes back into the zone view: each small feature with what the mesher did and the worst cells near it, and an error that names the feature it failed at, so the zone turns red with the run's words and a jump-to. | KC (its FE-10 and FE-11) |
 | PM-21 | D | **STEP meshed on the exact CAD faces.** Decided by the maintainer on a card of 2026-12-11 (*exact faces behind a start mesh*, route 2 of [step-without-tessellation.md](step-without-tessellation.md)): the exact faces are the geometry; the shared crate's triangles are only MurmelCraft's picture and the start mesh of KoflCraft's wall remesher, each triangle with its CAD face number and each corner with its (u, v), every CAD edge cut once; the surface file stores the decisions by face and edge number with the STEP file's digest, and `kofl mesh` reads the STEP again and projects every wall node onto the exact faces. | KC (the shared STEP crate, its STP-05, STP-07) |
+
+## 3. STEP files and the flow space
+
+Decided by the maintainer on 2026-12-23, for MurmelCraft, KoflCraft and
+FoehnCraft together, on thirteen decision cards. The aim: open a CAD
+model, mark where the fluid goes in and out, and get the flow space as
+one closed surface whose patches lie on the CAD faces, ready for
+KoflCraft; the solid parts stay with their names and materials. It is
+built in six stages, each on the maintainer's go: 1 STEP import and
+resolution, 2 the flow space of one part, 3 several parts, 4 KoflCraft
+meshes it, 5 FoehnCraft takes it over, 6 flow around a body. **KC** below
+is KoflCraft, **FC** FoehnCraft; the ids in brackets are their
+requirements.
+
+| Id | Status | Requirement | Waits for |
+|---|---|---|---|
+| FS-01 | D | **One shared crate.** Reading a STEP file, cutting its faces into triangles and taking out the flow space exist once, in crates of the KoflCraft repository (`mesh-step` for the first two). MurmelCraft and KoflCraft use the same version and write none of it themselves (extends PM-07 and PM-19). | |
+| FS-02 | D | **The reader takes what CAD files hold:** bodies, names, colours, materials, hidden bodies, length units and the common forms of an assembly, and it lists what it skips (KC STP-01, STP-03, STP-04, STP-13). | |
+| FS-03 | D | **A broken or cut-off file** gives a clear message, never a crash (KC STP-08; MESH033). | |
+| FS-04 | D | **A STEP file is the model to work on.** File ▸ Import ▸ STEP model… opens it as a surface model, one patch per body, and *Prepare for meshing* starts with a step of its own, *Flow space*, before *Heal*. As a geometry beside the case it can still be added. | |
+| FS-05 | D | **Resolution.** How finely the CAD faces are cut has a default, three presets (coarse, normal, fine) and own values: the largest distance from the CAD face, the largest angle, the longest edge. The default can be saved (KC STP-05). | |
+| FS-06 | D | **The same resolution gives the same triangles** in MurmelCraft and KoflCraft: it is for the picture and for KoflCraft's start mesh, while the mesh itself follows the exact CAD faces (PM-21). KoflCraft's patch map 1.2 carries it. | |
+| FS-07 | D | **Names and openings belong to CAD faces and edges,** never to triangle numbers. Changing the resolution keeps patches, roles, colours and the marks of feature lines, as one undo step (PM-21). | |
+| FS-08 | D | **No holes from tessellation.** A CAD face the first method cannot cut gets a second one; one that still fails is named (KC STP-05). | |
+| FS-09 | D | **Auto finds the openings** and proposes them, each with its reason, the likely ones first and bolt holes low; the person confirms (KC MD-19, BC-03). | stage 2 |
+| FS-10 | D | **Marking an opening by hand** takes one click, on an edge of its rim or on its end face (KC MD-19). | stage 2 |
+| FS-11 | D | **The flow space is a set of CAD faces:** those reached from the openings. A model can have several (KC MD-06, MD-08). | stage 2 |
+| FS-12 | D | **A leak is shown with its place,** never closed silently (KC MD-08). | stage 2 |
+| FS-13 | D | **Caps.** Openings are closed with a cap, flat or not; caps that are already in the CAD model are used, with their names (KC MD-19). | stage 2 |
+| FS-14 | D | **Extensions.** Each opening can be extended by a straight duct of a length; off unless chosen. | stage 2 |
+| FS-15 | D | **Touching parts** are cut along their contact. Gaps wider than the file's tolerance are listed one by one, to close or to keep (KC MD-09, MD-10). | stage 3 |
+| FS-16 | D | **Solid parts** keep their name, kind and material beside the flow space; they are saved now and meshed later (KC MD-07). | stage 3 |
+| FS-17 | D | **STL housings take the same steps.** An STL is in millimetres unless changed (KC PS-28 to PS-34). | stage 2 |
+| FS-18 | D | **One readable file** (TOML) beside the STEP file holds every choice, and both programs read it. For STEP it takes the place of the surface file that PM-21 names (KC MD-15). | stage 2 |
+| FS-19 | D | **A changed STEP file** keeps every choice that still fits; the rest is listed. | stage 3 |
+| FS-20 | D | **KoflCraft meshes the flow space** from that file, its walls on the exact CAD faces (KC STP-07, PM-21). | stage 4 (KC) |
+| FS-21 | D | **FoehnCraft gets** names, roles, kinds and materials with the mesh, and a starter case (FC-12, BC-05). | stage 5 (KC, FC) |
+| FS-22 | D | **Flow around a body** in a box with a size and side names (KC MD-06). | stage 6 |

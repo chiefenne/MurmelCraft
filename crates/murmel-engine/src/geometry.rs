@@ -25,6 +25,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use murmel_mesh::step::Resolution;
+pub use murmel_mesh::step::is_step;
 use murmel_mesh::{Bounds, Mesh, MeshError};
 use serde::{Deserialize, Serialize};
 
@@ -131,6 +133,10 @@ fn is_one(x: &f64) -> bool {
     *x == 1.0
 }
 
+fn is_usual(r: &Resolution) -> bool {
+    r.unusual().is_none()
+}
+
 fn yes() -> bool {
     true
 }
@@ -176,6 +182,9 @@ pub struct Added {
     /// is read in metres, an STL carries no unit.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub scale: f64,
+    /// The resolution the faces of a STEP file are cut at (FS-05).
+    #[serde(default, skip_serializing_if = "is_usual")]
+    pub resolution: Resolution,
     /// What it draws, made when it was read; `None` while it could not be
     /// read (a session whose file moved), so it draws nothing.
     #[serde(skip)]
@@ -191,13 +200,14 @@ impl Added {
             opacity: SEE_THROUGH,
             scenery: false,
             scale: 1.0,
+            resolution: Resolution::default(),
             shape: Some(ShapeRef(Arc::new(shape))),
         }
     }
 
     /// Read its file and scale it.
     pub fn read(&mut self) -> Result<(), MeshError> {
-        let shape = read_shape(&self.path)?;
+        let shape = read_shape_at(&self.path, self.resolution)?;
         let shape = if self.scale == 1.0 {
             shape
         } else {
@@ -301,99 +311,30 @@ impl PartialEq for ShapeRef {
 /// The angle between faces above which their edge is a feature.
 pub const FEATURE_DEG: f64 = 35.0;
 
-/// Whether `path` names a STEP file.
-pub fn is_step(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("step") || e.eq_ignore_ascii_case("stp"))
-}
-
 /// Read the geometry at `path` and make its [`Shape`].
 pub fn read_shape(path: &Path) -> Result<Shape, MeshError> {
-    if is_step(path) {
-        return read_step_shape(path);
-    }
-    let mesh = murmel_mesh::read(path)?;
-    Ok(shape_of(&mesh, path))
+    read_shape_at(path, Resolution::default())
 }
 
-/// The [`Shape`] of a STEP file, in metres: read and tessellated by
-/// KoflCraft's `mesh-step`, the same crate it meshes from. The chord
-/// error is 1/2000 of the model's diagonal, the turn of the normal over
-/// a triangle 10 degrees.
-fn read_step_shape(path: &Path) -> Result<Shape, MeshError> {
-    use mesh_step::step::{MAX_STEP_BYTES, read_step};
-    use mesh_step::tessellate::{TessOptions, tessellate};
-    let failed = |m: String| MeshError::new("GEOM005", m);
-    let size = std::fs::metadata(path)
-        .map_err(|e| failed(e.to_string()))?
-        .len();
-    if size > MAX_STEP_BYTES as u64 {
-        return Err(failed(format!(
-            "the STEP file has {size} bytes, more than the {MAX_STEP_BYTES} read"
-        )));
+/// As [`read_shape`], the faces of a STEP file cut at `resolution`: read
+/// as the model itself is ([`murmel_mesh::step`]), in metres.
+pub fn read_shape_at(path: &Path, resolution: Resolution) -> Result<Shape, MeshError> {
+    if !is_step(path) {
+        return Ok(shape_of(&murmel_mesh::read(path)?, path));
     }
-    let bytes = std::fs::read(path).map_err(|e| failed(e.to_string()))?;
-    let brep = read_step(&bytes).map_err(failed)?;
-    // A rough pass over the faces for the model's size.
-    let rough = tessellate(
-        &brep,
-        &[],
-        &TessOptions {
-            chord: 1e30,
-            angle_deg: 30.0,
-            max_edge: None,
-        },
-    );
-    let mut size = Bounds::empty();
-    rough.points.iter().for_each(|p| size.add([p.x, p.y, p.z]));
-    let diagonal: f64 = (0..3)
-        .map(|k| (size.max[k] - size.min[k]).powi(2))
-        .sum::<f64>()
-        .sqrt();
-    let t = tessellate(
-        &brep,
-        &[],
-        &TessOptions {
-            chord: if diagonal > 0.0 {
-                5e-4 * diagonal
-            } else {
-                1e30
-            },
-            angle_deg: 10.0,
-            max_edge: None,
-        },
-    );
-    let points: Vec<[f64; 3]> = t.points.iter().map(|p| [p.x, p.y, p.z]).collect();
-    let faces: Vec<Vec<u32>> = t
-        .triangles
-        .iter()
-        .map(|f| f.iter().map(|&i| i as u32).collect())
-        .collect();
-    let mut shape = shape_from(path, &points, faces.iter().map(Vec::as_slice));
-    shape.faces = brep.faces.len();
-    shape.patches = brep
-        .bodies
-        .iter()
-        .map(|b| b.name.clone())
-        .filter(|n| !n.is_empty())
-        .collect();
-    // The reader's own remarks are not missing faces.
-    let skipped = brep
-        .skipped
-        .iter()
-        .filter(|s| !s.starts_with("reader:"))
-        .cloned();
-    let refused = t
-        .refused
-        .iter()
-        .map(|(f, why)| format!("face {}: {why}", f + 1));
-    let missing: Vec<String> = skipped.chain(refused).collect();
-    shape.missing = missing.first().map(|first| {
-        format!(
-            "{} of its parts are not drawn; the first: {first}",
-            missing.len()
-        )
-    });
+    let mesh = murmel_mesh::step::read_step_at(path, false, resolution)
+        .map_err(|e| MeshError::new("GEOM005", e.message))?;
+    let mut shape = shape_of(&mesh, path);
+    if let Some(model) = &mesh.step {
+        shape.faces = model.brep.faces.len();
+        let missing = model.missing();
+        shape.missing = missing.first().map(|first| {
+            format!(
+                "{} of its parts are not drawn; the first: {first}",
+                missing.len()
+            )
+        });
+    }
     Ok(shape)
 }
 

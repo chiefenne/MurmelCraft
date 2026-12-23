@@ -340,6 +340,12 @@ pub fn patches_from_names(names: &[String]) -> Vec<Patch> {
 /// facets (`MESH027`). The checks KoflCraft's STL import makes before it
 /// meshes, but as warnings: the surface still shows.
 pub fn check_surface(mesh: &Mesh) -> Vec<MeshError> {
+    check_pieces(mesh, 1)
+}
+
+/// [`check_surface`] of a surface that has `expected` pieces by design (a
+/// CAD model's bodies and the cavities in them): only more are a warning.
+pub(crate) fn check_pieces(mesh: &Mesh, expected: usize) -> Vec<MeshError> {
     let f = &mesh.boundary;
     let p = &mesh.points;
     let mut out = Vec::new();
@@ -444,7 +450,7 @@ pub fn check_surface(mesh: &Mesh) -> Vec<MeshError> {
         }
     }
     let n = pieces.count();
-    if n > 1 {
+    if n > expected.max(1) {
         out.push(MeshError::new(
             "MESH026",
             format!("the surface is in {n} pieces that share no edge"),

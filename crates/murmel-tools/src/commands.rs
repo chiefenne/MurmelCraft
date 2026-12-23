@@ -14,6 +14,7 @@ use murmel_engine::{
     ColorBy, FieldMode, Item, Metric, Projection, Quality, RenderMode, Session, StandardView,
 };
 use murmel_mesh::PatchRole;
+use murmel_mesh::step::Preset;
 use serde_json::{Value, json};
 
 /// What a command does.
@@ -193,6 +194,11 @@ fn geometry_look(l: murmel_engine::MeshLook) -> fn(&Session) -> Option<Value> {
     }
 }
 
+/// The input that cuts the open STEP file at `preset`.
+fn resolution(s: &Session, preset: Preset) -> Option<Value> {
+    s.step_model().map(|_| json!({"preset": preset}))
+}
+
 /// Whether the open mesh is a surface model the patch tools edit.
 fn surface_open(s: &Session) -> bool {
     s.mesh
@@ -301,6 +307,13 @@ pub fn commands() -> Vec<Command> {
         cmd(
             "window.import_vtk",
             "cmd-import-vtk",
+            "file",
+            &[],
+            Window(Some("mesh.open")),
+        ),
+        cmd(
+            "window.import_step",
+            "cmd-import-step",
             "file",
             &[],
             Window(Some("mesh.open")),
@@ -2667,6 +2680,24 @@ pub fn commands() -> Vec<Command> {
             Window(Some("prepare.status")),
         ));
     }
+    // How finely the faces of the open STEP file are cut (FS-05); own
+    // values are the Flow space step's.
+    for (name, input) in [
+        (
+            "coarse",
+            (|s| resolution(s, Preset::Coarse)) as fn(&Session) -> _,
+        ),
+        ("normal", |s| resolution(s, Preset::Normal)),
+        ("fine", |s| resolution(s, Preset::Fine)),
+    ] {
+        v.push(cmd(
+            format!("step.set_resolution:{name}"),
+            format!("cmd-step-resolution-{name}"),
+            "patch",
+            &[],
+            Dynamic("step.set_resolution", input),
+        ));
+    }
     v.push(cmd(
         "prepare.auto:patches",
         "cmd-prepare-auto-patches",
@@ -3119,6 +3150,10 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
         "a click or a drag in the Edges step selects lines",
     ),
     ("edge.show", "the eyes of the Edges step's line classes"),
+    (
+        "step.status",
+        "the Flow space step shows the STEP file's facts; agents read them with this tool",
+    ),
     (
         "heal.check",
         "the Heal step shows its checks; agents read them with this tool",
@@ -3767,6 +3802,7 @@ mod tests {
                         || c.id.starts_with("patch.")
                         || c.id.starts_with("edge.")
                         || c.id.starts_with("zone.")
+                        || c.id.starts_with("step.")
                         || c.id.starts_with("prepare."),
                     "{} has no input with a selection",
                     c.id

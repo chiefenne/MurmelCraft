@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use murmel_mesh::step::Resolution;
 use murmel_mesh::vtkhdf::Overview;
 use murmel_mesh::{Bounds, Evidence, FileHash, Mesh, MeshError};
 
@@ -20,6 +21,9 @@ use crate::quality::Quality;
 use crate::slice_preview::{IsoDraw, IsoGrid, IsoTexels, SliceDraw, SliceGrid};
 use crate::surface::Surface;
 use crate::theme::{MeshColors, Theme, Tokens};
+
+/// A STEP model cut in advance: the resolution, the CAD model, the surface.
+pub type Recut = (Resolution, Arc<murmel_mesh::step::StepBrep>, Mesh);
 
 /// A mesh loaded into the session.
 #[derive(Clone, Debug)]
@@ -460,7 +464,7 @@ pub struct Drawn<'a> {
 /// A surface built without one clip plane: the display, and the build
 /// or the surface once built.
 #[derive(Clone, Debug)]
-struct ClipBase {
+pub(crate) struct ClipBase {
     display: Display,
     job: Option<SurfaceJob>,
     surface: Option<Arc<Surface>>,
@@ -795,7 +799,7 @@ fn find_regions(display: &mut Display, m: &OpenMesh) {
 /// isolated and coloured cells and faces, the quality, the values and
 /// streamlines found on them, the regions' cells; probes and measurements
 /// are pointed at `mesh` ([`anchor_to`]).
-fn forget_cells(d: &mut Display, mesh: &Mesh, halo: Option<&[bool]>) {
+pub(crate) fn forget_cells(d: &mut Display, mesh: &Mesh, halo: Option<&[bool]>) {
     let names_cells = |i: &Item| matches!(i, Item::Cell(_) | Item::Face(_));
     d.selection.retain(|i| !names_cells(i));
     d.isolated.retain(|i| !names_cells(i));
@@ -1060,6 +1064,8 @@ pub struct Loaded {
     pub overview: Option<Overview>,
     /// How it was asked to fit the memory budget.
     pub fit: Fit,
+    /// The resolution the faces of a STEP file were to be cut at.
+    pub resolution: Resolution,
     /// Each file read and the evidence beside them, as they were then.
     stamps: Vec<(PathBuf, Stamp)>,
     prepared: Option<Prepared>,
@@ -1095,7 +1101,7 @@ impl StepAhead {
     /// Read the step, make its derived fields again and build its
     /// surface for the display it was taken with.
     pub fn load(self) -> Result<Loaded, MeshError> {
-        let mut l = load_checked(&self.path, self.hash, None, self.fit)?;
+        let mut l = load_checked(&self.path, self.hash, None, self.fit, Resolution::default())?;
         for m in &self.made {
             if let Ok((set, _)) = l.fields.remake(&l.mesh, m.clone()) {
                 l.fields = set;
@@ -1157,7 +1163,7 @@ pub fn load(path: &Path) -> Result<Loaded, MeshError> {
 /// empty and the badge checking until the session that opens the mesh has
 /// taken them ([`Hashing`]).
 pub fn load_with(path: &Path, hash: bool) -> Result<Loaded, MeshError> {
-    load_checked(path, hash, None, Fit::Whole)
+    load_checked(path, hash, None, Fit::Whole, Resolution::default())
 }
 
 /// Read the mesh at `path` as `fit` asks: whole, or as an overview of a
@@ -1167,6 +1173,7 @@ fn read_fitting(
     path: &Path,
     hash: bool,
     fit: Fit,
+    resolution: Resolution,
 ) -> Result<(Mesh, murmel_mesh::Results, Option<Overview>), MeshError> {
     use murmel_mesh::vtkhdf;
     let over = path.is_file()
@@ -1192,7 +1199,7 @@ fn read_fitting(
             ),
         ));
     }
-    let (mesh, results) = murmel_mesh::read_results_with(path, hash)?;
+    let (mesh, results) = murmel_mesh::read_results_at(path, hash, resolution)?;
     Ok((mesh, results, None))
 }
 
@@ -1200,12 +1207,14 @@ fn read_fitting(
 /// `checked` (the settings folder; see [`crate::checked`]): a mesh file
 /// unchanged since it was hashed is read without hashing it again, and
 /// the files hashed now are remembered. `fit` says how a mesh beyond the
-/// memory budget opens.
+/// memory budget opens, `resolution` how finely the faces of a STEP file
+/// are cut (nothing for other files).
 pub fn load_checked(
     path: &Path,
     hash: bool,
     checked: Option<&Path>,
     fit: Fit,
+    resolution: Resolution,
 ) -> Result<Loaded, MeshError> {
     // The evidence beside a mesh of one file says before the read which
     // hash its files need: older evidence (1.0) recorded SHA-256, which
@@ -1229,7 +1238,8 @@ pub fn load_checked(
         _ => (None, None),
     };
     let t = murmel_mesh::profile::span("open.read");
-    let (mut mesh, results, overview) = read_fitting(path, read_hash && known.is_none(), fit)?;
+    let (mut mesh, results, overview) =
+        read_fitting(path, read_hash && known.is_none(), fit, resolution)?;
     drop(t);
     let cells = cells_of(&mesh, overview.as_ref());
     let one_file = |mesh: &Mesh| match mesh.files.as_slice() {
@@ -1318,6 +1328,7 @@ pub fn load_checked(
         pending: !hash,
         overview,
         fit,
+        resolution,
         stamps,
         prepared: None,
         remade: None,
@@ -1475,6 +1486,9 @@ pub struct Session {
     /// A mesh read in advance (the window reads a large one on a thread
     /// of its own), which the next `mesh.open` of its path takes.
     pub preloaded: Option<Loaded>,
+    /// The open STEP file cut at another resolution in advance, on a thread
+    /// of its own ([`Session::set_step_resolution`] takes it).
+    pub recut: Option<Recut>,
     /// Open a mesh before the SHA-256 of its files is taken, and take it
     /// on a thread of its own afterwards (the window: hashing a large
     /// file can take longer than reading it). Off, `mesh.open` returns
@@ -1508,7 +1522,7 @@ pub struct Session {
     /// The surface without one clip plane, built ahead of a drag of that
     /// plane ([`Session::warm_clip`]) or kept from the last drag, so the
     /// next drag starts from it.
-    clip_base: Option<ClipBase>,
+    pub(crate) clip_base: Option<ClipBase>,
     /// What the mesh's own faces of the surface were last built from in
     /// [`Session::redraw`], so a change of the extras alone can keep them.
     built_from: Option<BuiltFrom>,
@@ -1684,6 +1698,7 @@ impl Session {
             page: crate::settings::PageSetup::default(),
             journal: Journal::default(),
             preloaded: None,
+            recut: None,
             hash_after_open: false,
             hashing: None,
             remember_checked: false,
@@ -1843,9 +1858,34 @@ impl Session {
 
     /// [`Session::open`] as `fit` asks.
     pub fn open_as(&mut self, path: &Path, fit: Fit) -> Result<&OpenMesh, MeshError> {
+        self.open_at(path, fit, None)
+    }
+
+    /// [`Session::open_as`], the faces of a STEP file cut at `resolution`
+    /// (`None`: the one saved as your default).
+    pub fn open_at(
+        &mut self,
+        path: &Path,
+        fit: Fit,
+        resolution: Option<Resolution>,
+    ) -> Result<&OpenMesh, MeshError> {
+        let resolution = resolution.unwrap_or_else(|| self.default_resolution());
         let loaded = match self.preloaded.take() {
-            Some(l) if l.path == path && l.fit == fit && l.is_fresh() => l,
-            _ => load_checked(path, !self.hash_after_open, self.checked_dir(), fit)?,
+            Some(l)
+                if l.path == path
+                    && l.fit == fit
+                    && (l.resolution == resolution || !murmel_mesh::step::is_step(path))
+                    && l.is_fresh() =>
+            {
+                l
+            }
+            _ => load_checked(
+                path,
+                !self.hash_after_open,
+                self.checked_dir(),
+                fit,
+                resolution,
+            )?,
         };
         self.series = None;
         Ok(self.install(loaded))
@@ -1873,7 +1913,13 @@ impl Session {
         let fit = self.budget_fit();
         let mut l = match self.preloaded.take() {
             Some(l) if l.path == path && l.fit == fit && l.is_fresh() => l,
-            _ => load_checked(path, !self.hash_after_open, None, fit)?,
+            _ => load_checked(
+                path,
+                !self.hash_after_open,
+                None,
+                fit,
+                Resolution::default(),
+            )?,
         };
         // An overview's step is like its overview, not the blocks shown.
         let same = self.mesh.as_ref().is_some_and(|m| {
@@ -4521,7 +4567,8 @@ mod tests {
         let direct = s.open(&path).unwrap().clone();
         // Marked, to tell the loaded mesh and its surface from a new read.
         let marked = |s: &Session| {
-            let mut l = load_checked(&path, true, None, s.budget_fit()).unwrap();
+            let mut l =
+                load_checked(&path, true, None, s.budget_fit(), Resolution::default()).unwrap();
             l.prepare(&s.display, &s.tokens, &s.patch_memory);
             if let Some(p) = &mut l.prepared {
                 p.surface.cells = 7;

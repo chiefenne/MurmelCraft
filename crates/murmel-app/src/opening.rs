@@ -22,6 +22,10 @@ use crate::app::MurmelApp;
 /// smaller ones open at once (a few tenths of a second at most).
 pub(crate) const BACKGROUND_BYTES: u64 = 32 << 20;
 
+/// A byte of a STEP file takes about as long as this many bytes of a mesh:
+/// its faces are cut into triangles, not read.
+const STEP_WEIGHT: u64 = 32;
+
 /// What opens once the mesh is read: the mesh, or the session file that
 /// names it.
 #[derive(Debug)]
@@ -70,7 +74,12 @@ impl MurmelApp {
     /// and open it (`then`) once read. False when it is small: the caller
     /// opens it at once.
     pub(crate) fn open_in_background(&mut self, path: PathBuf, then: Then) -> bool {
-        if mesh_bytes(&path) < self.background_bytes {
+        let weight = if murmel_mesh::step::is_step(&path) {
+            STEP_WEIGHT
+        } else {
+            1
+        };
+        if weight * mesh_bytes(&path) < self.background_bytes {
             return false;
         }
         // The newer request wins.
@@ -94,6 +103,15 @@ impl MurmelApp {
             Then::Mesh(_, mode) => self.session.fit_for(*mode),
             Then::Session(_) => self.session.budget_fit(),
         };
+        // A session names the resolution of its STEP file.
+        let resolution = match &then {
+            Then::Mesh(..) => self.session.default_resolution(),
+            Then::Session(p) => std::fs::read_to_string(p)
+                .ok()
+                .and_then(|t| murmel_engine::SessionFile::parse(&t).ok())
+                .and_then(|f| f.mesh.and_then(|m| m.resolution))
+                .unwrap_or_default(),
+        };
         #[cfg(test)]
         let gate = self.opening_gate.take();
         let handle = std::thread::spawn(move || {
@@ -102,7 +120,8 @@ impl MurmelApp {
                 let _ = g.recv();
             }
             profile::watch(watched, || {
-                let mut l = murmel_engine::load_checked(&from, hash, checked.as_deref(), fit)?;
+                let mut l =
+                    murmel_engine::load_checked(&from, hash, checked.as_deref(), fit, resolution)?;
                 profile::check()?;
                 l.prepare(&display, &tokens, &memory);
                 Ok(l)
