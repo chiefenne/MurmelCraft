@@ -134,7 +134,7 @@ with what (with combination matrices and a command card) is in the
   own wall and turbulence quantities through `foehn`, and a field
   calculator for your own formulas (`grad`, `curl`, `div`).
 - **Sprays, particles and runs.** Spray parcels, SPH particles by the
-  million with or without a mesh, injector devices, time series with a
+  million with or without a mesh, or their liquid as a smooth surface, injector devices, time series with a
   player, charts and statistics of a spray, and a run monitor that plots
   and compares FoehnCraft runs while they are running.
 - **Look and measure.** Picking with a Properties panel, measurements with

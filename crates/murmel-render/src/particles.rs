@@ -4,14 +4,14 @@
 //! slab and clip planes are uniforms.
 
 use bytemuck::{Pod, Zeroable};
-use murmel_engine::particles::ParticleDraw;
+use murmel_engine::particles::{ParticleDraw, Sheet};
 use wgpu::util::DeviceExt;
 
 use crate::{DEPTH, FORMAT, SAMPLES};
 
 /// Planes the shader takes: the clip planes a session may have, and the
-/// two of the slab.
-const PLANES: usize = crate::MAX_PREVIEW_PLANES + 2;
+/// two of the slab and the section's.
+const PLANES: usize = crate::MAX_PREVIEW_PLANES + 3;
 /// Particles in one buffer: 128 MB, under wgpu's default limit of 256.
 const PIECE: usize = 8 << 20;
 /// Below this radius in pixels a sphere's own depth cannot be told from
@@ -32,6 +32,8 @@ struct Uniform {
 pub(crate) struct ParticlesGpu {
     /// Spheres with their own depth, and the flat ones of a few pixels.
     pipelines: [wgpu::RenderPipeline; 2],
+    /// The liquid's surface and its section.
+    sheet: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
     lut: wgpu::Texture,
     lut_key: Option<(&'static str, bool)>,
@@ -40,6 +42,41 @@ pub(crate) struct ParticlesGpu {
     pieces: Vec<(wgpu::Buffer, u32)>,
     id: Option<u64>,
     small: bool,
+    sheets: [Option<SheetGpu>; 2],
+}
+
+/// A sheet uploaded: its id, vertices, normals, corners and their number.
+struct SheetGpu {
+    id: u64,
+    vertices: wgpu::Buffer,
+    normals: wgpu::Buffer,
+    corners: wgpu::Buffer,
+    count: u32,
+}
+
+impl SheetGpu {
+    fn new(device: &wgpu::Device, s: &Sheet) -> Self {
+        let buffer = |contents: &[u8], usage| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("murmel-liquid"),
+                contents,
+                usage,
+            })
+        };
+        Self {
+            id: s.id,
+            vertices: buffer(
+                bytemuck::cast_slice(&s.vertices),
+                wgpu::BufferUsages::VERTEX,
+            ),
+            normals: buffer(bytemuck::cast_slice(&s.normals), wgpu::BufferUsages::VERTEX),
+            corners: buffer(
+                bytemuck::cast_slice(&s.triangles),
+                wgpu::BufferUsages::INDEX,
+            ),
+            count: 3 * s.triangles.len() as u32,
+        }
+    }
 }
 
 impl ParticlesGpu {
@@ -59,7 +96,7 @@ impl ParticlesGpu {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStages::VERTEX,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
@@ -121,20 +158,19 @@ impl ParticlesGpu {
             bind_group_layouts: &[Some(globals), Some(&layout)],
             immediate_size: 0,
         });
-        let attrs = wgpu::vertex_attr_array![0 => Float32x4];
-        let pipelines = ["fs_particle", "fs_particle_small"].map(|fragment| {
+        let attrs = [
+            wgpu::vertex_attr_array![0 => Float32x4],
+            wgpu::vertex_attr_array![1 => Float32x4],
+        ];
+        let pipeline = |vertex: &str, fragment: &str, buffers: &[_]| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("murmel-particles"),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_particle"),
+                    entry_point: Some(vertex),
                     compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: 16,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &attrs,
-                    })],
+                    buffers,
                 },
                 primitive: Default::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
@@ -161,9 +197,22 @@ impl ParticlesGpu {
                 multiview_mask: None,
                 cache: None,
             })
-        });
+        };
+        let numbers = |k: usize, step_mode| {
+            Some(wgpu::VertexBufferLayout {
+                array_stride: 16,
+                step_mode,
+                attributes: &attrs[k],
+            })
+        };
+        let instance = [numbers(0, wgpu::VertexStepMode::Instance)];
+        let pipelines = ["fs_particle", "fs_particle_small"]
+            .map(|fragment| pipeline("vs_particle", fragment, &instance));
+        let corner = [0, 1].map(|k| numbers(k, wgpu::VertexStepMode::Vertex));
+        let sheet = pipeline("vs_sheet", "fs_sheet", &corner);
         ParticlesGpu {
             pipelines,
+            sheet,
             uniform,
             lut,
             lut_key: None,
@@ -171,6 +220,7 @@ impl ParticlesGpu {
             pieces: Vec::new(),
             id: None,
             small: false,
+            sheets: [None, None],
         }
     }
 
@@ -187,6 +237,7 @@ impl ParticlesGpu {
         let Some(d) = d else {
             self.pieces.clear();
             self.id = None;
+            self.sheets = [None, None];
             return;
         };
         self.small = px < SMALL_PX;
@@ -202,6 +253,12 @@ impl ParticlesGpu {
                 (b, c.len() as u32)
             }));
             self.id = Some(d.instances.id);
+        }
+        for (gpu, sheet) in self.sheets.iter_mut().zip([&d.surface, &d.section]) {
+            if gpu.as_ref().map(|g| g.id) != sheet.as_ref().map(|s| s.id) {
+                *gpu = None;
+                *gpu = sheet.as_ref().map(|s| SheetGpu::new(device, s));
+            }
         }
         if let Some((map, reverse, _)) = d.paint
             && self.lut_key != Some((map, reverse))
@@ -234,7 +291,12 @@ impl ParticlesGpu {
                 if d.paint.is_some() { 1.0 } else { 0.0 },
                 d.planes.len().min(PLANES) as f32,
             ],
-            solid: crate::f32x3(d.solid),
+            solid: [
+                d.solid[0],
+                d.solid[1],
+                d.solid[2],
+                d.section_plane.map_or(0.0, |k| (k + 1) as f32),
+            ],
             none: crate::f32x3(d.none),
             planes,
         };
@@ -243,11 +305,20 @@ impl ParticlesGpu {
 
     /// Draw the particles prepared; group 0 must be bound.
     pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_bind_group(1, &self.bind_group, &[]);
+        if self.sheets.iter().any(Option::is_some) {
+            pass.set_pipeline(&self.sheet);
+            for s in self.sheets.iter().flatten() {
+                pass.set_vertex_buffer(0, s.vertices.slice(..));
+                pass.set_vertex_buffer(1, s.normals.slice(..));
+                pass.set_index_buffer(s.corners.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..s.count, 0, 0..1);
+            }
+        }
         if self.pieces.is_empty() {
             return;
         }
         pass.set_pipeline(&self.pipelines[usize::from(self.small)]);
-        pass.set_bind_group(1, &self.bind_group, &[]);
         for (b, n) in &self.pieces {
             pass.set_vertex_buffer(0, b.slice(..));
             pass.draw(0..3, 0..*n);

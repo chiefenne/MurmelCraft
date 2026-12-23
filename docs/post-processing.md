@@ -632,6 +632,8 @@ Dv50.
 | Colour, map, range | the panel, or the title of their colour bar | `particles.set` `color`, `component`, `map`, `range` |
 | Size (1: neighbours touch) | the panel | `particles.set` `scale` |
 | A slab: only those between two planes | the panel, Slab | `particles.set` `slab` |
+| The liquid as a smooth surface, and how fine | the panel, Fluid as and Detail | `particles.set` `form`, `detail` |
+| A section: the values on a plane through the liquid, one side taken away | the panel, Section | `particles.set` `section` |
 | Show or hide, remove | the panel, or Results ▸ SPH particles | `particles.set` `enabled`, `particles.clear` |
 
 An SPH run needs no mesh; Fit, the views, pictures, movies and session
@@ -643,6 +645,18 @@ VTKHDF PolyData of points; when the file does not give the spacing it is
 estimated, and the panel says so. All particles are drawn, none thinned.
 Before a series plays, fix the colour range (`particles.set` `min`,
 `max`), so a colour means the same at every step.
+
+**The liquid's surface** is a closed triangle mesh about the fluid
+particles, coloured by the same field; the panel and the tool give the
+volume inside. A detail of 1, 2 (the default) or 4 is the number of grid
+cells along a particle spacing. A lone particle shows as a drop of about
+0.4 of its volume. Beyond 7 million vertices a coarser detail is taken, and
+the panel and the tool say which. The walls stay spheres. **A section** is
+a plane through the liquid with the field between the particles, a mean of
+the particles near weighted by distance; the side you look from is taken
+away unless you choose another. It ends where the liquid ends. Both need a
+three-dimensional run (SPH004 otherwise). [How it works and how it
+compares](performance.md#sph-particles).
 
 ## 13. Regions of interest and large meshes
 

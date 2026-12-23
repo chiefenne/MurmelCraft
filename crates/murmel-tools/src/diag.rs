@@ -1009,10 +1009,16 @@ const OWN: &[Code] = &[
     Code {
         code: "SPH003",
         severity: Severity::Error,
-        meaning: "A particle setting is out of range: a scale not above 0 or above 100, a slab without a direction or a thickness above 0, an unknown colour map or a fixed range not min < max.",
+        meaning: "A particle setting is out of range: a scale not above 0 or above 100, a slab or section without a direction, a slab without a thickness above 0, a detail other than 1, 2 or 4, an unknown colour map or a fixed range not min < max.",
         fix: Some(
             "Give a scale above 0 up to 100, a slab's axis or normal with a thickness above 0, a map of field.style's list or auto, and min < max.",
         ),
+    },
+    Code {
+        code: "SPH004",
+        severity: Severity::Error,
+        meaning: "The particles lie in one plane: a two-dimensional SPH run has no liquid surface and no section.",
+        fix: Some("Show them as spheres (particles.set form spheres, section null)."),
     },
     Code {
         code: "PORO001",

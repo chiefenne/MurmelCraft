@@ -1503,6 +1503,9 @@ pub struct Session {
     /// The preview grid of the open overview being read (`defer_blocks`),
     /// for its slices, iso-surfaces and arrows ([`crate::preview`]).
     pub preview_job: Option<crate::preview::PreviewJob>,
+    /// Keeps the reads of `preview_job` from starting while a test holds
+    /// it; `None` in the programs.
+    pub preview_hold: Option<Arc<std::sync::Mutex<()>>>,
     /// Why the open overview has no preview grid: the read failed, or
     /// (`None`) the person stopped it while that many slices, iso-surfaces
     /// and arrows showed. It is not read again for this mesh, unless more
@@ -1610,6 +1613,7 @@ impl Session {
             block_job: None,
             blocks_problem: None,
             preview_job: None,
+            preview_hold: None,
             preview_problem: None,
             preview_cells: murmel_mesh::vtkhdf::PREVIEW_CELLS,
             cache_dir: None,
@@ -2773,6 +2777,7 @@ impl Session {
                     self.preview_cells,
                     crate::blocks::volume_ranges(o),
                     self.cache_dir.clone(),
+                    self.preview_hold.clone(),
                 )
             }
         };
@@ -5566,12 +5571,17 @@ mod tests {
         let (dir, path, whole, mut s) = overview_session("preview-bg");
         s.preview_cells = 16;
         s.defer_blocks = true;
+        // held, a read surely still runs when the test looks at it
+        let hold = Arc::new(std::sync::Mutex::new(()));
+        s.preview_hold = Some(hold.clone());
+        let held = hold.lock().unwrap();
         s.display.mesh_look = crate::extract::MeshLook::Outline;
         let mid = whole.bounds().center();
         slice_by_pressure(&mut s, mid);
         assert!(s.mesh.as_ref().unwrap().fields.preview().is_none());
         assert_eq!(s.mesh.as_ref().unwrap().surface.triangles(), 0);
         let job = s.preview_job.clone().expect("a read in the background");
+        drop(held);
         let until = Instant::now() + Duration::from_secs(30);
         while !job.is_done() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
@@ -5584,6 +5594,7 @@ mod tests {
 
         // Opened again (which drops the slices), sliced and stopped: not
         // read again until another slice.
+        let _held = hold.lock().unwrap();
         s.open_as(&path, Fit::Overview).unwrap();
         assert!(s.display.slices.is_empty());
         assert!(s.preview_job.is_none());

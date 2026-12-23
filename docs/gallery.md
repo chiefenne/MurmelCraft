@@ -136,12 +136,15 @@ Charts and statistics of a spray run below the view: the liquid mass flow throug
 
 ## SPH particles
 
-About a million particles with no mesh, coloured by speed, and the same particles cut to a slab and coloured by pressure (`particles.open`, `particles.set`; [recipe](recipes/everyday.md#sph-particles)). The splash is a made-up shape from `murmel bench make --particles`, not a computed flow.
-
+About a million particles with no mesh, coloured by speed, and the same particles cut to a slab and coloured by pressure (`particles.open`, `particles.set`; [recipe](recipes/everyday.md#sph-particles)). The splash is a made-up shape from `murmel bench make --particles`, not a computed flow. Below them a computed one: a column of water that falls on a block, by FoehnCraft's SPH module, as the liquid's surface (`form`) and cut open at a section (`section`).
 
 <p align="center"><a href="../assets/readme/sph-particles.png"><img src="../assets/readme/sph-particles.png" width="800" alt="A block of water made of about a million small spheres, seen from above and one side: seven tongues of a splash rise in a ring near its far end, green to yellow and fast at their tips, from a calm dark violet surface; no mesh, the colour bar at the upper left gives the speed up to 5 m/s"></a></p>
 
 <p align="center"><a href="../assets/readme/sph-slab.png"><img src="../assets/readme/sph-slab.png" width="800" alt="A thin upright slab cut lengthwise through the same splash with two sharp crests, its particles coloured by pressure from dark blue at the free surface to orange at the bottom under the crests"></a></p>
+
+<p align="center"><a href="../assets/readme/sph-surface.png"><img src="../assets/readme/sph-surface.png" width="800" alt="Water as one smooth surface, coloured by speed: a calm dark violet column at the left runs down into a fast green sheet, which hits a block, shoots up as a thin torn wall with threads and round drops above it, and flows on past both sides of the block"></a></p>
+
+<p align="center"><a href="../assets/readme/sph-section.png"><img src="../assets/readme/sph-section.png" width="800" alt="The same water cut open lengthwise through its middle, coloured by pressure: dark at the free surface, orange along the floor and in the corner where the water meets the block"></a></p>
 
 ## Run monitor
 

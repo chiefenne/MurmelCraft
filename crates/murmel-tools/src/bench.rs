@@ -579,6 +579,10 @@ pub fn run_particles(path: &Path, opts: &Options) -> Result<Value, String> {
         ("slab", json!({"slab": {"axis": "y"}})),
         ("slab.off", json!({"slab": null})),
         ("size", json!({"scale": 1.5})),
+        ("surface", json!({"form": "surface", "show": "fluid"})),
+        ("surface.color", json!({"color": "pressure"})),
+        ("section", json!({"section": {"axis": "y"}})),
+        ("section.move", json!({"section": {"axis": "y", "at": 0.4}})),
     ] {
         st.time(name, 1, || tool(&mut s, "particles.set", input.clone()))?;
     }
