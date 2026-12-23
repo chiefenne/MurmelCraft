@@ -176,15 +176,14 @@ fn step(
         crate::particles::open_particles(s, p.clone())?;
     }
     if s.mesh.is_none() {
-        // A run of particles alone needs no mesh.
-        if e.fields.is_none() && near.is_none() && e.parcels.is_none() {
-            return Ok(());
-        }
         let Some(f) = e.fields.clone().or(near) else {
-            return Err(Diagnostic::new(
-                "VIEW001",
-                "the series has no fields file and no mesh is open; open the mesh first",
-            ));
+            // A run of particles or parcels alone needs no mesh.
+            match &e.parcels {
+                Some(p) => crate::parcel::open_parcels(s, p.clone())?,
+                None => s.display.parcel_data = None,
+            }
+            s.redraw();
+            return Ok(());
         };
         s.open(&f).map_err(mesh_err)?;
         if let Some(p) = &e.parcels {

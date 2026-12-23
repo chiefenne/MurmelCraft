@@ -56,14 +56,14 @@ impl MurmelApp {
         look: &Look,
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
-        let m = self.session.mesh.as_ref()?;
+        let mesh = self.session.mesh_or_empty();
         let d = &self.session.display;
         let tokens = &self.session.tokens;
         let secondary = color(p.text_secondary);
         let mut action = None;
         if let (Some(v), Some(data)) = (&d.devices, d.device_data.as_deref()) {
             let item = Item::Devices;
-            let id = item.id(&m.mesh);
+            let id = item.id(mesh);
             let label = self.devices_label();
             tree_ui::row_with(ui, look, |ui, sel| {
                 if self.eye(ui, v.enabled, &label, p).clicked() {

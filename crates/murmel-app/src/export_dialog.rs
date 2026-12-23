@@ -331,7 +331,7 @@ impl MurmelApp {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    let ok = pixels.is_ok() && self.session.mesh.is_some();
+                    let ok = pixels.is_ok() && self.session.has_scene();
                     if ui
                         .add_enabled(ok, egui::Button::new(self.i18n.tr("export-save")))
                         .clicked()
@@ -440,7 +440,7 @@ impl MurmelApp {
     /// the viewport changed (at most five times a second), and every two
     /// seconds for what else may change what is shown.
     fn refresh_preview(&mut self, ctx: &egui::Context) {
-        if !self.export.open || self.session.mesh.is_none() {
+        if !self.export.open || !self.session.has_scene() {
             return;
         }
         let input = self.export.input();

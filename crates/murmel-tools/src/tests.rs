@@ -1806,11 +1806,11 @@ fn sessions_name_the_hash_of_their_mesh() {
 fn saved_views() {
     let mut s = session();
     let path = root().join("test-fixtures/channel/foehncraft.vtu");
-    assert_eq!(
-        call("views.save", json!({}), &mut s).diagnostics[0].code,
-        "VIEW001"
-    );
+    // A view of a porous structure or a geometry alone can be saved too;
+    // it goes with the first mesh.
+    assert!(call("views.save", json!({}), &mut s).ok());
     assert!(call("mesh.open", json!({"path": path}), &mut s).ok());
+    assert!(s.display.views.is_empty());
     let home = s.camera.clone();
     let e = call("views.save", json!({}), &mut s);
     assert_eq!(e.result["name"], "View 1");
@@ -3308,7 +3308,7 @@ fn parcel_file(s: &Session, name: &str) -> PathBuf {
     path
 }
 
-/// Invariant: parcels.open needs a mesh (VIEW001), reads a parcel file
+/// Invariant: parcels.open needs no mesh, reads a parcel file
 /// and draws every parcel coloured by diameter with a colour bar of its
 /// own; parcels.set colours by a vector component, sizes by diameter,
 /// filters by diameter (and refuses an injector filter on a file without
@@ -3322,7 +3322,7 @@ fn parcel_file(s: &Session, name: &str) -> PathBuf {
 fn parcel_tools() {
     let mut s = session();
     let e = call("parcels.open", json!({"path": "nowhere.vtkhdf"}), &mut s);
-    assert_eq!(e.diagnostics[0].code, "VIEW001");
+    assert_ne!(e.diagnostics[0].code, "VIEW001");
     let mesh = root().join("test-fixtures/vtkhdf/channel_fields.vtkhdf");
     assert!(call("mesh.open", json!({ "path": mesh }), &mut s).ok());
     let e = call("parcels.set", json!({}), &mut s);
@@ -3454,6 +3454,28 @@ fn series_run(s: &mut Session, name: &str, manifest: bool) -> PathBuf {
     }
     call("mesh.close", json!({}), s);
     dir
+}
+
+/// Invariant: a run whose steps have only parcels plays without a mesh,
+/// each step drawing its own parcels. Breaks if a series asked for a mesh
+/// it does not read (VIEW001 before 2026-12-23).
+#[test]
+fn a_series_of_parcels_alone_needs_no_mesh() {
+    let mut s = session();
+    let dir = series_run(&mut s, "parcels-alone", false);
+    for step in [10, 20] {
+        std::fs::remove_file(dir.join(format!("fields_{step:06}.vtkhdf"))).unwrap();
+    }
+    let e = call("series.open", json!({ "path": dir }), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert!(s.mesh.is_none());
+    assert_eq!(s.surface().unwrap().parcels, 9);
+    let e = call("series.go", json!({"step": 20}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let shown = &s.display.parcels.as_ref().unwrap().path;
+    assert_eq!(shown, &dir.join("spray/parcels_000020.vtkhdf"));
+    assert_eq!(s.surface().unwrap().parcels, 9);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Invariant: series.open reads FoehnCraft's manifest (or a folder) and
@@ -5018,7 +5040,8 @@ fn statistics_quantities_from_a_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Invariant: devices.open needs a mesh (VIEW001) and reads FoehnCraft's
+/// Invariant: devices.open draws the devices with or without a mesh and
+/// reads FoehnCraft's
 /// spray/devices.vtu (the fixture: spray.place of the five-hole nozzle,
 /// FoehnCraft 1957bdb): 5 hole axes and 5 cones, drawn as lines;
 /// devices.set hides a part (fewer lines drawn) and refuses without
@@ -5032,9 +5055,16 @@ fn device_tools() {
     let mut s = session();
     let fixture = root().join("test-fixtures/spray-device/devices.vtu");
     let e = call("devices.open", json!({ "path": fixture }), &mut s);
-    assert_eq!(e.diagnostics[0].code, "VIEW001");
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(
+        crate::device::devices_json(&s)["drawn"]["segments"],
+        5 + 5 * 36,
+        "drawn without a mesh"
+    );
     let mesh = root().join("test-fixtures/vtkhdf/channel_fields.vtkhdf");
     assert!(call("mesh.open", json!({ "path": mesh }), &mut s).ok());
+    assert!(s.display.devices.is_some(), "they stay beside the mesh");
+    assert!(call("devices.clear", json!({}), &mut s).ok());
     let e = call("devices.set", json!({"cones": false}), &mut s);
     assert_eq!(e.diagnostics[0].code, "DEVICE001");
     let e = call("devices.open", json!({ "path": fixture }), &mut s);
@@ -8545,5 +8575,85 @@ fn particle_surface_and_section() {
     let e = call("particles.set", json!({"form": "surface"}), &mut s);
     assert_eq!(e.diagnostics[0].code, "SPH004");
     assert_eq!(*s.particles.as_ref().unwrap().view(), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant: with no mesh open an added geometry stands alone. It is
+/// drawn, framed and picked; a clip plane and a cutout are placed in its
+/// box (not in a unit box at the origin) and cut it, and the plane keeps
+/// its range as it cuts; a session file brings the geometry, both cuts
+/// and the saved view back; the geometry stays beside the first mesh
+/// that opens, and Close empties the window. Breaks when a tool asks for
+/// a mesh again (the Mac test of 2026-12-23) or places a cut by the
+/// mesh's box, which is empty here. The tests of geometry.add,
+/// clip.set and cutout.set all open a mesh first.
+#[test]
+fn a_geometry_stands_without_a_mesh() {
+    let dir = std::env::temp_dir().join(format!("murmel-no-mesh-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    let stl = root().join("test-fixtures/stl/box-named.stl");
+    let e = call("geometry.add", json!({ "path": stl }), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let b = s.scene_bounds();
+    let (c, side) = (b.center(), b.max[0] - b.min[0]);
+    assert!(side > 0.0);
+    let whole = s.surface().unwrap().triangles();
+    assert!(whole > 0);
+    // framed by itself, and under the pointer in the middle
+    assert!((0..3).all(|k| (s.camera.target[k] - c[k]).abs() < 1e-9 * side.max(1.0)));
+    let e = call("select.pick", json!({"ndc": [0.0, 0.0]}), &mut s);
+    assert_eq!(e.result["picked"], "geometry:1", "{e:?}");
+
+    let e = call(
+        "clip.set",
+        json!({"normal": [1.0, 0.0, 0.0], "mode": "flat"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["clip"]["origin"], json!(c));
+    let range = e.result["clip"]["range"].clone();
+    assert!((range[1].as_f64().unwrap() - 0.5 * side).abs() < 1e-9 * side);
+    let e = call("clip.set", json!({"offset": -0.25 * side}), &mut s);
+    assert_eq!(
+        e.result["clip"]["range"], range,
+        "the plane keeps its range"
+    );
+    let right = s
+        .surface()
+        .unwrap()
+        .positions
+        .iter()
+        .map(|p| f64::from(p[0]))
+        .fold(f64::NEG_INFINITY, f64::max);
+    assert!(
+        (right - (c[0] - 0.25 * side)).abs() < 1e-5 * side,
+        "{right}"
+    );
+
+    let e = call("cutout.set", json!({"new": true}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["cutout"]["centre"], json!(c));
+    assert!(call("views.save", json!({"name": "Mine"}), &mut s).ok());
+
+    let file = dir.join("alone.murmel");
+    assert!(call("session.save", json!({ "path": file }), &mut s).ok());
+    let mut t = session();
+    let e = call("session.load", json!({ "path": file }), &mut t);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["warnings"], json!([]));
+    assert_eq!(t.display.clips, s.display.clips);
+    assert_eq!(t.display.cutouts, s.display.cutouts);
+    assert_eq!(t.display.views, s.display.views);
+    assert_eq!(
+        t.surface().unwrap().triangles(),
+        s.surface().unwrap().triangles()
+    );
+
+    let mesh = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({ "path": mesh }), &mut s).ok());
+    assert_eq!(s.display.added.len(), 1, "it stays beside the first mesh");
+    assert!(call("mesh.close", json!({}), &mut s).ok());
+    assert!(!s.has_scene() && s.surface().is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }

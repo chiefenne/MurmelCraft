@@ -35,14 +35,9 @@ impl MurmelApp {
         item: Item,
         keys: &[&str],
     ) -> Option<(&'static str, Value)> {
-        let m = self.session.mesh.as_ref()?;
+        let mesh = self.session.mesh_or_empty();
         let kind = Kind::of_item(item)?;
-        self.entries(
-            ui,
-            kind,
-            keys,
-            json!({"item": item.id(&m.mesh), "keys": keys}),
-        )
+        self.entries(ui, kind, keys, json!({"item": item.id(mesh), "keys": keys}))
     }
 
     /// The menu entries that keep the view's value `key` (render mode,

@@ -10,7 +10,7 @@ use murmel_engine::{Item, Session};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::tools::{display_json, finite, need_mesh, object, parse};
+use crate::tools::{display_json, finite, need_view, object, parse};
 use crate::{Diagnostic, Run};
 
 /// What `v` names as targets: `all`, `geometry`, `results`, or a list of
@@ -151,7 +151,7 @@ struct CutoutSet {
 
 pub(crate) fn cutout_set(input: Value, s: &mut Session) -> Run {
     let i: CutoutSet = parse(input)?;
-    need_mesh(s)?;
+    need_view(s)?;
     if i.new && i.cutout.is_some() {
         return Err(Diagnostic::new(
             "TOOL002",
@@ -168,13 +168,10 @@ pub(crate) fn cutout_set(input: Value, s: &mut Session) -> Run {
     let mut c = match at {
         Some(k) => s.display.cutouts[k],
         None => {
-            // A new one: a quarter of the mesh's box about its centre,
-            // the near corner's quarter taken away where it shows most.
-            let b = s
-                .mesh
-                .as_ref()
-                .map(|m| m.mesh.bounds())
-                .unwrap_or_else(murmel_mesh::Bounds::empty);
+            // A new one: a quarter of the mesh's box (or of what is there
+            // without a mesh) about its centre, the near corner's quarter
+            // taken away where it shows most.
+            let b = s.scene_bounds();
             let (centre, side) = if b.is_empty() {
                 ([0.0; 3], [1.0; 3])
             } else {
@@ -275,7 +272,6 @@ struct CutoutClear {
 
 pub(crate) fn cutout_clear(input: Value, s: &mut Session) -> Run {
     let i: CutoutClear = parse(input)?;
-    need_mesh(s)?;
     if i.all {
         while !s.display.cutouts.is_empty() {
             s.display.remove_cutout(s.display.cutouts.len() - 1);

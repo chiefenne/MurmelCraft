@@ -512,7 +512,7 @@ A plane or cutout cuts everything unless its targets say otherwise
 | probe history and CSV | limited | yes | one result: the step shown only |
 | movie of the steps | – | yes | `export.movie` `motion: series` |
 | sessions | yes | yes | the series and its step are kept |
-| parcels without a fields file | limited | limited | open the mesh first (VIEW001) |
+| parcels or devices without a mesh | yes | yes | shown alone; streamlines and the domain around them need the mesh |
 | OpenFOAM time folders | no | no | not read as fields |
 | overview of a large mesh | yes | ? | |
 | run monitor | yes | yes | needs no mesh; separate from the series |
@@ -541,6 +541,25 @@ the call waits. `--live` waits at most two minutes for a call (LIVE002),
 so long movies belong to the headless server. MCP and `--live` confine
 paths to `--read-root` and `--write-root` (MCP001) and never write your
 settings (SET001). `--live` has no bridge on Windows yet (LIVE001).
+
+### F. Without a mesh
+
+A porous structure, SPH particles, added geometries (a housing from an
+STL or STEP file), spray parcels and injector devices can each stand
+alone. Only what reads the mesh's own cells, faces or fields waits for a
+mesh; the list with its reasons is
+[`needs.rs`](../crates/murmel-tools/src/needs.rs), the menus grey out by
+that list alone, and a test holds every command against it.
+
+| Works without a mesh | Needs a mesh, and why |
+|---|---|
+| view, fit, zoom to box, saved views, SpaceMouse | – |
+| clip planes, cutouts | regions, threshold, exploded view: they pick from its cells |
+| add, show, hide, colour and fade geometries and scenery | patches, feature lines, problem zones, Prepare for meshing: they work on its faces |
+| porous structures, SPH particles, parcels, devices, time series of them | slices, iso-surfaces, datum surfaces: cut through its cells |
+| render settings, materials, light | field colouring, derived fields, calculator, arrows, streamlines, schlieren, surface values: they read its fields |
+| pictures, movies, print, PDF, sessions | measurements and probes: their points snap to it |
+| Run monitor, spray charts, chat, settings | – |
 
 ## Typical workflows
 

@@ -51,6 +51,7 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
+use murmel_mesh::Mesh;
 use serde::{Deserialize, Serialize};
 
 use crate::camera::Camera;
@@ -60,7 +61,7 @@ use crate::derive::Made;
 use crate::device::DeviceView;
 use crate::display::{ColorBy, Explode, Item, PickTarget, RenderMode, SavedView};
 use crate::extract::{Iso, MeshLook, Slice};
-use crate::field::{FieldChoice, FieldStyle, RangeMode};
+use crate::field::{FieldChoice, FieldSet, FieldStyle, RangeMode};
 use crate::glyph::Arrows;
 use crate::measure::{Measurement, Probe};
 use crate::parcel::ParcelView;
@@ -355,16 +356,13 @@ impl SessionFile {
         });
         let d = &s.display;
         let ids = |items: &mut dyn Iterator<Item = &Item>| -> Vec<String> {
-            match &s.mesh {
-                Some(m) => items.map(|i| i.id(&m.mesh)).collect(),
-                None => Vec::new(),
-            }
+            items.map(|i| i.id(s.mesh_or_empty())).collect()
         };
         let by_id = |colors: &BTreeMap<Item, Rgb>| -> BTreeMap<String, Rgb> {
-            match &s.mesh {
-                Some(m) => colors.iter().map(|(i, c)| (i.id(&m.mesh), *c)).collect(),
-                None => BTreeMap::new(),
-            }
+            colors
+                .iter()
+                .map(|(i, c)| (i.id(s.mesh_or_empty()), *c))
+                .collect()
         };
         let colors = by_id(&d.colors);
         SessionFile {
@@ -385,11 +383,7 @@ impl SessionFile {
                 patch_colors: by_id(&d.patch_colors),
                 color_off: ids(&mut d.color_off.iter()),
                 clip: None,
-                clips: if s.mesh.is_some() {
-                    d.clips.clone()
-                } else {
-                    Vec::new()
-                },
+                clips: d.clips.clone(),
                 measurements: if s.mesh.is_some() {
                     d.measurements.clone()
                 } else {
@@ -416,18 +410,16 @@ impl SessionFile {
                 },
                 mesh_look: d.mesh_look,
                 geometry: s.mesh.is_some().then_some(d.geometry),
-                opacity: match &s.mesh {
-                    Some(m) => d.opacity.iter().map(|(i, a)| (i.id(&m.mesh), *a)).collect(),
-                    None => BTreeMap::new(),
-                },
-                materials: match &s.mesh {
-                    Some(m) => d
-                        .materials
-                        .iter()
-                        .map(|(i, a)| (i.id(&m.mesh), *a))
-                        .collect(),
-                    None => BTreeMap::new(),
-                },
+                opacity: d
+                    .opacity
+                    .iter()
+                    .map(|(i, a)| (i.id(s.mesh_or_empty()), *a))
+                    .collect(),
+                materials: d
+                    .materials
+                    .iter()
+                    .map(|(i, a)| (i.id(s.mesh_or_empty()), *a))
+                    .collect(),
                 show_blocks: d.show_blocks,
                 hide_handles: d.hide_handles,
                 arrows: if s.mesh.is_some() {
@@ -450,34 +442,25 @@ impl SessionFile {
                 } else {
                     Vec::new()
                 },
-                parcels: d.parcels.clone().filter(|_| s.mesh.is_some()).map(|v| {
+                parcels: d.parcels.clone().map(|v| {
                     let abs = absolute(&v.path);
                     ParcelView {
                         path: relative(&dir, &abs).unwrap_or(abs),
                         ..v
                     }
                 }),
-                parcels_absolute: d
-                    .parcels
-                    .as_ref()
-                    .filter(|_| s.mesh.is_some())
-                    .map(|v| absolute(&v.path)),
-                devices: d.devices.clone().filter(|_| s.mesh.is_some()).map(|v| {
+                parcels_absolute: d.parcels.as_ref().map(|v| absolute(&v.path)),
+                devices: d.devices.clone().map(|v| {
                     let abs = absolute(&v.path);
                     DeviceView {
                         path: relative(&dir, &abs).unwrap_or(abs),
                         ..v
                     }
                 }),
-                devices_absolute: d
-                    .devices
-                    .as_ref()
-                    .filter(|_| s.mesh.is_some())
-                    .map(|v| absolute(&v.path)),
+                devices_absolute: d.devices.as_ref().map(|v| absolute(&v.path)),
                 added: d
                     .added
                     .iter()
-                    .filter(|_| s.mesh.is_some())
                     .map(|g| {
                         let abs = absolute(&g.path);
                         crate::geometry::Added {
@@ -487,17 +470,8 @@ impl SessionFile {
                         }
                     })
                     .collect(),
-                added_absolute: d
-                    .added
-                    .iter()
-                    .filter(|_| s.mesh.is_some())
-                    .map(|g| absolute(&g.path))
-                    .collect(),
-                cutouts: if s.mesh.is_some() {
-                    d.cutouts.clone()
-                } else {
-                    Vec::new()
-                },
+                added_absolute: d.added.iter().map(|g| absolute(&g.path)).collect(),
+                cutouts: d.cutouts.clone(),
                 datums: if s.mesh.is_some() {
                     d.datums.clone()
                 } else {
@@ -507,11 +481,7 @@ impl SessionFile {
             },
             colors: s.colors.clone(),
             view_cube: s.view_cube.clone(),
-            views: if s.mesh.is_some() {
-                d.views.clone()
-            } else {
-                Vec::new()
-            },
+            views: d.views.clone(),
             derived: s.fields().map(|f| f.made().to_vec()).unwrap_or_default(),
             series: s.series.as_ref().map(|r| {
                 let abs = absolute(&r.path);
@@ -897,6 +867,14 @@ impl Session {
             p.ok()
         });
         self.display.particles_shown = self.particles.as_ref().is_some_and(|p| p.view().enabled);
+        // Without a mesh what stands alone comes back (clip planes,
+        // cutouts, added geometries, spray files, views).
+        let no_fields = FieldSet::default();
+        let open = self.mesh.is_some();
+        let (mesh, fields): (&Mesh, &FieldSet) = match &self.mesh {
+            Some(m) => (&m.mesh, &m.fields),
+            None => (crate::session::empty_mesh(), &no_fields),
+        };
         let d = &mut self.display;
         let s = f.display;
         d.color_by = s.color_by;
@@ -935,340 +913,336 @@ impl Session {
         d.hide_handles = s.hide_handles;
         d.category = s.category;
         d.explode = s.explode;
-        if let Some(m) = &self.mesh {
-            let mut find = |id: &String| {
-                let i = Item::parse(id, &m.mesh);
-                if i.is_none() && !missing.contains(id) {
-                    missing.push(id.clone());
-                }
-                i
-            };
-            d.hidden = s.hidden.iter().filter_map(&mut find).collect();
-            // Before 1.22 a hidden mesh hid its cells, and with them every
-            // result; now it is the geometry's eye.
-            if d.hidden.remove(&Item::Mesh) {
-                d.geometry.shown = false;
+        let mut find = |id: &String| {
+            let i = Item::parse(id, mesh);
+            if i.is_none() && !missing.contains(id) {
+                missing.push(id.clone());
             }
-            d.isolated = s.isolated.iter().filter_map(&mut find).collect();
-            for id in &s.selection {
-                if let Some(i) = find(id)
-                    && !d.selection.contains(&i)
-                {
-                    d.selection.push(i);
-                }
-            }
-            d.colors = s
-                .colors
-                .iter()
-                .filter_map(|(id, c)| find(id).map(|i| (i, *c)))
-                .collect();
-            d.opacity.clear();
-            for (id, a) in &s.opacity {
-                if let Some(i) = find(id) {
-                    d.set_opacity(i, *a);
-                }
-            }
-            d.materials = s
-                .materials
-                .iter()
-                .filter_map(|(id, m)| find(id).map(|i| (i, m.checked())))
-                .collect();
-            // The colours the patches started from when it was saved
-            // (the memory may have others by now); a patch the file does
-            // not name keeps the one it opened with.
-            for (id, c) in &s.patch_colors {
-                if let Some(i @ Item::Patch(_)) = find(id) {
-                    d.patch_colors.insert(i, *c);
-                }
-            }
-            d.color_off = s
-                .color_off
-                .iter()
-                .filter_map(&mut find)
-                .filter(|i| matches!(i, Item::Patch(_)))
-                .collect();
-            d.clips = s.clips;
-            // Clip planes the file selects but does not have.
-            d.selection.retain(|&i| match i {
-                Item::Clip(k) => (k as usize) < d.clips.len(),
-                _ => true,
-            });
-            d.views = f.views;
-            d.measurements = s.measurements;
-            // A probe whose cell the mesh does not have (it changed since
-            // the session was saved) is located again.
-            d.probes = s.probes;
-            for p in &mut d.probes {
-                if p.at.cell.is_none_or(|c| c as usize >= m.mesh.cell_count()) {
-                    p.at.cell = crate::measure::locate(&m.mesh, p.at.point);
-                }
-            }
-            d.selection.retain(|&i| match i {
-                Item::Measure(n) => d.measurements.iter().any(|x| x.n == n),
-                Item::Probe(n) => d.probes.iter().any(|x| x.n == n),
-                _ => true,
-            });
-            // The field shown, if this result has it; the styles of all.
-            d.field_styles = s.field_styles;
-            d.field_values = None;
-            d.field = s.field.filter(|c| {
-                let known = m.fields.get(&c.name).is_some();
-                if !known {
-                    missing.push(format!("field:{}", c.name));
-                }
-                known
-            });
-            d.slices = s.slices;
-            d.isos = s.isos;
-            // Iso-surfaces of fields this result does not have go, with
-            // their ids (the later ones move up).
-            for k in (0..d.isos.len()).rev() {
-                let name = d.isos[k].field.name.clone();
-                if m.fields.get(&name).is_none() {
-                    d.remove_iso(k);
-                    let id = format!("field:{name}");
-                    if !missing.contains(&id) {
-                        missing.push(id);
-                    }
-                }
-            }
-            // Arrows of a field this result does not have, or of one
-            // without three components, are left out.
-            d.arrows = s.arrows.filter(|a| {
-                let vector = m.fields.get(&a.field).is_some_and(|f| f.is_vector());
-                if !vector {
-                    let id = format!("field:{}", a.field);
-                    if !missing.contains(&id) {
-                        missing.push(id);
-                    }
-                }
-                vector
-            });
-            if d.arrows.is_none() {
-                d.selection.retain(|&i| i != Item::Arrows);
-                d.colors.remove(&Item::Arrows);
-            }
-            // Regions of a zone or patch this mesh does not have, or of
-            // cells beyond its count, go, with their ids.
-            d.regions = s.regions;
-            for k in (0..d.regions.len()).rev() {
-                if d.regions[k].shape.problem(&m.mesh).is_some() {
-                    d.remove_region(k);
-                    missing.push(format!("region:{}", k + 1));
-                }
-            }
-            let nr = d.regions.len();
-            d.selection.retain(|&i| match i {
-                Item::Region(k) => (k as usize) < nr,
-                _ => true,
-            });
-            d.colors.retain(|&i, _| !matches!(i, Item::Region(_)));
-            // Streamlines of a field this result does not have (or not a
-            // vector), or seeded on a patch this mesh does not have, go
-            // with their ids.
-            // Surface values keep the patches this mesh has; one left
-            // with none goes, with its id.
-            d.surfaces = s.surfaces;
-            for k in (0..d.surfaces.len()).rev() {
-                let gone = d.surfaces[k].missing(&m.mesh);
-                if gone.is_empty() {
-                    continue;
-                }
-                for name in &gone {
-                    let id = format!("patch:{name}");
-                    if !missing.contains(&id) {
-                        missing.push(id);
-                    }
-                }
-                d.surfaces[k].patches.retain(|n| !gone.contains(n));
-                if d.surfaces[k].patches.is_empty() {
-                    d.remove_surface(k);
-                    missing.push(format!("surface:{}", k + 1));
-                }
-            }
-            let nst = s.streams.len();
-            d.streams = s.streams;
-            d.selection.retain(|&i| match i {
-                Item::Stream(k) => (k as usize) < nst,
-                _ => true,
-            });
-            d.colors.retain(|&i, _| match i {
-                Item::Stream(k) => (k as usize) < nst,
-                _ => true,
-            });
-            for k in (0..d.streams.len()).rev() {
-                let st = &d.streams[k];
-                let vector = m.fields.get(&st.field).is_some_and(|f| f.is_vector());
-                let colour = st
-                    .color
-                    .as_ref()
-                    .is_none_or(|c| m.fields.get(&c.name).is_some());
-                let id = if !vector {
-                    Some(format!("field:{}", st.field))
-                } else if !colour {
-                    st.color.as_ref().map(|c| format!("field:{}", c.name))
-                } else {
-                    st.seed
-                        .problem(&m.mesh)
-                        .map(|_| format!("stream:{}", k + 1))
-                };
-                if let Some(id) = id {
-                    d.remove_stream(k);
-                    if !missing.contains(&id) {
-                        missing.push(id);
-                    }
-                }
-            }
-            // The parcels, their file read again (the caller put the
-            // path to read in place, `SessionFile::parcels_path`).
-            if let Some(v) = s.parcels {
-                match murmel_mesh::read_parcels(&v.path) {
-                    Ok(p) => {
-                        d.parcel_data = Some(std::sync::Arc::new(p));
-                        d.parcels = Some(v);
-                    }
-                    Err(_) => missing.push(format!("parcels:{}", v.path.display())),
-                }
-            }
-            if d.parcels.is_none() {
-                d.selection.retain(|&i| i != Item::Parcels);
-                d.colors.remove(&Item::Parcels);
-            }
-            // The devices, their file read again (the caller put the
-            // path to read in place, `SessionFile::devices_path`).
-            if let Some(v) = s.devices {
-                match murmel_mesh::read_devices(&v.path) {
-                    Ok(x) => {
-                        d.device_data = Some(std::sync::Arc::new(x));
-                        d.devices = Some(v);
-                    }
-                    Err(_) => missing.push(format!("devices:{}", v.path.display())),
-                }
-            }
-            if d.devices.is_none() {
-                d.selection.retain(|&i| i != Item::Devices);
-                d.colors.remove(&Item::Devices);
-            }
-            // The added geometries, their files read again (the caller
-            // put the paths to read in place, `SessionFile::added_paths`);
-            // one that cannot be read goes, with its file.
-            let na = s.added.len();
-            d.selection.retain(|&i| match i {
-                Item::Geometry(k) => (k as usize) < na,
-                _ => true,
-            });
-            d.colors.retain(|&i, _| match i {
-                Item::Geometry(k) => (k as usize) < na,
-                _ => true,
-            });
-            d.added = s.added;
-            for k in (0..d.added.len()).rev() {
-                let g = &mut d.added[k];
-                g.opacity = crate::geometry::opacity(g.opacity);
-                if !crate::geometry::scale_ok(g.scale) {
-                    g.scale = 1.0;
-                }
-                if g.read().is_err() {
-                    missing.push(format!("geometry:{}", g.path.display()));
-                    d.remove_added(k);
-                }
-            }
-            d.added.truncate(crate::geometry::MAX_ADDED);
-            // The cutouts; one that makes no sense goes, with its id.
-            d.cutouts = s.cutouts;
-            d.cutouts.truncate(crate::cutout::MAX_CUTOUTS);
-            for k in (0..d.cutouts.len()).rev() {
-                if d.cutouts[k].problem().is_some() {
-                    d.remove_cutout(k);
-                    missing.push(format!("cutout:{}", k + 1));
-                }
-            }
-            let nc = d.cutouts.len();
-            d.selection.retain(|&i| match i {
-                Item::Cutout(k) => (k as usize) < nc,
-                _ => true,
-            });
-            // The datum surfaces; one that makes no sense, or on a
-            // geometry that is not there, goes with its id.
-            let na = d.added.len();
-            d.datums = s.datums;
-            d.datums.truncate(crate::datum::MAX_DATUMS);
-            for k in (0..d.datums.len()).rev() {
-                let x = d.datums[k];
-                if x.problem().is_some() || x.added().is_some_and(|a| a >= na) {
-                    d.remove_datum(k);
-                    missing.push(format!("datum:{}", k + 1));
-                }
-            }
-            let nd = d.datums.len();
-            d.selection.retain(|&i| match i {
-                Item::Datum(k) => (k as usize) < nd,
-                _ => true,
-            });
-            // The schlieren image, with the settings its field was made
-            // with; without its field it goes.
-            let made =
-                self.mesh
-                    .as_ref()
-                    .and_then(|m| match m.fields.maker(crate::schlieren::FIELD) {
-                        Some(Made::Schlieren(image)) => Some((**image).clone()),
-                        _ => None,
-                    });
-            d.schlieren = match (s.schlieren, made) {
-                // The line of sight is the display's (its field is the
-                // same either way).
-                (Some(x), Some(image)) => Some(crate::schlieren::Schlieren {
-                    image: crate::schlieren::Image {
-                        line_of_sight: x.image.line_of_sight,
-                        ..image
-                    },
-                    ..x
-                }),
-                (None, Some(image)) => Some(crate::schlieren::Schlieren {
-                    image,
-                    before: None,
-                    projection_before: None,
-                }),
-                (Some(_), None) => {
-                    missing.push("schlieren".into());
-                    None
-                }
-                (None, None) => None,
-            };
-            if d.schlieren.is_none() {
-                d.selection.retain(|&i| i != Item::Schlieren);
-            }
-            let (ns, ni) = (d.slices.len(), d.isos.len());
-            d.selection.retain(|&i| match i {
-                Item::Slice(k) => (k as usize) < ns,
-                Item::Iso(k) => (k as usize) < ni,
-                _ => true,
-            });
-            d.colors.retain(|&i, _| match i {
-                Item::Iso(k) => (k as usize) < ni,
-                Item::Slice(_) => false,
-                _ => true,
-            });
-            let nst = d.streams.len();
-            let nsv = d.surfaces.len();
-            d.selection.retain(|&i| match i {
-                Item::Surface(k) => (k as usize) < nsv,
-                _ => true,
-            });
-            let (arrows, parcels, devices) =
-                (d.arrows.is_some(), d.parcels.is_some(), d.devices.is_some());
-            d.opacity.retain(|&i, _| match i {
-                Item::Slice(k) => (k as usize) < ns,
-                Item::Iso(k) => (k as usize) < ni,
-                Item::Stream(k) => (k as usize) < nst,
-                Item::Surface(k) => (k as usize) < nsv,
-                Item::Datum(k) => (k as usize) < nd,
-                Item::Arrows => arrows,
-                Item::Parcels => parcels,
-                Item::Devices => devices,
-                _ => false,
-            });
+            i
+        };
+        d.hidden = s.hidden.iter().filter_map(&mut find).collect();
+        // Before 1.22 a hidden mesh hid its cells, and with them every
+        // result; now it is the geometry's eye.
+        if d.hidden.remove(&Item::Mesh) {
+            d.geometry.shown = false;
         }
+        d.isolated = s.isolated.iter().filter_map(&mut find).collect();
+        for id in &s.selection {
+            if let Some(i) = find(id)
+                && !d.selection.contains(&i)
+            {
+                d.selection.push(i);
+            }
+        }
+        d.colors = s
+            .colors
+            .iter()
+            .filter_map(|(id, c)| find(id).map(|i| (i, *c)))
+            .collect();
+        d.opacity.clear();
+        for (id, a) in &s.opacity {
+            if let Some(i) = find(id) {
+                d.set_opacity(i, *a);
+            }
+        }
+        d.materials = s
+            .materials
+            .iter()
+            .filter_map(|(id, m)| find(id).map(|i| (i, m.checked())))
+            .collect();
+        // The colours the patches started from when it was saved
+        // (the memory may have others by now); a patch the file does
+        // not name keeps the one it opened with.
+        for (id, c) in &s.patch_colors {
+            if let Some(i @ Item::Patch(_)) = find(id) {
+                d.patch_colors.insert(i, *c);
+            }
+        }
+        d.color_off = s
+            .color_off
+            .iter()
+            .filter_map(&mut find)
+            .filter(|i| matches!(i, Item::Patch(_)))
+            .collect();
+        d.clips = s.clips;
+        // Clip planes the file selects but does not have.
+        d.selection.retain(|&i| match i {
+            Item::Clip(k) => (k as usize) < d.clips.len(),
+            _ => true,
+        });
+        d.views = f.views;
+        d.measurements = s.measurements;
+        // A probe whose cell the mesh does not have (it changed since
+        // the session was saved) is located again.
+        d.probes = s.probes;
+        for p in &mut d.probes {
+            if p.at.cell.is_none_or(|c| c as usize >= mesh.cell_count()) {
+                p.at.cell = crate::measure::locate(mesh, p.at.point);
+            }
+        }
+        d.selection.retain(|&i| match i {
+            Item::Measure(n) => d.measurements.iter().any(|x| x.n == n),
+            Item::Probe(n) => d.probes.iter().any(|x| x.n == n),
+            _ => true,
+        });
+        // The field shown, if this result has it; the styles of all.
+        d.field_styles = s.field_styles;
+        d.field_values = None;
+        d.field = s.field.filter(|c| {
+            let known = fields.get(&c.name).is_some();
+            if !known && open {
+                missing.push(format!("field:{}", c.name));
+            }
+            known
+        });
+        d.slices = s.slices;
+        d.isos = s.isos;
+        // Iso-surfaces of fields this result does not have go, with
+        // their ids (the later ones move up).
+        for k in (0..d.isos.len()).rev() {
+            let name = d.isos[k].field.name.clone();
+            if fields.get(&name).is_none() {
+                d.remove_iso(k);
+                let id = format!("field:{name}");
+                if !missing.contains(&id) {
+                    missing.push(id);
+                }
+            }
+        }
+        // Arrows of a field this result does not have, or of one
+        // without three components, are left out.
+        d.arrows = s.arrows.filter(|a| {
+            let vector = fields.get(&a.field).is_some_and(|f| f.is_vector());
+            if !vector {
+                let id = format!("field:{}", a.field);
+                if !missing.contains(&id) {
+                    missing.push(id);
+                }
+            }
+            vector
+        });
+        if d.arrows.is_none() {
+            d.selection.retain(|&i| i != Item::Arrows);
+            d.colors.remove(&Item::Arrows);
+        }
+        // Regions of a zone or patch this mesh does not have, or of
+        // cells beyond its count, go, with their ids.
+        d.regions = s.regions;
+        for k in (0..d.regions.len()).rev() {
+            if d.regions[k].shape.problem(mesh).is_some() {
+                d.remove_region(k);
+                missing.push(format!("region:{}", k + 1));
+            }
+        }
+        let nr = d.regions.len();
+        d.selection.retain(|&i| match i {
+            Item::Region(k) => (k as usize) < nr,
+            _ => true,
+        });
+        d.colors.retain(|&i, _| !matches!(i, Item::Region(_)));
+        // Streamlines of a field this result does not have (or not a
+        // vector), or seeded on a patch this mesh does not have, go
+        // with their ids.
+        // Surface values keep the patches this mesh has; one left
+        // with none goes, with its id.
+        d.surfaces = s.surfaces;
+        for k in (0..d.surfaces.len()).rev() {
+            let gone = d.surfaces[k].missing(mesh);
+            if gone.is_empty() {
+                continue;
+            }
+            for name in &gone {
+                let id = format!("patch:{name}");
+                if !missing.contains(&id) {
+                    missing.push(id);
+                }
+            }
+            d.surfaces[k].patches.retain(|n| !gone.contains(n));
+            if d.surfaces[k].patches.is_empty() {
+                d.remove_surface(k);
+                missing.push(format!("surface:{}", k + 1));
+            }
+        }
+        let nst = s.streams.len();
+        d.streams = s.streams;
+        d.selection.retain(|&i| match i {
+            Item::Stream(k) => (k as usize) < nst,
+            _ => true,
+        });
+        d.colors.retain(|&i, _| match i {
+            Item::Stream(k) => (k as usize) < nst,
+            _ => true,
+        });
+        for k in (0..d.streams.len()).rev() {
+            let st = &d.streams[k];
+            let vector = fields.get(&st.field).is_some_and(|f| f.is_vector());
+            let colour = st
+                .color
+                .as_ref()
+                .is_none_or(|c| fields.get(&c.name).is_some());
+            let id = if !vector {
+                Some(format!("field:{}", st.field))
+            } else if !colour {
+                st.color.as_ref().map(|c| format!("field:{}", c.name))
+            } else {
+                st.seed.problem(mesh).map(|_| format!("stream:{}", k + 1))
+            };
+            if let Some(id) = id {
+                d.remove_stream(k);
+                if !missing.contains(&id) {
+                    missing.push(id);
+                }
+            }
+        }
+        // The parcels, their file read again (the caller put the
+        // path to read in place, `SessionFile::parcels_path`).
+        if let Some(v) = s.parcels {
+            match murmel_mesh::read_parcels(&v.path) {
+                Ok(p) => {
+                    d.parcel_data = Some(std::sync::Arc::new(p));
+                    d.parcels = Some(v);
+                }
+                Err(_) => missing.push(format!("parcels:{}", v.path.display())),
+            }
+        }
+        if d.parcels.is_none() {
+            d.selection.retain(|&i| i != Item::Parcels);
+            d.colors.remove(&Item::Parcels);
+        }
+        // The devices, their file read again (the caller put the
+        // path to read in place, `SessionFile::devices_path`).
+        if let Some(v) = s.devices {
+            match murmel_mesh::read_devices(&v.path) {
+                Ok(x) => {
+                    d.device_data = Some(std::sync::Arc::new(x));
+                    d.devices = Some(v);
+                }
+                Err(_) => missing.push(format!("devices:{}", v.path.display())),
+            }
+        }
+        if d.devices.is_none() {
+            d.selection.retain(|&i| i != Item::Devices);
+            d.colors.remove(&Item::Devices);
+        }
+        // The added geometries, their files read again (the caller
+        // put the paths to read in place, `SessionFile::added_paths`);
+        // one that cannot be read goes, with its file.
+        let na = s.added.len();
+        d.selection.retain(|&i| match i {
+            Item::Geometry(k) => (k as usize) < na,
+            _ => true,
+        });
+        d.colors.retain(|&i, _| match i {
+            Item::Geometry(k) => (k as usize) < na,
+            _ => true,
+        });
+        d.added = s.added;
+        for k in (0..d.added.len()).rev() {
+            let g = &mut d.added[k];
+            g.opacity = crate::geometry::opacity(g.opacity);
+            if !crate::geometry::scale_ok(g.scale) {
+                g.scale = 1.0;
+            }
+            if g.read().is_err() {
+                missing.push(format!("geometry:{}", g.path.display()));
+                d.remove_added(k);
+            }
+        }
+        d.added.truncate(crate::geometry::MAX_ADDED);
+        // The cutouts; one that makes no sense goes, with its id.
+        d.cutouts = s.cutouts;
+        d.cutouts.truncate(crate::cutout::MAX_CUTOUTS);
+        for k in (0..d.cutouts.len()).rev() {
+            if d.cutouts[k].problem().is_some() {
+                d.remove_cutout(k);
+                missing.push(format!("cutout:{}", k + 1));
+            }
+        }
+        let nc = d.cutouts.len();
+        d.selection.retain(|&i| match i {
+            Item::Cutout(k) => (k as usize) < nc,
+            _ => true,
+        });
+        // The datum surfaces; one that makes no sense, or on a
+        // geometry that is not there, goes with its id.
+        let na = d.added.len();
+        d.datums = s.datums;
+        d.datums.truncate(crate::datum::MAX_DATUMS);
+        for k in (0..d.datums.len()).rev() {
+            let x = d.datums[k];
+            if x.problem().is_some() || x.added().is_some_and(|a| a >= na) {
+                d.remove_datum(k);
+                missing.push(format!("datum:{}", k + 1));
+            }
+        }
+        let nd = d.datums.len();
+        d.selection.retain(|&i| match i {
+            Item::Datum(k) => (k as usize) < nd,
+            _ => true,
+        });
+        // The schlieren image, with the settings its field was made
+        // with; without its field it goes.
+        let made = self
+            .mesh
+            .as_ref()
+            .and_then(|m| match m.fields.maker(crate::schlieren::FIELD) {
+                Some(Made::Schlieren(image)) => Some((**image).clone()),
+                _ => None,
+            });
+        d.schlieren = match (s.schlieren, made) {
+            // The line of sight is the display's (its field is the
+            // same either way).
+            (Some(x), Some(image)) => Some(crate::schlieren::Schlieren {
+                image: crate::schlieren::Image {
+                    line_of_sight: x.image.line_of_sight,
+                    ..image
+                },
+                ..x
+            }),
+            (None, Some(image)) => Some(crate::schlieren::Schlieren {
+                image,
+                before: None,
+                projection_before: None,
+            }),
+            (Some(_), None) => {
+                missing.push("schlieren".into());
+                None
+            }
+            (None, None) => None,
+        };
+        if d.schlieren.is_none() {
+            d.selection.retain(|&i| i != Item::Schlieren);
+        }
+        let (ns, ni) = (d.slices.len(), d.isos.len());
+        d.selection.retain(|&i| match i {
+            Item::Slice(k) => (k as usize) < ns,
+            Item::Iso(k) => (k as usize) < ni,
+            _ => true,
+        });
+        d.colors.retain(|&i, _| match i {
+            Item::Iso(k) => (k as usize) < ni,
+            Item::Slice(_) => false,
+            _ => true,
+        });
+        let nst = d.streams.len();
+        let nsv = d.surfaces.len();
+        d.selection.retain(|&i| match i {
+            Item::Surface(k) => (k as usize) < nsv,
+            _ => true,
+        });
+        let (arrows, parcels, devices) =
+            (d.arrows.is_some(), d.parcels.is_some(), d.devices.is_some());
+        d.opacity.retain(|&i, _| match i {
+            Item::Slice(k) => (k as usize) < ns,
+            Item::Iso(k) => (k as usize) < ni,
+            Item::Stream(k) => (k as usize) < nst,
+            Item::Surface(k) => (k as usize) < nsv,
+            Item::Datum(k) => (k as usize) < nd,
+            Item::Arrows => arrows,
+            Item::Parcels => parcels,
+            Item::Devices => devices,
+            _ => false,
+        });
         if (self.display.color_by == ColorBy::Field && self.display.field.is_none())
             || (self.display.color_by == ColorBy::Category && self.display.category.is_none())
         {

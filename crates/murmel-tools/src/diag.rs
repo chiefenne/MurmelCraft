@@ -37,8 +37,10 @@ const OWN: &[Code] = &[
     Code {
         code: "VIEW001",
         severity: Severity::Error,
-        meaning: "The tool needs an open mesh and none is open.",
-        fix: Some("Call mesh.open first, or pass `mesh` to view.screenshot."),
+        meaning: "The tool reads the open mesh and none is open, or it needs something to show and nothing is open.",
+        fix: Some(
+            "Call mesh.open first, or pass `mesh` to view.screenshot. Clip planes, cutouts, pictures and the view also work on a porous structure, particles, an added geometry, parcels or devices alone.",
+        ),
     },
     Code {
         code: "VIEW002",

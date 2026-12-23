@@ -18,6 +18,8 @@ Cut the mesh open with clip planes to see inside. Clip along X, Y or Z, along th
 - Drag the **arrow** to slide the plane, the **arcs** to tilt it. Alt with the arrow keys tilts it in 5° steps.
 - **Turn the clip plane on or off**, **Remove the current clip plane**, **Remove all clip planes**.
 
+Clip planes need no mesh: they also cut a porous structure, added geometries, particles and parcels shown alone.
+
 While you drag, the GPU shows the cut at once, and the exact cut follows.
 
 ## What a plane cuts

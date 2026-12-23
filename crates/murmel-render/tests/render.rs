@@ -2395,3 +2395,64 @@ fn particles_surface_and_section() {
     });
     check_session("particles_surface_and_section", &s);
 }
+
+/// Keep rule: the invariant is that with no mesh open a housing beside a
+/// porous structure is drawn, and that a cutout and a clip plane cut
+/// both on the picture: the closed box around a gyroid hides it, a
+/// cutout of the geometries alone opens the box and lays the gyroid
+/// bare, and a clip plane then takes half of everything away. Breaks when the
+/// renderer is given no surface without a mesh (the box is missing), or
+/// the cuts reach only the mesh's faces. The tests of cutouts and added
+/// geometries above draw them beside a mesh, and the porous ones draw
+/// the structure uncut.
+#[test]
+fn a_housing_and_a_porous_structure_without_a_mesh() {
+    use murmel_engine::cutout::{Cutout, Shape};
+    let mut s = porous_session("tpms", serde_json::json!({}));
+    let b = s.scene_bounds();
+    let (c, side) = (b.center(), b.max[0] - b.min[0]);
+    // pixels of `a` that `b` shows otherwise, as a share
+    let differ = |a: &murmel_render::Shot, b: &murmel_render::Shot| {
+        let n = a
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(b.rgba.as_chunks::<4>().0)
+            .filter(|(p, q)| (0..3).any(|k| p[k].abs_diff(q[k]) > 12))
+            .count();
+        n as f64 / f64::from(a.width * a.height)
+    };
+    let shot = |s: &Session| murmel_render::render_session(s, 480, 320).unwrap();
+    let alone = shot(&s);
+
+    let stl = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/stl/box-named.stl");
+    let shape = murmel_engine::geometry::read_shape(&stl).unwrap();
+    let b = shape.bounds;
+    let mut g = murmel_engine::geometry::Added::new(stl, shape);
+    // a little larger than the structure's box, about the same corner
+    assert_eq!(b.min, [0.0; 3]);
+    g.set_scale(1.05 * side / (b.max[0] - b.min[0]));
+    s.display.added.push(g);
+    s.redraw();
+    let housed = shot(&s);
+    assert!(differ(&alone, &housed) > 0.1, "the housing is drawn");
+
+    let mut hole = Cutout::new(Shape::Box, c, [2.0 * side, 2.0 * side, 0.6 * side]);
+    hole.targets = murmel_engine::targets::Targets::Geometry;
+    s.display.cutouts = vec![hole];
+    s.redraw();
+    let open = shot(&s);
+    assert!(differ(&housed, &open) > 0.05, "the cutout opens it");
+
+    s.display.clips.push(murmel_engine::Clip {
+        origin: c,
+        normal: [1.0, 0.0, 0.0],
+        mode: murmel_engine::ClipMode::Flat,
+        enabled: true,
+        targets: Default::default(),
+    });
+    s.redraw();
+    assert!(differ(&open, &shot(&s)) > 0.05, "the plane cuts it");
+}

@@ -144,7 +144,12 @@ impl Legend {
         // The particles last, and without a mesh too.
         let mut out = match s.mesh.as_ref() {
             Some(m) => Self::mesh_bars(s, m),
-            None => Vec::new(),
+            None => s
+                .surface()
+                .and_then(|f| parcel_bar(&s.display, f))
+                .map(|l| (Owner::Parcels, l))
+                .into_iter()
+                .collect(),
         };
         out.extend(particle_bar(s).map(|l| (Owner::Particles, l)));
         out
@@ -198,37 +203,35 @@ impl Legend {
                 }
             }
         }
-        // The parcels: their field's values are not the gas's, so their
-        // bar is always their own.
-        if let (Some(v), Some(p)) = (d.parcels.as_ref(), d.parcel_data.as_deref())
-            && m.surface.parcels > 0
-            && let Some(choice) = v.color.as_ref()
-            && let Some((lo, hi)) = crate::parcel::color_range(d, m.surface.parcel_range)
-            && let Some(map) = crate::field::map_for(&v.style(), (lo, hi))
-        {
-            let f = p.field(&choice.name);
-            out.push((
-                Owner::Parcels,
-                Legend {
-                    title: Label::Of {
-                        key: "legend-parcels".into(),
-                        field: choice.title(f.is_some_and(|f| f.is_vector())),
-                    },
-                    body: Body::Ramp(Ramp {
-                        stops: map.legend_stops(v.reverse),
-                        lo,
-                        hi,
-                        ticks: ticks(lo, hi, MAX_TICKS),
-                        unit: f.and_then(|f| f.unit.clone()),
-                        bands: None,
-                        contours: Vec::new(),
-                        threshold: None,
-                    }),
-                },
-            ));
-        }
+        out.extend(parcel_bar(d, &m.surface).map(|l| (Owner::Parcels, l)));
         out
     }
+}
+
+/// The colour bar of the parcels drawn into `surface`: their field's
+/// values are not the gas's, so their bar is always their own.
+fn parcel_bar(d: &Display, surface: &crate::surface::Surface) -> Option<Legend> {
+    let (v, p) = (d.parcels.as_ref()?, d.parcel_data.as_deref()?);
+    let choice = v.color.as_ref().filter(|_| surface.parcels > 0)?;
+    let (lo, hi) = crate::parcel::color_range(d, surface.parcel_range)?;
+    let map = crate::field::map_for(&v.style(), (lo, hi))?;
+    let f = p.field(&choice.name);
+    Some(Legend {
+        title: Label::Of {
+            key: "legend-parcels".into(),
+            field: choice.title(f.is_some_and(|f| f.is_vector())),
+        },
+        body: Body::Ramp(Ramp {
+            stops: map.legend_stops(v.reverse),
+            lo,
+            hi,
+            ticks: ticks(lo, hi, MAX_TICKS),
+            unit: f.and_then(|f| f.unit.clone()),
+            bands: None,
+            contours: Vec::new(),
+            threshold: None,
+        }),
+    })
 }
 
 /// The colour bar of the SPH particles drawn.

@@ -30,7 +30,7 @@ impl MurmelApp {
     /// opacity, or the see-through geometry's for `Item::Mesh`), for a
     /// context menu: each change calls display.opacity.
     pub(crate) fn opacity_row(&self, ui: &mut Ui, item: Item) -> Option<(&'static str, Value)> {
-        let m = self.session.mesh.as_ref()?;
+        let mesh = self.session.mesh_or_empty();
         let d = &self.session.display;
         let now = if item == Item::Mesh {
             d.geometry.opacity
@@ -60,7 +60,7 @@ impl MurmelApp {
             if r.changed() {
                 out = Some((
                     "display.opacity",
-                    json!({"item": item.id(&m.mesh), "opacity": v / 100.0}),
+                    json!({"item": item.id(mesh), "opacity": v / 100.0}),
                 ));
             }
         });

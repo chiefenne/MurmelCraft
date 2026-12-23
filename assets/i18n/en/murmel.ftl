@@ -2453,6 +2453,7 @@ menu-defaults = Defaults
 menu-undo-step = Undo { $step }
 menu-redo-step = Redo { $step }
 menu-needs-mesh = Open a mesh first.
+menu-needs-scene = Open something first: a mesh, a porous structure, particles or a geometry.
 menu-needs-surface = Picking patches needs a surface model: import an STL (File, Import, STL surface…) or open a surface file.
 menu-not-now = Does not apply now (nothing to act on).
 group-help = Help

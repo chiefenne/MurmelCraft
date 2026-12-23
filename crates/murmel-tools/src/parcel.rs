@@ -13,15 +13,13 @@ use murmel_mesh::{Component, Parcels};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::tools::{RangeKey, display_json, need_mesh, object, parse};
+use crate::tools::{RangeKey, display_json, object, parse};
 use crate::{Diagnostic, Run};
 
 /// The parcels with what the last build drew (null without parcels).
 pub(crate) fn parcels_json(s: &Session) -> Value {
-    let Some(m) = &s.mesh else {
-        return Value::Null;
-    };
-    murmel_engine::parcel::summary(&s.display, &m.surface).unwrap_or(Value::Null)
+    let none = murmel_engine::Surface::default();
+    murmel_engine::parcel::summary(&s.display, s.surface().unwrap_or(&none)).unwrap_or(Value::Null)
 }
 
 fn done(s: &mut Session) -> Run {
@@ -32,7 +30,6 @@ fn done(s: &mut Session) -> Run {
 }
 
 fn need_parcels(s: &Session) -> Result<(), Diagnostic> {
-    need_mesh(s)?;
     if s.display.parcels.is_none() || s.display.parcel_data.is_none() {
         return Err(Diagnostic::new(
             "PARCEL001",
@@ -81,9 +78,14 @@ struct OpenInput {
 
 pub(crate) fn parcels_open(input: Value, s: &mut Session) -> Run {
     let i: OpenInput = parse(input)?;
-    need_mesh(s)?;
+    let first = !s.has_scene();
     open_parcels(s, i.path)?;
-    done(s)
+    let out = done(s);
+    // The first thing there is comes into view.
+    if first {
+        s.fit();
+    }
+    out
 }
 
 #[derive(Deserialize)]
@@ -249,9 +251,9 @@ pub(crate) fn parcels_set(input: Value, s: &mut Session) -> Run {
             ));
         }
         Some(RangeKey::Fixed) => {
-            let now = s.mesh.as_ref().and_then(|m| {
-                murmel_engine::parcel::color_range(&s.display, m.surface.parcel_range)
-            });
+            let now = s
+                .surface()
+                .and_then(|f| murmel_engine::parcel::color_range(&s.display, f.parcel_range));
             let (min, max) = match (i.min.or(now.map(|r| r.0)), i.max.or(now.map(|r| r.1))) {
                 (Some(a), Some(b)) => (a, b),
                 _ => return Err(bad("give min and max of the fixed range".into())),

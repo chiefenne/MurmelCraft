@@ -32,16 +32,12 @@ pub(crate) fn material_json(m: &Material) -> Value {
 /// What the result says of the render settings.
 pub(crate) fn status_json(s: &Session) -> Value {
     let l = &s.look;
-    let items: serde_json::Map<String, Value> = match &s.mesh {
-        Some(m) => s
-            .display
-            .materials
-            .iter()
-            .map(|(i, mat)| (i.id(&m.mesh), material_json(mat)))
-            .collect(),
-        None => serde_json::Map::new(),
-    };
-    let mut items = items;
+    let mut items: serde_json::Map<String, Value> = s
+        .display
+        .materials
+        .iter()
+        .map(|(i, mat)| (i.id(s.mesh_or_empty()), material_json(mat)))
+        .collect();
     if let Some(p) = &s.porous_material {
         items.insert("porous".into(), material_json(p));
     }

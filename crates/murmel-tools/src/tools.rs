@@ -63,13 +63,14 @@ pub(crate) fn need_mesh(s: &Session) -> Result<(), Diagnostic> {
     Ok(())
 }
 
-/// Something to look at: a mesh, or a porous structure or particles without one
-/// (fitting the view and pictures work on it alone).
+/// Something to look at: a mesh, or a porous structure, particles, an
+/// added geometry or a spray file without one (fitting the view, clip
+/// planes, cutouts and pictures work on it alone).
 pub(crate) fn need_view(s: &Session) -> Result<(), Diagnostic> {
-    if s.mesh.is_none() && s.porous.is_none() && s.particles.is_none() {
+    if !s.has_scene() {
         return Err(Diagnostic::new(
             "VIEW001",
-            "no mesh is open (nor a porous structure or particles)",
+            "no mesh is open (nor a porous structure, particles or an added geometry)",
         ));
     }
     Ok(())
@@ -440,10 +441,10 @@ fn view_zoom_box(input: Value, s: &mut Session) -> Run {
         [c[0] - hw, c[1] + hh],
         [c[0] + hw, c[1] + hh],
     ];
-    let surface = s.mesh.as_ref().and_then(|m| {
+    let surface = s.surface().and_then(|f| {
         probes
             .iter()
-            .find_map(|&p| murmel_engine::pick::pick(&m.surface, &s.camera, p, aspect))
+            .find_map(|&p| murmel_engine::pick::pick(f, &s.camera, p, aspect))
             .map(|h| h.point)
     });
     let factor = s.camera.zoom_box(a, b, aspect, surface);
@@ -485,7 +486,7 @@ struct Standard {
 fn view_standard(input: Value, s: &mut Session) -> Run {
     let i: Standard = parse(input)?;
     s.camera.set_standard(i.view);
-    if i.view == StandardView::Home || s.mesh.is_some() {
+    if i.view == StandardView::Home || s.has_scene() {
         s.fit();
     }
     Ok(camera_json(s))
@@ -542,7 +543,6 @@ struct ViewSave {
 
 fn views_save(input: Value, s: &mut Session) -> Run {
     let i: ViewSave = parse(input)?;
-    need_mesh(s)?;
     let name = match i.name {
         Some(n) => new_view_name(&n)?,
         None => s.display.next_view_name("View"),
@@ -572,7 +572,6 @@ struct ViewName {
 
 fn views_go(input: Value, s: &mut Session) -> Run {
     let i: ViewName = parse(input)?;
-    need_mesh(s)?;
     let k = view_index(s, &i.name)?;
     s.camera = s.display.views[k].camera.clone();
     Ok(json!({"name": s.display.views[k].name, "camera": camera_json(s)}))
@@ -587,7 +586,6 @@ struct ViewRename {
 
 fn views_rename(input: Value, s: &mut Session) -> Run {
     let i: ViewRename = parse(input)?;
-    need_mesh(s)?;
     let k = view_index(s, &i.name)?;
     let to = new_view_name(&i.to)?;
     if s.display
@@ -607,7 +605,6 @@ fn views_rename(input: Value, s: &mut Session) -> Run {
 
 fn views_delete(input: Value, s: &mut Session) -> Run {
     let i: ViewName = parse(input)?;
-    need_mesh(s)?;
     let k = view_index(s, &i.name)?;
     let gone = s.display.views.remove(k);
     Ok(json!({"deleted": gone.name, "views": views_json(s)}))
@@ -662,7 +659,7 @@ fn view_screenshot(input: Value, s: &mut Session) -> Run {
     if let Some(m) = &i.mesh {
         s.open(m).map_err(mesh_err)?;
     }
-    need_mesh(s)?;
+    need_view(s)?;
     crate::series::ensure_steps_range(s)?;
     s.viewport = [i.width as f64, i.height as f64];
     if let Some(v) = i.view {
@@ -692,30 +689,30 @@ fn view_screenshot(input: Value, s: &mut Session) -> Run {
 // ---- display, selection and properties ----------------------------------
 
 pub(crate) fn item(s: &Session, id: &str) -> Result<Item, Diagnostic> {
-    let m = s
-        .mesh
-        .as_ref()
-        .ok_or_else(|| Diagnostic::new("VIEW001", "no mesh is open"))?;
-    Item::parse(id, &m.mesh)
+    let found = Item::parse(id, s.mesh_or_empty());
+    // Without a mesh only what stands alone has an id: clip planes,
+    // cutouts, added geometries and the spray's files.
+    if s.mesh.is_none() && found.is_none_or(|i| i == Item::Mesh || !s.display.has(i)) {
+        return Err(Diagnostic::new("VIEW001", "no mesh is open"));
+    }
+    found
         .filter(|&i| s.display.has(i))
         .ok_or_else(|| Diagnostic::new("VIEW002", format!("no item {id} in the open mesh")))
 }
 
 pub(crate) fn display_json(s: &Session) -> Value {
     let d = &s.display;
-    let Some(m) = &s.mesh else {
-        return json!({"color_by": d.color_by, "render_mode": d.render_mode});
-    };
+    let mesh = s.mesh_or_empty();
     let colors: serde_json::Map<String, Value> = d
         .colors
         .iter()
-        .map(|(i, c)| (i.id(&m.mesh), json!(c.hex())))
+        .map(|(i, c)| (i.id(mesh), json!(c.hex())))
         .collect();
-    let (cells, faces) = d.visible_counts(&m.mesh);
-    let patch_colors: serde_json::Map<String, Value> = (0..m.mesh.patches.len() as u32)
+    let (cells, faces) = d.visible_counts(mesh);
+    let patch_colors: serde_json::Map<String, Value> = (0..mesh.patches.len() as u32)
         .map(|p| {
             (
-                Item::Patch(p).id(&m.mesh),
+                Item::Patch(p).id(mesh),
                 json!(d.patch_color(&s.tokens, p).hex()),
             )
         })
@@ -723,15 +720,15 @@ pub(crate) fn display_json(s: &Session) -> Value {
     json!({
         "color_by": d.color_by,
         "patch_colors": patch_colors,
-        "color_off": d.color_off.iter().map(|i| i.id(&m.mesh)).collect::<Vec<_>>(),
+        "color_off": d.color_off.iter().map(|i| i.id(mesh)).collect::<Vec<_>>(),
         "render_mode": d.render_mode,
         "category": d.category,
         "explode": d.explode,
         "clip": clip_json(s),
         "clips": (0..d.clips.len()).map(|k| plane_json(s, k)).collect::<Vec<_>>(),
-        "hidden": d.hidden.iter().map(|i| i.id(&m.mesh)).collect::<Vec<_>>(),
-        "selection": d.selection.iter().map(|i| i.id(&m.mesh)).collect::<Vec<_>>(),
-        "isolated": d.isolated.iter().map(|i| i.id(&m.mesh)).collect::<Vec<_>>(),
+        "hidden": d.hidden.iter().map(|i| i.id(mesh)).collect::<Vec<_>>(),
+        "selection": d.selection.iter().map(|i| i.id(mesh)).collect::<Vec<_>>(),
+        "isolated": d.isolated.iter().map(|i| i.id(mesh)).collect::<Vec<_>>(),
         "pick": d.pick,
         "visible_cells": cells,
         "visible_faces": faces,
@@ -746,7 +743,7 @@ pub(crate) fn display_json(s: &Session) -> Value {
             "look": d.geometry_look(),
             "opacity": d.geometry.opacity,
         },
-        "opacity": d.opacity.iter().map(|(i, a)| (i.id(&m.mesh), json!(a))).collect::<serde_json::Map<String, Value>>(),
+        "opacity": d.opacity.iter().map(|(i, a)| (i.id(mesh), json!(a))).collect::<serde_json::Map<String, Value>>(),
         "arrows": crate::extract::arrows_json(s),
         "regions": crate::region::regions_json(s),
         "streams": (0..d.streams.len()).map(|k| crate::stream::stream_json(s, k)).collect::<Vec<_>>(),
@@ -1164,7 +1161,6 @@ struct VisibilityInput {
 
 fn display_visibility(input: Value, s: &mut Session) -> Run {
     let i: VisibilityInput = parse(input)?;
-    need_mesh(s)?;
     let items = i
         .items
         .iter()
@@ -1176,9 +1172,8 @@ fn display_visibility(input: Value, s: &mut Session) -> Run {
             "items is empty; name at least one item, or use show_all",
         ));
     }
-    if let Some(m) = &s.mesh {
-        s.display.set_visibility(i.action, &items, &m.mesh);
-    }
+    let mesh = s.mesh.as_ref().map(|m| m.mesh.clone()).unwrap_or_default();
+    s.display.set_visibility(i.action, &items, &mesh);
     s.redraw();
     Ok(display_json(s))
 }
@@ -1230,13 +1225,16 @@ fn hit_json(
     for v in ndc {
         finite(v, "ndc")?;
     }
-    let Some(m) = &s.mesh else {
-        return Err(Diagnostic::new("VIEW001", "no mesh is open"));
-    };
-    let Some(hit) = murmel_engine::pick::pick(&m.surface, &s.camera, ndc, s.aspect()) else {
+    need_view(s)?;
+    // Porous structures and particles are drawn on the GPU alone: a ray
+    // passes them.
+    let Some(surface) = s.surface() else {
         return Ok(None);
     };
-    let mesh = &m.mesh;
+    let Some(hit) = murmel_engine::pick::pick(surface, &s.camera, ndc, s.aspect()) else {
+        return Ok(None);
+    };
+    let mesh = s.mesh_or_empty();
     let none = murmel_mesh::NO_CELL;
     let cell = (hit.cell != none).then_some(hit.cell as usize);
     let face = (hit.face != none).then_some(hit.face as usize);
@@ -1245,7 +1243,7 @@ fn hit_json(
         .filter(|&b| b != none)
         .and_then(|b| mesh.boundary_patch.get(b as usize))
         .and_then(|&p| mesh.patches.get(p as usize));
-    let geometry = m.surface.geometry_at(hit.triangle).map(|i| i.id(mesh));
+    let geometry = surface.geometry_at(hit.triangle).map(|i| i.id(mesh));
     let v = json!({
         "point": hit.point,
         "geometry": geometry,
@@ -1279,10 +1277,7 @@ fn select_pick(input: Value, s: &mut Session) -> Run {
         // A surface without cells: the face.
         _ if h.face != none => Some(Item::Face(h.face)),
         // An added geometry: itself.
-        _ => s
-            .mesh
-            .as_ref()
-            .and_then(|m| m.surface.geometry_at(h.triangle)),
+        _ => s.surface().and_then(|f| f.geometry_at(h.triangle)),
     });
     match picked {
         Some(it) => s.display.select(it, i.add),
@@ -1293,7 +1288,7 @@ fn select_pick(input: Value, s: &mut Session) -> Run {
     s.redraw();
     let mut out = display_json(s);
     out["hit"] = hit.map_or(Value::Null, |h| h.1);
-    out["picked"] = json!(picked.and_then(|it| s.mesh.as_ref().map(|m| it.id(&m.mesh))));
+    out["picked"] = json!(picked.map(|it| it.id(s.mesh_or_empty())));
     Ok(out)
 }
 
@@ -1343,12 +1338,13 @@ fn clip_json(s: &Session) -> Value {
 
 /// Clip plane `k` (0-based) with its id and the counts of the cut.
 fn plane_json(s: &Session, k: usize) -> Value {
-    let (Some(c), Some(m)) = (s.display.clips.get(k), &s.mesh) else {
+    let Some(c) = s.display.clips.get(k) else {
         return Value::Null;
     };
-    let (offset, range) = c.offset(&m.mesh.bounds());
+    let (offset, range) = c.offset(&s.scene_bounds());
+    let surface = s.surface();
     json!({
-        "id": Item::Clip(k as u32).id(&m.mesh),
+        "id": Item::Clip(k as u32).id(s.mesh_or_empty()),
         "plane": k + 1,
         "enabled": c.enabled,
         "mode": c.mode,
@@ -1356,8 +1352,8 @@ fn plane_json(s: &Session, k: usize) -> Value {
         "normal": c.normal,
         "offset": offset,
         "range": range,
-        "cells_shown": m.surface.cells,
-        "open_faces": m.surface.open_faces,
+        "cells_shown": surface.map_or(0, |f| f.cells),
+        "open_faces": surface.map_or(0, |f| f.open_faces),
     })
 }
 
@@ -1408,7 +1404,7 @@ pub(crate) fn plane_index(s: &Session, n: Option<u32>) -> Result<Option<usize>, 
 
 fn clip_set(input: Value, s: &mut Session) -> Run {
     let i: ClipSet = parse(input)?;
-    need_mesh(s)?;
+    need_view(s)?;
     if i.axis.is_some() && i.normal.is_some() {
         return Err(Diagnostic::new(
             "TOOL002",
@@ -1421,11 +1417,7 @@ fn clip_set(input: Value, s: &mut Session) -> Run {
             "give either origin or offset, not both",
         ));
     }
-    let bounds = s
-        .mesh
-        .as_ref()
-        .map(|m| m.mesh.bounds())
-        .unwrap_or_else(murmel_mesh::Bounds::empty);
+    let bounds = s.scene_bounds();
     if i.new && i.plane.is_some() {
         return Err(Diagnostic::new(
             "TOOL002",
@@ -1536,7 +1528,7 @@ struct ClipRotate {
 
 fn clip_rotate(input: Value, s: &mut Session) -> Run {
     let i: ClipRotate = parse(input)?;
-    need_mesh(s)?;
+    need_view(s)?;
     let Some(k) = plane_index(s, i.plane)? else {
         return Err(Diagnostic::new(
             "TOOL002",
@@ -1562,11 +1554,7 @@ fn clip_rotate(input: Value, s: &mut Session) -> Run {
             v
         }
     };
-    let bounds = s
-        .mesh
-        .as_ref()
-        .map(|m| m.mesh.bounds())
-        .unwrap_or_else(murmel_mesh::Bounds::empty);
+    let bounds = s.scene_bounds();
     let pivot = match i.pivot {
         Some(p) => {
             for x in p {
@@ -3716,7 +3704,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-views-save",
-        summary: "Save the camera as a named view of the open mesh (a bookmark in the model tree); name left out takes the first free \"View N\", a name that exists gets the current camera. Saved views go into session files; opening another mesh drops them.",
+        summary: "Save the camera as a named view (a bookmark in the model tree); name left out takes the first free \"View N\", a name that exists gets the current camera. Saved views go into session files; opening another mesh drops them.",
         outputs: &[],
         reads: &[],
         input_schema: || {
@@ -3770,7 +3758,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-views-list",
-        summary: "The saved views of the open mesh, in the order they were saved, with their cameras.",
+        summary: "The saved views, in the order they were saved, with their cameras.",
         outputs: &[],
         reads: &[],
         input_schema: no_input,
@@ -4129,7 +4117,7 @@ pub static TOOLS: &[Tool] = &[
         version: 2,
         action: Action::Read,
         label_key: "tool-clip-set",
-        summary: "Set a clip plane (plane: its number, clip:1 is the first; left out: the current plane, the one selected last or else added last; new: add one, up to 8): its normal by axis (x, y, z or view; the half nearer the eye is cut away, so the cut faces the camera) or as a vector, its place by origin or by offset along the normal from the centre of the mesh, the mode (crinkle keeps whole cells, flat slices them), flip (swap the side cut away) and enabled, and what it cuts (targets: all, the default; geometry, the case's and the added geometries; results, slices, iso-surfaces, surface values, arrows, streamlines, parcels and devices; or a list of ids such as [\"geometry:case\", \"slice:2\"]; arrows on a slice are cut as the slice). The side the normal points to is cut away; fields left out keep their value (a new plane: x through the centre, crinkle). A cell shows when every enabled plane keeps it; flat planes slice in the order they were added.",
+        summary: "Set a clip plane (plane: its number, clip:1 is the first; left out: the current plane, the one selected last or else added last; new: add one, up to 8): its normal by axis (x, y, z or view; the half nearer the eye is cut away, so the cut faces the camera) or as a vector, its place by origin or by offset along the normal from the centre of the mesh (without one, of what is shown), the mode (crinkle keeps whole cells, flat slices them), flip (swap the side cut away) and enabled, and what it cuts (targets: all, the default; geometry, the case's and the added geometries; results, slices, iso-surfaces, surface values, arrows, streamlines, parcels and devices; or a list of ids such as [\"geometry:case\", \"slice:2\"]; arrows on a slice are cut as the slice). The side the normal points to is cut away; fields left out keep their value (a new plane: x through the centre, crinkle). A cell shows when every enabled plane keeps it; flat planes slice in the order they were added.",
         outputs: &[],
         reads: &[],
         input_schema: || {
@@ -4156,7 +4144,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-clip-rotate",
-        summary: "Tilt a clip plane (plane: its number; left out: the current plane) by deg degrees about an axis through pivot (right-hand rule). The axis is a screen axis (x right, y up, z towards the viewer, as in view.rotate) or a world vector; the pivot defaults to the centre of the plane inside the mesh's box, so the plane stays in the mesh. The window's tilt arcs and Alt + arrow keys call it.",
+        summary: "Tilt a clip plane (plane: its number; left out: the current plane) by deg degrees about an axis through pivot (right-hand rule). The axis is a screen axis (x right, y up, z towards the viewer, as in view.rotate) or a world vector; the pivot defaults to the centre of the plane inside the box of the mesh (without one, of what is shown), so the plane stays in it. The window's tilt arcs and Alt + arrow keys call it.",
         outputs: &[],
         reads: &[],
         input_schema: || {
@@ -4317,7 +4305,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-parcels-open",
-        summary: "Show the spray parcels of a parcel file with the open mesh: FoehnCraft's spray/parcels_<step>.vtkhdf (VTKHDF PolyData: points with velocity, diameter, droplets, age, parcel_id and later temperature and injector as point data; time and step as attributes) or any VTKHDF PolyData of points. Each parcel is a small shaded sphere. A file opened while parcels show keeps their settings (the next file of a run looks the same); the first one is coloured by diameter (else its first field) with a colour bar of its own. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). The result's parcels lists the file's time, step, count, the parcels drawn and each field's range.",
+        summary: "Show the spray parcels of a parcel file, with the open mesh or alone: FoehnCraft's spray/parcels_<step>.vtkhdf (VTKHDF PolyData: points with velocity, diameter, droplets, age, parcel_id and later temperature and injector as point data; time and step as attributes) or any VTKHDF PolyData of points. Each parcel is a small shaded sphere. A file opened while parcels show keeps their settings (the next file of a run looks the same); the first one is coloured by diameter (else its first field) with a colour bar of its own. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). The result's parcels lists the file's time, step, count, the parcels drawn and each field's range.",
         outputs: &[],
         reads: &["path"],
         input_schema: crate::parcel::parcels_open_schema,
@@ -4383,7 +4371,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-devices-open",
-        summary: "Show the injector and nozzle devices of a spray run with the open mesh: FoehnCraft's spray/devices.vtu (ASCII VTK XML UnstructuredGrid, D343 to D345: the placed surface of each device as triangles, one line per hole from its exit along its axis, the outline of each injector's cone; cell fields device, part 0 surface, 1 hole axis, 2 cone, hole and injector). The surface is shaded and lit like the mesh (corners within 35 degrees share their normal), the axes and cones draw as lines; the parcels draw over them. A series whose series.json lists static.devices opens them itself (series.open) and keeps them at every step. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). The result's devices gives the file, the number of devices, triangles, holes and cones, their box and what was drawn.",
+        summary: "Show the injector and nozzle devices of a spray run, with the open mesh or alone: FoehnCraft's spray/devices.vtu (ASCII VTK XML UnstructuredGrid, D343 to D345: the placed surface of each device as triangles, one line per hole from its exit along its axis, the outline of each injector's cone; cell fields device, part 0 surface, 1 hole axis, 2 cone, hole and injector). The surface is shaded and lit like the mesh (corners within 35 degrees share their normal), the axes and cones draw as lines; the parcels draw over them. A series whose series.json lists static.devices opens them itself (series.open) and keeps them at every step. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). The result's devices gives the file, the number of devices, triangles, holes and cones, their box and what was drawn.",
         outputs: &[],
         reads: &["path"],
         input_schema: crate::device::devices_open_schema,
@@ -4691,7 +4679,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-geometry-add",
-        summary: "Add a geometry beside the case's, for display only: any mesh MurmelCraft reads (an STL, a surface .vtkhdf, a .vtu or .vtkhdf volume mesh, an OpenFOAM case), drawn by its boundary faces, lit, in its own colour (field colour geometry unless display.set_color gives it one), with its feature edges (faces meeting at more than 35 degrees, and open borders) while it is see-through or an outline or the render mode draws edges. A mesh must be open; up to 8 geometries. look: faces (the default), see_through or outline; opacity: while see-through, 0.05 to 1 (0.25 unless given). It gives no results and no cells, but clicks and measurements land on it, and the clip planes cut it as they cut the case. Its id is geometry:<n> in the order added; the result's added lists it. Saved in session files (1.25) and read again on loading. A STEP file (.step, .stp) is read in metres and tessellated by KoflCraft's shared crate; CAD faces it cannot triangulate are warned about (GEOM006), an unreadable file is GEOM005. scale: a factor on the file's coordinates (1 unless given; 1000 puts a STEP file beside a model in millimetres, 0.001 a millimetre STL beside a model in metres; out of 1e-9 to 1e9 is GEOM007). scenery: true adds it as surroundings of the model (a room, a table or a duct round a part): drawn with its material and in the shadows, but not picked, not cut and not part of Fit.",
+        summary: "Add a geometry beside the case's, for display only: any mesh MurmelCraft reads (an STL, a surface .vtkhdf, a .vtu or .vtkhdf volume mesh, an OpenFOAM case), drawn by its boundary faces, lit, in its own colour (field colour geometry unless display.set_color gives it one), with its feature edges (faces meeting at more than 35 degrees, and open borders) while it is see-through or an outline or the render mode draws edges. Needs no open mesh; up to 8 geometries. look: faces (the default), see_through or outline; opacity: while see-through, 0.05 to 1 (0.25 unless given). It gives no results and no cells, but clicks and measurements land on it, and the clip planes cut it as they cut the case. Its id is geometry:<n> in the order added; the result's added lists it. Saved in session files (1.25) and read again on loading. A STEP file (.step, .stp) is read in metres and tessellated by KoflCraft's shared crate; CAD faces it cannot triangulate are warned about (GEOM006), an unreadable file is GEOM005. scale: a factor on the file's coordinates (1 unless given; 1000 puts a STEP file beside a model in millimetres, 0.001 a millimetre STL beside a model in metres; out of 1e-9 to 1e9 is GEOM007). scenery: true adds it as surroundings of the model (a room, a table or a duct round a part): drawn with its material and in the shadows, but not picked, not cut and not part of Fit.",
         outputs: &[],
         reads: &["path"],
         input_schema: crate::geometry::geometry_add_schema,

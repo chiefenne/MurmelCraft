@@ -531,7 +531,7 @@ impl MurmelApp {
                     }
                     None => {
                         let ready = pixels.is_ok()
-                            && self.session.mesh.is_some()
+                            && self.session.has_scene()
                             && match md.motion {
                                 Motion::Orbit => true,
                                 Motion::Clip => clips > 0,

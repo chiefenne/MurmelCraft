@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use egui::{Key, Modifiers, RichText, Role, WidgetInfo};
 use murmel_engine::Item;
-use murmel_tools::commands::{Command, Run};
+use murmel_tools::commands::Command;
 use murmel_tools::phrase::{self, Problem, Typed};
 use serde_json::{Map, Value, json};
 
@@ -176,10 +176,7 @@ impl MurmelApp {
     /// patches, saved views, measurements, probes and results drawn.
     fn item_rows(&self) -> Vec<Row> {
         let mut out = Vec::new();
-        let Some(m) = &self.session.mesh else {
-            return out;
-        };
-        let mesh = &m.mesh;
+        let mesh = self.session.mesh_or_empty();
         for (group, rows) in self.rows() {
             let kind = self.i18n.tr(group);
             for r in rows {
@@ -260,7 +257,7 @@ impl MurmelApp {
     fn all_rows(&self) -> Vec<Row> {
         let mut out = Vec::new();
         for c in &self.commands {
-            let enabled = !matches!(c.run, Run::Dynamic(..)) || c.input(&self.session).is_some();
+            let enabled = self.applies(c).is_ok();
             out.push(Row {
                 key: c.id.clone(),
                 target: Target::Command(c.clone()),
@@ -311,11 +308,7 @@ impl MurmelApp {
     /// The actions of an item: select it, fit the view to it, and for
     /// the parts of the mesh hide or show it and show it alone.
     fn item_actions(&self, id: &str, label: &str, mesh: bool) -> Vec<Row> {
-        let hidden = self
-            .session
-            .mesh
-            .as_ref()
-            .and_then(|m| Item::parse(id, &m.mesh))
+        let hidden = Item::parse(id, self.session.mesh_or_empty())
             .is_some_and(|i| self.session.display.is_hidden(i));
         let mut v: Vec<(&str, &'static str, Value)> =
             vec![("search-item-select", "select.item", json!({ "item": id }))];

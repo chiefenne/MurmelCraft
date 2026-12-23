@@ -7,7 +7,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use murmel_mesh::vtkhdf::Overview;
-use murmel_mesh::{Evidence, FileHash, Mesh, MeshError};
+use murmel_mesh::{Bounds, Evidence, FileHash, Mesh, MeshError};
 
 use crate::camera::Camera;
 use crate::clip::Clip;
@@ -923,6 +923,87 @@ fn keep_field(d: &mut Display, fields: &FieldSet) {
     }
 }
 
+/// The surface of what is drawn without a mesh: the added geometries and
+/// the spray's files of `display`; `None` when none shows. It is relative
+/// to the world's origin, as a porous structure and particles without a
+/// mesh are.
+fn scene_surface(tokens: &Tokens, display: &Display) -> Option<Surface> {
+    if !display.extras_shown() {
+        return None;
+    }
+    let mut s = Surface::build_with(&Mesh::default(), None, tokens, display);
+    let mut b = Bounds::empty();
+    for p in s
+        .positions
+        .iter()
+        .chain(&s.edge_positions)
+        .chain(&s.stream_positions)
+        .chain(&s.thick_positions)
+    {
+        b.add(p.map(f64::from));
+    }
+    if b.is_empty() {
+        return None;
+    }
+    s.radius = reach(&b).max(1e-9);
+    s.bounds = Some(b);
+    Some(s)
+}
+
+/// The box of the added geometries (the scenery only when there is
+/// nothing else) and the spray's files of `display`, shown or not and
+/// before any cut, so a clip plane keeps its range while it moves.
+fn scene_box(display: &Display) -> Option<Bounds> {
+    let shapes = |scenery: bool| {
+        display
+            .added
+            .iter()
+            .filter(move |g| g.scenery == scenery)
+            .filter_map(|g| g.shape.as_ref().map(|s| s.0.bounds))
+            .filter(|b| !b.is_empty())
+            .fold(None, |a, b| joined(a, Some(b)))
+    };
+    let parcels = display.parcel_data.as_deref().map(|p| {
+        let mut b = Bounds::empty();
+        p.points.iter().for_each(|&at| b.add(at));
+        b
+    });
+    let devices = display.device_data.as_deref().and_then(|d| d.bounds());
+    [shapes(false), parcels.filter(|b| !b.is_empty()), devices]
+        .into_iter()
+        .fold(None, joined)
+        .or_else(|| shapes(true))
+}
+
+/// A mesh with nothing in it ([`Session::mesh_or_empty`]).
+pub(crate) fn empty_mesh() -> &'static Mesh {
+    static EMPTY: std::sync::OnceLock<Mesh> = std::sync::OnceLock::new();
+    EMPTY.get_or_init(Mesh::default)
+}
+
+/// How far the box `b` reaches from the world's origin.
+fn reach(b: &Bounds) -> f64 {
+    if b.is_empty() {
+        return 0.0;
+    }
+    (0..3)
+        .map(|k| b.min[k].abs().max(b.max[k].abs()).powi(2))
+        .sum::<f64>()
+        .sqrt()
+}
+
+/// The box around both.
+fn joined(a: Option<Bounds>, b: Option<Bounds>) -> Option<Bounds> {
+    match (a, b) {
+        (Some(mut a), Some(b)) => {
+            a.add(b.min);
+            a.add(b.max);
+            Some(a)
+        }
+        (a, b) => a.or(b),
+    }
+}
+
 /// The display (with the quality or field values it colours by) and the
 /// surface of a new mesh, from its display `base`.
 fn prepare(
@@ -1447,6 +1528,10 @@ pub struct Session {
     /// The time series being walked (`series.open`), whose current entry
     /// is the open mesh and parcels; ended by opening another mesh.
     pub series: Option<crate::series::Series>,
+    /// What is drawn without a mesh ([`Session::surface`]).
+    scene: Option<Surface>,
+    /// The box of what it is made of, uncut ([`Session::scene_bounds`]).
+    scene_box: Option<Bounds>,
     /// The porous structure shown (`porous.*` tools, [`crate::porous`]):
     /// drawn by a ray cast of its field, with or without a mesh; kept
     /// when another mesh opens.
@@ -1579,6 +1664,8 @@ impl Session {
             spacemouse: Default::default(),
             spacemouse_device: None,
             spacemouse_reconnect: false,
+            scene: None,
+            scene_box: None,
             porous: None,
             particles: None,
             look: crate::look::Look::default(),
@@ -1909,13 +1996,22 @@ impl Session {
             let dir = self.checked_dir().map(Path::to_path_buf);
             self.hashing = Some(Hashing::start(l.mesh.files.clone(), dir, l.hash));
         }
-        let base = display_for_new_mesh(
+        let mut base = display_for_new_mesh(
             &self.display,
             &l.mesh,
             &l.fields,
             &self.tokens,
             &self.patch_memory,
         );
+        // Geometries and spray files opened while no mesh was open stay
+        // beside the first one that opens.
+        if self.mesh.is_none() {
+            base.added = self.display.added.clone();
+            base.parcels = self.display.parcels.clone();
+            base.parcel_data = self.display.parcel_data.clone();
+            base.devices = self.display.devices.clone();
+            base.device_data = self.display.device_data.clone();
+        }
         let (display, surface) = match l.prepared.take() {
             Some(p) if p.base == base && p.tokens == self.tokens => (p.display, p.surface),
             _ => prepare(base, &l.mesh, &l.fields, l.overview.as_ref(), &self.tokens),
@@ -1934,6 +2030,7 @@ impl Session {
         if let Some(b) = &surface.bounds {
             self.camera.fit(b, self.aspect());
         }
+        self.scene = None;
         self.surface_revision += 1;
         self.preview = None;
         self.clip_base = None;
@@ -2047,6 +2144,17 @@ impl Session {
         self.display.parcel_data = None;
         self.display.devices = None;
         self.display.device_data = None;
+        // What stands without a mesh goes with the case it was put
+        // beside, or it would stay behind alone.
+        self.display.added.clear();
+        self.display.cutouts.clear();
+        self.display.datums.clear();
+        self.display.surfaces.clear();
+        self.display.schlieren = None;
+        self.display.materials.retain(|&i, _| i == Item::Mesh);
+        self.display.opacity.retain(|&i, _| i == Item::Mesh);
+        self.scene = None;
+        self.scene_box = None;
         self.series = None;
         self.surface_revision += 1;
     }
@@ -2165,9 +2273,12 @@ impl Session {
         let Some(m) = &mut self.mesh else {
             self.preview = None;
             self.extras_preview = None;
+            self.scene = scene_surface(&self.tokens, &self.display);
+            self.scene_box = scene_box(&self.display);
             self.surface_revision += 1;
             return;
         };
+        self.scene = None;
         crate::block_boxes::ensure(&mut self.display, m.overview.as_deref());
         crate::features::ensure(
             &mut self.display,
@@ -3372,10 +3483,9 @@ impl Session {
             mesh: 0,
             ranges: Vec::new(),
         };
-        let Some(m) = &self.mesh else {
+        let Some(s) = self.surface() else {
             return out;
         };
-        let s = &m.surface;
         for (item, mat) in &self.display.materials {
             if out.table.len() >= MAX_MATERIALS {
                 break;
@@ -3448,6 +3558,64 @@ impl Session {
         self.surface_revision += 1;
     }
 
+    /// The open mesh, or one with nothing in it: what names, selects and
+    /// draws the things that stand without a mesh (clip planes, cutouts,
+    /// added geometries, spray files) reads this, so it need not ask
+    /// whether a mesh is open.
+    pub fn mesh_or_empty(&self) -> &Mesh {
+        match &self.mesh {
+            Some(m) => &m.mesh,
+            None => empty_mesh(),
+        }
+    }
+
+    /// The surface drawn: the open mesh's, or without one that of the
+    /// added geometries and the spray files (`None` when none shows).
+    pub fn surface(&self) -> Option<&Surface> {
+        match &self.mesh {
+            Some(m) => Some(&m.surface),
+            None => self.scene.as_ref(),
+        }
+    }
+
+    /// The point the picture is drawn relative to and the radius about
+    /// it, for overlays that project points: the surface's, else the
+    /// world's origin and as far as what is there reaches.
+    pub fn frame(&self) -> ([f64; 3], f64) {
+        match self.surface() {
+            Some(s) => (s.origin, s.radius),
+            None => ([0.0; 3], reach(&self.scene_bounds()).max(1e-9)),
+        }
+    }
+
+    /// Whether there is anything to look at: a mesh, a porous structure,
+    /// particles, an added geometry or a spray file.
+    pub fn has_scene(&self) -> bool {
+        let d = &self.display;
+        self.mesh.is_some()
+            || self.porous.is_some()
+            || self.particles.is_some()
+            || !d.added.is_empty()
+            || d.parcel_data.is_some()
+            || d.device_data.is_some()
+    }
+
+    /// The box clip planes and cutouts are placed in: the open mesh's,
+    /// or without one that of everything there is; empty with nothing.
+    pub fn scene_bounds(&self) -> Bounds {
+        if let Some(m) = &self.mesh {
+            return m.mesh.bounds();
+        }
+        [
+            self.scene_box,
+            self.porous.as_ref().and_then(|p| p.bounds()),
+            self.particles.as_ref().and_then(|p| p.bounds()),
+        ]
+        .into_iter()
+        .fold(None, joined)
+        .unwrap_or_else(Bounds::empty)
+    }
+
     /// What the renderer draws ([`Drawn`]): the surface, and during a
     /// clip drag the surface without the moving planes, the planes that
     /// cut it on the GPU and the thin layer drawn over it uncut. The
@@ -3455,7 +3623,15 @@ impl Session {
     /// layer follows a step behind the pointer; before the first layer,
     /// those of the display.
     pub fn drawn(&self) -> Option<Drawn<'_>> {
-        let m = self.mesh.as_ref()?;
+        let Some(m) = self.mesh.as_ref() else {
+            return self.scene.as_ref().map(|surface| Drawn {
+                surface,
+                revision: self.surface_revision,
+                planes: Vec::new(),
+                kinds: Vec::new(),
+                layer: None,
+            });
+        };
         let Some(p) = &self.preview else {
             return Some(Drawn {
                 surface: &m.surface,
@@ -3506,33 +3682,25 @@ impl Session {
     /// hidden).
     pub fn fit(&mut self) -> bool {
         let aspect = self.aspect();
-        // Without a mesh, the porous structure shown is what there is to
-        // frame (drawn relative to a zero origin then).
-        let porous = || {
-            self.porous
-                .as_ref()
-                .filter(|p| p.shown)
-                .and_then(|p| p.bounds())
-        };
-        let mesh = self
-            .mesh
+        let porous = self
+            .porous
             .as_ref()
-            .and_then(|m| m.surface.visible_bounds.or(m.surface.bounds));
+            .filter(|p| p.shown)
+            .and_then(|p| p.bounds());
+        let surface = self.surface().and_then(|s| s.visible_bounds.or(s.bounds));
         // The particles beside or around the mesh are framed with it.
         let particles = self
             .particles
             .as_ref()
             .filter(|p| p.view().enabled)
             .and_then(|p| p.bounds());
-        let both = match (mesh, particles) {
-            (Some(mut a), Some(b)) => {
-                a.add(b.min);
-                a.add(b.max);
-                Some(a)
-            }
-            (a, b) => a.or(b),
-        };
-        match both.or_else(porous) {
+        let mut all = joined(surface, particles);
+        // Without a mesh everything shown is framed; with one, a porous
+        // structure only when there is nothing else.
+        if self.mesh.is_none() || all.is_none() {
+            all = joined(all, porous);
+        }
+        match all {
             Some(b) => {
                 self.camera.fit(&b, aspect);
                 true
@@ -3544,11 +3712,7 @@ impl Session {
     /// Frame the shown faces of `item`; false when it has none.
     pub fn fit_item(&mut self, item: Item) -> bool {
         let aspect = self.aspect();
-        match self
-            .mesh
-            .as_ref()
-            .and_then(|m| self.display.bounds(&m.mesh, Some(item)))
-        {
+        match self.display.bounds(self.mesh_or_empty(), Some(item)) {
             Some(b) => {
                 self.camera.fit(&b, aspect);
                 true

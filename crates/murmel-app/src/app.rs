@@ -1315,8 +1315,8 @@ impl MurmelApp {
     fn clip_group(&mut self, ui: &mut Ui, secondary: Color32) {
         self.group_label(ui, "clip", secondary);
         let clip = self.session.display.clip().copied();
-        let has_mesh = self.session.mesh.is_some();
-        ui.add_enabled_ui(has_mesh, |ui| {
+        let has_scene = self.session.has_scene();
+        ui.add_enabled_ui(has_scene, |ui| {
             let on = clip.is_some_and(|c| c.enabled);
             for (axis, n) in [("x", 0), ("y", 1), ("z", 2)] {
                 let active = on && clip.is_some_and(|c| c.normal[n].abs() > 0.999);
@@ -1367,8 +1367,9 @@ impl MurmelApp {
             if self.tip_as(b, "clip.set:flip", None, Some(line)).clicked() {
                 self.call("clip.set", json!({"flip": true}));
             }
-            if let Some(m) = &self.session.mesh {
-                let (off, [lo, hi]) = c.offset(&m.mesh.bounds());
+            let bounds = self.session.scene_bounds();
+            if !bounds.is_empty() {
+                let (off, [lo, hi]) = c.offset(&bounds);
                 let mut v = off;
                 let name = self.i18n.tr("toolbar-clip-position");
                 let r = ui.add_sized(

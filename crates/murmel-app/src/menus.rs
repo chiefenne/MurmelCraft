@@ -6,6 +6,7 @@
 use egui::{Button, RichText, Role, Ui, WidgetInfo};
 use murmel_tools::commands::{Command, Run};
 use murmel_tools::menus::{Entry, menus, resolve};
+use murmel_tools::needs::{self, Need};
 use serde_json::json;
 
 use crate::app::MurmelApp;
@@ -23,33 +24,15 @@ pub(crate) enum Picked {
     Recent(murmel_engine::recent::Entry),
 }
 
-/// Whether a command needs an open mesh: every tool but the settings,
-/// the journal, the charts, the Run monitor's, the porous structure's,
-/// the SPH particles', the chat's and those that open something; of the window actions only the
-/// clipboard copy of the view.
-pub(crate) fn needs_mesh(c: &Command) -> bool {
-    match c.tool() {
-        Some(t) => {
-            !(t.starts_with("settings.")
-                || t.starts_with("journal.")
-                || t.starts_with("charts.")
-                || t.starts_with("recent.")
-                || t.starts_with("runs.")
-                || t.starts_with("porous.")
-                || t.starts_with("particles.")
-                || t.starts_with("chat.")
-                || matches!(t, "mesh.open" | "session.load" | "series.open"))
-        }
-        None => matches!(c.id.as_str(), "window.copy_image" | "window.print"),
-    }
-}
-
 impl MurmelApp {
     /// Whether a command applies now, and if not, why (a translation
     /// key).
     pub(crate) fn applies(&self, c: &Command) -> Result<(), &'static str> {
-        if needs_mesh(c) && self.session.mesh.is_none() && !self.without_mesh(c) {
-            return Err("menu-needs-mesh");
+        if !needs::met(c, &self.session) {
+            return Err(match needs::need(c) {
+                Need::Mesh(_) => "menu-needs-mesh",
+                _ => "menu-needs-scene",
+            });
         }
         // The pick mode needs a surface model: an STL or a surface file.
         if (c.id == "window.define_patches" || c.id.starts_with("window.patch_tool:"))
@@ -70,18 +53,6 @@ impl MurmelApp {
             return Err("menu-not-now");
         }
         Ok(())
-    }
-
-    /// Whether `c` works on a porous structure or SPH particles shown
-    /// without a mesh:
-    /// the view's moves and the pictures of it (the Mac test of
-    /// 2026-12-21 found them greyed out).
-    fn without_mesh(&self, c: &Command) -> bool {
-        (self.session.porous.is_some() || self.session.particles.is_some())
-            && (c
-                .tool()
-                .is_some_and(|t| t.starts_with("view.") && t != "view.screenshot")
-                || matches!(c.id.as_str(), "window.export_image" | "window.copy_image"))
     }
 
     /// The name of a menu item: Undo and Redo name the step they walk.
@@ -399,72 +370,104 @@ impl MurmelApp {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    use murmel_tools::needs::{Need, need};
+    use serde_json::json;
 
-    /// Invariant: opening, saving and the settings never wait for a mesh,
-    /// and the tools that act on the model always do, so a menu item is
-    /// greyed out exactly when it cannot work. Breaks when Open is
-    /// greyed out on an empty window, or Fit is offered without a mesh
-    /// (its call would only report VIEW001).
+    use crate::app::MurmelApp;
+
+    /// The reasons `applies` gives for the commands `ids`.
+    fn why(h: &Harness<'_, MurmelApp>, ids: &[&str]) -> Vec<Option<&'static str>> {
+        let app = h.state();
+        ids.iter()
+            .map(|id| {
+                let c = app.commands.iter().find(|c| c.id == *id).unwrap();
+                app.applies(c).err()
+            })
+            .collect()
+    }
+
+    /// Invariant: the window greys out a command for want of a mesh only
+    /// when `murmel_tools::needs` lists it. With an empty window what
+    /// opens or adds something is on, and what needs something to look
+    /// at says so; with a porous structure alone the whole Cutout and
+    /// Clip menus, the pictures and the toolbar's Clip buttons work, and
+    /// the tree lists the plane and the cutout so they can be changed
+    /// there. Breaks when a menu, the toolbar or the tree asks for a
+    /// mesh of its own accord (the maintainer's Mac test of 2026-12-23,
+    /// and those of 12-08, 12-21 and 12-22 before it). The list itself
+    /// is held to the tools by its own test, without a window.
     #[test]
-    fn mesh_is_needed_only_by_model_commands() {
-        let all = murmel_tools::commands::commands();
-        let by = |id: &str| all.iter().find(|c| c.id == id).unwrap();
-        for id in [
+    fn a_porous_structure_greys_out_only_what_reads_a_mesh() {
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1400.0, 900.0))
+            .build_eframe(|cc| {
+                let mut app = MurmelApp::new(cc, None).unwrap();
+                app.session.config_dir = None;
+                app.bridge_path = None;
+                app.session.spacemouse.enabled = false;
+                app
+            });
+        h.run_steps(3);
+        let always = [
             "window.open",
-            "window.import_openfoam",
-            "window.import_fluent",
-            "window.import_vtk",
             "window.import_stl",
-            "window.session_load",
-            "window.series_open",
+            "window.geometry_add",
+            "window.scenery_add",
+            "window.parcels_open",
+            "window.porous",
+            "porous.new:tpms",
+            "window.particles_open",
+            "window.run_monitor",
+            "window.chat",
             "window.settings",
             "window.page_setup",
-            "window.quit",
-            "window.about",
-            "settings.set_theme:dark",
-            "journal.undo",
-            // The Run monitor needs no mesh (the Mac test of 2026-12-08
-            // found Open run greyed out without one).
-            "window.run_monitor",
-            "window.runs_open",
-            "window.runs_export",
-            "runs.refresh",
-            "runs.plot:follow",
-            "runs.close",
-            // A porous structure needs no mesh (the Mac test of
-            // 2026-12-21 found New TPMS lattice greyed out).
-            "porous.new:tpms",
-            "porous.new:honeycomb",
-            "window.porous",
-            "window.porous_open",
-            "porous.close",
-            // An SPH run has no mesh.
-            "window.particles",
-            "window.particles_open",
-            "particles.set:toggle",
-            "particles.clear",
-            // The chat needs no mesh: it opens files and drives KoflCraft
-            // and FoehnCraft too (the maintainer's report of 2026-12-22
-            // found Chat greyed out at the start).
-            "window.chat",
-            "window.chat_window",
-            "chat.new",
-            "chat.stop",
-        ] {
-            assert!(!needs_mesh(by(id)), "{id}");
-        }
-        for id in [
+            "window.render",
+            "window.session_load",
+        ];
+        assert_eq!(why(&h, &always), vec![None; always.len()]);
+        let seen = [
             "view.fit",
-            "mesh.close",
+            "clip.set:x",
+            "cutout.set:new-box",
             "window.export_image",
             "window.copy_image",
             "window.print",
-            "window.export_pdf",
-            "clip.set:x",
-            "window.measure_distance",
-        ] {
-            assert!(needs_mesh(by(id)), "{id}");
+        ];
+        assert_eq!(why(&h, &seen), vec![Some("menu-needs-scene"); seen.len()]);
+
+        h.state_mut().call("porous.new", json!({"family": "tpms"}));
+        h.run_steps(3);
+        assert_eq!(why(&h, &seen), vec![None; seen.len()]);
+        for c in &h.state().commands {
+            assert_eq!(
+                h.state().applies(c) == Err("menu-needs-mesh"),
+                matches!(need(c), Need::Mesh(_)),
+                "{}",
+                c.id
+            );
         }
+        // the toolbar's Clip X, then a cutout: both in the tree
+        let x = h.get_by_label("Clip normal to X");
+        assert!(!x.accesskit_node().is_disabled());
+        x.click();
+        h.state_mut()
+            .call("cutout.set", json!({"new": true, "shape": "box"}));
+        h.run_steps(3);
+        assert_eq!(h.state().session.display.clips.len(), 1);
+        assert!(h.query_by_label("Cutout 1: box").is_some());
+        assert!(h.query_all_by_label_contains("Clip 1:").next().is_some());
+        let changes = [
+            "cutout.set:toggle",
+            "cutout.set:invert",
+            "cutout.set:targets-geometry",
+            "cutout.clear",
+            "clip.set:flip",
+            "clip.set:more",
+            "clip.clear",
+            "window.save_view",
+        ];
+        assert_eq!(why(&h, &changes), vec![None; changes.len()]);
     }
 }

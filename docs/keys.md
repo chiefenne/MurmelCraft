@@ -10,7 +10,7 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | Keys | Command | Calls |
 |---|---|---|
 | `Ctrl + O` | Open… | window, then `mesh.open` |
-| `Ctrl + W` | Close mesh | `mesh.close` `{}` |
+| `Ctrl + W` | Close mesh | `mesh.close` (input from the session) |
 | `Ctrl + S` | Save session | window, then `session.save` |
 | `Ctrl + Shift + S` | Save session as… | window, then `session.save` |
 | `Ctrl + Shift + E` | Export image… | window, then `export.image` |
@@ -185,9 +185,9 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Material of every surface: Copper | `render.material` `{"preset":"copper"}` |
 | palette | Material of every surface: Brass | `render.material` `{"preset":"brass"}` |
 | palette | Material of every surface: Glass | `render.material` `{"preset":"glass"}` |
-| palette | Geometry: see-through | `geometry.set` `{"look":"see_through"}` |
-| palette | Geometry: faint outline | `geometry.set` `{"look":"outline"}` |
-| palette | Geometry: faces | `geometry.set` `{"look":"faces"}` |
+| palette | Geometry: see-through | `geometry.set` (input from the session) |
+| palette | Geometry: faint outline | `geometry.set` (input from the session) |
+| palette | Geometry: faces | `geometry.set` (input from the session) |
 | palette | Add scenery… | window, then `geometry.add` |
 | palette | Remove the added geometry | `geometry.remove` (input from the session) |
 | palette | Remove all added geometries | `geometry.remove` (input from the session) |
