@@ -68,6 +68,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | see what an STL needs healing before KoflCraft can mesh it | Prepare for meshing panel, Heal step (step 1) | `heal.check` |
 | see where KoflCraft will stop or make poor cells, and decide each place | Prepare for meshing panel, Check step, Problem zones | `zone.list`, `zone.set`, `zone.show`, `zone.go` |
 | show a TPMS lattice or a honeycomb (KoflCraft's porous file) and change it live | Geometry ▸ Porous structure ▸ … | `porous.new`, `porous.open`, `porous.set`, `porous.save`, `porous.surface` |
+| put a TPMS lattice or a honeycomb into a housing (STL or STEP) and join it to the wall | open the housing, then Geometry ▸ Porous structure ▸ Put into the open surface, or Put into a housing file… | `porous.house`, `porous.set`, `porous.surface`, `porous.unhouse` |
 | make surfaces look like chrome, gold, plastic or glass, and light them like a studio | View ▸ Render settings ▸ Render settings…; Material… in an item's menu | `render.set`, `render.material`, `render.status` |
 | shade curved surfaces smoothly, or see each face of the mesh | Render settings panel, Smooth shading | `render.set` `smooth`, `crease_deg` |
 | move the sun; shadows between the parts, on the ground, ambient occlusion | Render settings panel, Sun and shadows | `render.set` `azimuth`, `elevation`, `sun`, `ground`, `occlusion` |
@@ -351,10 +352,39 @@ chats with every call.
    open mesh as a geometry, or opens it as the mesh.
 4. Save porous structure as… (`porous.save`) writes the file
    `kofl porous inspect` and `kofl porous cell` read.
+5. **In a housing.** With the housing's STL or STEP file open, Put into
+   the open surface (or Put into a housing file…; `porous.house`) fills
+   its inside with the structure, cut to the wall and joined to it. An
+   STL is taken in millimetres unless you choose cm, m or in; a STEP
+   file brings its own unit. The surface may be the housing's metal,
+   open at its ports, or the space inside it, closed at the ports
+   (Surface is Metal or Space inside; found by itself), the latter with
+   a wall of your thickness round it if you want one. The panel's
+   Housing rows then hold:
+   - **Draw**: the structure alone in the see-through housing, or With
+     its housing: the one solid they become. Clip it to look inside.
+   - **Ports**, found from the openings: a name, inlet or outlet, free
+     space between the port and the structure, and which passage it
+     feeds. A and B are the two sides of a TPMS sheet, or two sets of
+     channels in a checkerboard; a port that feeds only one closes the
+     other with a seal, so two fluids can share the structure.
+   - **Join**: a fillet where the walls meet, walls that grow thicker
+     towards the housing, a closed layer on the housing's wall, and for
+     honeycombs which cut channels are filled. A new lattice starts
+     with fillet and thickening, a honeycomb with the closed layer;
+     Usual join brings that back.
+   - **Cells start at** and **Along** move and turn the pattern.
+
+   Exact surface… then writes housing and structure as one closed solid
+   (what `kofl porous body` writes) with its report: whether it is
+   closed and in one piece, the passages with the ports each reaches,
+   and closed pockets. It takes some seconds, up to about a minute for
+   fine walls. Take out of the housing (`porous.unhouse`) shows the
+   plain cells again.
 
 The structure is drawn in the numbers of its file (a 5 mm cell spans 5
-units). Grading, housings and several zones come in the next stages of
-the porous plan.
+units); in a housing opened as the mesh, in the housing's. Grading and
+several zones come in the next stages of the porous plan.
 
 ### 12. Materials and light ([render.md](../assets/help/en/render.md))
 
@@ -607,7 +637,9 @@ that list alone, and a test holds every command against it.
 | the surface of SPH walls | not built: walls stay spheres | open the geometry with the particles |
 | shadows cast by SPH particles | not built | — |
 | clicks, measurements and probes on the porous preview | not built: they pass through it | make the exact surface (`porous.surface`): clicks land on it |
-| graded walls, a housing around the structure, several zones shown at once | later stages of the porous plan | the first zone of the file is shown |
+| graded walls, several zones shown at once | later stages of the porous plan | the first zone of the file is shown |
+| a housing whose inside is not closed off by its ports, or whose surface has holes | refused with the place (PORO001) | mark the missing opening as a port (Add a port), or close the surface (File ▸ Prepare for meshing) |
+| very thin walls in a large housing (a 400 cpsi monolith wider than about 1 cm) as an exact solid | refused: the grid would be too large (PORO003) | the live preview shows it; a part of the housing, or larger cells, as the exact solid |
 | shadows cast by the porous preview onto the mesh or the ground | not built: the preview is not in the shadow maps (its own walls shade each other) | make the exact surface (`porous.surface`) as a geometry: it casts |
 | shadows and occlusion of see-through faces (glass) | not built: see-through faces cast none | — |
 | shadows finer than the maps (2048 texels across the scene for the sun, 512 for the occlusion) | limited: small parts in a large scene throw soft or no shadows | frame the part (the maps cover what is drawn) or hide the rest |

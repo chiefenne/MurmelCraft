@@ -1,14 +1,21 @@
 //! The tools of the porous structure shown ([`murmel_engine::porous`];
-//! plan "Porous structures in a housing", stage 2): `porous.new`,
-//! `porous.open`, `porous.set`, `porous.status`, `porous.save`,
-//! `porous.surface` and `porous.close`. The file and its check are
-//! KoflCraft's (`koflcraft.porous` 1.0); what they show is the preview of
-//! the field on the GPU, and the exact surface on demand.
+//! plan "Porous structures in a housing", stages 2 and 4): `porous.new`,
+//! `porous.open`, `porous.set`, `porous.house`, `porous.unhouse`,
+//! `porous.status`, `porous.save`, `porous.surface` and `porous.close`.
+//! The file and its check are KoflCraft's (`koflcraft.porous`); what they
+//! show is the preview of the field on the GPU, and the exact surface on
+//! demand.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use murmel_engine::Session;
-use murmel_engine::porous::{Change, Porous, Refused};
+use murmel_engine::extract::MeshLook;
+use murmel_engine::porous::mesh_porous::wgsl::Shown;
+use murmel_engine::porous::mesh_porous::{
+    self,
+    housing::{HouseOptions, Kind},
+};
+use murmel_engine::porous::{Change, Porous, Refused, same_file};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -29,13 +36,38 @@ fn need(s: &Session) -> Result<&Porous, Diagnostic> {
         .ok_or_else(|| Diagnostic::new("PORO002", "no porous structure is open"))
 }
 
+/// The housing as the result lists it: what the file says, the openings
+/// found in its surface, and what keeps the structure out of it.
+fn housing_json(p: &Porous) -> Value {
+    let Some(h) = &p.file.housing else {
+        return Value::Null;
+    };
+    let mut out = serde_json::to_value(h).unwrap_or(Value::Null);
+    let shown = p.housing.as_ref();
+    out["path"] = json!(shown.map(|x| &x.path));
+    out["problem"] = json!(p.problem());
+    out["show"] = json!(match p.show {
+        Shown::Structure => "structure",
+        Shown::Fused => "solid",
+    });
+    out["openings"] = json!(shown.map(|x| {
+        x.openings
+            .iter()
+            .map(|o| json!({"at": o.at, "out": o.out, "radius": o.radius, "likely": o.likely}))
+            .collect::<Vec<_>>()
+    }));
+    out
+}
+
 /// What the result says of the structure shown.
 pub(crate) fn status_json(s: &Session) -> Value {
     let Some(p) = &s.porous else {
         return json!({ "open": false });
     };
     let zone = p.file.zones.get(p.zone);
-    let bounds = p.bounds().map(|b| json!({ "min": b.min, "max": b.max }));
+    let bounds = s
+        .porous_bounds()
+        .map(|b| json!({ "min": b.min, "max": b.max }));
     json!({
         "open": true,
         "path": p.path,
@@ -44,6 +76,9 @@ pub(crate) fn status_json(s: &Session) -> Value {
         "zone": zone.map(|z| z.name.clone()),
         "family": p.family(),
         "generator": zone.map(|z| serde_json::to_value(&z.generator).unwrap_or(Value::Null)),
+        "frame": zone.map(|z| serde_json::to_value(&z.frame).unwrap_or(Value::Null)),
+        "join": zone.map(|z| serde_json::to_value(&z.join).unwrap_or(Value::Null)),
+        "housing": housing_json(p),
         "cells": p.cells,
         "shown": p.shown,
         "bounds": bounds,
@@ -54,8 +89,137 @@ pub(crate) fn status_json(s: &Session) -> Value {
 /// a mesh the view frames it.
 fn shown(s: &mut Session, p: Porous) -> Run {
     s.porous = Some(p);
+    housing_in_view(s)?;
     if s.mesh.is_none() {
         s.fit();
+    }
+    Ok(json!({ "porous": status_json(s) }))
+}
+
+/// Call another tool as a step of this one.
+fn step(tool: &str, input: Value, s: &mut Session) -> Result<(), Diagnostic> {
+    let e = crate::call(tool, input, s);
+    let failed = e.exit_code != 0;
+    match e.diagnostics.into_iter().next().filter(|_| failed) {
+        Some(d) => Err(d),
+        None => Ok(()),
+    }
+}
+
+/// Show the housing round the structure, see-through and in its place:
+/// the open mesh where that is the housing, else an added geometry in
+/// the structure file's units. While the solid is drawn, which has the
+/// housing in it, its own surface is hidden.
+fn housing_in_view(s: &mut Session) -> Result<(), Diagnostic> {
+    let Some(p) = &s.porous else {
+        return Ok(());
+    };
+    let Some(h) = &p.housing else {
+        return Ok(());
+    };
+    let (path, scale) = (h.path.clone(), h.scale());
+    let on = !(p.shown && p.show == Shown::Fused && h.shell.is_some());
+    if s.mesh.as_ref().is_some_and(|m| same_file(&m.path, &path)) {
+        let g = &s.display.geometry;
+        if g.look == MeshLook::SeeThrough && g.shown == on {
+            return Ok(());
+        }
+        return step(
+            "geometry.set",
+            json!({"look": "see_through", "shown": on}),
+            s,
+        );
+    }
+    let added = s
+        .display
+        .added
+        .iter()
+        .position(|g| same_file(&g.path, &path));
+    match added {
+        Some(k) => {
+            let g = &s.display.added[k];
+            if g.shown == on && g.scale == scale {
+                return Ok(());
+            }
+            let id = format!("geometry:{}", k + 1);
+            step(
+                "geometry.set",
+                json!({"geometry": id, "scale": scale, "shown": on}),
+                s,
+            )
+        }
+        None => step(
+            "geometry.add",
+            json!({"path": path, "look": "see_through", "scale": scale}),
+            s,
+        ),
+    }
+}
+
+/// Whether a file can be a housing.
+fn is_surface(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("stl"))
+        || murmel_engine::geometry::is_step(path)
+}
+
+/// The surface in view a structure can go into: the open mesh, else the
+/// last geometry added, where it is an STL or STEP file.
+pub fn surface_in_view(s: &Session) -> Option<PathBuf> {
+    let mesh = s.mesh.as_ref().map(|m| &m.path);
+    let added = s.display.added.iter().rev().filter(|g| !g.scenery);
+    mesh.into_iter()
+        .chain(added.map(|g| &g.path))
+        .find(|p| is_surface(p))
+        .cloned()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct House {
+    #[serde(default)]
+    path: Option<PathBuf>,
+    #[serde(default)]
+    units: Option<String>,
+    #[serde(default)]
+    kind: Option<Kind>,
+    #[serde(default)]
+    wall: Option<f64>,
+}
+
+pub(crate) fn porous_house(input: Value, s: &mut Session) -> Run {
+    let i: House = parse(input)?;
+    need(s)?;
+    let path = i.path.or_else(|| surface_in_view(s)).ok_or_else(|| {
+        Diagnostic::new(
+            "PORO005",
+            "no STL or STEP surface is open to take as the housing",
+        )
+    })?;
+    let options = HouseOptions {
+        units: i.units,
+        kind: i.kind,
+        wall: i.wall,
+    };
+    if let Some(p) = &mut s.porous {
+        p.house(&path, &options).map_err(refused)?;
+        p.shown = true;
+    }
+    housing_in_view(s)?;
+    Ok(json!({ "porous": status_json(s) }))
+}
+
+pub(crate) fn porous_unhouse(input: Value, s: &mut Session) -> Run {
+    let _: Empty = parse(input)?;
+    need(s)?;
+    // The housing's own surface comes back if the solid stood for it.
+    if let Some(p) = &mut s.porous {
+        p.show = Shown::Structure;
+    }
+    housing_in_view(s)?;
+    if let Some(p) = &mut s.porous {
+        p.unhouse().map_err(refused)?;
     }
     Ok(json!({ "porous": status_json(s) }))
 }
@@ -102,6 +266,9 @@ pub(crate) fn porous_set(input: Value, s: &mut Session) -> Run {
     if let Some(p) = &mut s.porous {
         p.apply(&change).map_err(refused)?;
     }
+    if change.show.is_some() || change.shown.is_some() || change.housing_units.is_some() {
+        housing_in_view(s)?;
+    }
     Ok(json!({ "porous": status_json(s) }))
 }
 
@@ -119,13 +286,12 @@ struct Save {
 pub(crate) fn porous_save(input: Value, s: &mut Session) -> Run {
     let i: Save = parse(input)?;
     let text = need(s)?
-        .text()
+        .text_at(&i.path)
         .map_err(|e| Diagnostic::new("PORO004", e.to_string()))?;
     std::fs::write(&i.path, text)
         .map_err(|e| Diagnostic::new("PORO004", format!("{}: {e}", i.path.display())))?;
     if let Some(p) = &mut s.porous {
-        p.path = Some(i.path.clone());
-        p.changed = false;
+        p.saved(i.path.clone()).map_err(refused)?;
     }
     Ok(json!({ "porous": status_json(s), "written": [i.path] }))
 }
@@ -146,31 +312,48 @@ fn yes() -> bool {
 
 pub(crate) fn porous_surface(input: Value, s: &mut Session) -> Run {
     let i: SurfaceIn = parse(input)?;
-    let cell = need(s)?
-        .surface(i.resolution.unwrap_or(RESOLUTION))
-        .map_err(|e| Diagnostic::new("PORO003", e))?;
-    let header = format!("murmelcraft porous {}", cell.report.zone);
-    std::fs::write(&i.path, cell.surface.stl(&header, 1.0))
-        .map_err(|e| Diagnostic::new("PORO004", format!("{}: {e}", i.path.display())))?;
-    let report = serde_json::to_value(&cell.report).unwrap_or(Value::Null);
+    let p = need(s)?;
+    let housed = p.file.housing.is_some();
+    let made = if housed {
+        p.body(i.resolution)
+            .map(|b| (b.surface, serde_json::to_value(&b.report)))
+    } else {
+        p.surface(i.resolution.unwrap_or(RESOLUTION))
+            .map(|c| (c.surface, serde_json::to_value(&c.report)))
+    };
+    let (surface, report) = made.map_err(|e| Diagnostic::new("PORO003", e))?;
+    let report = report.unwrap_or(Value::Null);
+    let zone = report["zone"].as_str().unwrap_or_default();
+    std::fs::write(
+        &i.path,
+        surface.stl(&format!("murmelcraft porous {zone}"), 1.0),
+    )
+    .map_err(|e| Diagnostic::new("PORO004", format!("{}: {e}", i.path.display())))?;
+    drop(surface);
     let mut shown_as = Value::Null;
     if i.show {
-        // Beside an open mesh as a geometry; else it opens as the mesh.
-        let (tool, input) = if s.mesh.is_some() {
-            ("geometry.add", json!({ "path": i.path }))
-        } else {
-            ("mesh.open", json!({ "path": i.path }))
+        // Beside an open mesh as a geometry, in its units; else it opens
+        // as the mesh.
+        let view = s
+            .mesh
+            .as_ref()
+            .zip(s.porous.as_ref())
+            .map(|(m, p)| p.view_in(Some(&m.path)));
+        let (tool, input) = match view {
+            Some(view) => (
+                "geometry.add",
+                json!({ "path": i.path, "scale": 1.0 / view }),
+            ),
+            None => ("mesh.open", json!({ "path": i.path })),
         };
-        let e = crate::call(tool, input, s);
-        if let Some(d) = e
-            .diagnostics
-            .into_iter()
-            .next()
-            .filter(|_| e.exit_code != 0)
+        // It stands in for the preview, and has the housing in it.
+        if let Some(p) = &mut s.porous
+            && p.housing.is_some()
         {
-            return Err(d);
+            (p.shown, p.show) = (true, Shown::Fused);
         }
-        // The exact surface stands in for the preview.
+        housing_in_view(s)?;
+        step(tool, input, s)?;
         if let Some(p) = &mut s.porous {
             p.shown = false;
         }
@@ -186,6 +369,10 @@ pub(crate) fn porous_surface(input: Value, s: &mut Session) -> Run {
 
 pub(crate) fn porous_close(input: Value, s: &mut Session) -> Run {
     let _: Empty = parse(input)?;
+    if let Some(p) = &mut s.porous {
+        p.show = Shown::Structure;
+        housing_in_view(s)?;
+    }
     s.porous = None;
     Ok(json!({ "porous": status_json(s) }))
 }
@@ -235,6 +422,65 @@ pub(crate) fn set_schema() -> Value {
                 "minItems": 3, "maxItems": 3
             },
             "shown": {"type": "boolean"},
+            "show": {"enum": ["structure", "solid"]},
+            "housing_kind": {"enum": ["solid", "flow"]},
+            "housing_units": {"enum": ["mm", "cm", "m", "in"]},
+            "housing_wall": {"type": "number", "minimum": 0},
+            "ports": {"type": "array", "maxItems": mesh_porous::housing::MAX_PORTS, "items": port_schema()},
+            "port": object(json!({
+                "name": {"type": "string"},
+                "rename": {"type": "string"},
+                "role": {"enum": ["inlet", "outlet"]},
+                "passage": {"enum": ["both", "a", "b"]},
+                "clear": {"type": "number", "minimum": 0},
+                "across": {"enum": ["housing", "port"]},
+                "seal": {"type": "number", "exclusiveMinimum": 0},
+            }), &["name"]),
+            "join": object(json!({
+                "fillet": {"type": "number", "minimum": 0},
+                "ramp": {"type": "number", "minimum": 0},
+                "ramp_to": {"type": "number", "exclusiveMinimum": 0},
+                "ramp_add": {"type": "number", "exclusiveMinimum": 0},
+                "skin": {"type": "number", "minimum": 0},
+                "fill_below": {"type": "number", "minimum": 0, "maximum": 1},
+            }), &[]),
+            "usual_join": {"type": "boolean"},
+            "origin": point(),
+            "along": point(),
+        }),
+        &[],
+    )
+}
+
+fn point() -> Value {
+    json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3})
+}
+
+/// A port as `koflcraft.porous` writes it.
+fn port_schema() -> Value {
+    object(
+        json!({
+            "name": {"type": "string"},
+            "role": {"enum": ["inlet", "outlet"]},
+            "at": point(),
+            "out": point(),
+            "radius": {"type": "number", "exclusiveMinimum": 0},
+            "passage": {"enum": ["both", "a", "b"]},
+            "clear": {"type": "number", "minimum": 0},
+            "across": {"enum": ["housing", "port"]},
+            "seal": {"type": "number", "exclusiveMinimum": 0},
+        }),
+        &["name", "at", "out", "radius"],
+    )
+}
+
+pub(crate) fn house_schema() -> Value {
+    object(
+        json!({
+            "path": {"type": "string"},
+            "units": {"enum": ["mm", "cm", "m", "in"]},
+            "kind": {"enum": ["solid", "flow"]},
+            "wall": {"type": "number", "exclusiveMinimum": 0},
         }),
         &[],
     )

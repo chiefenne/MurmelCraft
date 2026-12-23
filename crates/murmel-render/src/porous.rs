@@ -3,10 +3,12 @@
 //! fragment a ray traced through the zone's solid field. The field's
 //! code comes from KoflCraft's crate `mesh-porous`, so the pipeline is
 //! built again only when that code changes (another type or formula);
-//! sizes, walls and frames are uniforms.
+//! sizes, walls and frames are uniforms. In a housing the code reads the
+//! housing's distances from a 3D texture, uploaded when the housing
+//! changes.
 
 use bytemuck::{Pod, Zeroable};
-use murmel_engine::porous::PorousDraw;
+use murmel_engine::porous::{HOUSING_PARAMS, HousedDraw, PorousDraw};
 use wgpu::util::DeviceExt;
 
 use crate::{DEPTH, FORMAT, MAX_PREVIEW_PLANES, SAMPLES};
@@ -21,6 +23,8 @@ struct ViewUniform {
     clips: [[f32; 4]; MAX_PREVIEW_PLANES],
     /// The walls' material ([`murmel_engine::look::Material::uniform`]).
     material: [[f32; 4]; 2],
+    /// File units in one unit of the viewer, 1 in a housing.
+    scale: [f32; 4],
 }
 
 /// The pass: its pipeline for the code drawn last (by the code's id),
@@ -30,7 +34,11 @@ pub(crate) struct PorousGpu {
     pipeline: Option<(u64, wgpu::RenderPipeline)>,
     params: wgpu::Buffer,
     view: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
+    housing: wgpu::Buffer,
+    sampler: wgpu::Sampler,
+    /// The bindings, with the id of the housing's texture in them (0:
+    /// the empty one); made when first drawn.
+    bound: Option<(u64, wgpu::BindGroup)>,
     vertices: Option<wgpu::Buffer>,
 }
 
@@ -47,12 +55,73 @@ fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
+/// The housing's three bindings from `binding` on in `group`: the names
+/// `mesh_porous::wgsl` asks its host for.
+fn housing_bindings(group: u32, binding: u32) -> String {
+    format!(
+        "@group({group}) @binding({}) var porous_grid: texture_3d<f32>;\n\
+         @group({group}) @binding({}) var porous_sampler: sampler;\n\
+         @group({group}) @binding({}) var<uniform> ph: PorousHousing;\n",
+        binding,
+        binding + 1,
+        binding + 2
+    )
+}
+
+/// The bindings the generated `code` needs, none without a housing.
+fn host(code: &str, group: u32, binding: u32) -> String {
+    if code.contains("struct PorousHousing") {
+        housing_bindings(group, binding)
+    } else {
+        String::new()
+    }
+}
+
+fn grid_sampler(device: &wgpu::Device) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("murmel-porous-grid"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    })
+}
+
+/// The housing's grid as a texture; one empty node without a housing.
+fn grid_view(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    h: Option<&HousedDraw>,
+) -> wgpu::TextureView {
+    let (nodes, texels) = h.map_or(([1; 3], &[[0u16; 4]][..]), |h| (h.nodes, &h.texels[..]));
+    let texture = device.create_texture_with_data(
+        queue,
+        &wgpu::TextureDescriptor {
+            label: Some("murmel-porous-grid"),
+            size: wgpu::Extent3d {
+                width: nodes[0],
+                height: nodes[1],
+                depth_or_array_layers: nodes[2],
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        },
+        wgpu::util::TextureDataOrder::LayerMajor,
+        bytemuck::cast_slice(texels),
+    );
+    texture.create_view(&Default::default())
+}
+
 /// The shader of `code`: mesh.wgsl (globals, clips, `vs_box`), the
 /// generated field and the preview's fragment.
 pub fn source(code: &str) -> String {
     format!(
-        "{}\n{code}\n{}",
+        "{}\n{code}\n{}\n{}",
         crate::shader_source(),
+        host(code, 1, 2),
         include_str!("porous.wgsl")
     )
 }
@@ -78,11 +147,54 @@ fn box_vertices(c: &[[f32; 3]; 8]) -> Vec<f32> {
     out
 }
 
+/// Bind group 1: the structure's, the view's and the housing's uniforms
+/// and the housing's grid.
+fn bind(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    [params, view, housing]: [&wgpu::Buffer; 3],
+    grid: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("murmel-porous"),
+        layout,
+        entries: &[
+            entry(0, params.as_entire_binding()),
+            entry(1, view.as_entire_binding()),
+            entry(2, wgpu::BindingResource::TextureView(grid)),
+            entry(3, wgpu::BindingResource::Sampler(sampler)),
+            entry(4, housing.as_entire_binding()),
+        ],
+    })
+}
+
 impl PorousGpu {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("murmel-porous"),
-            entries: &[uniform_entry(0), uniform_entry(1)],
+            entries: &[
+                uniform_entry(0),
+                uniform_entry(1),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                uniform_entry(4),
+            ],
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("murmel-porous-params"),
@@ -96,26 +208,21 @@ impl PorousGpu {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("murmel-porous"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: view.as_entire_binding(),
-                },
-            ],
+        let housing = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("murmel-porous-housing"),
+            size: (4 * HOUSING_PARAMS) as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
+        let sampler = grid_sampler(device);
         PorousGpu {
             layout,
             pipeline: None,
             params,
             view,
-            bind_group,
+            housing,
+            sampler,
+            bound: None,
             vertices: None,
         }
     }
@@ -201,6 +308,20 @@ impl PorousGpu {
             self.pipeline = Some((d.code_id, p));
         }
         queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&d.params));
+        let grid = d.housed.as_ref().map_or(0, |h| h.texels_id);
+        if self.bound.as_ref().map(|b| b.0) != Some(grid) {
+            let group = bind(
+                device,
+                &self.layout,
+                [&self.params, &self.view, &self.housing],
+                &grid_view(device, queue, d.housed.as_ref()),
+                &self.sampler,
+            );
+            self.bound = Some((grid, group));
+        }
+        if let Some(h) = &d.housed {
+            queue.write_buffer(&self.housing, 0, bytemuck::cast_slice(&h.params));
+        }
         let mut clips = [[0.0; 4]; MAX_PREVIEW_PLANES];
         for (c, x) in clips.iter_mut().zip(&d.clips) {
             *c = *x;
@@ -216,6 +337,7 @@ impl PorousGpu {
             color: [d.color[0], d.color[1], d.color[2], 1.0],
             clips,
             material: d.material.uniform(),
+            scale: [d.view, f32::from(u8::from(d.housed.is_some())), 0.0, 0.0],
         };
         queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&u));
         self.vertices = Some(
@@ -229,9 +351,11 @@ impl PorousGpu {
 
     /// Draw the preview prepared; group 0 must be bound.
     pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if let (Some((_, p)), Some(v)) = (&self.pipeline, &self.vertices) {
+        if let (Some((_, p)), Some((_, group)), Some(v)) =
+            (&self.pipeline, &self.bound, &self.vertices)
+        {
             pass.set_pipeline(p);
-            pass.set_bind_group(1, &self.bind_group, &[]);
+            pass.set_bind_group(1, group, &[]);
             pass.set_vertex_buffer(0, v.slice(..));
             pass.draw(0..36, 0..1);
         }
@@ -254,7 +378,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 "#;
 
-/// The solid field of `d` at `points` (relative to `d.shift`, as drawn),
+/// The solid field of `d` at `points` (in file units, relative to
+/// `d.shift`),
 /// computed on the shared offscreen GPU by the code the preview draws:
 /// what PS-39 compares with the CPU's field (`Zone::solid_at`).
 pub fn field_on_gpu(d: &PorousDraw, points: &[[f32; 3]]) -> Result<Vec<f32>, crate::RenderError> {
@@ -269,7 +394,9 @@ pub fn field_on_gpu(d: &PorousDraw, points: &[[f32; 3]]) -> Result<Vec<f32>, cra
     let (device, queue) = (&gpu.device, &gpu.queue);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("murmel-porous-samples"),
-        source: wgpu::ShaderSource::Wgsl(format!("{}\n{SAMPLE_WGSL}", d.code).into()),
+        source: wgpu::ShaderSource::Wgsl(
+            format!("{}\n{}{SAMPLE_WGSL}", d.code, host(&d.code, 0, 3)).into(),
+        ),
     });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("murmel-porous-samples"),
@@ -310,23 +437,32 @@ pub fn field_on_gpu(d: &PorousDraw, points: &[[f32; 3]]) -> Result<Vec<f32>, cra
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
+    let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+    let mut entries = vec![
+        entry(0, params.as_entire_binding()),
+        entry(1, input.as_entire_binding()),
+        entry(2, values.as_entire_binding()),
+    ];
+    let housing = d.housed.as_ref().map(|h| {
+        (
+            grid_view(device, queue, Some(h)),
+            grid_sampler(device),
+            init(
+                "murmel-porous-samples-housing",
+                bytemuck::cast_slice(&h.params),
+                wgpu::BufferUsages::UNIFORM,
+            ),
+        )
+    });
+    if let Some((grid, sampler, housing)) = &housing {
+        entries.push(entry(3, wgpu::BindingResource::TextureView(grid)));
+        entries.push(entry(4, wgpu::BindingResource::Sampler(sampler)));
+        entries.push(entry(5, housing.as_entire_binding()));
+    }
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("murmel-porous-samples"),
         layout: &pipeline.get_bind_group_layout(0),
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: params.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: input.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: values.as_entire_binding(),
-            },
-        ],
+        entries: &entries,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
     {

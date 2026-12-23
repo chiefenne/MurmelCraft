@@ -3405,11 +3405,18 @@ impl Session {
         })
     }
 
+    /// The box around the porous structure as the view shows it.
+    pub fn porous_bounds(&self) -> Option<murmel_mesh::Bounds> {
+        let p = self.porous.as_ref()?;
+        p.bounds(p.view_in(self.mesh.as_ref().map(|m| m.path.as_path())))
+    }
+
     /// The porous structure's preview ([`crate::porous`]), relative to
     /// the open mesh's surface origin; `None` without one shown.
     pub fn porous_drawn(&self) -> Option<crate::porous::PorousDraw> {
         let p = self.porous.as_ref()?;
         let shift = self.mesh.as_ref().map_or([0.0; 3], |m| m.surface.origin);
+        let view = p.view_in(self.mesh.as_ref().map(|m| m.path.as_path()));
         let d = &self.display;
         let clips = d
             .active_clips()
@@ -3422,7 +3429,7 @@ impl Session {
                 [n[0] as f32, n[1] as f32, n[2] as f32, dd as f32]
             })
             .collect();
-        let mut d = p.drawn(shift, self.tokens.mesh.field.porous.linear(), clips)?;
+        let mut d = p.drawn(shift, view, self.tokens.mesh.field.porous.linear(), clips)?;
         d.material = self.porous_material.unwrap_or(self.look.material);
         Some(d)
     }
@@ -3608,7 +3615,7 @@ impl Session {
         }
         [
             self.scene_box,
-            self.porous.as_ref().and_then(|p| p.bounds()),
+            self.porous_bounds(),
             self.particles.as_ref().and_then(|p| p.bounds()),
         ]
         .into_iter()
@@ -3682,11 +3689,8 @@ impl Session {
     /// hidden).
     pub fn fit(&mut self) -> bool {
         let aspect = self.aspect();
-        let porous = self
-            .porous
-            .as_ref()
-            .filter(|p| p.shown)
-            .and_then(|p| p.bounds());
+        let shown = self.porous.as_ref().is_some_and(|p| p.shown);
+        let porous = self.porous_bounds().filter(|_| shown);
         let surface = self.surface().and_then(|s| s.visible_bounds.or(s.bounds));
         // The particles beside or around the mesh are framed with it.
         let particles = self

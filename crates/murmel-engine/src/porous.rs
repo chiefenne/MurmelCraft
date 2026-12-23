@@ -1,7 +1,9 @@
 //! A porous structure shown live in the viewport (plan "Porous structures
 //! in a housing", stage 2; PS-36 to PS-39): a TPMS lattice or a honeycomb
-//! of KoflCraft's file `koflcraft.porous` 1.0, drawn by a ray cast of its
-//! solid field on the GPU, and its exact surface on demand.
+//! of KoflCraft's file `koflcraft.porous`, drawn by a ray cast of its
+//! solid field on the GPU, and its exact surface on demand. In a housing
+//! (stage 4, [`crate::porous_housing`]) it fills the inside, joined to the
+//! wall, and the exact surface is housing and structure as one solid.
 //!
 //! The field is KoflCraft's own: the crate `mesh-porous` reads and checks
 //! the file, gives the field on the CPU (`Zone::solid_at`) and writes the
@@ -12,20 +14,27 @@
 //! The structure is drawn in the numbers of its file (a 5 mm cell spans
 //! 5 units), relative to the open mesh's surface origin like everything
 //! else the renderer draws, so a housing written in the same units sits
-//! around it.
+//! around it. When the mesh shown is the housing in other units (metres,
+//! say), the structure is drawn in the housing's ([`Porous::view_in`]).
 
 use std::hash::{Hash, Hasher};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub use mesh_porous;
 
-use mesh_porous::file::{FormName, GeneratorSpec, Size2, Size3};
+use mesh_porous::file::{FormName, FrameSpec, GeneratorSpec, Size2, Size3};
+use mesh_porous::housing::{self, Across, HouseOptions, Kind, Passage, PortSpec, RampSpec, Role};
+use mesh_porous::wgsl::Shown;
 use mesh_porous::{CellRequest, CellShape, Generator, Issue, PorousFile, Structure, TpmsType};
 use serde::Deserialize;
 
+pub use crate::porous_housing::HousingShown;
+
 /// Numbers in the preview's uniform `Porous`.
 pub const PARAMS: usize = mesh_porous::wgsl::PARAMS;
+/// Numbers in the uniform `PorousHousing`.
+pub const HOUSING_PARAMS: usize = mesh_porous::wgsl::HOUSING_PARAMS;
 
 /// Unit cells shown along each lattice axis, at most.
 pub const MAX_CELLS: u32 = 16;
@@ -53,6 +62,12 @@ pub struct Porous {
     /// finds them again.
     kept_wall: Option<f64>,
     kept_level: Option<f64>,
+    /// The housing named in the file, once read.
+    pub housing: Option<HousingShown>,
+    /// Why the housing named in the file could not be read.
+    pub housing_problem: Option<String>,
+    /// The structure alone, or the solid it becomes with its housing.
+    pub show: Shown,
 }
 
 /// What the renderer needs for one frame of the preview.
@@ -80,6 +95,27 @@ pub struct PorousDraw {
     pub clips: Vec<[f32; 4]>,
     /// What the walls are made of ([`crate::look`]).
     pub material: crate::look::Material,
+    /// File units in one unit of the viewer: the field, its uniforms and
+    /// the box are in file units, everything else as drawn.
+    pub view: f32,
+    /// The housing round it: `code` then is the joined field's.
+    pub housed: Option<HousedDraw>,
+}
+
+/// The housing's part of [`PorousDraw`].
+#[derive(Clone, Debug)]
+pub struct HousedDraw {
+    pub params: [f32; HOUSING_PARAMS],
+    /// The grid of the housing, uploaded again when its id changes.
+    pub nodes: [u32; 3],
+    pub texels: Arc<Vec<[u16; 4]>>,
+    pub texels_id: u64,
+}
+
+impl PartialEq for HousedDraw {
+    fn eq(&self, o: &Self) -> bool {
+        self.params == o.params && self.texels_id == o.texels_id
+    }
 }
 
 /// Why a structure was not made or changed: the checked file's issues.
@@ -110,7 +146,11 @@ impl Porous {
             code_id: 0,
             kept_wall: None,
             kept_level: None,
+            housing: None,
+            housing_problem: None,
+            show: Shown::Structure,
         };
+        p.read_housing();
         p.cells = p.default_cells();
         p.recode();
         Ok(p)
@@ -150,11 +190,118 @@ impl Porous {
         mesh_porous::write(&self.file)
     }
 
+    /// The same as written to `path`.
+    pub fn text_at(&self, path: &Path) -> Result<String, Issue> {
+        mesh_porous::write(&self.file_at(path))
+    }
+
+    /// Read the housing the file names, beside the file. Without it the
+    /// cells are shown alone, and `housing_problem` says why.
+    fn read_housing(&mut self) {
+        self.housing = None;
+        self.housing_problem = None;
+        let Some(h) = &self.structure.housing else {
+            return;
+        };
+        let beside = self.path.as_ref().and_then(|p| p.parent());
+        let path = beside.map_or(PathBuf::from(&h.file), |d| d.join(&h.file));
+        match HousingShown::open(path, &self.structure) {
+            Ok(h) => self.housing = Some(h),
+            Err(e) => self.housing_problem = Some(e),
+        }
+    }
+
+    /// Why the structure is not shown in the housing its file names.
+    pub fn problem(&self) -> Option<&str> {
+        let of_housing = self.housing.as_ref().and_then(|h| h.problem.as_deref());
+        self.housing_problem.as_deref().or(of_housing)
+    }
+
+    /// The housing's name in a structure file at `file` (absolute while
+    /// the structure was never saved).
+    fn housing_name(housing: &Path, file: Option<&Path>) -> String {
+        let full = |p: &Path| std::path::absolute(p).unwrap_or(p.to_path_buf());
+        match file {
+            Some(f) => housing::seen_from(&full(f), &full(housing)),
+            None => full(housing).to_string_lossy().into_owned(),
+        }
+    }
+
+    /// Put the structure into the housing at `path`: what the surface is,
+    /// its ports and the join are found unless `options` say.
+    pub fn house(&mut self, path: &Path, options: &HouseOptions) -> Result<(), Refused> {
+        let name = Self::housing_name(path, self.path.as_deref());
+        let (file, shown) =
+            HousingShown::place(&self.file, path, &name, options).map_err(Refused)?;
+        self.structure = mesh_porous::check(&file).map_err(Refused)?;
+        self.file = file;
+        self.housing = Some(shown);
+        self.housing_problem = None;
+        self.changed = true;
+        self.recode();
+        Ok(())
+    }
+
+    /// Take the structure out of its housing: the plain cells again.
+    pub fn unhouse(&mut self) -> Result<(), Refused> {
+        let mut file = self.file.clone();
+        let Some(h) = file.housing.take() else {
+            return Ok(());
+        };
+        file.format_version = mesh_porous::FORMAT_VERSION.to_string();
+        for (z, checked) in file.zones.iter_mut().zip(&self.structure.zones) {
+            z.join = None;
+            z.fill = None;
+            z.keep_out.clear();
+            if z.frame == housing::frame_for(&checked.generator, &h.ports) {
+                z.frame = None;
+            }
+        }
+        self.structure = mesh_porous::check(&file).map_err(Refused)?;
+        self.file = file;
+        self.housing = None;
+        self.housing_problem = None;
+        self.show = Shown::Structure;
+        self.changed = true;
+        self.recode();
+        Ok(())
+    }
+
+    /// The structure was written to `path`: from now on its housing is
+    /// named as seen from there.
+    pub fn saved(&mut self, path: PathBuf) -> Result<(), Refused> {
+        self.file = self.file_at(&path);
+        self.structure = mesh_porous::check(&self.file).map_err(Refused)?;
+        if let Some(h) = &mut self.housing {
+            h.follow(&self.structure)
+                .map_err(|e| refused("housing", e))?;
+        }
+        self.path = Some(path);
+        self.changed = false;
+        Ok(())
+    }
+
+    /// The file as it is written to `path`.
+    pub fn file_at(&self, path: &Path) -> PorousFile {
+        let mut file = self.file.clone();
+        if let (Some(spec), Some(h)) = (&mut file.housing, &self.housing) {
+            spec.file = Self::housing_name(&h.path, Some(path));
+        }
+        file
+    }
+
+    /// The zone in its housing, for the crate's joined field.
+    fn housed(&self) -> Option<mesh_porous::Housed<'_>> {
+        let shell = self.housing.as_ref()?.shell.as_deref()?;
+        mesh_porous::Housed::new(&self.structure, self.zone()?, shell)
+    }
+
     fn recode(&mut self) {
-        let code = self
-            .zone()
-            .map(mesh_porous::wgsl::shader)
-            .unwrap_or_default();
+        let code = match (self.housed(), self.zone()) {
+            (Some(h), _) => mesh_porous::wgsl::housed_shader(h.zone),
+            (None, Some(z)) => mesh_porous::wgsl::shader(z),
+            _ => String::new(),
+        };
         let mut h = std::collections::hash_map::DefaultHasher::new();
         code.hash(&mut h);
         self.code_id = h.finish();
@@ -179,8 +326,24 @@ impl Porous {
         }
     }
 
-    /// The lattice box shown.
+    /// The lattice box shown: the cells, or what holds the housing.
     pub fn bounds_local(&self) -> Option<([f64; 3], [f64; 3])> {
+        if let Some(h) = self.housed() {
+            let (lo, hi) = h.shell.body.bounds();
+            // Clear of the housing, so the box never cuts it.
+            let pad = h.shell.housing.wall + 0.5 * h.shell.baked.step;
+            let mut b = murmel_mesh::Bounds::empty();
+            for i in 0..8 {
+                b.add(h.zone.frame.to_local([0, 1, 2].map(|k| {
+                    if i >> k & 1 == 1 {
+                        hi[k] + pad
+                    } else {
+                        lo[k] - pad
+                    }
+                })));
+            }
+            return Some((b.min, b.max));
+        }
         let g = self.generator()?;
         let grid = mesh_porous::plan(g, &self.request(4)).ok()?;
         Some((grid.lo, grid.hi))
@@ -196,11 +359,21 @@ impl Porous {
         }))
     }
 
-    /// The box around the structure in the file's coordinates.
-    pub fn bounds(&self) -> Option<murmel_mesh::Bounds> {
+    /// File units in one unit of the viewer while the mesh of `mesh`
+    /// shows: other than 1 where that is the housing, in its own units.
+    pub fn view_in(&self, mesh: Option<&Path>) -> f64 {
+        self.housing
+            .as_ref()
+            .filter(|h| mesh.is_some_and(|m| same_file(m, &h.path)))
+            .map_or(1.0, HousingShown::scale)
+    }
+
+    /// The box around the structure, `view` file units being one unit of
+    /// the viewer.
+    pub fn bounds(&self, view: f64) -> Option<murmel_mesh::Bounds> {
         let mut b = murmel_mesh::Bounds::empty();
         for c in self.corners()? {
-            b.add(c);
+            b.add(c.map(|x| x / view));
         }
         Some(b)
     }
@@ -221,6 +394,19 @@ impl Porous {
         }
         let mut file = self.file.clone();
         let (mut kept_wall, mut kept_level) = (self.kept_wall, self.kept_level);
+        if change.takes_housing_again() {
+            file = self.taken_again(&file, change)?;
+        }
+        change.apply_housing(&mut file)?;
+        // The usual join and place follow the structure, those set by
+        // hand stay.
+        let usual = self.structure.zones.get(self.zone).map(|z| {
+            let ports = self.file.housing.as_ref().map_or(&[][..], |h| &h.ports);
+            (
+                housing::default_join(&z.generator),
+                housing::frame_for(&z.generator, ports),
+            )
+        });
         let family_changed = {
             let Some(zone) = file.zones.get_mut(self.zone) else {
                 return Err(Refused(vec![Issue {
@@ -252,8 +438,37 @@ impl Porous {
             }
             switched
         };
+        if let (Some(h), Some((join, frame))) = (&file.housing, usual) {
+            let mut bare = file.clone();
+            bare.zones.iter_mut().for_each(|z| z.join = None);
+            let generator = mesh_porous::check(&bare)
+                .map_err(Refused)?
+                .zones
+                .into_iter()
+                .nth(self.zone)
+                .map(|z| z.generator);
+            let ports = h.ports.clone();
+            if let (Some(z), Some(g)) = (file.zones.get_mut(self.zone), generator) {
+                if z.join.as_ref() == Some(&join) || change.usual_join || family_changed {
+                    z.join = Some(housing::default_join(&g));
+                }
+                if z.frame == frame {
+                    z.frame = housing::frame_for(&g, &ports);
+                }
+                change.apply_place(z);
+            }
+        }
         let structure = mesh_porous::check(&file).map_err(Refused)?;
         let edited = file != self.file;
+        if edited
+            && structure.housing != self.structure.housing
+            && let Some(h) = &mut self.housing
+        {
+            h.follow(&structure).map_err(|e| refused("housing", e))?;
+        }
+        if let Some(show) = change.show {
+            self.show = show.into();
+        }
         self.file = file;
         self.structure = structure;
         self.kept_wall = kept_wall;
@@ -271,11 +486,27 @@ impl Porous {
         Ok(())
     }
 
+    /// The file with its housing taken otherwise: another kind or unit,
+    /// so its ports are found again.
+    fn taken_again(&self, file: &PorousFile, change: &Change) -> Result<PorousFile, Refused> {
+        let (Some(h), Some(spec)) = (&self.housing, &file.housing) else {
+            return Err(refused("housing", "the structure is in no housing"));
+        };
+        let kind = change.housing_kind.unwrap_or(spec.kind);
+        let options = HouseOptions {
+            units: change.housing_units.clone().or(spec.units.clone()),
+            kind: Some(kind),
+            wall: spec.wall.filter(|_| kind == Kind::Flow),
+        };
+        h.place_again(file, &spec.file, &options).map_err(Refused)
+    }
+
     /// What the renderer draws, `shift` being the surface origin of the
     /// open mesh; `None` while hidden.
     pub fn drawn(
         &self,
         shift: [f64; 3],
+        view: f64,
         color: [f32; 3],
         clips: Vec<[f32; 4]>,
     ) -> Option<PorousDraw> {
@@ -286,10 +517,21 @@ impl Porous {
         let (lo, hi) = self.bounds_local()?;
         let corners = self.corners()?;
         let mut params = mesh_porous::wgsl::params(zone);
-        // The frame's origin as drawn: the uniform's origin row.
+        // The frame's origin as drawn, in file units: the uniform's
+        // origin row.
+        let moved = shift.map(|x| x * view);
         for k in 0..3 {
-            params[24 + k] = (zone.frame.origin[k] - shift[k]) as f32;
+            params[24 + k] = (zone.frame.origin[k] - moved[k]) as f32;
         }
+        let housed = self
+            .housed()
+            .zip(self.housing.as_ref())
+            .map(|(h, shown)| HousedDraw {
+                params: mesh_porous::wgsl::housing_params(&h, self.show, moved),
+                nodes: h.shell.baked.nodes.map(|n| n as u32),
+                texels: shown.texels.clone(),
+                texels_id: shown.texels_id,
+            });
         let form = match &zone.generator {
             Generator::Tpms(t) => match t.form {
                 mesh_porous::tpms::Form::Sheet { .. } => 0,
@@ -305,11 +547,13 @@ impl Porous {
             lo: lo.map(|v| v as f32),
             hi: hi.map(|v| v as f32),
             shift: shift.map(|v| v as f32),
-            corners: corners.map(|c| [0, 1, 2].map(|k| (c[k] - shift[k]) as f32)),
+            corners: corners.map(|c| [0, 1, 2].map(|k| (c[k] / view - shift[k]) as f32)),
             color,
             form,
             clips,
             material: crate::look::Material::default(),
+            view: view as f32,
+            housed,
         })
     }
 
@@ -326,6 +570,42 @@ impl Porous {
         }
         Ok(cell)
     }
+
+    /// Housing and structure as one closed solid, in the file's
+    /// coordinates: KoflCraft's `porous.body`. `resolution` left out
+    /// takes as many grid cubes as the walls need.
+    pub fn body(&self, resolution: Option<usize>) -> Result<mesh_porous::FusedBody, String> {
+        let zone = self.zone().ok_or("the structure has no zone")?;
+        let shown = self
+            .housing
+            .as_ref()
+            .ok_or("the structure is in no housing")?;
+        let coarse = shown.shell.as_ref().ok_or_else(|| {
+            shown
+                .problem
+                .clone()
+                .unwrap_or("the housing has no inside".into())
+        })?;
+        let body = mesh_porous::Body::clone(&shown.body);
+        let shell = mesh_porous::Shell::new(coarse.housing.clone(), body, None)
+            .map_err(|e| e.to_string())?;
+        let housed = mesh_porous::Housed::new(&self.structure, zone, &shell)
+            .ok_or("the housing read is not the file's")?;
+        let request = mesh_porous::BodyRequest { resolution };
+        mesh_porous::fused_body(&housed, self.structure.units, &request).map_err(|e| e.to_string())
+    }
+}
+
+/// Whether two paths name one file, as far as the disk says.
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+fn refused(place: &str, message: impl Into<String>) -> Refused {
+    Refused(vec![Issue {
+        place: place.into(),
+        message: message.into(),
+    }])
 }
 
 fn family_of(g: &GeneratorSpec) -> &'static str {
@@ -383,6 +663,216 @@ pub struct Change {
     pub cells: Option<[u32; 3]>,
     #[serde(default)]
     pub shown: Option<bool>,
+    /// In a housing: the structure alone or the fused solid.
+    #[serde(default)]
+    pub show: Option<ShowName>,
+    /// Whether the housing's surface is its metal or the space inside;
+    /// its ports are found again.
+    #[serde(default)]
+    pub housing_kind: Option<Kind>,
+    /// The unit of the housing's STL; its ports are found again.
+    #[serde(default)]
+    pub housing_units: Option<String>,
+    /// The wall put round a flow space, 0 for none.
+    #[serde(default)]
+    pub housing_wall: Option<f64>,
+    /// All ports of the housing in place of those it has.
+    #[serde(default)]
+    pub ports: Option<Vec<PortSpec>>,
+    /// A change of one port, by its name.
+    #[serde(default)]
+    pub port: Option<PortChange>,
+    /// The join, each value 0 for none.
+    #[serde(default)]
+    pub join: Option<JoinChange>,
+    /// Go back to the usual join of the structure.
+    #[serde(default)]
+    pub usual_join: bool,
+    /// In a housing: where the structure's cells start.
+    #[serde(default)]
+    pub origin: Option<[f64; 3]>,
+    /// In a housing: the way the structure's z axis (a honeycomb's
+    /// channels) runs.
+    #[serde(default)]
+    pub along: Option<[f64; 3]>,
+}
+
+/// [`Shown`] as the tools name it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShowName {
+    Structure,
+    Solid,
+}
+
+impl From<ShowName> for Shown {
+    fn from(s: ShowName) -> Self {
+        match s {
+            ShowName::Structure => Shown::Structure,
+            ShowName::Solid => Shown::Fused,
+        }
+    }
+}
+
+/// A change of one port: what is left out stays.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortChange {
+    pub name: String,
+    #[serde(default)]
+    pub rename: Option<String>,
+    #[serde(default)]
+    pub role: Option<Role>,
+    /// Another passage than both gets a seal unless one is given.
+    #[serde(default)]
+    pub passage: Option<Passage>,
+    #[serde(default)]
+    pub clear: Option<f64>,
+    #[serde(default)]
+    pub across: Option<Across>,
+    #[serde(default)]
+    pub seal: Option<f64>,
+}
+
+/// A change of the join: what is left out stays, 0 takes it away.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JoinChange {
+    #[serde(default)]
+    pub fillet: Option<f64>,
+    /// The ramp's band.
+    #[serde(default)]
+    pub ramp: Option<f64>,
+    /// The wall at the housing (sheets and honeycombs).
+    #[serde(default)]
+    pub ramp_to: Option<f64>,
+    /// By how much a network's struts grow there.
+    #[serde(default)]
+    pub ramp_add: Option<f64>,
+    #[serde(default)]
+    pub skin: Option<f64>,
+    #[serde(default)]
+    pub fill_below: Option<f64>,
+}
+
+/// The seal a port gets when it is given to one passage: twice the wall
+/// of a sheet, three pitches of a honeycomb (the length of its plugs).
+fn usual_seal(g: &GeneratorSpec, units_mm: f64) -> f64 {
+    let x = match g {
+        GeneratorSpec::Tpms(t) => 2.0 * t.wall.unwrap_or(0.1 * t.cell.get()[0]),
+        GeneratorSpec::Honeycomb(h) => {
+            let pitch = match h.pitch {
+                Some(Size2::One(p)) => p,
+                Some(Size2::Two(p)) => p[0].max(p[1]),
+                None => (645.16 / h.cpsi.unwrap_or(400.0)).sqrt() / units_mm,
+            };
+            3.0 * pitch
+        }
+    };
+    let digits = 10f64.powf(2.0 - x.log10().floor());
+    (x * digits).round() / digits
+}
+
+impl Change {
+    fn takes_housing_again(&self) -> bool {
+        self.housing_kind.is_some() || self.housing_units.is_some()
+    }
+
+    fn apply_housing(&self, file: &mut PorousFile) -> Result<(), Refused> {
+        let asks = self.housing_wall.is_some()
+            || self.ports.is_some()
+            || self.port.is_some()
+            || self.join.is_some()
+            || self.usual_join
+            || self.origin.is_some()
+            || self.along.is_some();
+        let units = if file.units == "m" { 1000.0 } else { 1.0 };
+        let generator = file.zones.first().map(|z| z.generator.clone());
+        let Some(h) = &mut file.housing else {
+            return if asks {
+                Err(refused(
+                    "housing",
+                    "the structure is in no housing; porous.house puts it into one",
+                ))
+            } else {
+                Ok(())
+            };
+        };
+        if let Some(w) = self.housing_wall {
+            h.wall = Some(w).filter(|w| *w != 0.0);
+        }
+        if let Some(p) = &self.ports {
+            h.ports = p.clone();
+        }
+        let Some(c) = &self.port else {
+            return Ok(());
+        };
+        let names: Vec<&str> = h.ports.iter().map(|q| q.name.as_str()).collect();
+        let missing = format!("no port \"{}\"; there are {}", c.name, names.join(", "));
+        let Some(q) = h.ports.iter_mut().find(|q| q.name == c.name) else {
+            return Err(refused("port", missing));
+        };
+        if let Some(n) = &c.rename {
+            q.name = n.clone();
+        }
+        if c.role.is_some() {
+            q.role = c.role;
+        }
+        if let Some(x) = c.clear {
+            q.clear = Some(x).filter(|x| *x != 0.0);
+        }
+        if let Some(a) = c.across {
+            q.across = a;
+        }
+        if c.seal.is_some() {
+            q.seal = c.seal;
+        }
+        if let Some(p) = c.passage {
+            q.passage = p;
+        }
+        if q.passage == Passage::Both {
+            q.seal = None;
+        } else if q.seal.is_none() {
+            q.seal = generator.map(|g| usual_seal(&g, units));
+        }
+        Ok(())
+    }
+
+    /// The zone's join and place.
+    fn apply_place(&self, z: &mut mesh_porous::file::ZoneSpec) {
+        let some = |x: f64| Some(x).filter(|x| *x != 0.0);
+        if let Some(c) = &self.join {
+            let mut j = z.join.clone().unwrap_or_default();
+            if let Some(x) = c.fillet {
+                j.fillet = some(x);
+            }
+            if let Some(x) = c.skin {
+                j.skin = some(x);
+            }
+            if let Some(x) = c.fill_below {
+                j.fill_below = some(x);
+            }
+            if let Some(x) = c.ramp {
+                let (to, add) = j.ramp.take().map_or((None, None), |r| (r.to, r.add));
+                j.ramp = some(x).map(|band| RampSpec { band, to, add });
+            }
+            if let Some(r) = &mut j.ramp {
+                r.to = c.ramp_to.or(r.to);
+                r.add = c.ramp_add.or(r.add);
+            }
+            z.join = Some(j);
+        }
+        if self.origin.is_some() || self.along.is_some() {
+            let f = z.frame.get_or_insert_with(FrameSpec::default);
+            if self.origin.is_some() {
+                f.origin = self.origin;
+            }
+            if self.along.is_some() {
+                f.align_z = self.along;
+                f.rotate = None;
+            }
+        }
+    }
 }
 
 fn apply_tpms(
@@ -625,13 +1115,13 @@ mod tests {
     fn the_draw_follows_the_shift() {
         let mut p = Porous::starter("tpms").expect("tpms");
         let d = p
-            .drawn([1.0, 2.0, 3.0], [1.0; 3], Vec::new())
+            .drawn([1.0, 2.0, 3.0], 1.0, [1.0; 3], Vec::new())
             .expect("drawn");
         assert_eq!(&d.params[24..27], &[-1.0, -2.0, -3.0]);
         assert_eq!(d.corners[7], [9.0, 8.0, 7.0]);
         assert_eq!((d.lo, d.hi, d.form), ([0.0; 3], [10.0; 3], 0));
         p.shown = false;
-        assert!(p.drawn([0.0; 3], [1.0; 3], Vec::new()).is_none());
+        assert!(p.drawn([0.0; 3], 1.0, [1.0; 3], Vec::new()).is_none());
     }
 
     /// Invariant: the exact surface is KoflCraft's unit cell of the cells

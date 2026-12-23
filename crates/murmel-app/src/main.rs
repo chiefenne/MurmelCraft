@@ -48,6 +48,7 @@ mod parcels;
 mod particles_panel;
 mod patching;
 mod player;
+mod porous_housing_panel;
 mod porous_panel;
 mod prepare;
 mod print;

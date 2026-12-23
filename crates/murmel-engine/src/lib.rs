@@ -50,6 +50,7 @@ pub mod patch_colors;
 pub mod patches;
 pub mod pick;
 pub mod porous;
+pub mod porous_housing;
 pub mod prepare;
 pub mod preview;
 pub mod preview_cache;

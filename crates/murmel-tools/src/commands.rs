@@ -1889,6 +1889,46 @@ pub fn commands() -> Vec<Command> {
             s.porous.as_ref().map(|p| json!({"shown": !p.shown}))
         }),
     ));
+    // In a housing (stage 4): the open surface or a file, out again, the
+    // structure alone or the solid.
+    v.push(cmd(
+        "porous.house",
+        "cmd-porous-house",
+        "geometry",
+        &[],
+        Dynamic("porous.house", |s| {
+            s.porous.as_ref()?;
+            crate::porous::surface_in_view(s).map(|p| json!({ "path": p }))
+        }),
+    ));
+    v.push(cmd(
+        "window.porous_house",
+        "cmd-porous-house-file",
+        "geometry",
+        &[],
+        Window(Some("porous.house")),
+    ));
+    v.push(cmd(
+        "porous.set:solid",
+        "cmd-porous-solid",
+        "geometry",
+        &[],
+        Dynamic("porous.set", |s| {
+            let p = s.porous.as_ref()?;
+            p.housing.as_ref()?;
+            let solid = p.show == murmel_engine::porous::mesh_porous::wgsl::Shown::Fused;
+            Some(json!({"show": if solid { "structure" } else { "solid" }}))
+        }),
+    ));
+    v.push(cmd(
+        "porous.unhouse",
+        "cmd-porous-unhouse",
+        "geometry",
+        &[],
+        Dynamic("porous.unhouse", |s| {
+            s.porous.as_ref()?.file.housing.as_ref().map(|_| json!({}))
+        }),
+    ));
     v.push(cmd(
         "porous.close",
         "cmd-porous-close",

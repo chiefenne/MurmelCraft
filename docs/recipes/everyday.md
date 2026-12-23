@@ -20,6 +20,7 @@ when it was written.
 | [Look into a large result through a region](#large-result) |
 | [Compare two solver runs and keep the numbers](#compare-runs) |
 | [A porous structure for KoflCraft, its picture and its unit cell](#porous-structure) |
+| [A gyroid joined into a housing](#porous-housing) |
 | [A chrome picture in studio light](#chrome-picture) |
 | [The particles of an SPH run: a picture, a slab, the liquid's surface, a movie](#sph-particles) |
 
@@ -151,6 +152,36 @@ area per volume and the hydraulic diameter, as `kofl porous cell` does.
 A honeycomb starts with `{"family": "honeycomb"}` and takes `shape`,
 `cpsi` or `pitch`, `wall_mil` or `wall`, and `fillet`. In the window:
 Geometry ▸ Porous structure.
+
+---
+
+<a id="porous-housing"></a>
+## A gyroid joined into a housing
+
+A gyroid of 8 mm cells in `housing.stl`, an STL in millimetres with one
+opening at each end: 5 mm free space at both, a picture of the cut
+solid, and the solid itself as one closed STL.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "housing.stl"}},
+  {"tool": "porous.new", "input": {"family": "tpms"}},
+  {"tool": "porous.set", "input": {"cell": 8.0, "wall": 0.8}},
+  {"tool": "porous.house", "input": {}},
+  {"tool": "porous.set", "input": {"port": {"name": "inlet", "clear": 5.0}}},
+  {"tool": "porous.set", "input": {"port": {"name": "outlet", "clear": 5.0}, "show": "solid"}},
+  {"tool": "clip.set", "input": {"axis": "y"}},
+  {"tool": "export.image", "input": {"path": "housed.png", "width": 1200, "height": 800}},
+  {"tool": "porous.save", "input": {"path": "housed.toml"}},
+  {"tool": "porous.surface", "input": {"path": "housed.stl", "show": false}}
+]
+```
+
+`porous.house` lists the ports it found with their places. The report of
+`porous.surface` says whether the solid is closed and in one piece and
+which ports each passage joins. `"kind": "flow"` in `porous.house` takes
+the file as the space inside the housing, and `"wall": 2.0` puts a 2 mm
+wall round it.
 
 ---
 

@@ -19,6 +19,11 @@
 // material otherwise (look.wgsl), with ambient occlusion from five field
 // samples along the normal (Evans 2006, "Fast approximations for global
 // illumination on dynamic scenes", SIGGRAPH course notes).
+//
+// The field and its box are in the structure file's units, the scene in
+// the viewer's: `pv.scale.x` file units are one unit of the scene. In a
+// housing (stage 4) the box holds the housing, and a ray crosses what is
+// empty by the distance to the nearest wall (`porous_free`).
 
 struct PorousView {
     // xyz the box's low corner in the lattice frame, w the form (0 sheet
@@ -31,6 +36,8 @@ struct PorousView {
     clips: array<vec4<f32>, 8>,
     // the walls' material, as a slot of g.materials (look.wgsl)
     material: array<vec4<f32>, 2>,
+    // file units in a unit of the scene, 1 in a housing
+    scale: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> pz: Porous;
@@ -41,7 +48,8 @@ fn porous_local(p: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(dot(pz.ax.xyz, d), dot(pz.ay.xyz, d), dot(pz.az.xyz, d));
 }
 
-fn porous_cut(p: vec3<f32>) -> bool {
+fn porous_cut(at: vec3<f32>) -> bool {
+    let p = at / pv.scale.x;
     return clipped(p, pv.clips, u32(pv.hi.w)) || cut_out(p, GEOMETRY);
 }
 
@@ -80,11 +88,12 @@ fn fs_porous(f: BoxOut) -> IsoFrag {
     var d: vec3<f32>;
     if (g.params.x > 0.5) {
         d = -normalize(g.to_eye.xyz);
-        o = f.world - d * 4.0 * length(size);
+        o = f.world - d * 4.0 * length(size) / pv.scale.x;
     } else {
         o = g.eye.xyz;
         d = normalize(f.world - o);
     }
+    o = o * pv.scale.x;
     // The ray in the lattice frame: the box is axis-aligned there.
     let ol = porous_local(o);
     let dl = vec3<f32>(dot(pz.ax.xyz, d), dot(pz.ay.xyz, d), dot(pz.az.xyz, d));
@@ -101,6 +110,7 @@ fn fs_porous(f: BoxOut) -> IsoFrag {
     }
     let period = porous_period();
     let max_step = 0.1 * period;
+    let housed = pv.scale.y > 0.5;
     let min_step = 2e-4 * period;
     let open = u32(pv.lo.w + 0.5) == 2u;
     var t = t_in;
@@ -112,8 +122,13 @@ fn fs_porous(f: BoxOut) -> IsoFrag {
         // In the walls where the ray enters the box: the box's cap.
         hit = t_in;
     } else {
-        for (var i = 0u; i < 768u; i = i + 1u) {
-            let step = clamp(0.6 * abs(s), min_step, max_step);
+        for (var i = 0u; i < 2048u; i = i + 1u) {
+            var step = clamp(0.6 * abs(s), min_step, max_step);
+            // Clear of every wall the field is no distance, but how far
+            // the walls are is known.
+            if (housed && s > 0.0) {
+                step = max(step, 0.9 * porous_free(o + d * t));
+            }
             let tn = min(t + step, t_out);
             let sn = porous_solid(o + d * tn, pz);
             let now = porous_in(o + d * tn, sn);
@@ -185,11 +200,11 @@ fn fs_porous(f: BoxOut) -> IsoFrag {
     let base = select(pv.color.rgb, m.base, m.own);
     var out: IsoFrag;
     if (look_physical()) {
-        out.color = vec4<f32>(shade_pbr(base, m, nrm, p, ao, porous_sun(p, side * nrm, period)), 1.0);
+        out.color = vec4<f32>(shade_pbr(base, m, nrm, p / pv.scale.x, ao, porous_sun(p, side * nrm, period)), 1.0);
     } else {
         out.color = vec4<f32>(base * shade * ao, 1.0);
     }
-    let c = g.view_proj * vec4<f32>(p, 1.0);
+    let c = g.view_proj * vec4<f32>(p / pv.scale.x, 1.0);
     out.depth = clamp(c.z / c.w, 0.0, 1.0);
     return out;
 }

@@ -99,14 +99,16 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `geometry.list` | 1 | read | List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces; then each geometry added beside it (geometry:1 on) with its name, file, eye, look, opacity, cells, boundary faces, triangles, feature edges and box. |
 | `geometry.add` | 1 | read | Add a geometry beside the case's, for display only: any mesh MurmelCraft reads (an STL, a surface .vtkhdf, a .vtu or .vtkhdf volume mesh, an OpenFOAM case), drawn by its boundary faces, lit, in its own colour (field colour geometry unless display.set_color gives it one), with its feature edges (faces meeting at more than 35 degrees, and open borders) while it is see-through or an outline or the render mode draws edges. Needs no open mesh; up to 8 geometries. look: faces (the default), see_through or outline; opacity: while see-through, 0.05 to 1 (0.25 unless given). It gives no results and no cells, but clicks and measurements land on it, and the clip planes cut it as they cut the case. Its id is geometry:<n> in the order added; the result's added lists it. Saved in session files (1.25) and read again on loading. A STEP file (.step, .stp) is read in metres and tessellated by KoflCraft's shared crate; CAD faces it cannot triangulate are warned about (GEOM006), an unreadable file is GEOM005. scale: a factor on the file's coordinates (1 unless given; 1000 puts a STEP file beside a model in millimetres, 0.001 a millimetre STL beside a model in metres; out of 1e-9 to 1e9 is GEOM007). scenery: true adds it as surroundings of the model (a room, a table or a duct round a part): drawn with its material and in the shadows, but not picked, not cut and not part of Fit. |
 | `porous.new` | 1 | read | Start a porous structure from KoflCraft's starter file (koflcraft.porous 1.0, docs/porous.md of KoflCraft) and show it: family tpms (a gyroid sheet, 5 mm cells, 0.4 mm wall; two cells each way) or honeycomb (square channels, 400 cpsi, 4 mil wall; four pitches across, one long). It is drawn live by a ray cast of its solid field on the GPU, from the WGSL KoflCraft's crate mesh-porous writes for it, so the picture is the field KoflCraft meshes; in the numbers of the file (a 5 mm cell spans 5 units), with or without a mesh (without one the view frames it). It replaces the structure shown; porous.save keeps it. The result's porous says what is shown (as porous.status). |
-| `porous.open` | 1 | read | Open a porous structure file (koflcraft.porous 1.0: TOML with [[zone]] entries, each a TPMS lattice or a honeycomb in its frame) and show its first zone as porous.new does. The file is checked as KoflCraft checks it; a file it refuses opens nothing, and PORO001 lists each problem with where it is (zone[0].generator.wall, say). |
-| `porous.set` | 1 | read | Change the porous structure shown; what is left out stays. family: tpms or honeycomb (another family starts from its starter). TPMS: type (gyroid, schwarz_p, schwarz_d, iwp, neovius, fischer_koch_s, frd, lidinoid, split_p, or formula), formula (your own f(X, Y, Z), periodic in 2 pi; sets the type to formula), form (sheet: a wall of thickness wall between two fluids; network: the solid where f < level; surface: the zero set alone, no walls; switching keeps the wall and level aside), cell (one size or three), wall, level. Honeycomb: shape (square, rectangle, hexagon, triangle), cpsi or pitch (each replaces the other; a rectangle gets the second number it needs), aspect, wall or wall_mil (each replaces the other), fillet. cells: the unit cells shown along each lattice axis, 1 to 16 (honeycomb z: lengths of the longer pitch). shown: draw it or not. The changed file is checked as KoflCraft checks it: a change it refuses leaves the structure as it was (PORO001 says why). A new type or formula builds the preview's shader again; sizes and walls are uniforms, drawn the next frame. |
+| `porous.open` | 1 | read | Open a porous structure file (koflcraft.porous 1.0 or 1.1: TOML with [[zone]] entries, each a TPMS lattice or a honeycomb in its frame, and from 1.1 a [housing]) and show its first zone as porous.new does, in its housing if it names one (beside the file); without the housing's file, or with one that has no inside, the plain cells show and porous.housing.problem says why. The file is checked as KoflCraft checks it; a file it refuses opens nothing, and PORO001 lists each problem with where it is (zone[0].generator.wall, say). |
+| `porous.set` | 1 | read | Change the porous structure shown; what is left out stays. family: tpms or honeycomb (another family starts from its starter). TPMS: type (gyroid, schwarz_p, schwarz_d, iwp, neovius, fischer_koch_s, frd, lidinoid, split_p, or formula), formula (your own f(X, Y, Z), periodic in 2 pi; sets the type to formula), form (sheet: a wall of thickness wall between two fluids; network: the solid where f < level; surface: the zero set alone, no walls; switching keeps the wall and level aside), cell (one size or three), wall, level. Honeycomb: shape (square, rectangle, hexagon, triangle), cpsi or pitch (each replaces the other; a rectangle gets the second number it needs), aspect, wall or wall_mil (each replaces the other), fillet. cells: the unit cells shown along each lattice axis, 1 to 16 (honeycomb z: lengths of the longer pitch); in a housing the structure fills the housing and cells are not used. shown: draw it or not. In a housing (porous.house) also: show (structure: the structure alone with its fillets, the housing's own surface see-through round it; solid: housing and structure as the one solid porous.surface writes); housing_kind (solid: the file is the housing's metal; flow: the space inside it) and housing_units (mm, cm, m or in for an STL), each finding the ports again; housing_wall (the wall round a flow space, 0 for none); port {name, then what changes: rename, role inlet or outlet, passage both, a or b (the two sides of a TPMS sheet or the two sets of channels; a or b closes the other with a seal), clear (free space before the structure), across housing or port, seal (that layer's thickness)}; ports (the whole list); join {fillet (the radius where the walls meet), ramp (the band over which walls thicken towards the housing), ramp_to (a wall's thickness there) or ramp_add (a network's), skin (a closed layer on the housing's wall), fill_below (channels of which less than this share stays open are filled)}, 0 taking each away; usual_join (true: back to the join porous.house gives); origin (where the cells start) and along (the way the structure's z axis, a honeycomb's channels, runs). A join or a place never changed follows a new type or size. The changed file is checked as KoflCraft checks it: a change it refuses leaves the structure as it was (PORO001 says why). A new type or formula builds the preview's shader again; sizes and walls are uniforms, drawn the next frame. |
 | `render.set` | 1 | read | Set how surfaces are lit (render settings): environment head_light (one light at the eye with a fixed ambient part, the flat look for reading meshes and results; materials show only their colour and opacity), studio (a dark studio with key, fill and rim soft boxes and a strip light), soft_box (one large soft box above a light surround) or outdoor (sky, ground and sun); exposure in stops, -3 to 3 (0 unless changed); follow_view: the lights turn with the view (true, the default) or stay with the model as it turns. The main light (the studio's key, the soft box, the sun outdoors) is the sun: azimuth (degrees round the up axis from the viewer, or from -Y when the lights stay with the model and Z is up; negative to the left, -180 to 180, -45 unless changed) and elevation (degrees above the horizon, 5 to 90, 35 unless changed); sun: it casts shadows between the parts (true unless changed); ground: a shadow on a ground under the model's lowest point (true unless changed); occlusion: how much the surround darkens where it is hidden (ambient occlusion, 0 to 1, 0.6 unless changed). Shadows and occlusion show in every environment but the head light. smooth: shade surfaces smoothly with every light, a normal blended from the faces meeting at each point (Phong shading; true unless changed); crease_deg: faces meeting at more than this many degrees keep a sharp edge (0 to 180, 30 unless changed). Surfaces are shaded physically (metal and roughness, GGX, Karis 2013) in every environment but the head light; results coloured by a field always stay matte, so their colours read as the colour bar says. up: the model's up direction (x, y, z, -x, -y or -z; z unless changed), for the sun's height, the ground and the floor; floor: a visible floor under the model (false unless changed; its material: render.material item floor); floor_height: how far it lies above the model's lowest point, in model units (0 unless changed, negative below). What is left out stays. A view default (settings.set_default kind view: environment, exposure, follow_view, material, shadows, smooth, crease_deg, up, floor). |
 | `render.material` | 1 | read | Set what surfaces are made of. item: all (left out: the material of every surface without one of its own), porous (the porous structure), floor (the floor under the model, render.set floor), or an item with faces: mesh (geometry:case), geometry:<n>, slice:<n>, iso:<n>, stream:<n>, surface:<n>, datum:<n>, arrows, parcels, devices; up to 15 items have their own (LOOK002). preset first (matte, satin, plastic, rubber, ceramic, chrome, steel, brushed_steel, aluminium, titanium, gold, copper, brass, glass; metals bring their colour, the others take the item's), then each value given over it: color (#rrggbb, or item for the item's own colour), metallic, roughness, clearcoat, clearcoat_roughness (0 to 1 each), opacity (0.05 to 1; below 1 the faces are blended as see-through results are). reset: an item back to the look of every surface, all back to matte. Metal, roughness and the clear coat show in every environment but the head light (render.set); a result coloured by a field stays matte. The result lists the look and the items' own materials. |
 | `render.status` | 1 | read | The render settings: environment, exposure, follow_view, physical (whether materials show their metal, roughness and clear coat: any environment but the head light), the material of every surface (preset when it is one unchanged, color or item, metallic, roughness, clearcoat, clearcoat_roughness, opacity), the items' own materials by item id, and the presets and environments there are. |
-| `porous.status` | 1 | read | What porous structure is shown: open (false without one), path, changed (since read or saved), units, zone, family, generator (the zone's definition as in the file), cells, shown, and bounds (the box shown, in the file's coordinates). |
-| `porous.save` | 1 | write-files | Write the porous structure shown to path as a koflcraft.porous 1.0 file, which KoflCraft reads (kofl porous inspect, kofl porous cell) and porous.open opens again; the comments of a starter are not kept. |
-| `porous.surface` | 1 | write-files | Make the exact surface of the cells shown, with KoflCraft's code (the unit cell of kofl porous cell: marching tetrahedra on a grid of resolution cubes along the shortest period, 32 unless given, closed at the box for a sheet, a network and a honeycomb), and write it to path as a binary STL in the file's coordinates. show (true unless false) adds it beside an open mesh as a geometry (geometry.add), or opens it as the mesh without one (mesh.open), and hides the preview. The result's report is KoflCraft's (solid fraction, porosity, wetted area, hydraulic diameter; a sheet's measured wall, a honeycomb's numbers beside their closed forms). A grid of more than 16 M nodes is refused (PORO003). |
+| `porous.house` | 1 | read | Put the porous structure shown into a housing: a closed surface in an STL or STEP file. path left out takes the surface open in the view (the mesh, else the last geometry added). units: mm (unless given), cm, m or in for an STL; a STEP file brings its own. kind: solid (the file is the housing's metal, its bores open at the ports) or flow (the file is the space inside, closed at the ports); left out it is found from the surface. wall: put a wall this thick round a flow space. The openings become ports (two are named inlet and outlet, more of them port_1, port_2, ...), a honeycomb's channels run from the first to the last, and the usual join is set: a TPMS lattice gets a fillet and a ramp, a honeycomb a skin. The structure then fills the housing's inside, cut to its wall, and is drawn live inside the see-through housing; porous.set changes the ports and the join, porous.surface writes the one closed solid, porous.unhouse takes it out. A surface that is not closed, or whose inside leaks, is refused with the place (PORO001). |
+| `porous.unhouse` | 1 | read | Take the porous structure out of its housing: ports, join and the place found for it go, and the plain cells show again. The housing's surface stays in the view. |
+| `porous.status` | 1 | read | What porous structure is shown: open (false without one), path, changed (since read or saved), units, zone, family, generator (the zone's definition as in the file), frame and join (as in the file), housing (null without one; else as in the file, with path, problem (why the structure is not in it, or null), show and the openings found in its surface: middle, outward direction, radius and whether it is likely a port), cells, shown, and bounds (the box shown, as the view shows it). |
+| `porous.save` | 1 | write-files | Write the porous structure shown to path as a koflcraft.porous file (1.1 with a housing, named as seen from path), which KoflCraft reads (kofl porous inspect, cell and body) and porous.open opens again; the comments of a starter are not kept. |
+| `porous.surface` | 1 | write-files | Make the exact surface of the cells shown, with KoflCraft's code (the unit cell of kofl porous cell: marching tetrahedra on a grid of resolution cubes along the shortest period, 32 unless given, closed at the box for a sheet, a network and a honeycomb), or in a housing the one closed solid that housing and structure make (KoflCraft's kofl porous body; resolution left out takes the grid the walls need, seconds to a minute), and write it to path as a binary STL in the file's coordinates. show (true unless false) adds it beside an open mesh as a geometry (geometry.add), or opens it as the mesh without one (mesh.open), and hides the preview. The result's report is KoflCraft's (solid fraction, porosity, wetted area, hydraulic diameter; a sheet's measured wall, a honeycomb's numbers beside their closed forms; in a housing also the passages with the ports each reaches, loose parts and closed pockets, ok and problems). A grid too large is refused (PORO003). |
 | `porous.close` | 1 | read | Close the porous structure shown, saved or not (porous.save first keeps it). |
 | `cutout.set` | 1 | read | Add or change a cutout (cutout: its number, cutout:1 is the first; left out: the one selected last, else added last; new: add one, up to 8): a box, sphere or cylinder that takes away what lies inside it, so you look into the domain onto the results. shape: box (the default), sphere or cylinder; centre; size: one number or three (a box's lengths across its axis and along it; a sphere's diameter; a cylinder's diameter and, third, its length), or radius and length; axis: a box's or cylinder's main axis (z unless given); invert: keep only the inside; targets: what it cuts, geometry (the default: the case's and the added geometries), results, all, or a list of ids (a list cuts the kinds it names); enabled: its eye. A new one is a box half the mesh's size about its centre. The cut is open and made on the GPU: moving it builds nothing again, clicks pass through its hole. The result's cutout lists it. |
 | `cutout.clear` | 1 | read | Remove a cutout (cutout: its number; left out, the one selected last, else added last) or all of them (all); the ones after it move up one. |
@@ -5177,6 +5179,14 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 {
   "additionalProperties": false,
   "properties": {
+    "along": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
     "aspect": {
       "exclusiveMinimum": 0,
       "type": "number"
@@ -5232,8 +5242,66 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     "formula": {
       "type": "string"
     },
+    "housing_kind": {
+      "enum": [
+        "solid",
+        "flow"
+      ]
+    },
+    "housing_units": {
+      "enum": [
+        "mm",
+        "cm",
+        "m",
+        "in"
+      ]
+    },
+    "housing_wall": {
+      "minimum": 0,
+      "type": "number"
+    },
+    "join": {
+      "additionalProperties": false,
+      "properties": {
+        "fill_below": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "fillet": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "ramp": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "ramp_add": {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "ramp_to": {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "skin": {
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
     "level": {
       "type": "number"
+    },
+    "origin": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
     },
     "pitch": {
       "oneOf": [
@@ -5252,12 +5320,126 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         }
       ]
     },
+    "port": {
+      "additionalProperties": false,
+      "properties": {
+        "across": {
+          "enum": [
+            "housing",
+            "port"
+          ]
+        },
+        "clear": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "passage": {
+          "enum": [
+            "both",
+            "a",
+            "b"
+          ]
+        },
+        "rename": {
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "inlet",
+            "outlet"
+          ]
+        },
+        "seal": {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "ports": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "across": {
+            "enum": [
+              "housing",
+              "port"
+            ]
+          },
+          "at": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "clear": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "out": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "passage": {
+            "enum": [
+              "both",
+              "a",
+              "b"
+            ]
+          },
+          "radius": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "role": {
+            "enum": [
+              "inlet",
+              "outlet"
+            ]
+          },
+          "seal": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "at",
+          "out",
+          "radius"
+        ],
+        "type": "object"
+      },
+      "maxItems": 8,
+      "type": "array"
+    },
     "shape": {
       "enum": [
         "square",
         "rectangle",
         "hexagon",
         "triangle"
+      ]
+    },
+    "show": {
+      "enum": [
+        "structure",
+        "solid"
       ]
     },
     "shown": {
@@ -5276,6 +5458,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "split_p",
         "formula"
       ]
+    },
+    "usual_join": {
+      "type": "boolean"
     },
     "wall": {
       "exclusiveMinimum": 0,
@@ -5431,6 +5616,50 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 ```
 
 ### `render.status`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `porous.house`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "enum": [
+        "solid",
+        "flow"
+      ]
+    },
+    "path": {
+      "type": "string"
+    },
+    "units": {
+      "enum": [
+        "mm",
+        "cm",
+        "m",
+        "in"
+      ]
+    },
+    "wall": {
+      "exclusiveMinimum": 0,
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `porous.unhouse`
 
 ```json
 {
@@ -9369,10 +9598,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `SPH002` | error | The particle file has no field of this name (to colour by, or to filter by kind or body). | The message lists the fields of the file; particles.open's result lists them too. |
 | `SPH003` | error | A particle setting is out of range: a scale not above 0 or above 100, a slab or section without a direction, a slab without a thickness above 0, a detail other than 1, 2 or 4, an unknown colour map or a fixed range not min < max. | Give a scale above 0 up to 100, a slab's axis or normal with a thickness above 0, a map of field.style's list or auto, and min < max. |
 | `SPH004` | error | The particles lie in one plane: a two-dimensional SPH run has no liquid surface and no section. | Show them as spheres (particles.set form spheres, section null). |
-| `PORO001` | error | The porous structure is refused: KoflCraft's check of the file (koflcraft.porous 1.0) found problems, listed with where they are. | Change what the message names (docs/porous.md of KoflCraft); a change refused leaves the structure as it was. |
+| `PORO001` | error | The porous structure is refused: KoflCraft's check of the file (koflcraft.porous) or its reading of the housing found problems, listed with where they are. | Change what the message names (docs/porous.md of KoflCraft); a change refused leaves the structure as it was. |
 | `PORO002` | error | No porous structure is open. | Start one with porous.new or open a file with porous.open. |
-| `PORO003` | error | The exact surface was not made: the grid would be too large, or a number is out of range. | Lower the resolution or the cells shown. |
+| `PORO003` | error | The exact surface was not made: the grid would be too large, or a number is out of range. | Lower the resolution or the cells shown; in a housing, larger cells or a smaller housing. |
 | `PORO004` | error | A porous structure file could not be read or written. | Check the path and that the folder exists and is writable. |
+| `PORO005` | error | There is no surface to take as the housing: nothing open came from an STL or a STEP file. | Give path, or open the housing's STL or STEP file first. |
 | `MESH001` | error | The mesh file cannot be read (missing, unreadable or not a file). | Check the path and the file permissions. |
 | `MESH002` | error | The file is not a VTK XML UnstructuredGrid. | Open a KoflCraft mesh or a FoehnCraft result (.vtu, .vtkhdf); other tools' meshes come in through File, Import (OpenFOAM polyMesh, VTK file). |
 | `MESH003` | error | The XML of the file is malformed or an expected element is missing. | Write the file again; it may be truncated. |
