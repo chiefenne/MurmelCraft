@@ -53,6 +53,11 @@ The method is the ArtCraft Craft Anything method of KoflCraft and FoehnCraft:
   stays in the palette) and regenerate `docs/menus.md` with
   `cargo run -p murmel-cli -- menus --markdown > docs/menus.md` (a test
   checks that it is up to date and that every entry names a command once).
+- **MUST** leave a new command or tool usable without a mesh unless it reads
+  the mesh's cells, faces or fields; then list it with its reason in
+  `crates/murmel-tools/src/needs.rs`. The menus, the search, the toolbar and
+  the right-click menus grey out by that list alone, and a test runs every
+  command without a mesh and compares it with the list.
 - **MUST** give every new command or tool a help page: a Markdown file in
   `assets/help/en/` whose `covers` names its id (a prefix ending in `*`
   is fine), listed in `pages!` (`crates/murmel-engine/src/help.rs`), with

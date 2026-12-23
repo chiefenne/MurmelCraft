@@ -143,9 +143,16 @@ impl ParcelView {
             })
     }
 
-    /// The fixed radius on `mesh`, times the scale.
-    pub fn radius(&self, mesh: &Mesh) -> f64 {
-        RADIUS * 2.0 * mesh.bounds().radius() * self.scale
+    /// The fixed radius on `mesh`, times the scale; without a mesh, by
+    /// the box of the parcels `p` themselves.
+    pub fn radius(&self, mesh: &Mesh, p: &Parcels) -> f64 {
+        let mut b = mesh.bounds();
+        if b.is_empty() {
+            for &at in &p.points {
+                b.add(at);
+            }
+        }
+        RADIUS * 2.0 * b.radius() * self.scale
     }
 
     /// The style the colour bar and the colours take.
@@ -317,7 +324,7 @@ pub fn append(s: &mut Surface, mesh: &Mesh, tokens: &Tokens, display: &Display) 
         let map = crate::field::map_for(&v.style(), (lo, hi))?;
         Some((choice, map, lo, hi))
     });
-    let base = v.radius(mesh);
+    let base = v.radius(mesh, p);
     let dmax = p
         .field(DIAMETER)
         .and_then(|f| {

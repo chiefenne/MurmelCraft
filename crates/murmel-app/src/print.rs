@@ -177,15 +177,15 @@ impl MurmelApp {
                 );
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    let has_mesh = self.session.mesh.is_some();
+                    let has_scene = self.session.has_scene();
                     if ui
-                        .add_enabled(has_mesh, egui::Button::new(self.i18n.tr("page-print")))
+                        .add_enabled(has_scene, egui::Button::new(self.i18n.tr("page-print")))
                         .clicked()
                     {
                         action = Some(true);
                     }
                     if ui
-                        .add_enabled(has_mesh, egui::Button::new(self.i18n.tr("page-export")))
+                        .add_enabled(has_scene, egui::Button::new(self.i18n.tr("page-export")))
                         .clicked()
                     {
                         action = Some(false);

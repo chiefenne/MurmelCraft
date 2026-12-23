@@ -9,7 +9,7 @@ Take a box, a sphere or a cylinder out of the geometry, so you look into the dom
 
 ## Add a cutout
 
-Geometry, Cutout, **Add a cutout** (**Alt + O**) puts a box about the middle of the mesh, half its size each way. Add a sphere or a cylinder from the same menu, or with the **Add cutout** button under the Geometry group in the tree. Up to eight cutouts cut together.
+Geometry, Cutout, **Add a cutout** (**Alt + O**) puts a box about the middle of the mesh, half its size each way. Without a mesh it takes the middle of what is shown: a porous structure, added geometries, particles or parcels. Add a sphere or a cylinder from the same menu, or with the **Add cutout** button under the Geometry group in the tree. Up to eight cutouts cut together.
 
 ## What it cuts
 

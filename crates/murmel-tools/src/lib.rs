@@ -36,6 +36,7 @@ mod look;
 mod markdown;
 pub mod menus;
 pub mod movie;
+pub mod needs;
 mod parcel;
 mod particles;
 mod patch;

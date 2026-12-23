@@ -46,11 +46,8 @@ impl MurmelApp {
     /// A "Material…" button for an item's menu: opens the panel on its
     /// material.
     pub(crate) fn material_entry(&self, ui: &mut Ui, item: Item) {
-        let Some(m) = self.session.mesh.as_ref() else {
-            return;
-        };
         if ui.button(self.i18n.tr("render-material-of-item")).clicked() {
-            *self.render.asked.borrow_mut() = Some(item.id(&m.mesh));
+            *self.render.asked.borrow_mut() = Some(item.id(self.session.mesh_or_empty()));
             ui.close();
         }
     }
@@ -106,24 +103,24 @@ impl MurmelApp {
         if self.session.look.floor.shown {
             out.push(("floor".into(), tr("render-target-floor")));
         }
-        let Some(m) = &self.session.mesh else {
-            return out;
-        };
+        let mesh = self.session.mesh_or_empty();
         let d = &self.session.display;
         let named = |item: Item, key: &str, n: usize| {
             (
-                item.id(&m.mesh),
+                item.id(mesh),
                 self.i18n.tr_args(key, &[("n", (n as i64).into())]),
             )
         };
-        out.push((Item::Mesh.id(&m.mesh), tr("render-target-mesh")));
+        if self.session.mesh.is_some() {
+            out.push((Item::Mesh.id(mesh), tr("render-target-mesh")));
+        }
         for (k, g) in d.added.iter().enumerate() {
             let item = Item::Geometry(k as u32);
             let name = g
                 .path
                 .file_name()
-                .map_or_else(|| item.id(&m.mesh), |f| f.to_string_lossy().into_owned());
-            out.push((item.id(&m.mesh), name));
+                .map_or_else(|| item.id(mesh), |f| f.to_string_lossy().into_owned());
+            out.push((item.id(mesh), name));
         }
         for k in 0..d.slices.len() {
             out.push(named(Item::Slice(k as u32), "render-target-slice", k + 1));
@@ -145,7 +142,7 @@ impl MurmelApp {
             out.push(named(Item::Datum(k as u32), "render-target-datum", k + 1));
         }
         if d.arrows.is_some() {
-            out.push((Item::Arrows.id(&m.mesh), tr("render-target-arrows")));
+            out.push((Item::Arrows.id(mesh), tr("render-target-arrows")));
         }
         out
     }
@@ -161,10 +158,7 @@ impl MurmelApp {
                 None => (s.look.material, false),
             },
             id => {
-                let own = s
-                    .mesh
-                    .as_ref()
-                    .and_then(|m| Item::parse(id, &m.mesh))
+                let own = Item::parse(id, s.mesh_or_empty())
                     .and_then(|i| s.display.materials.get(&i).copied());
                 match own {
                     Some(m) => (m, true),
@@ -333,9 +327,8 @@ impl MurmelApp {
                 if look.floor.shown {
                     let reach = self
                         .session
-                        .mesh
-                        .as_ref()
-                        .and_then(|m| m.surface.bounds)
+                        .surface()
+                        .and_then(|s| s.bounds)
                         .map_or(1.0, |b| 2.0 * b.radius());
                     let mut h = f64::from(look.floor.height);
                     if slider(

@@ -226,14 +226,14 @@ impl MurmelApp {
         look: &Look,
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
-        let m = self.session.mesh.as_ref()?;
+        let mesh = self.session.mesh_or_empty();
         let d = &self.session.display;
         let tokens = &self.session.tokens;
         let secondary = color(p.text_secondary);
         let mut action = None;
         if let Some(v) = &d.parcels {
             let item = Item::Parcels;
-            let id = item.id(&m.mesh);
+            let id = item.id(mesh);
             let label = self.parcels_label();
             tree_ui::row_with(ui, look, |ui, sel| {
                 if self.eye(ui, v.enabled, &label, p).clicked() {
@@ -323,13 +323,16 @@ impl MurmelApp {
                     action = Some(("parcels.set", json!({ "scale": x })));
                 }
                 let count = self.i18n.tr_args(
-                    if m.surface.parcels_capped {
+                    if self.session.surface().is_some_and(|s| s.parcels_capped) {
                         "tree-parcels-count-capped"
                     } else {
                         "tree-parcels-count"
                     },
                     &[
-                        ("drawn", m.surface.parcels.into()),
+                        (
+                            "drawn",
+                            self.session.surface().map_or(0, |s| s.parcels).into(),
+                        ),
                         (
                             "total",
                             d.parcel_data.as_ref().map_or(0, |p| p.len()).into(),

@@ -116,8 +116,11 @@ struct GeometrySet {
 
 pub(crate) fn geometry_set(input: Value, s: &mut Session) -> Run {
     let i: GeometrySet = parse(input)?;
-    need_mesh(s)?;
     let which = named(s, i.geometry.as_deref())?;
+    // Only the case's own geometry is the mesh's.
+    if which == Which::Case {
+        need_mesh(s)?;
+    }
     let scale = scale_of(i.scale)?;
     let d = &mut s.display;
     if let Which::Added(k) = which {
@@ -204,7 +207,6 @@ struct GeometryAdd {
 
 pub(crate) fn geometry_add(input: Value, s: &mut Session) -> Run {
     let i: GeometryAdd = parse(input)?;
-    need_mesh(s)?;
     if s.display.added.len() >= MAX_ADDED {
         return Err(Diagnostic::new(
             "GEOM002",
@@ -232,9 +234,14 @@ pub(crate) fn geometry_add(input: Value, s: &mut Session) -> Run {
     if let Some(x) = i.opacity {
         g.opacity = murmel_engine::geometry::opacity(x);
     }
+    let first = !s.has_scene();
     s.display.added.push(g);
     let k = s.display.added.len() - 1;
     let mut out = done(s)?;
+    // The first thing there is comes into view.
+    if first {
+        s.fit();
+    }
     out["added"] = added_json(s, k);
     out["warnings"] = match missing {
         Some(m) => {
@@ -259,7 +266,6 @@ struct GeometryRemove {
 
 pub(crate) fn geometry_remove(input: Value, s: &mut Session) -> Run {
     let i: GeometryRemove = parse(input)?;
-    need_mesh(s)?;
     if i.all {
         while !s.display.added.is_empty() {
             s.display.remove_added(s.display.added.len() - 1);
@@ -289,7 +295,7 @@ pub(crate) fn geometry_remove(input: Value, s: &mut Session) -> Run {
 }
 
 /// The added geometry selected last, else the one added last.
-fn current(s: &Session) -> Option<usize> {
+pub(crate) fn current(s: &Session) -> Option<usize> {
     let d = &s.display;
     d.selection
         .iter()

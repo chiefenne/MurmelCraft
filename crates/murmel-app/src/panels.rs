@@ -138,11 +138,7 @@ impl MurmelApp {
         });
         ui.add_space(4.0);
         let Some(m) = &self.session.mesh else {
-            ui.label(
-                RichText::new(self.i18n.tr("tree-empty"))
-                    .small()
-                    .color(secondary),
-            );
+            self.scene_tree(ui, &p);
             return;
         };
         let file = m
@@ -206,28 +202,7 @@ impl MurmelApp {
         let mut action: Option<(&'static str, Value)> = None;
         let look = Look::new(&p, row_height(self.session.tree.rows));
         let filter = self.tree_filter.to_lowercase();
-        // The Model band's +: another geometry, a cutout.
-        let d = &self.session.display;
-        let mut model_adds: Vec<(String, String, (&'static str, Value))> = Vec::new();
-        if d.added.len() < murmel_engine::geometry::MAX_ADDED {
-            model_adds.push((
-                self.i18n.tr("tree-added-new"),
-                self.i18n.tr("tree-added-new-tip"),
-                ("window.geometry_add", json!({})),
-            ));
-            model_adds.push((
-                self.i18n.tr("tree-scenery-new"),
-                self.i18n.tr("tree-scenery-new-tip"),
-                ("window.scenery_add", json!({})),
-            ));
-        }
-        if d.cutouts.len() < murmel_engine::cutout::MAX_CUTOUTS {
-            model_adds.push((
-                self.i18n.tr("tree-cutout-new"),
-                self.i18n.tr("cmd-cutout-new"),
-                ("cutout.set", json!({ "new": true })),
-            ));
-        }
+        let model_adds = self.model_adds();
         let model_name = self.i18n.tr(Group::Model.key());
         let add_name = self
             .i18n
@@ -303,6 +278,120 @@ impl MurmelApp {
                 });
                 ui.add_space(8.0);
             });
+        self.tree_action(action);
+    }
+
+    /// What the Model band's + adds: another geometry, scenery, a cutout.
+    fn model_adds(&self) -> Vec<(String, String, (&'static str, Value))> {
+        let d = &self.session.display;
+        let mut model_adds: Vec<(String, String, (&'static str, Value))> = Vec::new();
+        if d.added.len() < murmel_engine::geometry::MAX_ADDED {
+            model_adds.push((
+                self.i18n.tr("tree-added-new"),
+                self.i18n.tr("tree-added-new-tip"),
+                ("window.geometry_add", json!({})),
+            ));
+            model_adds.push((
+                self.i18n.tr("tree-scenery-new"),
+                self.i18n.tr("tree-scenery-new-tip"),
+                ("window.scenery_add", json!({})),
+            ));
+        }
+        if d.cutouts.len() < murmel_engine::cutout::MAX_CUTOUTS {
+            model_adds.push((
+                self.i18n.tr("tree-cutout-new"),
+                self.i18n.tr("cmd-cutout-new"),
+                ("cutout.set", json!({ "new": true })),
+            ));
+        }
+        model_adds
+    }
+
+    /// The tree without a mesh: what stands alone (added geometries,
+    /// cutouts, clip planes, the spray's files, saved views), with the
+    /// same rows as beside a case; a hint while there is none.
+    fn scene_tree(&mut self, ui: &mut Ui, p: &murmel_engine::theme::Palette) {
+        let d = &self.session.display;
+        if !self.session.has_scene()
+            && d.clips.is_empty()
+            && d.cutouts.is_empty()
+            && d.views.is_empty()
+        {
+            ui.label(
+                RichText::new(self.i18n.tr("tree-empty"))
+                    .small()
+                    .color(color(p.text_secondary)),
+            );
+            return;
+        }
+        let spray = d.parcels.is_some() || d.devices.is_some();
+        let look = Look::new(p, row_height(self.session.tree.rows));
+        let filter = self.tree_filter.to_lowercase();
+        let model_adds = self.model_adds();
+        let model = self.i18n.tr(Group::Model.key());
+        let add_name = self
+            .i18n
+            .tr_args("tree-add-to", &[("section", model.clone().into())]);
+        let mut action: Option<(&'static str, Value)> = None;
+        egui::ScrollArea::vertical()
+            .auto_shrink([false; 2])
+            .show(ui, |ui| {
+                tree_ui::spacing(ui, look.row);
+                let mut added = None;
+                let mut add = |ui: &mut Ui| {
+                    for (label, tip, call) in &model_adds {
+                        if ui.button(label).on_hover_text(tip).clicked() {
+                            added = Some(call.clone());
+                            ui.close();
+                        }
+                    }
+                };
+                let plus = (!model_adds.is_empty()).then(|| Plus::Menu {
+                    name: add_name.clone(),
+                    add: &mut add,
+                });
+                tree_ui::group(ui, &look, p, Group::Model, &model, plus, |ui| {
+                    for a in [
+                        self.added_rows(ui, &look, p),
+                        self.cutout_rows(ui, &look, p),
+                        self.clip_row(ui, &look, p),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    {
+                        action = Some(a);
+                    }
+                });
+                if let Some(a) = added {
+                    action = Some(a);
+                }
+                if spray {
+                    let results = self.i18n.tr(Group::Results.key());
+                    tree_ui::group(ui, &look, p, Group::Results, &results, None, |ui| {
+                        for a in [
+                            self.parcel_rows(ui, &look, p),
+                            self.device_rows(ui, &look, p),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        {
+                            action = Some(a);
+                        }
+                    });
+                }
+                let inspect = self.i18n.tr(Group::Inspect.key());
+                tree_ui::group(ui, &look, p, Group::Inspect, &inspect, None, |ui| {
+                    if let Some(a) = self.views_section(ui, &look, p, &filter) {
+                        action = Some(a);
+                    }
+                });
+                ui.add_space(8.0);
+            });
+        self.tree_action(action);
+    }
+
+    /// Do what a click in the tree asks for.
+    fn tree_action(&mut self, action: Option<(&'static str, Value)>) {
         match action {
             Some(("window.color", input)) => {
                 self.swatch_click = None;
@@ -509,7 +598,7 @@ impl MurmelApp {
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
         use murmel_engine::MeshLook;
-        let m = self.session.mesh.as_ref()?;
+        let mesh = self.session.mesh_or_empty();
         let d = &self.session.display;
         let secondary = color(p.text_secondary);
         let mut action = None;
@@ -522,7 +611,7 @@ impl MurmelApp {
                 ui.label(RichText::new(self.i18n.tr("tree-scenery")).small());
             }
             let item = Item::Geometry(k as u32);
-            let id = item.id(&m.mesh);
+            let id = item.id(mesh);
             let label = g.name();
             let selected = d.is_selected(item);
             tree_ui::row(ui, look, selected, |ui| {
@@ -645,13 +734,13 @@ impl MurmelApp {
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
         use murmel_engine::cutout::Shape;
-        let m = self.session.mesh.as_ref()?;
+        let mesh = self.session.mesh_or_empty();
         let d = &self.session.display;
         let secondary = color(p.text_secondary);
         let mut action = None;
         for (k, c) in d.cutouts.iter().enumerate() {
             let item = Item::Cutout(k as u32);
-            let id = item.id(&m.mesh);
+            let id = item.id(mesh);
             let n = k + 1;
             let label = self.i18n.tr_args(
                 "tree-cutout-label",
@@ -734,10 +823,10 @@ impl MurmelApp {
     /// cut mode, normal, fit and removal, what it cuts and keeping its
     /// values as defaults.
     pub(crate) fn clip_menu(&self, ui: &mut Ui, k: usize) -> Option<(&'static str, Value)> {
-        let m = self.session.mesh.as_ref()?;
+        let mesh = self.session.mesh_or_empty();
         let c = self.session.display.clips.get(k)?;
         let item = Item::Clip(k as u32);
-        let id = item.id(&m.mesh);
+        let id = item.id(mesh);
         let plane = k + 1;
         let mut picked = None;
         if let Some(a) = self.handles_entries(ui, item, c.enabled) {
@@ -1221,9 +1310,6 @@ impl MurmelApp {
     /// Save the camera as a new view, named "View N" in the person's
     /// language (Ctrl + B, the tree's button).
     pub(crate) fn save_view(&mut self) {
-        if self.session.mesh.is_none() {
-            return;
-        }
         let name = self
             .session
             .display
@@ -1369,7 +1455,7 @@ impl MurmelApp {
         look: &Look,
         p: &murmel_engine::theme::Palette,
     ) -> Option<(&'static str, Value)> {
-        let mesh = &self.session.mesh.as_ref()?.mesh;
+        let mesh = self.session.mesh_or_empty();
         let d = &self.session.display;
         let secondary = color(p.text_secondary);
         let current = d.current_clip();

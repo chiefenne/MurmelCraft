@@ -12,15 +12,13 @@ use murmel_engine::{Item, Session};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::tools::{display_json, need_mesh, object, parse};
+use crate::tools::{display_json, object, parse};
 use crate::{Diagnostic, Run};
 
 /// The devices with what the last build drew (null without devices).
 pub(crate) fn devices_json(s: &Session) -> Value {
-    let Some(m) = &s.mesh else {
-        return Value::Null;
-    };
-    murmel_engine::device::summary(&s.display, &m.surface).unwrap_or(Value::Null)
+    let none = murmel_engine::Surface::default();
+    murmel_engine::device::summary(&s.display, s.surface().unwrap_or(&none)).unwrap_or(Value::Null)
 }
 
 fn done(s: &mut Session) -> Run {
@@ -54,9 +52,14 @@ struct OpenInput {
 
 pub(crate) fn devices_open(input: Value, s: &mut Session) -> Run {
     let i: OpenInput = parse(input)?;
-    need_mesh(s)?;
+    let first = !s.has_scene();
     open_devices(s, i.path)?;
-    done(s)
+    let out = done(s);
+    // The first thing there is comes into view.
+    if first {
+        s.fit();
+    }
+    out
 }
 
 #[derive(Deserialize)]
@@ -74,7 +77,6 @@ struct SetInput {
 
 pub(crate) fn devices_set(input: Value, s: &mut Session) -> Run {
     let i: SetInput = parse(input)?;
-    need_mesh(s)?;
     let Some(mut v) = s.display.devices.clone() else {
         return Err(Diagnostic::new(
             "DEVICE001",

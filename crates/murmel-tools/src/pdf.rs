@@ -20,7 +20,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::export::{Look, draw_overlays, i18n};
-use crate::tools::{need_mesh, object, parse};
+use crate::tools::{need_view, object, parse};
 use crate::{Diagnostic, Run};
 
 /// Room above the picture for the header, in points.
@@ -96,7 +96,7 @@ pub fn layout(p: &PageSetup) -> ([f64; 4], u32, u32, f64) {
 
 pub fn export_pdf(input: Value, s: &mut Session) -> Run {
     let i: ExportPdf = parse(input)?;
-    need_mesh(s)?;
+    need_view(s)?;
     crate::series::ensure_steps_range(s)?;
     let p = setup(&i, s)?;
     let (rect, width, height, dpi) = layout(&p);

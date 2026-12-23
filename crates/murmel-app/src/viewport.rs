@@ -139,7 +139,7 @@ impl MurmelApp {
         let desc = self.describe();
         resp.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, desc.clone()));
         let sel = !self.session.display.selection.is_empty();
-        let has_mesh = self.session.mesh.is_some();
+        let has_scene = self.session.has_scene();
         // A right-click inside the dashed outline opens that plane's menu
         // first (the maintainer's card of 2026-12-13).
         if resp.secondary_clicked() {
@@ -193,11 +193,11 @@ impl MurmelApp {
                     }
                 }
             }
-            if has_mesh && ui.button(self.i18n.tr("menu-show-all")).clicked() {
+            if has_scene && ui.button(self.i18n.tr("menu-show-all")).clicked() {
                 self.call("display.visibility", json!({"action": "show_all"}));
                 ui.close();
             }
-            if has_mesh {
+            if has_scene {
                 let cmd = "display.handles:toggle";
                 let b = egui::Button::new(self.i18n.tr("cmd-handles-toggle"))
                     .shortcut_text(self.key_of(cmd));
@@ -415,7 +415,7 @@ impl MurmelApp {
             } else if self.edges_active() {
                 self.edge_click(p, rect, m.shift, m.ctrl || m.cmd);
             } else if let Some(item) = self.measure_label_at(p) {
-                let id = self.session.mesh.as_ref().map(|o| item.id(&o.mesh));
+                let id = item.id(self.session.mesh_or_empty());
                 self.call("select.item", json!({"item": id, "add": m.shift}));
             } else if nav.click(Button::Primary, plain) == Some(Action::Pick) {
                 self.call("select.pick", json!({"ndc": ndc(p, rect), "add": m.shift}));
@@ -488,7 +488,11 @@ impl MurmelApp {
                 }
             }
         }
-        let m = self.session.mesh.as_ref()?;
+        // Without a mesh, the middle of all there is.
+        let Some(m) = &self.session.mesh else {
+            let b = self.session.scene_bounds();
+            return (!b.is_empty()).then(|| b.center());
+        };
         m.surface
             .visible_bounds
             .or(m.surface.bounds)
@@ -796,10 +800,7 @@ impl MurmelApp {
         let body = egui::FontId::proportional(13.0);
         // The hint to open something, while nothing is shown (a porous
         // structure needs no mesh, and the hint lay over it).
-        if self.session.mesh.is_none()
-            && self.session.porous.is_none()
-            && self.session.particles.is_none()
-        {
+        if !self.session.has_scene() {
             painter.text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,

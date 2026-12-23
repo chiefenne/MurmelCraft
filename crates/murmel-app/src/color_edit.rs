@@ -68,11 +68,11 @@ impl MurmelApp {
     /// The colour the tree shows for `id` now (its own, else the colour
     /// mode's, else the solid colour).
     pub(crate) fn item_rgb(&self, id: &str) -> Option<Rgb> {
-        let m = self.session.mesh.as_ref()?;
-        let item = Item::parse(id, &m.mesh)?;
+        let mesh = self.session.mesh_or_empty();
+        let item = Item::parse(id, mesh)?;
         let d = &self.session.display;
         Some(
-            d.item_color(&m.mesh, &self.session.tokens, item)
+            d.item_color(mesh, &self.session.tokens, item)
                 .or_else(|| d.colors.get(&item).copied())
                 .unwrap_or(self.session.tokens.mesh.solid),
         )
@@ -93,10 +93,8 @@ impl MurmelApp {
         let Some(now) = self.item_rgb(&ed.item) else {
             return;
         };
-        let own = self.session.mesh.as_ref().is_some_and(|m| {
-            Item::parse(&ed.item, &m.mesh)
-                .is_some_and(|i| self.session.display.colors.contains_key(&i))
-        });
+        let own = Item::parse(&ed.item, self.session.mesh_or_empty())
+            .is_some_and(|i| self.session.display.colors.contains_key(&i));
         // Changed elsewhere (undo, an agent): follow it.
         if now != ed.rgb {
             ed.set(now);

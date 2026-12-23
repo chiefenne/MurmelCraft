@@ -636,13 +636,12 @@ impl MurmelApp {
         item: murmel_engine::Item,
         lit: bool,
     ) -> Option<(&'static str, serde_json::Value)> {
-        let m = self.session.mesh.as_ref()?;
         Some(if lit {
             ("display.handles", json!({"show": false}))
         } else {
             (
                 "display.handles",
-                json!({"show": true, "plane": item.id(&m.mesh)}),
+                json!({"show": true, "plane": item.id(self.session.mesh_or_empty())}),
             )
         })
     }
@@ -666,8 +665,7 @@ impl MurmelApp {
         if self.clip_drag.is_some_and(|d| d.plane != current) {
             self.clip_drag = None;
         }
-        let Some(m) = &self.session.mesh else { return };
-        let bounds = m.mesh.bounds();
+        let bounds = self.session.scene_bounds();
         let section = c.box_section(&bounds);
         if section.is_empty() {
             self.clip_drag = None;
@@ -686,7 +684,7 @@ impl MurmelApp {
             })
         };
         let slide_c = own(Handle::Slide);
-        let (origin, sradius) = (m.surface.origin, m.surface.radius);
+        let (origin, sradius) = self.session.frame();
         let aspect = (rect.width() / rect.height().max(1.0)) as f64;
         let to_screen = move |p: V3| {
             let [x, y] = cam.project(origin, sradius, aspect, p)?;

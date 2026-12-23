@@ -106,13 +106,13 @@ const VIEW_KEYS: [(&str, &str); 6] = [
 /// The ids of the selected items (the mesh left out); `None` when there
 /// are none.
 fn selected(s: &Session) -> Option<Vec<String>> {
-    let m = s.mesh.as_ref()?;
+    let mesh = s.mesh_or_empty();
     let ids: Vec<String> = s
         .display
         .selection
         .iter()
         .filter(|&&i| i != Item::Mesh)
-        .map(|i| i.id(&m.mesh))
+        .map(|i| i.id(mesh))
         .collect();
     (!ids.is_empty()).then_some(ids)
 }
@@ -165,6 +165,34 @@ fn schlieren_look(l: murmel_engine::schlieren::Look) -> fn(&Session) -> Option<V
     }
 }
 
+/// The geometry the Geometry commands act on, with whether it shows and
+/// its look: the case's, or without a mesh the added one selected last,
+/// else the one added last.
+fn geometry_now(s: &Session) -> Option<(String, bool, murmel_engine::MeshLook)> {
+    let d = &s.display;
+    if s.mesh.is_some() {
+        return Some(("geometry:case".into(), d.geometry.shown, d.geometry_look()));
+    }
+    let k = crate::geometry::current(s)?;
+    let g = &d.added[k];
+    Some((format!("geometry:{}", k + 1), g.shown, g.look))
+}
+
+/// The command that gives that geometry the look `l`; a plain function
+/// per look, as for [`schlieren_look`].
+fn geometry_look(l: murmel_engine::MeshLook) -> fn(&Session) -> Option<Value> {
+    use murmel_engine::MeshLook;
+    fn with(s: &Session, l: MeshLook) -> Option<Value> {
+        let (id, ..) = geometry_now(s)?;
+        Some(json!({ "geometry": id, "look": l }))
+    }
+    match l {
+        MeshLook::Faces => |s| with(s, MeshLook::Faces),
+        MeshLook::SeeThrough => |s| with(s, MeshLook::SeeThrough),
+        MeshLook::Outline => |s| with(s, MeshLook::Outline),
+    }
+}
+
 /// Whether the open mesh is a surface model the patch tools edit.
 fn surface_open(s: &Session) -> bool {
     s.mesh
@@ -197,8 +225,7 @@ fn worst_share(s: &Session, share: f64) -> Option<f64> {
 /// away for a positive share, so more is cut).
 fn clip_step(s: &Session, share: f64) -> Option<Value> {
     let c = *s.display.clip()?;
-    let m = s.mesh.as_ref()?;
-    let (off, [lo, hi]) = c.offset(&m.mesh.bounds());
+    let (off, [lo, hi]) = c.offset(&s.scene_bounds());
     Some(json!({"offset": (off - share * (hi - lo)).clamp(lo, hi)}))
 }
 
@@ -216,7 +243,7 @@ fn tilt(s: &Session, axis: &str, deg: f64) -> Option<Value> {
 /// or the last when it is at none), wrapping round.
 fn step_view(s: &Session, by: isize) -> Option<Value> {
     let views = &s.display.views;
-    if views.is_empty() || s.mesh.is_none() {
+    if views.is_empty() {
         return None;
     }
     let n = views.len() as isize;
@@ -290,7 +317,16 @@ pub fn commands() -> Vec<Command> {
             "cmd-close",
             "file",
             &["Ctrl+W"],
-            Tool("mesh.close", json!({})),
+            Dynamic("mesh.close", |s| {
+                // (a porous structure has its own Close)
+                let d = &s.display;
+                (s.mesh.is_some()
+                    || s.particles.is_some()
+                    || !d.added.is_empty()
+                    || d.parcels.is_some()
+                    || d.devices.is_some())
+                .then(|| json!({}))
+            }),
         ),
         cmd(
             "recent.clear",
@@ -767,8 +803,8 @@ pub fn commands() -> Vec<Command> {
         "geometry",
         &["G"],
         Dynamic("geometry.set", |s| {
-            s.mesh.as_ref()?;
-            Some(json!({"shown": !s.display.geometry.shown}))
+            let (id, shown, _) = geometry_now(s)?;
+            Some(json!({"geometry": id, "shown": !shown}))
         }),
     ));
     for l in murmel_engine::MeshLook::ALL {
@@ -777,7 +813,7 @@ pub fn commands() -> Vec<Command> {
             format!("cmd-geometry-look-{}", l.key()),
             "geometry",
             &[],
-            Tool("geometry.set", json!({ "look": l })),
+            Dynamic("geometry.set", geometry_look(l)),
         ));
     }
     // Alt+T: the geometry see-through, or back to its faces.
@@ -787,14 +823,13 @@ pub fn commands() -> Vec<Command> {
         "geometry",
         &["Alt+T"],
         Dynamic("geometry.set", |s| {
-            s.mesh.as_ref()?;
-            let now = s.display.geometry_look();
+            let (id, _, now) = geometry_now(s)?;
             let look = if now == murmel_engine::MeshLook::SeeThrough {
                 murmel_engine::MeshLook::Faces
             } else {
                 murmel_engine::MeshLook::SeeThrough
             };
-            Some(json!({ "look": look, "shown": true }))
+            Some(json!({ "geometry": id, "look": look, "shown": true }))
         }),
     ));
     // More geometries beside the case's (stage 4): add one from a file,
@@ -1008,7 +1043,7 @@ pub fn commands() -> Vec<Command> {
         "clip",
         &["Alt+C"],
         Dynamic("clip.set", |s| {
-            (s.mesh.is_some() && s.display.clips.len() < crate::tools::MAX_CLIPS)
+            (s.has_scene() && s.display.clips.len() < crate::tools::MAX_CLIPS)
                 .then(|| json!({"new": true, "axis": "x"}))
         }),
     ));
@@ -1018,10 +1053,9 @@ pub fn commands() -> Vec<Command> {
         "clip",
         &[],
         Dynamic("select.item", |s| {
-            let m = s.mesh.as_ref()?;
             let n = s.display.clips.len();
             let k = (s.display.current_clip()? + 1) % n;
-            Some(json!({"item": murmel_engine::Item::Clip(k as u32).id(&m.mesh)}))
+            Some(json!({"item": Item::Clip(k as u32).id(s.mesh_or_empty())}))
         }),
     ));
     v.push(cmd(
@@ -1122,7 +1156,7 @@ pub fn commands() -> Vec<Command> {
         "cutout",
         &["Alt+O"],
         Dynamic("cutout.set", |s| {
-            (s.mesh.is_some() && s.display.cutouts.len() < murmel_engine::cutout::MAX_CUTOUTS)
+            (s.has_scene() && s.display.cutouts.len() < murmel_engine::cutout::MAX_CUTOUTS)
                 .then(|| json!({"new": true}))
         }),
     ));
@@ -2416,7 +2450,7 @@ pub fn commands() -> Vec<Command> {
         "selection",
         &["Alt+H"],
         Dynamic("display.visibility", |s| {
-            s.mesh.as_ref().map(|_| json!({"action": "show_all"}))
+            s.has_scene().then(|| json!({"action": "show_all"}))
         }),
     ));
     // Patch colours switched off and on (the maintainer's ask of
@@ -2532,9 +2566,8 @@ pub fn commands() -> Vec<Command> {
         "selection",
         &[],
         Dynamic("view.fit", |s| {
-            let m = s.mesh.as_ref()?;
             let it = s.display.current().filter(|&i| i != Item::Mesh)?;
-            Some(json!({"item": it.id(&m.mesh)}))
+            Some(json!({"item": it.id(s.mesh_or_empty())}))
         }),
     ));
     v.push(cmd(

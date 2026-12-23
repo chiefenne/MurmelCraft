@@ -282,7 +282,7 @@ impl MurmelApp {
             self.puck.axes = [0.0; 6];
         }
         let moving = focused
-            && self.session.mesh.is_some()
+            && self.session.has_scene()
             && self.session.spacemouse.shape(self.puck.axes) != [0.0; 6];
         if !moving {
             self.puck.last_step = None;
@@ -732,6 +732,34 @@ mod tests {
         send(&mut h, [0; 6], 0);
         h.run_steps(30);
         assert!(h.state().session.camera.distance > near * 2.0);
+    }
+
+    /// Invariant: the cap moves whatever is shown, with no mesh open: a
+    /// porous structure alone slides and turns about its middle. Breaks
+    /// when the window waits for a mesh again: the cap then did nothing
+    /// until one was loaded, which looked like a lost connection (the
+    /// Mac test of 2026-12-23). The other tests here open a mesh.
+    #[test]
+    fn puck_moves_a_porous_structure_without_a_mesh() {
+        let mut h = harness();
+        h.state_mut().call("mesh.close", serde_json::json!({}));
+        h.state_mut()
+            .call("porous.new", serde_json::json!({"family": "tpms"}));
+        h.run_steps(3);
+        assert!(h.state().session.mesh.is_none());
+        let centre = h.state().session.scene_bounds().center();
+        assert_eq!(h.state_mut().pivot_at(None), Some(centre));
+        let (t0, yaw0) = {
+            let c = &h.state().session.camera;
+            (c.target, c.yaw_deg)
+        };
+        // Slide right (HID +x), then twist (raw axis 5).
+        send(&mut h, [300, 0, 0, 0, 0, 0], 0);
+        h.run_steps(5);
+        assert_ne!(h.state().session.camera.target, t0, "it slides");
+        send(&mut h, [0, 0, 0, 0, 0, 300], 0);
+        h.run_steps(5);
+        assert_ne!(h.state().session.camera.yaw_deg, yaw0, "it turns");
     }
 
     /// Invariant: with the pointer over the model, a gesture turns about
