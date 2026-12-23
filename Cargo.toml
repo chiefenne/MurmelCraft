@@ -17,19 +17,23 @@ murmel-input = { path = "crates/murmel-input" }
 murmel-chat = { path = "crates/murmel-chat" }
 # The feature-line crate shared with KoflCraft (requirements PM-07):
 # detection, the keep or relax proposal and the small-feature finder.
-# Pinned by commit, the same for KoflCraft's three crates (each commit asks
+# Pinned by commit, the same for KoflCraft's four crates (each commit asks
 # for one exact serde); MIT, no unsafe, depends only on serde.
-mesh-features = { git = "https://github.com/chiefenne/KoflCraft", rev = "0ac92486e9d3e8990871b55a43a00c09afc00d75" }
+mesh-features = { git = "https://github.com/chiefenne/KoflCraft", rev = "922f354358cde523951dd67328d9e5bccc07dfe7" }
 # Porous structures shared with KoflCraft (its PS-53): TPMS lattices and
 # honeycombs as solid fields, the koflcraft.porous file, housings, unit
 # cells, joined solids and the WGSL of the GPU preview. Pinned by commit;
 # MIT, no unsafe, serde + toml.
-mesh-porous = { git = "https://github.com/chiefenne/KoflCraft", rev = "0ac92486e9d3e8990871b55a43a00c09afc00d75" }
+mesh-porous = { git = "https://github.com/chiefenne/KoflCraft", rev = "922f354358cde523951dd67328d9e5bccc07dfe7" }
 # STEP reading and watertight tessellation, the same crate as KoflCraft's
 # (the shared-crate rule of 2026-12-11), for STEP geometry and scenery.
 # Pinned by commit; MIT, no unsafe, depends only on step-io (MIT or
 # Apache-2.0).
-mesh-step = { git = "https://github.com/chiefenne/KoflCraft", rev = "0ac92486e9d3e8990871b55a43a00c09afc00d75", features = ["serde"] }
+mesh-step = { git = "https://github.com/chiefenne/KoflCraft", rev = "922f354358cde523951dd67328d9e5bccc07dfe7", features = ["serde"] }
+# The flow space of a CAD part: its openings, caps, ducts and the file
+# KoflCraft meshes from (the shared-crate rule, FS-01). Pinned with the
+# others; MIT, no unsafe, depends on mesh-step, blake3, serde and toml.
+mesh-flow = { git = "https://github.com/chiefenne/KoflCraft", rev = "922f354358cde523951dd67328d9e5bccc07dfe7" }
 bytemuck = { version = "1.25", features = ["derive"] }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "links", "wgpu", "wayland", "x11", "persistence"] }
 egui = "0.37"

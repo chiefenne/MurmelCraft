@@ -429,6 +429,18 @@ pub fn menus() -> Vec<Menu> {
                 C("window.prepare"),
                 Each("window.prepare_step:"),
                 Sub("menu-resolution", vec![Each("step.set_resolution:")]),
+                Sub(
+                    "menu-flow-space",
+                    vec![
+                        C("flow.propose"),
+                        C("window.flow_mark"),
+                        C("window.flow_inside"),
+                        C("flow.use"),
+                        S,
+                        C("window.flow_save"),
+                        C("window.flow_load"),
+                    ],
+                ),
                 S,
                 C("window.define_patches"),
                 Sub("menu-patch-tool", vec![Each("window.patch_tool:")]),

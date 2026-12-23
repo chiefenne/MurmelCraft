@@ -17,6 +17,7 @@ when it was written.
 |---|
 | [A picture of a result, the same every run](#result-picture) |
 | [Name the patches of an STL for KoflCraft](#name-stl-patches) |
+| [Take the flow space out of a part drawn as metal](#flow-space) |
 | [Look into a large result through a region](#large-result) |
 | [Compare two solver runs and keep the numbers](#compare-runs) |
 | [A porous structure for KoflCraft, its picture and its unit cell](#porous-structure) |
@@ -78,6 +79,33 @@ window's Smooth tool) with a seed on the wall. Then mesh it:
 `kofl mesh pipe_named.stl out --patches pipe_named.patches.json`. In the
 window the same is Boundaries ▸ Define patches (Shift + B)
 ([patches.md](../patches.md)).
+
+<a id="flow-space"></a>
+## Take the flow space out of a part drawn as metal
+
+A pipe bend with two flanges, a solid in a STEP file. The fluid inside is
+not drawn. MurmelCraft finds the two ends (and not the bolt holes), gives
+the outlet a straight duct of 40 mm, makes the space the model and writes
+`flanged_elbow.flow.toml` beside the STEP file. All lengths are metres.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "flanged_elbow.step"}},
+  {"tool": "flow.find", "input": {}},
+  {"tool": "flow.propose", "input": {}},
+  {"tool": "flow.edit", "input": {"opening": "outlet", "extend": 0.04}},
+  {"tool": "flow.use", "input": {"on": true}},
+  {"tool": "flow.save", "input": {}},
+  {"tool": "view.screenshot", "input": {"view": "iso", "path": "flow-space.png"}}
+]
+```
+
+`flow.find` lists every hole with its CAD edges, how likely it is an
+opening and why. To mark one by hand use `flow.mark` with
+`{"at": {"edge": 12}}`; `flow.status` says whether the space is closed,
+and names the hole when it is not. With several solid parts in the file
+give `part`. Then mesh it: `kofl mesh flanged_elbow.flow.toml out`. In the
+window the same is the Flow space step of Prepare for meshing.
 
 <a id="large-result"></a>
 ## Look into a large result through a region

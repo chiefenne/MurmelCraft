@@ -319,6 +319,13 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Coarse resolution → `step.set_resolution`
   - Normal resolution → `step.set_resolution`
   - Fine resolution → `step.set_resolution`
+- **Flow space** ▸
+  - Find the openings → `flow.propose`
+  - Mark openings → `flow.mark`
+  - Mark inner walls → `flow.inside`
+  - Use the flow space, or show the part → `flow.use`
+  - Save flow space file → `flow.save`
+  - Load flow space file… → `flow.load`
 - Define patches → `patch.select_plane`
 - **Pick tool** ▸
   - Pick a flat face → `patch.select_plane`

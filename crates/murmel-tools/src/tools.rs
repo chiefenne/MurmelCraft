@@ -2262,6 +2262,7 @@ fn session_load(input: Value, s: &mut Session) -> Run {
             // A session names the resolution of a STEP file when it is not
             // the normal one.
             let resolution = saved.resolution.unwrap_or_default();
+            let flow_space = saved.flow_space.as_ref();
             // The open mesh is recognised by its digest, taken with the
             // hash the session saved it with (SHA-256 before 1.15).
             let saved = saved.digest();
@@ -2271,6 +2272,7 @@ fn session_load(input: Value, s: &mut Session) -> Run {
             };
             let open = s.mesh.as_ref().is_some_and(|m| same_path(&m.path, &p))
                 && s.step_model().is_none_or(|m| m.resolution == resolution)
+                && s.flow_kept().as_ref() == flow_space
                 && same(s);
             if !open {
                 let fit = s.fit_for(Default::default());
@@ -2278,7 +2280,15 @@ fn session_load(input: Value, s: &mut Session) -> Run {
                     Diagnostic::new(e.code, format!("the session's mesh: {}", e.message))
                 })?;
             }
-            if s.mesh.is_some() && !same(s) {
+            let unchanged = same(s);
+            // The openings marked name CAD edges of the file as it was.
+            if let Some(kept) = flow_space.filter(|_| unchanged)
+                && s.flow_kept().as_ref() != Some(kept)
+                && let Err(e) = s.flow_restore(kept)
+            {
+                warnings.push(json!(Diagnostic::new(e.code, e.message)));
+            }
+            if s.mesh.is_some() && !unchanged {
                 warnings.push(json!(Diagnostic::new(
                     "SESS003",
                     format!(
@@ -3363,6 +3373,17 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
         "step.set_resolution",
         "cuts the CAD faces again: the Prepare for meshing panel's own history steps it back (prepare.undo)",
     ),
+    ("flow.status", READS_ONLY),
+    ("flow.find", READS_ONLY),
+    ("flow.at", READS_ONLY),
+    ("flow.propose", FLOW_EDIT),
+    ("flow.mark", FLOW_EDIT),
+    ("flow.edit", FLOW_EDIT),
+    ("flow.remove", FLOW_EDIT),
+    ("flow.inside", FLOW_EDIT),
+    ("flow.use", FLOW_EDIT),
+    ("flow.load", FLOW_EDIT),
+    ("flow.save", "writes a file; the view stays as it is"),
     ("edge.detect", LINES_EDIT),
     ("edge.propose", LINES_EDIT),
     ("edge.set", LINES_EDIT),
@@ -3389,6 +3410,10 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
 /// The reason in `NOT_JOURNALED` of an edit of the feature lines: they
 /// share the Prepare for meshing panel's own history (prepare.undo).
 const LINES_EDIT: &str = "an edit of the feature lines: the Prepare for meshing panel's own history steps it back (prepare.undo)";
+
+/// The reason in `NOT_JOURNALED` of a choice for the flow space: the same
+/// history.
+const FLOW_EDIT: &str = "a choice for the flow space: the Prepare for meshing panel's own history steps it back (prepare.undo)";
 
 /// The reason in `NOT_JOURNALED` of a patch edit: the patch editor
 /// keeps its own history (the maintainer's card 4 of 2026-11-29).
@@ -3537,7 +3562,7 @@ pub static TOOLS: &[Tool] = &[
         version: 9,
         action: Action::Read,
         label_key: "tool-mesh-open",
-        summary: "Load a mesh and the mesh-evidence.json beside it, replace the open mesh and fit the view; returns counts, zones, patches, the fields read with it and the files read. `path` is a KoflCraft mesh (foehncraft.vtu with its cell and point data as fields, or foehncraft.vtkhdf), a FoehnCraft result (.vtkhdf: mesh and fields in one HDF5 file) or a blocked .vtkhdf of MurmelCraft; it also imports the files of other tools: an OpenFOAM mesh (a case, constant or polyMesh folder, a .foam file in the case or a polyMesh file; ascii, binary, gzip) a Fluent .msh (ASCII or binary, 3D, any cells including polyhedra: each face zone that is not interior a patch, its role from its zone type or name, the cell zones as zones; `metadata` has fluent_format and fluent_zone_type.<patch>; baffles and periodic zones open with the warning MESH030, a 2D or Gmsh .msh is refused with MESH029), a VTK .vtu or .vtkhdf, a STEP file (.step, .stp: AP203, AP214 or AP242; its CAD faces cut into triangles at `resolution`, in metres, one patch per body with its CAD name and colour; `step` has the facts step.status gives, `metadata` step_name, step_sha256, step_unit, step_system and step_resolution; parts that could not be read or cut open with the warning MESH031, faces coarser than asked with MESH032, a file that is no STEP file or gives no face is refused with MESH033 and a resolution that cannot be used with MESH034), or an STL surface (.stl, ASCII or binary: corners at the same point welded, each named solid a patch, a binary file the patch surface; the facets keep the file's order, and `metadata` has stl_format, stl_name and stl_sha256). MurmelCraft's surface file (a .vtkhdf PolyData with a patch per facet, docs/surface-file.md) opens as the same surface with its patches. A surface that is not closed, not manifold, wound both ways, of no positive volume, in several pieces or with degenerate facets opens anyway, with warnings MESH022 to MESH027. The result says `format` (vtu, vtkhdf, openfoam, stl, step, fluent), `origin` (the tool that wrote it, from the marks in the file: koflcraft, foehncraft, murmelcraft, openfoam, vtk, stl, step, fluent) and `imported` (true for a polyMesh, KoflCraft's export too, an STL, a STEP file, a Fluent mesh, and a VTK file none of our tools wrote). The files are checked with BLAKE3 (`hash`, the key of each file's digest), or with SHA-256 when the evidence beside them is KoflCraft's format 1.0. In the window the digests are taken after the mesh opens: until they are, `validity` is `checking` and `digest` and the files' digests are empty. `mode` fit (the default) opens the mesh whole when it fits the memory budget (settings.set_memory) and a blocked VTKHDF file (murmel blocks make) that does not as an overview: its boundary only, each cell field on it as the value of the cell behind each face, and `overview` (cells, blocks, memory a whole read needs); whole reads it whole whatever it needs; overview asks for the overview.",
+        summary: "Load a mesh and the mesh-evidence.json beside it, replace the open mesh and fit the view; returns counts, zones, patches, the fields read with it and the files read. `path` is a KoflCraft mesh (foehncraft.vtu with its cell and point data as fields, or foehncraft.vtkhdf), a FoehnCraft result (.vtkhdf: mesh and fields in one HDF5 file) or a blocked .vtkhdf of MurmelCraft; it also imports the files of other tools: an OpenFOAM mesh (a case, constant or polyMesh folder, a .foam file in the case or a polyMesh file; ascii, binary, gzip) a Fluent .msh (ASCII or binary, 3D, any cells including polyhedra: each face zone that is not interior a patch, its role from its zone type or name, the cell zones as zones; `metadata` has fluent_format and fluent_zone_type.<patch>; baffles and periodic zones open with the warning MESH030, a 2D or Gmsh .msh is refused with MESH029), a VTK .vtu or .vtkhdf, a STEP file (.step, .stp: AP203, AP214 or AP242; its CAD faces cut into triangles at `resolution`, in metres, one patch per body with its CAD name and colour; `step` has the facts step.status gives, `metadata` step_name, step_sha256, step_unit, step_system and step_resolution; parts that could not be read or cut open with the warning MESH031, faces coarser than asked with MESH032, a file that is no STEP file or gives no face is refused with MESH033 and a resolution that cannot be used with MESH034), a flow space file (.flow.toml, KoflCraft's and MurmelCraft's: the choices of the flow.* tools; the STEP file it names must lie in the same folder and be unchanged, else MESH035; opens as the flow space with its openings and walls as patches, or as the part with the warning MESH036 when its openings do not close a space; `resolution` is the file's own), or an STL surface (.stl, ASCII or binary: corners at the same point welded, each named solid a patch, a binary file the patch surface; the facets keep the file's order, and `metadata` has stl_format, stl_name and stl_sha256). MurmelCraft's surface file (a .vtkhdf PolyData with a patch per facet, docs/surface-file.md) opens as the same surface with its patches. A surface that is not closed, not manifold, wound both ways, of no positive volume, in several pieces or with degenerate facets opens anyway, with warnings MESH022 to MESH027. The result says `format` (vtu, vtkhdf, openfoam, stl, step, fluent), `origin` (the tool that wrote it, from the marks in the file: koflcraft, foehncraft, murmelcraft, openfoam, vtk, stl, step, fluent) and `imported` (true for a polyMesh, KoflCraft's export too, an STL, a STEP file, a Fluent mesh, and a VTK file none of our tools wrote). The files are checked with BLAKE3 (`hash`, the key of each file's digest), or with SHA-256 when the evidence beside them is KoflCraft's format 1.0. In the window the digests are taken after the mesh opens: until they are, `validity` is `checking` and `digest` and the files' digests are empty. `mode` fit (the default) opens the mesh whole when it fits the memory budget (settings.set_memory) and a blocked VTKHDF file (murmel blocks make) that does not as an overview: its boundary only, each cell field on it as the value of the cell behind each face, and `overview` (cells, blocks, memory a whole read needs); whole reads it whole whatever it needs; overview asks for the overview.",
         outputs: &[],
         reads: &["path"],
         input_schema: || {
@@ -6003,7 +6028,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-prepare-auto",
-        summary: "The Auto button of a Prepare for meshing step: patches puts every facet without a role into the patch walls (patch.rest; nothing to do when every facet has a role); check and all run Auto of every step not done, in order. Edges and small_features arrive with the feature-edge crate shared with KoflCraft and are refused until then (PREP001). An undo step of prepare.undo.",
+        summary: "The Auto button of a Prepare for meshing step: flow_space marks the likely openings of the part in a STEP file (flow.propose; check and all leave them alone); patches puts every facet without a role into the patch walls (patch.rest; nothing to do when every facet has a role); check and all run Auto of every step not done, in order. Edges and small_features arrive with the feature-edge crate shared with KoflCraft and are refused until then (PREP001). An undo step of prepare.undo.",
         outputs: &[],
         reads: &[],
         input_schema: crate::prepare::auto_schema,
@@ -6173,6 +6198,127 @@ pub static TOOLS: &[Tool] = &[
         reads: &[],
         input_schema: crate::step::set_resolution_schema,
         run: crate::step::step_set_resolution,
+    },
+    Tool {
+        id: "flow.status",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-flow-status",
+        summary: "The flow space of the open STEP file (flow null when none is open): its solid parts and the one chosen; the openings marked, each with name, role, extend (the straight duct in front of it, metres), the CAD edges round it, centre, out (the direction out of the part), diameter and why it was proposed; inside, the CAD faces named as touched by the fluid; closed and spaces, each closed space with its openings, the CAD faces it touches and its volume (cubic metres, on the exact faces); or problem: why there is none, with the holes still open (each can be marked by its edges), where one gets outside and the CAD faces on the way; used: whether the model shown is the flow space or the part; the flow space file and whether the choices changed since. saves_to is where flow.save writes. Changes nothing.",
+        outputs: &[],
+        reads: &[],
+        input_schema: no_input,
+        run: crate::flow::flow_status,
+    },
+    Tool {
+        id: "flow.find",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-flow-find",
+        summary: "Every opening of a solid part of the open STEP file, the likely ends of the flow space first: the holes one can look into from outside, each with its CAD edges, centre, direction, diameter, rank (likely, possible, unlikely), the reason in words, the CAD file's own name for it, the space behind it (openings of one number share it) and the name it is marked with. KoflCraft's flow.find gives the same. Changes nothing (FLOW001 without a STEP file or a solid part).",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::flow::part_schema,
+        run: crate::flow::flow_find,
+    },
+    Tool {
+        id: "flow.at",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-flow-at",
+        summary: "Which opening one means by pointing at a CAD edge or an end face, without marking it (the window's hover): the hole the edge runs round, or the hole in the face nearest the point, with its CAD edges, centre, direction, diameter, the name it is marked with, the rank and reason of the search, and problem when it cannot be an opening. FLOW002 where there is none. Changes nothing.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::flow::at_input,
+        run: crate::flow::flow_at,
+    },
+    Tool {
+        id: "flow.propose",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-flow-propose",
+        summary: "Auto of the Flow space step: mark the openings the part most likely has, each with a name, a role (the widest is the inlet, the others outlets, unless the CAD file names them) and the reason; small holes in the same walls are closed, bolt and screw holes left out. Marks made before are replaced. FLOW002 when no opening is likely. An undo step of prepare.undo.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::flow::part_schema,
+        run: crate::flow::flow_propose,
+    },
+    Tool {
+        id: "flow.mark",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-flow-mark",
+        summary: "Mark one opening of the flow space by pointing at it: one CAD edge of its rim is enough, or the face with the hole. Without a name and a role the first is the inlet and the others are outlets. The role wall closes a hole that is no end of the flow. FLOW002 where no opening is, FLOW003 when it is marked already or its cap or duct cannot be. An undo step of prepare.undo.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::flow::mark_schema,
+        run: crate::flow::flow_mark,
+    },
+    Tool {
+        id: "flow.edit",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-flow-edit",
+        summary: "Change an opening: its name, its role, the length of the straight duct in front of it (extend, metres) or its direction (flip). While the flow space is shown it is made again. FLOW003 when the result can be no opening (the part passes through the duct, a name twice) and nothing changes. An undo step of prepare.undo.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::flow::edit_schema,
+        run: crate::flow::flow_edit,
+    },
+    Tool {
+        id: "flow.remove",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-flow-remove",
+        summary: "Take marks of openings away, by name, or all of them. When the space is no longer closed the part is shown again. An undo step of prepare.undo.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::flow::remove_schema,
+        run: crate::flow::flow_remove,
+    },
+    Tool {
+        id: "flow.inside",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-flow-inside",
+        summary: "Say on which side the fluid is by CAD faces it touches: with faces named only the spaces with one of them on their wall are made, and an opening whose outside holds one is turned round. at names one face, or takes it back. Needed only when a part has several separate spaces or an opening looks the wrong way. An undo step of prepare.undo.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::flow::inside_schema,
+        run: crate::flow::flow_inside,
+    },
+    Tool {
+        id: "flow.use",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-flow-use",
+        summary: "Show the flow space the openings make and work on it from now on (on true), or the part again (on false). The flow space is a surface model on the CAD faces the fluid touches, one patch per opening, per duct (NAME_duct) and per wall patch, the rest the patch wall; every later step of Prepare for meshing works on it, and names and roles given there go into the flow space file. FLOW004 while the openings make no closed space. An undo step of prepare.undo.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::flow::use_schema,
+        run: crate::flow::flow_use,
+    },
+    Tool {
+        id: "flow.save",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-flow-save",
+        summary: "Write the flow space file (NAME.flow.toml, readable TOML) beside the STEP file: the openings with names, roles, ducts and CAD edges, the wall patches as lists of CAD faces, the resolution and the BLAKE3 of the STEP file. kofl mesh NAME.flow.toml OUT meshes the flow space from it on the exact CAD faces, and mesh.open opens it. FLOW005 when it cannot be written, the STEP file changed, or a file is there that was not read or written here (overwrite true replaces it).",
+        outputs: &["path"],
+        reads: &[],
+        input_schema: crate::flow::save_schema,
+        run: crate::flow::flow_save,
+    },
+    Tool {
+        id: "flow.load",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-flow-load",
+        summary: "Read the openings, wall patches and resolution of a flow space file (.flow.toml) for the open STEP file and show the flow space it makes. FLOW005 for a file that cannot be read or belongs to another STEP file. An undo step of prepare.undo.",
+        outputs: &[],
+        reads: &["path"],
+        input_schema: crate::flow::load_schema,
+        run: crate::flow::flow_load,
     },
     Tool {
         id: "heal.check",

@@ -3,6 +3,8 @@
 //! `docs/prepare-for-meshing.md`, `docs/heal-and-problem-zones.md`).
 //! A CAD model (a STEP file) starts with its flow space (FS-04, FS-05):
 //! what the file holds and how finely its faces are cut ([`crate::step`]);
+//! which holes are the openings of its flow space, the space they make
+//! ([`crate::flow_space`]);
 //! an STL has no such step. Heal comes first otherwise (the maintainer's card of 2026-12-11); its checks
 //! wait for KoflCraft's heal module and show the import checks' counts
 //! meanwhile. The Patches step is the patch editor
@@ -58,7 +60,7 @@ impl Step {
     /// The step a tool's undo step belongs to (the step bar jumps there
     /// on an undo or a redo).
     pub fn of_tool(tool: &str) -> Step {
-        if tool.starts_with("step.") {
+        if tool.starts_with("step.") || tool.starts_with("flow.") {
             Step::FlowSpace
         } else if tool.starts_with("heal.") {
             Step::Heal
@@ -253,7 +255,7 @@ pub fn heal_status(mesh: &murmel_mesh::Mesh) -> HealStatus {
 pub struct FileStatus {
     /// The file last written, or the one the model was opened from.
     pub path: Option<std::path::PathBuf>,
-    /// The format written (`murmelcraft_surface`).
+    /// The format written (`murmelcraft_surface`, `koflcraft.flow-space`).
     pub format: &'static str,
     /// Edits since the file was written or the model opened.
     pub unsaved_changes: bool,
@@ -268,6 +270,8 @@ pub struct Status {
     pub steps: Vec<StepStatus>,
     /// The CAD model of a STEP file and its resolution.
     pub step_file: Option<murmel_mesh::step::StepFacts>,
+    /// The openings marked in it and the flow space they make.
+    pub flow: Option<crate::flow_space::FlowFacts>,
     pub heal: Option<HealStatus>,
     pub patches: Option<PatchesStatus>,
     pub edges: Option<EdgesStatus>,
@@ -323,7 +327,7 @@ pub fn status(s: &Session) -> Status {
         None => (None, None),
         Some(f) => feature_status(f),
     };
-    let file = FileStatus {
+    let mut file = FileStatus {
         path: editor.and_then(|e| e.saved_to.clone()).or(opened_from),
         format: if features.is_some() {
             murmel_mesh::surface_file::VERSION_LINES
@@ -334,9 +338,27 @@ pub fn status(s: &Session) -> Status {
     };
     let model = s.step_model().filter(|_| surface);
     let step_file = model.map(|m| m.facts());
+    let flow = model.and_then(|_| s.flow_facts());
+    // The openings of a CAD part and all it names are kept in the flow
+    // space file (the maintainer's card 11 of 2026-12-23).
+    if let Some(f) = flow.as_ref().filter(|f| !f.openings.is_empty()) {
+        file = FileStatus {
+            path: f.file.path.clone(),
+            format: murmel_mesh::flow_space::FORMAT,
+            unsaved_changes: f.file.unsaved_changes,
+        };
+    }
     let flow_state = match model {
         None => State::None,
         Some(m) if !m.missing().is_empty() || !m.coarser().is_empty() => State::Look,
+        // openings are marked, and the part is still what the later steps see
+        Some(_)
+            if flow
+                .as_ref()
+                .is_some_and(|f| !f.openings.is_empty() && !f.used) =>
+        {
+            State::Look
+        }
         Some(_) => State::Done,
     };
     let heal = s
@@ -382,11 +404,11 @@ pub fn status(s: &Session) -> Status {
     } else {
         State::Look
     };
-    let flow = step_file.is_some().then_some(StepStatus {
+    let first = step_file.is_some().then_some(StepStatus {
         step: Step::FlowSpace,
         state: flow_state,
     });
-    let mut steps: Vec<StepStatus> = flow.into_iter().collect();
+    let mut steps: Vec<StepStatus> = first.into_iter().collect();
     steps.extend([
         StepStatus {
             step: Step::Heal,
@@ -413,6 +435,7 @@ pub fn status(s: &Session) -> Status {
         surface,
         steps,
         step_file,
+        flow,
         heal,
         patches,
         edges,

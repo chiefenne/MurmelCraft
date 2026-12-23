@@ -75,11 +75,13 @@ impl MurmelApp {
     /// opens it at once.
     pub(crate) fn open_in_background(&mut self, path: PathBuf, then: Then) -> bool {
         let weight = if murmel_mesh::step::is_step(&path) {
-            STEP_WEIGHT
+            STEP_WEIGHT * mesh_bytes(&path)
+        } else if let Some(step) = murmel_mesh::flow_space::step_beside(&path) {
+            STEP_WEIGHT * mesh_bytes(&step)
         } else {
-            1
+            mesh_bytes(&path)
         };
-        if weight * mesh_bytes(&path) < self.background_bytes {
+        if weight < self.background_bytes {
             return false;
         }
         // The newer request wins.

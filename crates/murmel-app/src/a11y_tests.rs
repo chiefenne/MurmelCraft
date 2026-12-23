@@ -4148,6 +4148,8 @@ fn flow_space_step_sets_the_resolution() {
     };
     assert_eq!(names(&h), ["block", "stem"]);
     // an own angle on top of the preset
+    h.get_by_label("Own values, on top of the preset").click();
+    h.run_steps(8);
     let angle = "Largest angle (°)";
     h.get_by_role_and_label(Role::TextInput, angle).focus();
     h.run_steps(1);
@@ -4173,6 +4175,104 @@ fn flow_space_step_sets_the_resolution() {
     h.run_steps(3);
     assert_eq!(model(&h), fine, "Ctrl + Z");
     assert_eq!(h.state().prepare_step, Step::FlowSpace, "at its step");
+}
+
+/// Invariant (FS-09 to FS-14, FS-18): on a pipe bend drawn as metal the step's
+/// Auto lists the inlet and the outlet and says that they close the space;
+/// with one removed the hole is listed, and its Opening button marks it
+/// again; a name and a duct typed in the row reach the flow space; the
+/// button makes the space the model, and the Check step counts it; in the
+/// pick mode a click on the rim of an opening marks it, and Esc stops the
+/// mode. Every control has a name of its own. Breaks when a row edits
+/// another opening, or the pick mode clicks through to the selection.
+#[test]
+fn flow_space_step_marks_the_openings() {
+    let mut h = stl_harness_of("../step/flanged_elbow.step");
+    h.get_by_role_and_label(Role::Button, "Auto").click();
+    h.run_steps(3);
+    let flow = |h: &Harness<'_, MurmelApp>| h.state().session.flow_facts().unwrap();
+    let opened = |h: &Harness<'_, MurmelApp>| -> Vec<String> {
+        flow(h).openings.iter().map(|o| o.name.clone()).collect()
+    };
+    let says = |h: &Harness<'_, MurmelApp>, text: &str| {
+        let n = h.query_all_by(|n| n.value().is_some_and(|v| v.starts_with(text)));
+        assert!(n.count() > 0, "{text}");
+    };
+    assert_eq!(opened(&h), ["inlet", "outlet"]);
+    says(&h, "Closed: inlet, outlet.");
+    assert_eq!(problems(&h), Vec::<String>::new(), "openings marked");
+
+    // the list can be longer than the panel is high
+    let press = |h: &mut Harness<'_, MurmelApp>, label: &str| {
+        h.get_by_role_and_label(Role::Button, label).scroll_to_me();
+        h.run_steps(20);
+        h.get_by_role_and_label(Role::Button, label).click();
+        h.run_steps(3);
+    };
+    press(&mut h, "Remove outlet");
+    assert_eq!(opened(&h), ["inlet"]);
+    says(&h, "The space is still open");
+    assert_eq!(problems(&h), Vec::<String>::new(), "a hole left");
+    press(&mut h, "Opening");
+    assert_eq!(opened(&h), ["inlet", "outlet"]);
+
+    let type_in = |h: &mut Harness<'_, MurmelApp>, label: &str, text: &str| {
+        h.get_by_role_and_label(Role::TextInput, label).focus();
+        h.run_steps(1);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.run_steps(1);
+        h.get_by_role_and_label(Role::TextInput, label)
+            .type_text(text);
+        h.run_steps(1);
+        h.key_press(egui::Key::Enter);
+        h.run_steps(3);
+    };
+    let plain = flow(&h).spaces[0].volume;
+    type_in(&mut h, "Length of the duct at outlet (mm)", "15");
+    assert_eq!(flow(&h).openings[1].extend, 0.015);
+    assert!(flow(&h).spaces[0].volume > 1.05 * plain);
+    type_in(&mut h, "Name of outlet", "to_pump");
+    assert_eq!(opened(&h), ["inlet", "to_pump"]);
+
+    press(&mut h, "Use the flow space");
+    assert!(h.state().session.flow_used(), "{:?}", h.state().error);
+    assert!(named(&h, "Show the part"));
+    assert!(named(&h, "Step 1 of 6: Flow space, done"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "flow space used");
+
+    // Marking goes back to the part; the rim of the outlet, seen from there
+    press(&mut h, "Mark openings");
+    assert!(!h.state().session.flow_used(), "openings are marked on it");
+    let rim = flow(&h).openings[1].rim.clone();
+    h.state_mut()
+        .call("flow.remove", serde_json::json!({"openings": ["to_pump"]}));
+    let s = &mut h.state_mut().session;
+    s.camera.yaw_deg = rim.out[1].atan2(rim.out[0]).to_degrees();
+    s.camera.pitch_deg = rim.out[2].asin().to_degrees();
+    s.fit();
+    h.run_steps(3);
+    let at = {
+        let s = &h.state().session;
+        let up = s.camera.basis().1.to_array();
+        let on = [0, 1, 2].map(|i| rim.centre[i] + 0.5 * rim.diameter * up[i]);
+        let m = &s.mesh.as_ref().unwrap().surface;
+        let [x, y] = s.camera.projector(m.origin, m.radius, s.aspect())(on).unwrap();
+        let r = h.state().viewport_rect;
+        egui::pos2(
+            r.left() + (x as f32 + 1.0) * 0.5 * r.width(),
+            r.top() + (1.0 - y as f32) * 0.5 * r.height(),
+        )
+    };
+    drag(&mut h, at, egui::Vec2::ZERO, 0);
+    assert_eq!(opened(&h), ["inlet", "outlet"], "{:?}", h.state().error);
+    assert!(h.state().session.display.selection.is_empty());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(h.state().flow_picking(), None, "Esc stops the mode");
+    h.get_by_label("Step 6 of 6: Check, needs a look").click();
+    h.run_steps(2);
+    says(&h, "Closed, but the model is still the part");
+    assert_eq!(problems(&h), Vec::<String>::new(), "Check step");
 }
 
 /// Invariant (problem zones, the maintainer's cards of 2026-12-11): the

@@ -42,6 +42,7 @@ mod measure;
 mod menus;
 mod movie_dialog;
 mod opening;
+mod openings;
 mod own_bars;
 mod palette;
 mod panels;

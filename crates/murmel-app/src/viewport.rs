@@ -106,6 +106,8 @@ impl MurmelApp {
             self.patch_hover(ui.ctx(), rect, pointer.map(|(p, _)| p));
             self.patch_overlay(ui, rect, &cam, dark, pointer.map(|(p, _)| p));
         }
+        self.flow_hover(rect, pointer.map(|(p, _)| p));
+        self.flow_overlay(ui, rect, &cam, dark);
         if self.edges_active() {
             self.edge_hover_at(rect, pointer.map(|(p, _)| p));
         } else if self.lines.tip.is_some() || self.session.display.edge_lines.hover.is_some() {
@@ -132,7 +134,8 @@ impl MurmelApp {
         self.draw_band(ui);
         // The pick mode shows a crosshair, so it is plain whether Shift + B
         // turned it on or off.
-        if (self.zoom_armed || self.band.is_some() || self.patching.is_some()) && resp.hovered() {
+        let picking = self.patching.is_some() || self.flow_picking().is_some();
+        if (self.zoom_armed || self.band.is_some() || picking) && resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
 
@@ -412,6 +415,8 @@ impl MurmelApp {
                 self.measure_click(p, rect, m.alt);
             } else if self.patching.is_some() {
                 self.patch_click(p, rect);
+            } else if self.flow_picking().is_some() {
+                self.flow_click(p, rect, m.shift);
             } else if self.edges_active() {
                 self.edge_click(p, rect, m.shift, m.ctrl || m.cmd);
             } else if let Some(item) = self.measure_label_at(p) {
@@ -514,6 +519,7 @@ impl MurmelApp {
                 && self.drag.is_none()
                 && self.measuring.is_none()
                 && self.patching.is_none()
+                && self.flow_picking().is_none()
                 && self.session.preview.is_none()
         }) else {
             self.hover = None;

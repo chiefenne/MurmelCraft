@@ -241,6 +241,11 @@ window, `murmel` and the MCP server.
   CAD names and colours, the CAD faces cut at a coarse, normal or fine
   resolution or your own values, the same triangles as in KoflCraft;
   patches stay on their faces when the resolution changes.
+- The flow space of a CAD part drawn as metal: its openings found by
+  themselves or marked with a click on an edge, closed, extended by
+  straight ducts, holes left open shown, and the space behind them as the
+  model; kept in a readable file (`.flow.toml`) beside the STEP file that
+  KoflCraft meshes from.
 - STL surfaces (File, Import, "STL surface…"): ASCII and binary, named
   solids as patches, checks for holes, winding and volume as warnings;
   MurmelCraft's surface file of a surface and its patches (`.vtkhdf`,

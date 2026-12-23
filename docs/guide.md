@@ -42,6 +42,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | open a KoflCraft mesh or a FoehnCraft result | File ▸ Open (Ctrl + O), or drop the file | `mesh.open` |
 | bring in a CAD model (STEP) or an OpenFOAM, Fluent, VTK or STL file | File ▸ Import ▸ … | `mesh.open` |
 | set how finely the faces of a STEP model are cut | Prepare for meshing ▸ Flow space | `step.set_resolution` |
+| take the flow space out of a part drawn as metal | Prepare for meshing ▸ Flow space ▸ Auto or Mark openings, then Use the flow space | `flow.propose`, `flow.mark`, `flow.use`, `flow.save` |
 | colour by patch, role, cell type, zone or quality | toolbar, Colour by | `display.color_by` |
 | see only the worst cells | quality colouring, threshold | `display.threshold`, `inspect.quality` |
 | cut the model open | X, Y, Z; Alt + C for another plane (up to 8) | `clip.set`, `clip.rotate` |
@@ -105,6 +106,7 @@ reference pages linked in each heading have the rest.
 | FoehnCraft `fields.vtkhdf`, `fields_<step>.vtkhdf`, `derived.vtkhdf`, `statistics.vtkhdf` | File ▸ Open | the mesh and its cell, point and boundary fields |
 | MurmelCraft session (`.murmel`), blocked mesh, surface file (`.vtkhdf`) | File ▸ Open | as saved |
 | STEP `.step` / `.stp` (AP203, AP214, AP242) | File ▸ Import ▸ STEP model… | a surface model in metres: bodies become patches with their CAD names and colours, at the resolution you choose |
+| flow space file `.flow.toml` (a CAD part's openings, kept beside its STEP file) | File ▸ Open | the space the fluid fills in that part: openings, ducts and walls as patches |
 | STL (ASCII or binary) | File ▸ Import ▸ STL surface… | a surface model: named solids become patches |
 | VTK `.vtu` / `.vtkhdf` of ParaView, VTK or others | File ▸ Import ▸ VTK file… | the mesh with its cell and point data |
 | Fluent `.msh` (ASCII or binary, 3D, polyhedra too) | File ▸ Import ▸ Fluent mesh… | the mesh, face zones as patches, cell zones; no fields |
@@ -606,7 +608,8 @@ that list alone, and a test holds every command against it.
 | spray run | `series.open` folder → `parcels.set` colour by diameter → `charts.show` → `export.movie` series |
 | SPH run | `series.open` folder → `particles.set` form surface, colour, section or slab and a fixed range → `export.movie` series |
 | solver convergence | `runs.open` (two runs) → `runs.plot` → `runs.export` csv |
-| STEP model to KoflCraft | `mesh.open part.step` with `resolution` → `patch.select_plane` per opening → `prepare.auto` `{"step": "patches"}` → `patch.save part.json` → `kofl mesh part.step out --patches part.json` |
+| a part drawn as metal to KoflCraft | `mesh.open part.step` → `flow.propose` (or `flow.find`, `flow.mark` per opening) → `flow.edit` name, role, duct → `flow.use` → `flow.save` → `kofl mesh part.flow.toml out` |
+| STEP model of the fluid itself to KoflCraft | `mesh.open part.step` with `resolution` → `patch.select_plane` per opening → `prepare.auto` `{"step": "patches"}` → `patch.save part.json` → `kofl mesh part.step out --patches part.json` |
 | STL to KoflCraft | `mesh.open part.stl` → `patch.select_plane` / `patch.grow` per opening → `prepare.auto` `{"step": "patches"}` → `edge.propose` `{"cell_size": …}` → `edge.set` / `feature.small` where needed → `prepare.save` `{"path": …}` + `patch.export_stl` → `kofl mesh` |
 | a 50 M cell result | `blocks.make` (if not blocked) → `mesh.open` (overview) → `slice.set` → `region.set` box → `field.derive` → `probe.add` |
 | the same picture every run | a `murmel run --script` file of the calls above, run after each FoehnCraft run |
@@ -628,7 +631,10 @@ that list alone, and a test holds every command against it.
 | Heal checks and repairs (weld, remove, flip, fill holes, split non-manifold edges, self-intersections) | shown, not active (PREP011): wait for KoflCraft's heal module | the Heal step shows what the STL import found; repair in the CAD tool |
 | a problem zone resolved with a cell size of your own | greyed: `kofl mesh` does not read it from the file yet | Allow smaller cells (the min size), and the same `advanced.thickness.min_size` for `kofl mesh` |
 | a click on a zone in the view | not built | the zone list in the Check step, Go to |
-| STEP files | not built (MurmelCraft will open them itself, through a crate shared with KoflCraft) | export an STL from the CAD tool |
+| the flow space between several parts, of an STL housing, or around a body; the metal as a region | not built: stages 3 to 6 of the [plan](requirements.md) | one solid part of a STEP file at a time |
+| an opening in a part cut in half, or one whose edges do not close | refused (FLOW002) | close it in the CAD tool |
+| a flow space file after the STEP file changed | refused (MESH035, FLOW005): its edges may have other numbers | mark the openings again |
+| kept, relaxed and allowed places (Edges, Small features) in a flow space file | not kept there | `patch.save` a surface file; `kofl mesh` finds the lines of the CAD faces itself |
 | `--live` on Windows | not built (LIVE001) | `murmel mcp` headless |
 | several windows for one `--live` agent | not built (LIVE003) | one window listens |
 | a derived quantity of a calculated field found by name | not found (FIELD005) | name it: `field.derive` `{"velocity": "U2"}` |
@@ -656,8 +662,8 @@ that list alone, and a test holds every command against it.
 PM-01 to PM-21, design in [prepare-for-meshing.md](prepare-for-meshing.md)
 and [heal-and-problem-zones.md](heal-and-problem-zones.md)): the Heal
 checks and repairs (they wait for KoflCraft's heal module), the gap-width
-map, the mesh run report, and opening STEP files with the crate both
-tools share ([step-without-tessellation.md](step-without-tessellation.md)).
+map, the mesh run report, and the flow space of assemblies, of STL
+housings and around a body (FS-15 to FS-22).
 
 ## Command card
 

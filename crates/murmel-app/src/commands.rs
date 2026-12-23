@@ -178,6 +178,14 @@ impl MurmelApp {
                         self.set_patch_tool(t);
                     }
                 }
+                "window.flow_mark" => {
+                    self.toggle_flow_pick(crate::openings::FlowPick::Opening);
+                }
+                "window.flow_inside" => {
+                    self.toggle_flow_pick(crate::openings::FlowPick::Inside);
+                }
+                "window.flow_save" => self.flow_save(),
+                "window.flow_load" => self.flow_load_dialog(),
                 "window.patch_load" => self.patch_load_dialog(),
                 "window.patch_save" => self.patch_save_dialog(),
                 "window.patch_export_stl" => self.patch_export_dialog(),
@@ -392,6 +400,14 @@ impl MurmelApp {
             } else {
                 self.patching = None;
             }
+        }
+        // So does it with the pick modes of the Flow space step.
+        if self.flow_picking().is_some()
+            && !typing
+            && self.palette.is_none()
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.stop_flow_pick();
         }
         // Esc stops measuring before it clears the selection.
         if self.measuring.is_some()

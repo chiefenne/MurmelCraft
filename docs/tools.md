@@ -9,7 +9,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `system.info` | 1 | read | Version and platform of this build. |
 | `system.commands` | 1 | read | The catalogue of every tool with its input schema. |
 | `diag.codes` | 1 | read | The diagnostic codes with their severity, meaning and fix. |
-| `mesh.open` | 9 | read | Load a mesh and the mesh-evidence.json beside it, replace the open mesh and fit the view; returns counts, zones, patches, the fields read with it and the files read. `path` is a KoflCraft mesh (foehncraft.vtu with its cell and point data as fields, or foehncraft.vtkhdf), a FoehnCraft result (.vtkhdf: mesh and fields in one HDF5 file) or a blocked .vtkhdf of MurmelCraft; it also imports the files of other tools: an OpenFOAM mesh (a case, constant or polyMesh folder, a .foam file in the case or a polyMesh file; ascii, binary, gzip) a Fluent .msh (ASCII or binary, 3D, any cells including polyhedra: each face zone that is not interior a patch, its role from its zone type or name, the cell zones as zones; `metadata` has fluent_format and fluent_zone_type.<patch>; baffles and periodic zones open with the warning MESH030, a 2D or Gmsh .msh is refused with MESH029), a VTK .vtu or .vtkhdf, a STEP file (.step, .stp: AP203, AP214 or AP242; its CAD faces cut into triangles at `resolution`, in metres, one patch per body with its CAD name and colour; `step` has the facts step.status gives, `metadata` step_name, step_sha256, step_unit, step_system and step_resolution; parts that could not be read or cut open with the warning MESH031, faces coarser than asked with MESH032, a file that is no STEP file or gives no face is refused with MESH033 and a resolution that cannot be used with MESH034), or an STL surface (.stl, ASCII or binary: corners at the same point welded, each named solid a patch, a binary file the patch surface; the facets keep the file's order, and `metadata` has stl_format, stl_name and stl_sha256). MurmelCraft's surface file (a .vtkhdf PolyData with a patch per facet, docs/surface-file.md) opens as the same surface with its patches. A surface that is not closed, not manifold, wound both ways, of no positive volume, in several pieces or with degenerate facets opens anyway, with warnings MESH022 to MESH027. The result says `format` (vtu, vtkhdf, openfoam, stl, step, fluent), `origin` (the tool that wrote it, from the marks in the file: koflcraft, foehncraft, murmelcraft, openfoam, vtk, stl, step, fluent) and `imported` (true for a polyMesh, KoflCraft's export too, an STL, a STEP file, a Fluent mesh, and a VTK file none of our tools wrote). The files are checked with BLAKE3 (`hash`, the key of each file's digest), or with SHA-256 when the evidence beside them is KoflCraft's format 1.0. In the window the digests are taken after the mesh opens: until they are, `validity` is `checking` and `digest` and the files' digests are empty. `mode` fit (the default) opens the mesh whole when it fits the memory budget (settings.set_memory) and a blocked VTKHDF file (murmel blocks make) that does not as an overview: its boundary only, each cell field on it as the value of the cell behind each face, and `overview` (cells, blocks, memory a whole read needs); whole reads it whole whatever it needs; overview asks for the overview. |
+| `mesh.open` | 9 | read | Load a mesh and the mesh-evidence.json beside it, replace the open mesh and fit the view; returns counts, zones, patches, the fields read with it and the files read. `path` is a KoflCraft mesh (foehncraft.vtu with its cell and point data as fields, or foehncraft.vtkhdf), a FoehnCraft result (.vtkhdf: mesh and fields in one HDF5 file) or a blocked .vtkhdf of MurmelCraft; it also imports the files of other tools: an OpenFOAM mesh (a case, constant or polyMesh folder, a .foam file in the case or a polyMesh file; ascii, binary, gzip) a Fluent .msh (ASCII or binary, 3D, any cells including polyhedra: each face zone that is not interior a patch, its role from its zone type or name, the cell zones as zones; `metadata` has fluent_format and fluent_zone_type.<patch>; baffles and periodic zones open with the warning MESH030, a 2D or Gmsh .msh is refused with MESH029), a VTK .vtu or .vtkhdf, a STEP file (.step, .stp: AP203, AP214 or AP242; its CAD faces cut into triangles at `resolution`, in metres, one patch per body with its CAD name and colour; `step` has the facts step.status gives, `metadata` step_name, step_sha256, step_unit, step_system and step_resolution; parts that could not be read or cut open with the warning MESH031, faces coarser than asked with MESH032, a file that is no STEP file or gives no face is refused with MESH033 and a resolution that cannot be used with MESH034), a flow space file (.flow.toml, KoflCraft's and MurmelCraft's: the choices of the flow.* tools; the STEP file it names must lie in the same folder and be unchanged, else MESH035; opens as the flow space with its openings and walls as patches, or as the part with the warning MESH036 when its openings do not close a space; `resolution` is the file's own), or an STL surface (.stl, ASCII or binary: corners at the same point welded, each named solid a patch, a binary file the patch surface; the facets keep the file's order, and `metadata` has stl_format, stl_name and stl_sha256). MurmelCraft's surface file (a .vtkhdf PolyData with a patch per facet, docs/surface-file.md) opens as the same surface with its patches. A surface that is not closed, not manifold, wound both ways, of no positive volume, in several pieces or with degenerate facets opens anyway, with warnings MESH022 to MESH027. The result says `format` (vtu, vtkhdf, openfoam, stl, step, fluent), `origin` (the tool that wrote it, from the marks in the file: koflcraft, foehncraft, murmelcraft, openfoam, vtk, stl, step, fluent) and `imported` (true for a polyMesh, KoflCraft's export too, an STL, a STEP file, a Fluent mesh, and a VTK file none of our tools wrote). The files are checked with BLAKE3 (`hash`, the key of each file's digest), or with SHA-256 when the evidence beside them is KoflCraft's format 1.0. In the window the digests are taken after the mesh opens: until they are, `validity` is `checking` and `digest` and the files' digests are empty. `mode` fit (the default) opens the mesh whole when it fits the memory budget (settings.set_memory) and a blocked VTKHDF file (murmel blocks make) that does not as an overview: its boundary only, each cell field on it as the value of the cell behind each face, and `overview` (cells, blocks, memory a whole read needs); whole reads it whole whatever it needs; overview asks for the overview. |
 | `mesh.close` | 1 | read | Drop the open mesh from the session. |
 | `mesh.info` | 1 | read | Counts, zones, patches, metadata and evidence of the open mesh. |
 | `view.get_camera` | 1 | read | The camera: target, distance, yaw, pitch, roll, the cube view it looks along, projection, eye and viewport. |
@@ -194,7 +194,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `patch.save` | 1 | write-files | Write the open surface model with its patches to path as a MurmelCraft surface file (VTKHDF PolyData, .vtkhdf, docs/surface-file.md): points, triangles, a patch per facet, the patch names and roles and the SHA-256 of the STL or STEP file; mesh.open reads it back as it was. A path ending in .json gets the KoflCraft patch map of the open STL or STEP file instead (kofl mesh --patches): what to give KoflCraft with the STEP file, so it meshes on the exact CAD faces. |
 | `patch.export_stl` | 1 | write-files | Write the open surface model to path as an ASCII STL with one named solid per patch (its facets grouped by patch), and beside it (map_path, default <name>.patches.json) the KoflCraft patch map 1.0 of that STL: its SHA-256, the facet count, the patches with their roles and the patch of each facet; what kofl generate-stl --patches and generate-duct read. |
 | `prepare.status` | 1 | read | The state of Prepare for meshing on the open surface model (docs/prepare-for-meshing.md): each step (flow_space, of a STEP file only, heal, patches, edges, small_features, check) done, look, stop, waits (for the feature-edge crate shared with KoflCraft) or none; the patches (count, facets, facets without a role); the surface file (path, format, unsaved changes); the undo and redo steps left. |
-| `prepare.auto` | 1 | read | The Auto button of a Prepare for meshing step: patches puts every facet without a role into the patch walls (patch.rest; nothing to do when every facet has a role); check and all run Auto of every step not done, in order. Edges and small_features arrive with the feature-edge crate shared with KoflCraft and are refused until then (PREP001). An undo step of prepare.undo. |
+| `prepare.auto` | 1 | read | The Auto button of a Prepare for meshing step: flow_space marks the likely openings of the part in a STEP file (flow.propose; check and all leave them alone); patches puts every facet without a role into the patch walls (patch.rest; nothing to do when every facet has a role); check and all run Auto of every step not done, in order. Edges and small_features arrive with the feature-edge crate shared with KoflCraft and are refused until then (PREP001). An undo step of prepare.undo. |
 | `prepare.undo` | 1 | read | Step back the last edit of Prepare for meshing, whatever step made it: one history for the whole panel (today the patch edits, as patch.undo). Gives the edit undone, its step and the status. |
 | `prepare.redo` | 1 | read | Take the last undone edit of Prepare for meshing again (PATCH009 when there is none; a new edit drops the undone ones). Gives the edit redone, its step and the status. |
 | `prepare.save` | 1 | write-files | Write the work of Prepare for meshing to the surface file (VTKHDF PolyData, docs/surface-file.md): path, else the file written last or opened (PREP002 when there is none). Format 1.1 with the feature lines and small features when the surface has them, else 1.0 (the patches, as patch.save). When places are marked to be closed in the CAD (zone.set cad), also writes the CAD to-do list <stem>.cad-todo.toml beside it (number, kind, size, cell, place; TOML), and removes an old one when none is marked. Clears the unsaved-changes mark. |
@@ -210,6 +210,17 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `feature.go` | 1 | read | Frame a small feature (by number, feature.small): the view centres on it and shows a box of six times its size or cell around it. A camera step of journal.undo. |
 | `step.status` | 1 | read | What the open STEP file holds and how finely its CAD faces are cut into triangles (step null when no STEP file is open): bodies, solids, faces by kind of surface, edges, the file's length unit (the model is in metres), the CAD system that wrote it, its materials with their bodies, the bodies it hides (shown all the same); the resolution (preset and own values, in words, and as chord, angle_deg and max_edge), the triangles and largest_distance, the largest distance of a triangle from its CAD face; what is missing or coarser than asked: skipped (parts not read, with the reason), refused (faces without triangles) and coarser (face numbers). default is the resolution a STEP file opens at. Changes nothing. |
 | `step.set_resolution` | 1 | read | Cut the CAD faces of the open STEP file into triangles again, at the resolution given whole: a preset (coarse, normal, fine: distances of the model's size and angles) and own values where given (chord and max_edge in metres, angle_deg 1 to 15); nothing given is normal. KoflCraft gives the same triangles for the same file and resolution. Patch names, roles and colours stay on their CAD faces (a face split between patches goes whole to the one with most of it: split_faces), the feature lines are found again and marks set by hand stay where the line still is (lost_marks). One undo step of prepare.undo. Refused with MESH034 without a STEP file or for a value out of range. |
+| `flow.status` | 1 | read | The flow space of the open STEP file (flow null when none is open): its solid parts and the one chosen; the openings marked, each with name, role, extend (the straight duct in front of it, metres), the CAD edges round it, centre, out (the direction out of the part), diameter and why it was proposed; inside, the CAD faces named as touched by the fluid; closed and spaces, each closed space with its openings, the CAD faces it touches and its volume (cubic metres, on the exact faces); or problem: why there is none, with the holes still open (each can be marked by its edges), where one gets outside and the CAD faces on the way; used: whether the model shown is the flow space or the part; the flow space file and whether the choices changed since. saves_to is where flow.save writes. Changes nothing. |
+| `flow.find` | 1 | read | Every opening of a solid part of the open STEP file, the likely ends of the flow space first: the holes one can look into from outside, each with its CAD edges, centre, direction, diameter, rank (likely, possible, unlikely), the reason in words, the CAD file's own name for it, the space behind it (openings of one number share it) and the name it is marked with. KoflCraft's flow.find gives the same. Changes nothing (FLOW001 without a STEP file or a solid part). |
+| `flow.at` | 1 | read | Which opening one means by pointing at a CAD edge or an end face, without marking it (the window's hover): the hole the edge runs round, or the hole in the face nearest the point, with its CAD edges, centre, direction, diameter, the name it is marked with, the rank and reason of the search, and problem when it cannot be an opening. FLOW002 where there is none. Changes nothing. |
+| `flow.propose` | 1 | read | Auto of the Flow space step: mark the openings the part most likely has, each with a name, a role (the widest is the inlet, the others outlets, unless the CAD file names them) and the reason; small holes in the same walls are closed, bolt and screw holes left out. Marks made before are replaced. FLOW002 when no opening is likely. An undo step of prepare.undo. |
+| `flow.mark` | 1 | read | Mark one opening of the flow space by pointing at it: one CAD edge of its rim is enough, or the face with the hole. Without a name and a role the first is the inlet and the others are outlets. The role wall closes a hole that is no end of the flow. FLOW002 where no opening is, FLOW003 when it is marked already or its cap or duct cannot be. An undo step of prepare.undo. |
+| `flow.edit` | 1 | read | Change an opening: its name, its role, the length of the straight duct in front of it (extend, metres) or its direction (flip). While the flow space is shown it is made again. FLOW003 when the result can be no opening (the part passes through the duct, a name twice) and nothing changes. An undo step of prepare.undo. |
+| `flow.remove` | 1 | read | Take marks of openings away, by name, or all of them. When the space is no longer closed the part is shown again. An undo step of prepare.undo. |
+| `flow.inside` | 1 | read | Say on which side the fluid is by CAD faces it touches: with faces named only the spaces with one of them on their wall are made, and an opening whose outside holds one is turned round. at names one face, or takes it back. Needed only when a part has several separate spaces or an opening looks the wrong way. An undo step of prepare.undo. |
+| `flow.use` | 1 | read | Show the flow space the openings make and work on it from now on (on true), or the part again (on false). The flow space is a surface model on the CAD faces the fluid touches, one patch per opening, per duct (NAME_duct) and per wall patch, the rest the patch wall; every later step of Prepare for meshing works on it, and names and roles given there go into the flow space file. FLOW004 while the openings make no closed space. An undo step of prepare.undo. |
+| `flow.save` | 1 | write-files | Write the flow space file (NAME.flow.toml, readable TOML) beside the STEP file: the openings with names, roles, ducts and CAD edges, the wall patches as lists of CAD faces, the resolution and the BLAKE3 of the STEP file. kofl mesh NAME.flow.toml OUT meshes the flow space from it on the exact CAD faces, and mesh.open opens it. FLOW005 when it cannot be written, the STEP file changed, or a file is there that was not read or written here (overwrite true replaces it). |
+| `flow.load` | 1 | read | Read the openings, wall patches and resolution of a flow space file (.flow.toml) for the open STEP file and show the flow space it makes. FLOW005 for a file that cannot be read or belongs to another STEP file. An undo step of prepare.undo. |
 | `heal.check` | 1 | read | The Heal step of the open surface model (Prepare for meshing, step 1): its checks (near-equal points, duplicate and sliver triangles, winding, holes, non-manifold edges, loose pieces, self-intersections, almost planar openings), each with the count MurmelCraft's STL import found (import_count, from its warning import_code; null where the import does not look), the options per item with the pre-selected first, and active false: the checks and repairs arrive with the heal module of KoflCraft's shared crate. Also the weld tolerance (a millionth of the model's size) and refused: KoflCraft would refuse the surface as it is (open or not manifold). Changes nothing. |
 | `zone.list` | 1 | read | The problem zones of the open surface model (Prepare for meshing): the small features where KoflCraft stops the mesh (level stop, red), where poor cells are likely (poor, yellow: resolved rings whose wall layers thin out, gaps narrower than a cell) and those a decision changed (decided: caps, features let go by hand), red first. Each zone has its small feature's number, kind, size, cell, place, a line of why, its options (cap, resolve, relax, smaller_cells, cad, auto: available or not, with a note) and for a cap the crate's preview (cap and removed area) or why the crate could not cap it. Changes nothing. |
 | `zone.set` | 1 | read | Take an option for a problem zone (by number, zone.list): cap (a dead-end gap narrower than a cell is closed at its mouth; the crate decides whether it can, and the file keeps only the action, kofl mesh caps again), relax (the mesh goes over it, as feature.small), smaller_cells (the min size of the whole surface becomes what resolves a gap that stops the mesh, and the proposal runs again; set the same min size for kofl mesh), cad (a place that stops the mesh is marked to be closed in the CAD: the run still stops there, and prepare.save lists it in the CAD to-do list beside the surface file), auto (back to the rule, the CAD mark too). resolve with a size of your own is refused with PREP009 until kofl mesh reads one. An undo step of prepare.undo; numbers can change after it. |
@@ -8852,8 +8863,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   "additionalProperties": false,
   "properties": {
     "step": {
-      "description": "the step whose Auto runs; check and all run every step that is not done, in order (Heal's Auto, the safe repairs, arrives with KoflCraft's heal module)",
+      "description": "the step whose Auto runs; flow_space marks the likely openings of a STEP file's part (flow.propose); check and all run every step that is not done, in order (Heal's Auto, the safe repairs, arrives with KoflCraft's heal module)",
       "enum": [
+        "flow_space",
         "heal",
         "patches",
         "edges",
@@ -8900,7 +8912,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   "additionalProperties": false,
   "properties": {
     "path": {
-      "description": "the surface file written (.vtkhdf); default the one written last or opened",
+      "description": "the surface file written (.vtkhdf), or the flow space file (.flow.toml) once openings are marked on a CAD part; default the one written last or opened",
       "type": "string"
     }
   },
@@ -9261,6 +9273,478 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     }
   },
   "required": [],
+  "type": "object"
+}
+```
+
+### `flow.status`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `flow.find`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "part": {
+      "description": "the solid part of the STEP file; default the one chosen, else the only one there is",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `flow.at`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "at": {
+      "description": "a CAD edge of the opening by its number in the STEP file (edge), all CAD edges round it (edges), the CAD face the hole is in (face), a point on that face (point, metres: the hole nearest it), or a point of the view (ndc, -1..1, y up: the CAD edge there, else the face)",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "edge": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "edge"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "edges": {
+              "items": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "edges"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "face": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "face"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "point": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "point"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ndc": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "ndc"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "required": [
+    "at"
+  ],
+  "type": "object"
+}
+```
+
+### `flow.propose`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "part": {
+      "description": "the solid part of the STEP file; default the one chosen, else the only one there is",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `flow.mark`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "at": {
+      "description": "a CAD edge of the opening by its number in the STEP file (edge), all CAD edges round it (edges), the CAD face the hole is in (face), a point on that face (point, metres: the hole nearest it), or a point of the view (ndc, -1..1, y up: the CAD edge there, else the face)",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "edge": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "edge"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "edges": {
+              "items": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "edges"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "face": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "face"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "point": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "point"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ndc": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "ndc"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "extend": {
+      "description": "the length of a straight duct in front of it, metres (default 0: none)",
+      "minimum": 0,
+      "type": "number"
+    },
+    "name": {
+      "description": "its patch name (default: the CAD file's name for it, else its role with a number)",
+      "type": "string"
+    },
+    "role": {
+      "description": "what the opening is for; wall closes it",
+      "enum": [
+        "inlet",
+        "outlet",
+        "wall",
+        "symmetry"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "at"
+  ],
+  "type": "object"
+}
+```
+
+### `flow.edit`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "extend": {
+      "description": "the length of the straight duct in front of it, metres; 0 for none",
+      "minimum": 0,
+      "type": "number"
+    },
+    "flip": {
+      "description": "turn its direction round: the fluid is on the other side of it",
+      "type": "boolean"
+    },
+    "name": {
+      "description": "its new name",
+      "type": "string"
+    },
+    "opening": {
+      "description": "the opening's name now",
+      "type": "string"
+    },
+    "role": {
+      "description": "what the opening is for; wall closes it",
+      "enum": [
+        "inlet",
+        "outlet",
+        "wall",
+        "symmetry"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "opening"
+  ],
+  "type": "object"
+}
+```
+
+### `flow.remove`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "openings": {
+      "description": "the names of the openings; without it every mark goes",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `flow.inside`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "at": {
+      "description": "one CAD face (face, point or ndc) to name, or to take back when it is named",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "edge": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "edge"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "edges": {
+              "items": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "edges"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "face": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "face"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "point": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "point"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ndc": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "ndc"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "faces": {
+      "description": "all the CAD faces named as touched by the fluid; empty: every space behind the openings",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `flow.use`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "on": {
+      "description": "true: the flow space becomes the model; false: the part again",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "on"
+  ],
+  "type": "object"
+}
+```
+
+### `flow.save`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "overwrite": {
+      "description": "replace a file that was not read or written here (default false)",
+      "type": "boolean"
+    },
+    "path": {
+      "description": "NAME.flow.toml in the folder of the STEP file (default: the file read or written last, else the STEP file's name)",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `flow.load`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "description": "a flow space file (.flow.toml) of the open STEP file",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
   "type": "object"
 }
 ```
@@ -9721,6 +10205,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `PATCH007` | error | The selection's input is out of range: a facet past the last, a point or plane that is not finite, a zero normal, an angle outside 0 to 30 degrees, a negative tolerance, a screen point over no facet, or both or neither of seed and plane. | Give a seed (facet, point or ndc) or a plane (point and normal), with angle_deg 0 to 30 and a tolerance of 0 or more. |
 | `PATCH008` | error | The patch file cannot be written or read (missing folder, no room, read-only), or the STL and its map were given the same path. | Write to another path; the patch map needs its own file beside the STL. |
 | `PATCH009` | error | There is no undone patch edit to redo: nothing was undone, or an edit since then dropped the undone steps. | prepare.status gives the redo steps left. |
+| `FLOW001` | error | A flow space is taken out of a solid part of a STEP file, and there is none: another kind of file is open, the STEP file holds surfaces only, or it has several solid parts and none is chosen. | Open the STEP file (mesh.open); with several parts name one (flow.find with part; flow.status lists parts). |
+| `FLOW002` | error | Nothing there can be marked: no CAD edge or face, an edge inside a wall, a face without a hole, an opening name that does not exist, or no likely opening at all. | flow.find lists every opening of the part with its CAD edges; flow.at says what one points at. |
+| `FLOW003` | error | The opening cannot be: it is marked already, shares an edge with another one, its name is taken or no patch name, or the part itself passes through its cap or its duct. Nothing changed. | The message says which; choose the edge of the hole rather than the outside of the end face, or a shorter duct. |
+| `FLOW004` | error | The openings make no closed space, or none is marked: there is no flow space to show or to save. | flow.status says why (problem) and lists the holes still open: mark each as an opening, or with the role wall to close it. |
+| `FLOW005` | error | The flow space file cannot be read or written: it belongs to another STEP file, the STEP file changed on disk, the path is not beside it or does not end in .flow.toml, or a file is there that was not written here. | The message says which; overwrite true replaces a file that is there. |
 | `PREP001` | error | Auto of the Edges or Small features step needs the cell size the mesh will have, and none is stored yet. | Give it once: edge.propose with cell_size (the Edges step's Cell size box); later Autos use the stored one. |
 | `PREP002` | error | The surface model has no surface file yet, so prepare.save needs a path. | Give path, a .vtkhdf file; later saves go to it. |
 | `PREP003` | error | The surface has no feature lines yet, so no line can be marked. | Find them first: edge.detect, or edge.propose with the cell size. |
@@ -9778,6 +10267,12 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `MESH028` | error | The surface file cannot be written: the folder is missing or read-only, the disk is full, or the model has volume cells (a surface file holds a surface only). | Write to another path; save a surface opened from an STL or a surface file. |
 | `MESH029` | error | The Fluent .msh file cannot be read: a section is broken or not closed, a number is not hexadecimal where it must be, a face refers to a node or cell that does not exist, a cell has no faces, the mesh is 2D, or the file is a Gmsh .msh. | Write the mesh again from the mesher as a 3D Fluent mesh (ASCII or binary); the file may be truncated. A 2D mesh must be extruded in the mesher first. |
 | `MESH030` | warning | The Fluent mesh opened, but a zone that is not interior has faces between two cells (a baffle or interface; they are read as interior faces), or it has periodic zones (read as ordinary patches). | It shows as it is; check the named zones in the mesher if they are meant to be boundaries. |
+| `MESH031` | warning | Parts of the STEP file are missing from the model: they could not be read, or a CAD face could not be cut into triangles. | The rest shows; step.status lists the parts (skipped, refused). Export them again from the CAD program, or repair them there. |
+| `MESH032` | warning | Some CAD faces of the STEP file stay farther from their triangles than the resolution asked for. | It shows as it is; step.status lists the faces (coarser), and a finer resolution (step.set_resolution) brings the triangles closer. |
+| `MESH033` | error | The STEP file cannot be read: it is no STEP file, it is broken or cut off, or it holds no face that can be shown. | Export the file again from the CAD program (AP203, AP214 or AP242, solids or surfaces). |
+| `MESH034` | error | The resolution cannot be used (a value out of range), or the open model has no CAD faces that could be cut again (an STL, a surface file). | Give an angle of 1 to 15 degrees and lengths no smaller than the message says, on an open STEP file. |
+| `MESH035` | error | The flow space file (.flow.toml) cannot be opened: it is not one or holds a wrong value, the STEP file it names is not beside it, or that file has changed since. | The message names the line or the file. When the STEP file changed, open it and mark the openings again: its faces and edges may have other numbers. |
+| `MESH036` | warning | The openings in the flow space file make no closed space, so the part shows instead of its flow space. | flow.status says why (problem): mark or close the holes it lists, then flow.use. |
 | `MESH015` | error | The OpenFOAM boundary patches do not cover the boundary faces once each (startFace, nFaces). | Check constant/polyMesh/boundary; renumbering or checkMesh shows the faces of each patch. |
 | `RENDER001` | error | No GPU adapter was found (no driver, or no software renderer such as Mesa lavapipe). | Install a Vulkan, Metal or DirectX 12 driver; on a headless Linux machine install mesa-vulkan-drivers. |
 | `RENDER002` | error | The GPU device could not be created or lost during rendering. | Run again; set WGPU_BACKEND to choose another backend. |

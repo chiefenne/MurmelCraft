@@ -205,6 +205,7 @@ impl MurmelApp {
         self.measuring = None;
         self.snap_hover = None;
         self.arm_zoom_box(false);
+        self.stop_flow_pick();
         self.patching = Some(Patching::default());
         self.patch_drag = None;
         self.show_prepare = true;
@@ -1288,7 +1289,7 @@ impl MurmelApp {
     }
 
     /// "Wrote <files>" in the status bar after a save or an export.
-    fn notice_written(&mut self, r: &Value) {
+    pub(crate) fn notice_written(&mut self, r: &Value) {
         let files: Vec<String> = r["files"]
             .as_array()
             .into_iter()

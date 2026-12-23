@@ -1489,6 +1489,9 @@ pub struct Session {
     /// The open STEP file cut at another resolution in advance, on a thread
     /// of its own ([`Session::set_step_resolution`] takes it).
     pub recut: Option<Recut>,
+    /// The part of the open STEP file the flow space is taken out of, ready
+    /// to look for openings ([`crate::flow_space`]).
+    pub(crate) flow_ready: Option<Arc<crate::flow_space::Ready>>,
     /// Open a mesh before the SHA-256 of its files is taken, and take it
     /// on a thread of its own afterwards (the window: hashing a large
     /// file can take longer than reading it). Off, `mesh.open` returns
@@ -1699,6 +1702,7 @@ impl Session {
             journal: Journal::default(),
             preloaded: None,
             recut: None,
+            flow_ready: None,
             hash_after_open: false,
             hashing: None,
             remember_checked: false,
@@ -1817,6 +1821,24 @@ impl Session {
             .zip(digests(&m.mesh.files, hash, checked.as_deref()))
             .collect();
         combined(&files, hash)
+    }
+
+    /// This program wrote `path`: when the open mesh was read from it, its
+    /// digest is the new file's.
+    pub(crate) fn file_written(&mut self, path: &Path) {
+        self.wait_digest();
+        let checked = self.checked_dir().map(Path::to_path_buf);
+        let Some(m) = &mut self.mesh else { return };
+        let Some(k) = m.mesh.files.iter().position(|f| f == path) else {
+            return;
+        };
+        if let (Some(entry), [d]) = (
+            m.files.get_mut(k),
+            digests(&[path.to_path_buf()], m.hash, checked.as_deref()).as_slice(),
+        ) {
+            entry.1.clone_from(d);
+        }
+        m.digest = combined(&m.files, m.hash);
     }
 
     /// Where the files checked are remembered, if anywhere.
@@ -2034,6 +2056,7 @@ impl Session {
         self.journal.clear();
         self.sight.clear();
         self.patches = None;
+        self.flow_ready = None;
         if let Some(h) = self.hashing.take() {
             h.stop();
         }
@@ -2155,6 +2178,7 @@ impl Session {
     pub fn close(&mut self) {
         self.mesh = None;
         self.patches = None;
+        self.flow_ready = None;
         self.preview = None;
         self.clip_base = None;
         self.stop_blocks();

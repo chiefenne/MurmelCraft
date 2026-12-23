@@ -39,7 +39,8 @@
 //! 1.37), scenery and scale factors among the added geometries (since 1.38), the
 //! SPH particles shown, with or without a mesh (since 1.39; as the
 //! liquid's surface and with a section since 1.40), the resolution the
-//! faces of a STEP file are cut at (since 1.41), the user's mesh
+//! faces of a STEP file are cut at (since 1.41), the openings marked on
+//! it and whether its flow space is shown (since 1.42), the user's mesh
 //! colours and the view cube
 //! placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
@@ -74,7 +75,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.41";
+pub const SESSION_VERSION: &str = "1.42";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -111,6 +112,20 @@ pub struct MeshRef {
     /// that is not the normal one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<Resolution>,
+    /// The openings marked on a part of a STEP file (1.42).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_space: Option<FlowRef>,
+}
+
+/// The flow space of a CAD part, as a session keeps it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlowRef {
+    /// The choices, as the flow space file (`koflcraft.flow-space`) holds
+    /// them.
+    pub choices: String,
+    /// The flow space is shown, not the part.
+    pub used: bool,
 }
 
 impl MeshRef {
@@ -359,6 +374,7 @@ impl SessionFile {
                 blake3,
                 sha256,
                 resolution: m.mesh.step.as_ref().and_then(|x| x.resolution.unusual()),
+                flow_space: s.flow_kept(),
             }
         });
         let d = &s.display;

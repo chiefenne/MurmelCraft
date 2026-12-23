@@ -905,6 +905,44 @@ const OWN: &[Code] = &[
         fix: Some("prepare.status gives the redo steps left."),
     },
     Code {
+        code: "FLOW001",
+        severity: Severity::Error,
+        meaning: "A flow space is taken out of a solid part of a STEP file, and there is none: another kind of file is open, the STEP file holds surfaces only, or it has several solid parts and none is chosen.",
+        fix: Some(
+            "Open the STEP file (mesh.open); with several parts name one (flow.find with part; flow.status lists parts).",
+        ),
+    },
+    Code {
+        code: "FLOW002",
+        severity: Severity::Error,
+        meaning: "Nothing there can be marked: no CAD edge or face, an edge inside a wall, a face without a hole, an opening name that does not exist, or no likely opening at all.",
+        fix: Some(
+            "flow.find lists every opening of the part with its CAD edges; flow.at says what one points at.",
+        ),
+    },
+    Code {
+        code: "FLOW003",
+        severity: Severity::Error,
+        meaning: "The opening cannot be: it is marked already, shares an edge with another one, its name is taken or no patch name, or the part itself passes through its cap or its duct. Nothing changed.",
+        fix: Some(
+            "The message says which; choose the edge of the hole rather than the outside of the end face, or a shorter duct.",
+        ),
+    },
+    Code {
+        code: "FLOW004",
+        severity: Severity::Error,
+        meaning: "The openings make no closed space, or none is marked: there is no flow space to show or to save.",
+        fix: Some(
+            "flow.status says why (problem) and lists the holes still open: mark each as an opening, or with the role wall to close it.",
+        ),
+    },
+    Code {
+        code: "FLOW005",
+        severity: Severity::Error,
+        meaning: "The flow space file cannot be read or written: it belongs to another STEP file, the STEP file changed on disk, the path is not beside it or does not end in .flow.toml, or a file is there that was not written here.",
+        fix: Some("The message says which; overwrite true replaces a file that is there."),
+    },
+    Code {
         code: "PREP001",
         severity: Severity::Error,
         meaning: "Auto of the Edges or Small features step needs the cell size the mesh will have, and none is stored yet.",

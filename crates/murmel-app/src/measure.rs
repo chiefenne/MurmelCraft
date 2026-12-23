@@ -79,6 +79,7 @@ impl MurmelApp {
         if self.measuring.as_ref().is_some_and(|m| m.mode == mode) || self.session.mesh.is_none() {
             self.measuring = None;
         } else {
+            self.stop_flow_pick();
             self.measuring = Some(Measuring {
                 mode,
                 points: Vec::new(),

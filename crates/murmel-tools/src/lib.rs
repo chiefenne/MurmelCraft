@@ -28,6 +28,7 @@ mod diag;
 mod edge;
 pub mod export;
 mod extract;
+mod flow;
 pub mod foehn;
 mod geometry;
 pub mod live;
