@@ -666,7 +666,9 @@ impl MurmelApp {
         let porous = self.session.porous_drawn();
         let porous_key = porous.as_ref().map(|d| {
             (
-                d.code_id, d.params, d.corners, d.color, d.form, &d.clips, d.material,
+                (d.code_id, d.params, d.corners, d.color, d.form),
+                (&d.clips, d.material, d.view),
+                d.housed.as_ref().map(|h| (h.params, h.texels_id)),
             )
         });
         // The particles shown: the instances by id, the rest as they are.

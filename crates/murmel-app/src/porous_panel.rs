@@ -7,6 +7,7 @@
 //! leaves the structure as it was and its message shows here.
 
 use egui::{RichText, Ui};
+use murmel_engine::porous::Porous;
 use murmel_engine::porous::mesh_porous::file::{
     FormName, GeneratorSpec, HoneycombSpec, Size2, Size3, TpmsSpec,
 };
@@ -353,16 +354,13 @@ impl MurmelApp {
                     None => {}
                 }
                 ui.separator();
-                ui.horizontal(|ui| {
-                    let label = self.i18n.tr("porous-cells");
-                    ui.label(&label);
-                    let mut c = s.cells.map(f64::from);
-                    let most = f64::from(murmel_engine::porous::MAX_CELLS);
-                    if per_axis(ui, &label, &mut c, 1.0..=most, 0.05) {
-                        let c = c.map(|v| v.round() as u32);
-                        calls.push(("porous.set", json!({"cells": c})));
-                    }
-                });
+                self.porous_housing_rows(ui, s, &mut calls, &mut dialogs);
+                ui.separator();
+                // In a housing the structure fills it.
+                let housed = s.housing.as_ref().is_some_and(|h| h.shell.is_some());
+                if !housed {
+                    self.porous_cells_row(ui, s, &mut calls);
+                }
                 let mut shown = s.shown;
                 if ui
                     .checkbox(&mut shown, self.i18n.tr("porous-shown"))
@@ -401,12 +399,7 @@ impl MurmelApp {
         w.own = own;
         self.porous = w;
         for (tool, input) in calls {
-            let e = self.call_envelope(tool, input);
-            self.porous.error = e
-                .diagnostics
-                .first()
-                .filter(|_| !e.ok())
-                .map(|d| d.message.clone());
+            self.porous_call(tool, input);
             if tool == "porous.close" {
                 self.porous.report = None;
             }
@@ -415,9 +408,34 @@ impl MurmelApp {
             match d {
                 "open" => self.porous_open_dialog(),
                 "save" => self.porous_save_dialog(),
+                "house" => self.porous_house_dialog(),
                 _ => self.porous_surface_dialog(),
             }
         }
+    }
+
+    /// Call a tool for the panel, keeping why it was refused.
+    pub(crate) fn porous_call(&mut self, tool: &str, input: Value) {
+        let e = self.call_envelope(tool, input);
+        self.porous.error = e
+            .diagnostics
+            .first()
+            .filter(|_| !e.ok())
+            .map(|d| d.message.clone());
+    }
+
+    /// How many unit cells show without a housing.
+    fn porous_cells_row(&self, ui: &mut Ui, s: &Porous, calls: &mut Vec<(&'static str, Value)>) {
+        ui.horizontal(|ui| {
+            let label = self.i18n.tr("porous-cells");
+            ui.label(&label);
+            let mut c = s.cells.map(f64::from);
+            let most = f64::from(murmel_engine::porous::MAX_CELLS);
+            if per_axis(ui, &label, &mut c, 1.0..=most, 0.05) {
+                let c = c.map(|v| v.round() as u32);
+                calls.push(("porous.set", json!({"cells": c})));
+            }
+        });
     }
 
     fn porous_tpms_rows(

@@ -5100,6 +5100,45 @@ fn porous_structure_from_the_window() {
     assert!(!h.state().porous.open);
 }
 
+/// Invariant: the housing's rows of the panel name every control and
+/// reach the tools: Use the open surface puts the lattice into the can
+/// open as the mesh, With its housing draws the solid, a port opened
+/// lists its use and Feeds A seals it, Take out ends it. Without a
+/// surface open the button is off. A row that needs what a structure
+/// without a housing has not, or two number boxes of the same name,
+/// fails here; the tool tests do not open the window.
+#[test]
+fn porous_housing_from_the_window() {
+    let mut h = harness();
+    let can =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures/porous/can.stl");
+    h.state_mut().call("porous.new", json!({"family": "tpms"}));
+    h.state_mut().call("mesh.open", json!({"path": can}));
+    h.run_steps(3);
+    assert_eq!(problems(&h), Vec::<String>::new(), "no housing");
+    h.get_by_label("Use the open surface").click();
+    h.run_steps(3);
+    let ports = |h: &Harness<'_, MurmelApp>| {
+        let p = h.state().session.porous.as_ref().unwrap();
+        p.structure.housing.as_ref().map(|x| x.ports.clone())
+    };
+    assert_eq!(ports(&h).unwrap().len(), 2);
+    assert_eq!(problems(&h), Vec::<String>::new(), "housed");
+    h.get_by_label("With its housing").click();
+    h.run_steps(3);
+    assert!(!h.state().session.display.geometry.shown);
+    h.get_by_label("inlet · Inlet").click();
+    h.run_steps(10);
+    assert_eq!(problems(&h), Vec::<String>::new(), "a port open");
+    h.get_by_label("A").click();
+    h.run_steps(3);
+    assert!(ports(&h).unwrap()[0].seal > 0.0);
+    assert_eq!(problems(&h), Vec::<String>::new(), "a port sealed");
+    h.get_by_label("Take out").click();
+    h.run_steps(3);
+    assert_eq!(ports(&h), None);
+}
+
 /// Invariant: the Render settings panel names every control and its
 /// buttons reach the tools: Smooth shading switches it off, Floor shows the
 /// floor, the up direction is set, Studio sets the light, Chrome every

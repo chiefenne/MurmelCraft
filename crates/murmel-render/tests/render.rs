@@ -2456,3 +2456,61 @@ fn a_housing_and_a_porous_structure_without_a_mesh() {
     s.redraw();
     assert!(differ(&open, &shot(&s)) > 0.05, "the plane cuts it");
 }
+
+/// Keep rule (stage 4 of the porous plan, PS-39 in a housing): the solid
+/// the preview draws inside a housing is KoflCraft's joined solid, with
+/// its fillet, ramp, ports and free space, also where the housing is
+/// shown in other units than the structure's file. The uniforms and the
+/// texture are laid out here, the formulas there: a swapped binding, a
+/// texture axis transposed or a shift in the wrong units shows a
+/// structure beside its housing, which no test of either side sees.
+#[test]
+fn the_preview_in_a_housing_is_the_joined_solid() {
+    use murmel_engine::porous::mesh_porous::{HouseOptions, Housed};
+    let stl = root().join("test-fixtures/porous/can.stl");
+    // Taken as centimetres: the file's millimetres are ten times these.
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.open(&stl).unwrap();
+    let mut p = murmel_engine::porous::Porous::starter("tpms").unwrap();
+    let options = HouseOptions {
+        units: Some("cm".into()),
+        ..Default::default()
+    };
+    p.house(&stl, &options).unwrap();
+    let change = serde_json::json!({"show": "solid", "port": {"name": "inlet", "clear": 20.0}, "cell": 50.0, "wall": 5.0, "join": {"fillet": 3.0}});
+    p.apply(&serde_json::from_value(change).unwrap()).unwrap();
+    s.porous = Some(p);
+    let d = s.porous_drawn().unwrap();
+    assert!((d.view - 10.0).abs() < 1e-6);
+    let b = s.porous_bounds().unwrap();
+    assert!(
+        b.min[2] < 0.0 && b.max[2] > 30.0 && b.max[2] < 33.0,
+        "{b:?}"
+    );
+    let p = s.porous.as_ref().unwrap();
+    let shell = p.housing.as_ref().unwrap().shell.as_ref().unwrap();
+    let housed = Housed::new(&p.structure, p.zone().unwrap(), shell).unwrap();
+    let (mut points, mut drawn) = (Vec::new(), Vec::new());
+    for i in 0..4000 {
+        let f = |k: f64| ((i as f64 + 0.5) * k).fract();
+        let q = [f(0.618_034), f(0.414_214), f(0.732_051)];
+        let v: [f64; 3] = std::array::from_fn(|k| b.min[k] + q[k] * (b.max[k] - b.min[k]));
+        points.push(v.map(|x| 10.0 * x));
+        drawn.push(std::array::from_fn(|k| {
+            (10.0 * (v[k] - d.shift[k] as f64)) as f32
+        }));
+    }
+    let gpu = murmel_render::porous::field_on_gpu(&d, &drawn).unwrap();
+    let (mut worst, mut near, mut inside) = (0.0f64, 0, 0);
+    for (p, g) in points.iter().zip(&gpu) {
+        let c = housed.solid_baked(*p);
+        if c.abs() < 5.0 {
+            near += 1;
+            worst = worst.max((c - *g as f64).abs());
+        }
+        inside += usize::from(c < 0.0);
+    }
+    assert!(near > 500 && inside > 200, "{near} near, {inside} inside");
+    // The texture's filter weights have eight bits.
+    assert!(worst < 0.05 * shell.baked.step, "{worst}");
+}

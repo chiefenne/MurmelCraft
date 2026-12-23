@@ -166,6 +166,22 @@ mod tests {
             call("porous.new", json!({"family": "tpms"}), &mut s);
             s
         }
+        fn housed() -> Session {
+            use murmel_engine::porous::Porous;
+            // Read once: every command starts from this.
+            static HOUSED: std::sync::OnceLock<Porous> = std::sync::OnceLock::new();
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures");
+            let path = root.join("porous/can.stl");
+            let p = HOUSED.get_or_init(|| {
+                let mut s = porous();
+                call("porous.house", json!({ "path": path }), &mut s);
+                s.porous.unwrap()
+            });
+            let mut s = session();
+            call("geometry.add", json!({ "path": path }), &mut s);
+            s.porous = Some(p.clone());
+            s
+        }
         fn geometry() -> Session {
             let mut s = session();
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures");
@@ -183,6 +199,7 @@ mod tests {
         vec![
             ("a porous structure", porous),
             ("a porous structure, worked on", || worked_on(porous())),
+            ("a porous structure in a housing", housed),
             ("a geometry", geometry),
             ("a geometry, worked on", || worked_on(geometry())),
             ("devices", devices),

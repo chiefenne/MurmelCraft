@@ -163,6 +163,10 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - New honeycomb → `porous.new`
   - Open porous structure… → `porous.open`
   - Save porous structure as… → `porous.save`
+  - Put into the open surface → `porous.house`
+  - Put into a housing file… → `porous.house`
+  - Structure alone or with its housing → `porous.set`
+  - Take out of the housing → `porous.unhouse`
   - Exact porous surface… → `porous.surface`
   - Show or hide the porous structure → `porous.set`
   - Close the porous structure → `porous.close`

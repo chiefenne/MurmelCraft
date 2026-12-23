@@ -6715,7 +6715,7 @@ fn stored_lines(path: &Path) -> murmel_mesh::surface_file::FeatureLines {
 /// Invariant (the contract with KoflCraft, its docs/feature-lines.md):
 /// MurmelCraft opens the surface files 1.1 KoflCraft wrote
 /// (`edge.propose` with cell size 0.12, then `edge.set` relaxing line 1
-/// by hand, KoflCraft commit d7517e8), and the same steps in MurmelCraft
+/// by hand, KoflCraft commit fba99b1), and the same steps in MurmelCraft
 /// give exactly the same arrays: lines, classes, origins, reasons, the
 /// settings JSON and the small features JSON, also after prepare.save
 /// writes and reads them back. Breaks if MurmelCraft's file layer or its
@@ -6758,7 +6758,7 @@ fn koflcraft_contract_on_the_tjunction() {
 /// Invariant (the contract with KoflCraft for its FE-06, card "Cap the
 /// dead-end gaps" of 2026-12-11): on the made-up slotted, chamfered box,
 /// MurmelCraft's edge.propose with cell size 2 and min size 0.1 gives
-/// exactly the arrays KoflCraft wrote at commit d7517e8 (lines, classes,
+/// exactly the arrays KoflCraft wrote at commit fba99b1 (lines, classes,
 /// origins, reasons, the settings and the small features JSON), among
 /// them the blind slot as a thin gap with action cap and the chamfer as
 /// a narrow face resolved at its width; feature.small lists both so, and
@@ -7971,6 +7971,99 @@ fn porous_tools_go_from_new_to_exact_surface() {
     assert!(e.ok());
     let e = call("porous.set", json!({"shown": true}), &mut s);
     assert_eq!(e.diagnostics[0].code, "PORO002");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant: a structure goes into the housing open in the view and
+/// out again. Its two openings are the ports, the housing turns
+/// see-through, and its surface is hidden while the solid, which has it
+/// in it, is drawn; a port that feeds one passage gets a seal; the saved
+/// file names the housing from its own folder, so it opens again there;
+/// a file whose housing is gone still opens and says what is missing;
+/// the exact solid is closed, in one piece and joins the ports. Before,
+/// the housing was drawn twice, a structure saved elsewhere lost its
+/// housing, and nothing in the engine's tests goes through files and the
+/// other tools.
+#[test]
+fn a_structure_goes_into_the_open_housing_and_out() {
+    use serde_json::Value as V;
+    let dir = std::env::temp_dir().join(format!("murmel-housed-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("cases")).unwrap();
+    let can = dir.join("can.stl");
+    std::fs::copy(root().join("test-fixtures/porous/can.stl"), &can).unwrap();
+    let mut s = session();
+    let ok = |tool: &str, input: V, s: &mut Session| {
+        let e = call(tool, input, s);
+        assert!(e.ok(), "{tool}: {:?}", e.diagnostics);
+        e.result
+    };
+    ok("porous.new", json!({"family": "tpms"}), &mut s);
+    let e = call("porous.house", json!({}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "PORO005");
+    let e = call("porous.set", json!({"join": {"fillet": 0.2}}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "PORO001");
+    ok("mesh.open", json!({"path": can}), &mut s);
+    ok("porous.set", json!({"cell": 8.0, "wall": 1.0}), &mut s);
+    let r = ok("porous.house", json!({}), &mut s);
+    let h = &r["porous"]["housing"];
+    assert_eq!(h["kind"], "solid");
+    assert_eq!(h["problem"], V::Null);
+    assert_eq!(h["port"][0]["name"], "inlet");
+    assert_eq!(h["port"][1]["name"], "outlet");
+    assert_eq!(
+        s.display.geometry.look,
+        murmel_engine::extract::MeshLook::SeeThrough
+    );
+    // The usual join follows the wall, one set by hand stays.
+    let join = r["porous"]["join"].clone();
+    let r = ok("porous.set", json!({"wall": 0.8}), &mut s);
+    assert_ne!(r["porous"]["join"], join);
+    ok("porous.set", json!({"join": {"fillet": 0.33}}), &mut s);
+    let r = ok("porous.set", json!({"wall": 1.0}), &mut s);
+    assert_eq!(r["porous"]["join"]["fillet"], 0.33);
+    ok("porous.set", json!({"show": "solid"}), &mut s);
+    assert!(!s.display.geometry.shown);
+    let r = ok(
+        "porous.set",
+        json!({"show": "structure", "port": {"name": "inlet", "passage": "a", "clear": 3.0}}),
+        &mut s,
+    );
+    assert!(s.display.geometry.shown);
+    assert_eq!(r["porous"]["housing"]["port"][0]["seal"], 2.0);
+    let file = dir.join("cases/housed.toml");
+    ok("porous.save", json!({"path": file}), &mut s);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("file = \"../can.stl\""), "{text}");
+    let r = ok("porous.open", json!({"path": file}), &mut s);
+    assert_eq!(r["porous"]["housing"]["problem"], V::Null);
+    assert!(s.porous.as_ref().unwrap().housing.is_some());
+    ok(
+        "porous.set",
+        json!({"port": {"name": "inlet", "passage": "both"}}),
+        &mut s,
+    );
+    let stl = dir.join("solid.stl");
+    let r = ok(
+        "porous.surface",
+        json!({"path": stl, "resolution": 20}),
+        &mut s,
+    );
+    assert_eq!(r["shown_by"], "geometry.add");
+    let report = &r["report"];
+    assert_eq!(report["closed"], true, "{report}");
+    assert_eq!(report["solid_parts"], 1, "{report}");
+    let joins_both = |p: &V| p["ports"].as_array().is_some_and(|p| p.len() == 2);
+    let passages = report["fluid"].as_array().unwrap();
+    assert!(passages.iter().any(joins_both), "{report}");
+    let r = ok("porous.unhouse", json!({}), &mut s);
+    assert_eq!(r["porous"]["housing"], V::Null);
+    assert_eq!(r["porous"]["join"], V::Null);
+    // Without its housing's file the plain cells show, and why.
+    std::fs::remove_file(&can).unwrap();
+    let r = ok("porous.open", json!({"path": file}), &mut s);
+    let problem = r["porous"]["housing"]["problem"].as_str().unwrap();
+    assert!(problem.contains("can.stl"), "{problem}");
+    assert_eq!(r["porous"]["bounds"]["max"][0], 16.0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

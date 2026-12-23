@@ -1027,7 +1027,7 @@ const OWN: &[Code] = &[
     Code {
         code: "PORO001",
         severity: Severity::Error,
-        meaning: "The porous structure is refused: KoflCraft's check of the file (koflcraft.porous 1.0) found problems, listed with where they are.",
+        meaning: "The porous structure is refused: KoflCraft's check of the file (koflcraft.porous) or its reading of the housing found problems, listed with where they are.",
         fix: Some(
             "Change what the message names (docs/porous.md of KoflCraft); a change refused leaves the structure as it was.",
         ),
@@ -1042,13 +1042,21 @@ const OWN: &[Code] = &[
         code: "PORO003",
         severity: Severity::Error,
         meaning: "The exact surface was not made: the grid would be too large, or a number is out of range.",
-        fix: Some("Lower the resolution or the cells shown."),
+        fix: Some(
+            "Lower the resolution or the cells shown; in a housing, larger cells or a smaller housing.",
+        ),
     },
     Code {
         code: "PORO004",
         severity: Severity::Error,
         meaning: "A porous structure file could not be read or written.",
         fix: Some("Check the path and that the folder exists and is writable."),
+    },
+    Code {
+        code: "PORO005",
+        severity: Severity::Error,
+        meaning: "There is no surface to take as the housing: nothing open came from an STL or a STEP file.",
+        fix: Some("Give path, or open the housing's STL or STEP file first."),
     },
 ];
 

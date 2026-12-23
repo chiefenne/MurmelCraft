@@ -357,6 +357,10 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Save porous structure as… | window, then `porous.save` |
 | palette | Exact porous surface… | window, then `porous.surface` |
 | palette | Show or hide the porous structure | `porous.set` (input from the session) |
+| palette | Put into the open surface | `porous.house` (input from the session) |
+| palette | Put into a housing file… | window, then `porous.house` |
+| palette | Structure alone or with its housing | `porous.set` (input from the session) |
+| palette | Take out of the housing | `porous.unhouse` (input from the session) |
 | palette | Close the porous structure | `porous.close` (input from the session) |
 | palette | Open injector devices… | window, then `devices.open` |
 | palette | Injector devices: show or hide | `devices.set` (input from the session) |

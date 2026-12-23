@@ -498,7 +498,7 @@ impl MurmelApp {
             self.flight = Some((from, self.now));
         }
         // A new or opened porous structure shows its window.
-        if e.ok() && matches!(id, "porous.new" | "porous.open") {
+        if e.ok() && matches!(id, "porous.new" | "porous.open" | "porous.house") {
             self.porous.open = true;
         }
         // So do particles just opened (not each step of a series).
