@@ -62,6 +62,7 @@ pub fn menus() -> Vec<Menu> {
                 Sub(
                     "menu-import",
                     vec![
+                        C("window.import_step"),
                         C("window.import_stl"),
                         C("window.import_vtk"),
                         C("window.import_fluent"),
@@ -427,6 +428,7 @@ pub fn menus() -> Vec<Menu> {
             entries: vec![
                 C("window.prepare"),
                 Each("window.prepare_step:"),
+                Sub("menu-resolution", vec![Each("step.set_resolution:")]),
                 S,
                 C("window.define_patches"),
                 Sub("menu-patch-tool", vec![Each("window.patch_tool:")]),
@@ -639,6 +641,7 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "window.import_step",
                 "window.import_stl",
                 "window.import_vtk",
                 "window.import_fluent",

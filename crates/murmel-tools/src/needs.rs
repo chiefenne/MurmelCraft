@@ -50,6 +50,7 @@ pub const MESH: &[(&str, &str)] = &[
     ("edge.*", PATCHES),
     ("zone.*", PATCHES),
     ("prepare.*", PATCHES),
+    ("step.*", CAD),
     ("window.prepare*", PATCHES),
     ("window.feature_*", PATCHES),
     ("measure.*", SNAP),
@@ -62,6 +63,7 @@ const FIELDS: &str = "the fields are values on the mesh's cells";
 const CUT: &str = "it is cut through the mesh's cells";
 const CELLS: &str = "it picks from the mesh's cells";
 const PATCHES: &str = "it works on the patches of the open surface or mesh";
+const CAD: &str = "it cuts the CAD faces of the open STEP file";
 const SNAP: &str = "its points snap to the mesh's points, edges and faces";
 
 /// The commands that need something to look at.

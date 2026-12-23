@@ -104,6 +104,7 @@ impl MurmelApp {
                 "window.import_openfoam" => self.import_openfoam_dialog(),
                 "window.import_fluent" => self.import_fluent_dialog(),
                 "window.import_vtk" => self.import_vtk_dialog(),
+                "window.import_step" => self.import_step_dialog(),
                 "window.import_stl" => self.import_stl_dialog(),
                 "window.parcels_open" => self.parcels_open_dialog(),
                 "window.devices_open" => self.devices_open_dialog(),
@@ -239,6 +240,15 @@ impl MurmelApp {
             {
                 self.call(tool, input);
             }
+            return;
+        }
+        // The CAD faces are cut on a thread, so the window keeps drawing.
+        if let Some(preset) =
+            c.id.strip_prefix("step.set_resolution:")
+                .and_then(murmel_mesh::step::Preset::named)
+        {
+            self.cut_at(preset.into());
+            ctx.request_repaint();
             return;
         }
         if let Some((tool, input)) = c.input(&self.session) {

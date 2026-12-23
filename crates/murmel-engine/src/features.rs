@@ -351,6 +351,63 @@ pub fn again(
     }
 }
 
+/// The lines of `f`, found on `old`, found again on `new`: the same CAD
+/// model cut at another resolution. A mark set by hand goes to the line
+/// at the same place, `near` apart at most, and an action of a small
+/// feature to the feature there. The new lines, and how many marks by
+/// hand found no line.
+pub(crate) fn on_other_facets(
+    old: &[[f64; 3]],
+    new: &Surface,
+    facet_patch: &[u32],
+    f: &FeatureLines,
+    near: f64,
+) -> Result<(FeatureLines, usize), MeshError> {
+    let bare = FeatureLines {
+        settings: f.settings.clone(),
+        ..Default::default()
+    };
+    let mut found = again(new, facet_patch, &bare)?;
+    let place = |points: &[[f64; 3]], line: &[u32]| -> Vec<[f64; 3]> {
+        line.iter().map(|&p| points[p as usize]).collect()
+    };
+    let lines: Vec<Vec<[f64; 3]>> = found.lines.iter().map(|l| place(&new.points, l)).collect();
+    let mut lost = 0;
+    for k in (0..f.lines.len()).filter(|&k| f.origin[k] == 1) {
+        let was = place(old, &f.lines[k]);
+        let mut any = false;
+        for (n, line) in lines.iter().enumerate() {
+            if lies_on(line, &was, near) {
+                found.class[n] = f.class[k];
+                found.origin[n] = 1;
+                found.reason[n] = f.reason[k];
+                any = true;
+            }
+        }
+        lost += usize::from(!any);
+    }
+    found.small_features = f.small_features.clone();
+    Ok((again(new, facet_patch, &found)?, lost))
+}
+
+/// Whether every point of the polyline `a` is within `near` of `b`.
+fn lies_on(a: &[[f64; 3]], b: &[[f64; 3]], near: f64) -> bool {
+    a.iter().all(|&p| {
+        b.windows(2).any(|s| {
+            let d = [0, 1, 2].map(|k| s[1][k] - s[0][k]);
+            let w = [0, 1, 2].map(|k| p[k] - s[0][k]);
+            let dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+            let dw = d[0] * w[0] + d[1] * w[1] + d[2] * w[2];
+            let t = if dd > 0.0 {
+                (dw / dd).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            distance(p, [0, 1, 2].map(|k| s[0][k] + t * d[k])) <= near
+        })
+    })
+}
+
 fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }

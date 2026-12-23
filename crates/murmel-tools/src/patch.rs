@@ -12,6 +12,7 @@ use murmel_engine::patches::{
     self, Editor, PatchMap, PlaneRule, REST_NAME, Seed, Table, next_name, plane_fill,
 };
 use murmel_engine::{Item, Rgb, Session};
+use murmel_mesh::step::Resolution;
 use murmel_mesh::{FileHash, Mesh, MeshError, PatchRole};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -117,7 +118,7 @@ pub(crate) fn patch_list(_: Value, s: &mut Session) -> Run {
         "extent": facets.extent,
         "every_facet_in_one_patch": true,
         "without_role": unassigned,
-        "source_sha256": m.mesh.metadata.get("stl_sha256"),
+        "source_sha256": source_mark(&m.mesh),
         "undo": s.patches.as_ref().map_or(0, |e| e.undo_steps().len()),
         "patches": stats,
     }))
@@ -866,10 +867,10 @@ pub(crate) fn path_schema() -> Value {
     object(json!({"path": {"type": "string"}}), &["path"])
 }
 
-/// The SHA-256 (hex) of the STL the open model was read from: the
-/// reader's record of it, else the digest of the `.stl` file itself.
+/// The SHA-256 (hex) of the STL or STEP file the open model was read
+/// from: the reader's record of it, else the digest of the `.stl` file itself.
 fn source_sha256(path: &Path, mesh: &Mesh) -> Result<String, Diagnostic> {
-    if let Some(d) = mesh.metadata.get("stl_sha256") {
+    if let Some(d) = source_mark(mesh) {
         return Ok(d.clone());
     }
     let stl = path
@@ -883,8 +884,28 @@ fn source_sha256(path: &Path, mesh: &Mesh) -> Result<String, Diagnostic> {
     }
     Err(Diagnostic::new(
         "PATCH001",
-        "the open model names no source STL (stl_sha256), so no patch map can belong to it",
+        "the open model names no source STL or STEP file (stl_sha256, step_sha256), so no patch map can belong to it",
     ))
+}
+
+/// The SHA-256 the reader recorded of the source file.
+fn source_mark(mesh: &Mesh) -> Option<&String> {
+    let m = &mesh.metadata;
+    m.get("stl_sha256").or_else(|| m.get("step_sha256"))
+}
+
+/// The resolution a model's facets were cut at, as its patch map names
+/// it: a STEP file's, or a surface file's made from one; `None` when it
+/// is the normal one (or the model is an STL).
+fn resolution_of(mesh: &Mesh) -> Option<Resolution> {
+    match &mesh.step {
+        Some(m) => m.resolution.unusual(),
+        None => mesh
+            .metadata
+            .get("step_resolution")
+            .and_then(|r| serde_json::from_str::<Resolution>(r).ok())
+            .and_then(Resolution::unusual),
+    }
 }
 
 pub(crate) fn patch_load(input: Value, s: &mut Session) -> Run {
@@ -904,25 +925,22 @@ pub(crate) fn patch_load(input: Value, s: &mut Session) -> Run {
         let text = std::fs::read_to_string(&i.path)
             .map_err(|e| Diagnostic::new("PATCH008", format!("{}: {e}", i.path.display())))?;
         (
-            PatchMap::parse(&text, &sha, facets).map_err(diag)?,
+            PatchMap::parse(&text, &sha, facets, resolution_of(&m.mesh)).map_err(diag)?,
             "koflcraft.patch-map",
         )
     } else {
-        // A surface file of the same STL: its patches, when its facets
+        // A surface file of the same STL or STEP file: its patches, when its facets
         // are this model's.
         let other = murmel_mesh::read(&i.path).map_err(diag)?;
-        let same_source = match (
-            m.mesh.metadata.get("stl_sha256"),
-            other.metadata.get("stl_sha256"),
-        ) {
+        let same_source = match (source_mark(&m.mesh), source_mark(&other)) {
             (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
             _ => false,
-        };
+        } && resolution_of(&m.mesh) == resolution_of(&other);
         if other.cell_count() > 0 || other.boundary.len() != facets || !same_source {
             return Err(Diagnostic::new(
                 "PATCH001",
                 format!(
-                    "{} is not a surface file of the open model's STL (another stl_sha256, or {} facets for {facets})",
+                    "{} is not a surface file of the open model's STL or STEP file (another source or resolution, or {} facets for {facets})",
                     i.path.display(),
                     other.boundary.len()
                 ),
@@ -965,14 +983,47 @@ fn editable_model(s: &Session) -> Result<(), Diagnostic> {
         Some(m) if patches::editable(m) => Ok(()),
         _ => Err(Diagnostic::new(
             "PATCH005",
-            "the open mesh is not a surface model (an STL or a surface file)",
+            "the open mesh is not a surface model (an STL, a STEP file or a surface file)",
         )),
     }
+}
+
+/// Write the patch map of the open STL or STEP file: what KoflCraft reads
+/// with that file. Of a STEP file it names the resolution, so KoflCraft
+/// cuts the faces into the same triangles (FS-06).
+fn save_map(path: &Path, s: &Session) -> Run {
+    let Some((table, _)) = s.patch_table() else {
+        return Err(Diagnostic::new("VIEW001", "no mesh is open"));
+    };
+    let Some(m) = &s.mesh else {
+        return Err(Diagnostic::new("VIEW001", "no mesh is open"));
+    };
+    let sha = source_sha256(&m.path, &m.mesh)?;
+    let order: Vec<usize> = (0..table.facet_patch.len()).collect();
+    let map = PatchMap::of(&table, &sha, &order, resolution_of(&m.mesh));
+    let text = serde_json::to_string_pretty(&map)
+        .map_err(|e| Diagnostic::new("PATCH008", e.to_string()))?;
+    std::fs::write(path, text + "\n")
+        .map_err(|e| Diagnostic::new("PATCH008", format!("{}: {e}", path.display())))?;
+    Ok(json!({
+        "files": [path],
+        "facets": order.len(),
+        "patches": table.patches.len(),
+        "format": format!("{} {}", map.format, map.format_version),
+        "source_sha256": sha,
+    }))
 }
 
 pub(crate) fn patch_save(input: Value, s: &mut Session) -> Run {
     let i: PathIn = parse(input)?;
     editable_model(s)?;
+    let map = i
+        .path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    if map {
+        return save_map(&i.path, s);
+    }
     let Some(m) = &s.mesh else {
         return Err(Diagnostic::new("VIEW001", "no mesh is open"));
     };
@@ -1049,7 +1100,7 @@ pub(crate) fn patch_export_stl(input: Value, s: &mut Session) -> Run {
     }
     let (stl, order) = patches::named_solids_stl(&m.mesh, &facets, &table);
     let sha = FileHash::Sha256.of_bytes(stl.as_bytes());
-    let map = PatchMap::of(&table, &sha, &order);
+    let map = PatchMap::of(&table, &sha, &order, None);
     let map_text = serde_json::to_string_pretty(&map)
         .map_err(|e| Diagnostic::new("PATCH008", e.to_string()))?;
     let write = |p: &Path, text: &str| {

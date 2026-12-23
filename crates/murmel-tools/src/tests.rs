@@ -8280,7 +8280,7 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.40\""), "the session format of today");
+    assert!(text.contains("\"1.41\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);
@@ -8748,5 +8748,126 @@ fn a_geometry_stands_without_a_mesh() {
     assert_eq!(s.display.added.len(), 1, "it stays beside the first mesh");
     assert!(call("mesh.close", json!({}), &mut s).ok());
     assert!(!s.has_scene() && s.surface().is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant (FS-04 to FS-07): a STEP file opens as the model to work on:
+/// `mesh.open` cuts it at the resolution given and says what it holds,
+/// Prepare for meshing starts with its flow space step, KoflCraft's patch
+/// map of the file loads and `patch.save` writes the same map back,
+/// `step.set_resolution` keeps the patches as one undo step, a session
+/// brings the file back at its resolution, and the resolution is a
+/// default. Breaks when a tool forgets the resolution: a map or a session
+/// then names the triangles of another one.
+#[test]
+fn a_step_file_is_the_model_to_work_on() {
+    let dir = scratch("step-model");
+    let elbow = root().join("test-fixtures/step/elbow.step");
+    let map = root().join("test-fixtures/step/elbow-coarse.patches.json");
+    let run = |s: &mut Session, id: &str, input: serde_json::Value| {
+        let e = call(id, input, s);
+        assert!(e.ok(), "{id}: {:?}", e.diagnostics);
+        e.result
+    };
+    let mut s = session();
+    s.config_dir = Some(dir.clone());
+    let r = run(
+        &mut s,
+        "mesh.open",
+        json!({"path": elbow, "resolution": "coarse"}),
+    );
+    assert_eq!(
+        (&r["format"], &r["origin"], &r["imported"]),
+        (&json!("step"), &json!("step"), &json!(true))
+    );
+    assert_eq!(r["step"]["words"], "coarse");
+    assert_eq!(r["step"]["faces"], 5);
+    assert_eq!(r["warnings"], json!([]));
+    let triangles = r["step"]["triangles"].clone();
+
+    let st = run(&mut s, "prepare.status", json!({}));
+    assert_eq!(st["steps"].as_array().unwrap().len(), 6);
+    assert_eq!(
+        st["steps"][0],
+        json!({"step": "flow_space", "state": "done"})
+    );
+
+    run(&mut s, "patch.load", json!({"path": map}));
+    let ours = dir.join("ours.json");
+    let r = run(&mut s, "patch.save", json!({"path": ours}));
+    assert_eq!(r["format"], "koflcraft.patch-map 1.2");
+    let parsed = |p: &Path| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+    };
+    let (ours, theirs) = (parsed(&ours), parsed(&map));
+    for key in ["source_sha256", "facet_count", "facet_patch", "resolution"] {
+        assert_eq!(ours[key], theirs[key], "{key}");
+    }
+
+    let own = json!({"preset": "normal", "angle_deg": 6.0});
+    let r = run(&mut s, "step.set_resolution", own.clone());
+    assert_eq!(r["change"]["triangles_before"], triangles);
+    assert_eq!(r["step"]["words"], "normal with angle 6 deg");
+    let e = call("patch.load", json!({"path": map}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "PATCH001", "a map of another cut");
+    let names = |s: &mut Session| {
+        let r = run(s, "patch.list", json!({}));
+        let names = r["patches"].as_array().unwrap().iter();
+        names.map(|p| p["name"].clone()).collect::<Vec<_>>()
+    };
+    let three = ["opening_1", "opening_2", "walls"];
+    assert_eq!(names(&mut s), three);
+    let r = run(&mut s, "prepare.undo", json!({}));
+    assert_eq!(
+        (&r["undone"], &r["step"]),
+        (&json!("step.set_resolution"), &json!("flow_space"))
+    );
+    assert_eq!(r["status"]["step_file"]["triangles"], triangles);
+    run(&mut s, "prepare.redo", json!({}));
+
+    // the surface file carries where it came from
+    let surface = dir.join("elbow.vtkhdf");
+    run(&mut s, "prepare.save", json!({"path": surface}));
+    let mut t = session();
+    let r = run(&mut t, "mesh.open", json!({"path": surface}));
+    assert_eq!(r["step"], json!(null), "triangles only: no CAD faces");
+    assert_eq!(r["metadata"]["step_name"], "elbow.step");
+    assert_eq!(
+        (&r["format"], &r["origin"]),
+        (&json!("vtkhdf"), &json!("murmelcraft"))
+    );
+    assert_eq!(names(&mut t), three);
+
+    // a session brings the file back at its resolution
+    let file = dir.join("elbow.murmel");
+    run(&mut s, "session.save", json!({"path": file}));
+    assert_eq!(parsed(&file)["mesh"]["resolution"], own);
+    let mut t = session();
+    run(&mut t, "session.load", json!({"path": file}));
+    let r = run(&mut t, "step.status", json!({}));
+    assert_eq!(r["step"]["words"], "normal with angle 6 deg");
+
+    // the resolution as your default, without the lengths of one model
+    let keep = json!({"kind": "step", "keys": ["preset", "angle_deg"]});
+    run(&mut s, "settings.set_default", keep);
+    let r = run(&mut s, "mesh.open", json!({"path": elbow}));
+    assert_eq!(r["step"]["resolution"], own);
+    let e = call(
+        "settings.set_default",
+        json!({"kind": "step", "values": {"chord": 0.001}}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "SET003");
+
+    // refused: a value out of range, and a surface without CAD faces
+    let e = call("step.set_resolution", json!({"angle_deg": 40}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "MESH034");
+    let stl = root().join("test-fixtures/stl/box-named.stl");
+    let r = run(&mut s, "mesh.open", json!({"path": stl}));
+    assert_eq!(r["step"], json!(null));
+    let e = call("step.set_resolution", json!({"preset": "fine"}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "MESH034");
+    let st = run(&mut s, "prepare.status", json!({}));
+    assert_eq!(st["steps"].as_array().unwrap().len(), 5);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -121,7 +121,7 @@ with what (with combination matrices and a command card) is in the
 [recipes](docs/recipes.md).
 
 - **Meshes.** KoflCraft's `foehncraft.vtu` and `foehncraft.vtkhdf` with
-  their evidence, by File ▸ Open; OpenFOAM, Fluent `.msh`, VTK and STL
+  their evidence, by File ▸ Open; OpenFOAM, Fluent `.msh`, VTK, STEP and STL
   files by File ▸ Import. Colour by patch, patch role, cell type, cell
   zone or cell quality with a histogram and a threshold of the worst
   cells; up to 8 clip planes with drag handles, crinkle or flat.

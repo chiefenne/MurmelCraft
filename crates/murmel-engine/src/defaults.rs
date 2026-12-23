@@ -81,10 +81,13 @@ pub enum Kind {
     /// overlays and print resolution (the maintainer's card of
     /// 2026-12-13, "Defaults + named presets").
     Export,
+    /// How finely the CAD faces of a STEP file are cut into triangles when
+    /// it opens (FS-05): a preset and an angle, no length of one model.
+    Step,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 18] = [
+    pub const ALL: [Kind; 19] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -103,6 +106,7 @@ impl Kind {
         Kind::Monitor,
         Kind::Schlieren,
         Kind::Export,
+        Kind::Step,
     ];
 
     pub fn key(self) -> &'static str {
@@ -125,6 +129,7 @@ impl Kind {
             Kind::Monitor => "monitor",
             Kind::Schlieren => "schlieren",
             Kind::Export => "export",
+            Kind::Step => "step",
         }
     }
 
@@ -179,6 +184,7 @@ impl Kind {
             Kind::Monitor => &["plots", "x", "x_log", "follow"],
             Kind::Schlieren => &["look", "sensitivity", "angle", "line_of_sight"],
             Kind::Export => &crate::export_look::KEYS,
+            Kind::Step => &["preset", "angle_deg"],
         }
     }
 
@@ -238,6 +244,7 @@ impl Kind {
             Kind::Monitor => serde_json::to_value(crate::monitor::MonitorSpec::default()),
             Kind::Schlieren => serde_json::to_value(crate::schlieren::Image::default()),
             Kind::Export => serde_json::to_value(crate::export_look::ExportLook::default()),
+            Kind::Step => serde_json::to_value(crate::step::StepSettings::default()),
         };
         v.unwrap_or(Value::Null)
     }
@@ -303,6 +310,7 @@ impl Kind {
                 .map_err(|e| e.to_string())
                 .and_then(|l| l.check())
                 .map_err(serde::de::Error::custom),
+            Kind::Step => serde_json::from_value::<crate::step::StepSettings>(item).map(|_| ()),
         };
         typed.map_err(|e| format!("{}.{key} = {value}: {e}", self.key()))?;
         let number = value.as_f64().unwrap_or(f64::NAN);
@@ -335,6 +343,10 @@ impl Kind {
             (Kind::Prepare, "detect_angle_deg") => within(
                 crate::features::MIN_DETECT_DEG,
                 crate::features::MAX_DETECT_DEG,
+            ),
+            (Kind::Step, "angle_deg") => within(
+                murmel_mesh::step::MIN_ANGLE_DEG,
+                murmel_mesh::step::MAX_ANGLE_DEG,
             ),
             (Kind::Patches, "brush_px") => {
                 within(crate::patches::MIN_BRUSH_PX, crate::patches::MAX_BRUSH_PX)
@@ -787,6 +799,7 @@ mod tests {
                                       "watermark_color": "#FF0000", "supersample": 2,
                                       "print_width": 85.0, "print_height": 60.0,
                                       "paper": "a4", "format": "tiff", "jpeg_quality": 75}),
+                Kind::Step => json!({"angle_deg": 3.0}),
                 _ => sample.clone(),
             };
             for key in kind.keys() {

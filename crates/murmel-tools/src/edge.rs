@@ -30,7 +30,7 @@ fn surface(s: &Session) -> Result<(), Diagnostic> {
     } else {
         Err(Diagnostic::new(
             "PATCH005",
-            "feature lines need an open surface model (an STL or a surface file)",
+            "feature lines need an open surface model (an STL, a STEP file or a surface file)",
         ))
     }
 }

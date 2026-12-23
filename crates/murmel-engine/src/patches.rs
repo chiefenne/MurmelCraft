@@ -40,12 +40,16 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use glam::DVec3;
+use murmel_mesh::step::Resolution;
 use murmel_mesh::{Mesh, MeshError, Patch, PatchRole};
 use serde::{Deserialize, Serialize};
 
 /// The format and version of KoflCraft's patch map.
 pub const PATCH_MAP_FORMAT: &str = "koflcraft.patch-map";
 pub const PATCH_MAP_VERSION: &str = "1.0";
+/// The version of a map of a STEP file at another resolution than the
+/// normal one.
+pub const PATCH_MAP_VERSION_RESOLUTION: &str = "1.2";
 /// The longest patch name (KoflCraft FC-04).
 pub const MAX_NAME_LEN: usize = 64;
 /// The default largest angle between a facet's normal and the seed's in
@@ -714,7 +718,7 @@ impl Table {
 
     /// Drop the patches with no facets, keeping the order of the rest;
     /// their names.
-    fn drop_empty(&mut self) -> Vec<String> {
+    pub(crate) fn drop_empty(&mut self) -> Vec<String> {
         let count = self.counts();
         if count.iter().all(|&n| n > 0) {
             return Vec::new();
@@ -787,6 +791,9 @@ pub struct Editor {
     /// their turn), made the first time lines are worked on
     /// ([`crate::features`]).
     pub(crate) lines_surface: Option<Arc<mesh_features::Surface>>,
+    /// The facets the table is of now, while [`crate::Session::show_patches`]
+    /// has not put them in place: another resolution of a STEP model.
+    arriving: Option<Facetting>,
 }
 
 /// An undo step: the tool, the table before it, and the looks on the
@@ -797,6 +804,30 @@ struct Step {
     table: Table,
     looks: Vec<Look>,
     state: u64,
+    /// The facets `table` is of, when the step cut a STEP model again
+    /// ([`crate::step`]).
+    facets: Option<Facetting>,
+}
+
+/// The model as one resolution of its STEP file cuts it.
+#[derive(Clone, Debug)]
+pub(crate) struct Facetting {
+    pub mesh: Arc<Mesh>,
+    pub facets: Arc<Facets>,
+}
+
+impl Facetting {
+    /// About how much memory it holds.
+    fn bytes(&self) -> usize {
+        // facets with their points, faces and links, and their geometry
+        24 * self.mesh.points.len() + 160 * self.mesh.boundary.len()
+    }
+}
+
+impl Step {
+    fn bytes(&self) -> usize {
+        self.table.bytes() + self.facets.as_ref().map_or(0, Facetting::bytes)
+    }
 }
 
 /// How a patch looked on the display: hidden, isolated, its colour (set,
@@ -851,6 +882,7 @@ impl Editor {
             saved_state: 0,
             saved_to: None,
             lines_surface: None,
+            arriving: None,
         }
     }
 
@@ -888,7 +920,7 @@ impl Editor {
         self.table.allowed(within)
     }
 
-    fn id(&mut self) -> u64 {
+    pub(crate) fn id(&mut self) -> u64 {
         self.next_id += 1;
         self.next_id - 1
     }
@@ -911,6 +943,7 @@ impl Editor {
             table: old,
             looks: Vec::new(),
             state: self.state,
+            facets: None,
         });
         self.next_state += 1;
         self.state = self.next_state;
@@ -919,10 +952,19 @@ impl Editor {
         self.stepped_back = false;
         while self.undo.len() > MAX_UNDO
             || (self.undo.len() > 1
-                && self.undo.iter().map(|s| s.table.bytes()).sum::<usize>() > MAX_UNDO_BYTES)
+                && self.undo.iter().map(Step::bytes).sum::<usize>() > MAX_UNDO_BYTES)
         {
             self.undo.remove(0);
         }
+    }
+
+    /// Make `new`, a table of the facets `to`, the table: a STEP model
+    /// cut at another resolution. [`crate::Session::show_patches`] puts
+    /// the facets in place.
+    pub(crate) fn commit_facets(&mut self, tool: &str, new: Table, to: Facetting) {
+        self.lines_surface = None;
+        self.commit(tool, new);
+        self.arriving = Some(to);
     }
 
     /// Move the facets `chosen` into the patch `name`, made when it is
@@ -1248,7 +1290,9 @@ impl Editor {
             table: std::mem::replace(&mut self.table, step.table),
             looks: Vec::new(),
             state: std::mem::replace(&mut self.state, step.state),
+            facets: None,
         });
+        self.arriving = step.facets;
         self.undone = Some(step.looks);
         self.stepped_back = true;
         Ok(step.tool)
@@ -1265,7 +1309,9 @@ impl Editor {
             table: std::mem::replace(&mut self.table, step.table),
             looks: Vec::new(),
             state: std::mem::replace(&mut self.state, step.state),
+            facets: None,
         });
+        self.arriving = step.facets;
         self.undone = Some(step.looks);
         self.stepped_back = false;
         Ok(step.tool)
@@ -1373,7 +1419,7 @@ impl crate::Session {
         let Some(m) = self.mesh.as_ref().filter(|m| editable(m)) else {
             return Err(err(
                 "PATCH005",
-                "patch edits need an open surface model (an STL or a surface file); the open mesh has volume cells or no facets",
+                "patch edits need an open surface model (an STL, a STEP or a surface file); the open mesh has volume cells or no facets",
             ));
         };
         if self.patches.is_none() {
@@ -1510,9 +1556,27 @@ impl crate::Session {
                 }
             })
             .collect();
+        // The step cut a STEP model again: its other facets come in, and
+        // the ones shown until now stay with the step that brings them back.
+        let left = e.arriving.take().map(|to| {
+            e.lines_surface = None;
+            Facetting {
+                mesh: std::mem::replace(&mut m.mesh, to.mesh),
+                facets: std::mem::replace(&mut e.facets, to.facets),
+            }
+        });
         let mut mesh = (*m.mesh).clone();
         mesh.set_patches(e.table.patches.clone(), (*e.table.facet_patch).clone());
         m.mesh = Arc::new(mesh);
+        if left.is_some() {
+            crate::session::forget_cells(d, &m.mesh, None);
+            let steps = self.journal.undo.iter_mut();
+            for step in steps.chain(self.journal.redo.iter_mut()) {
+                crate::session::forget_cells(&mut step.state.display, &m.mesh, None);
+            }
+            self.preview = None;
+            self.clip_base = None;
+        }
         if moves.iter().enumerate().any(|(i, k)| *k != Some(i as u32)) {
             remap(d, &moves);
             for step in self
@@ -1534,6 +1598,7 @@ impl crate::Session {
         };
         if let Some(step) = keep {
             step.looks = looks;
+            step.facets = left;
         }
         e.stepped_back = false;
         // An undo or a redo: the patches it brought back look as they did.
@@ -1705,15 +1770,20 @@ fn regions_per_patch(facets: &Facets, table: &Table) -> Vec<usize> {
 
 // ---- KoflCraft's patch map and the STL with named solids -------------------
 
-/// KoflCraft's `koflcraft.patch-map` 1.0, field for field.
+/// KoflCraft's `koflcraft.patch-map` 1.0 and 1.2, field for field (1.1
+/// is for periodic pairs, which MurmelCraft does not set).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PatchMap {
     pub format: String,
     pub format_version: String,
-    /// SHA-256 of the STL file the map belongs to.
+    /// SHA-256 of the STL or STEP file the map belongs to.
     pub source_sha256: String,
     pub facet_count: usize,
+    /// The resolution the faces of the STEP file were cut at (1.2),
+    /// `None` for the normal one and for an STL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<Resolution>,
     pub patches: Vec<MapPatch>,
     /// The index into `patches` of every facet, in file order.
     pub facet_patch: Vec<usize>,
@@ -1733,10 +1803,23 @@ pub struct MapPatch {
 impl PatchMap {
     /// The map of `table`, for the STL with digest `sha256` whose facets
     /// are in `order` (facet `order[k]` of the table is the file's k-th).
-    pub fn of(table: &Table, sha256: &str, order: &[usize]) -> PatchMap {
+    ///
+    /// Of a STEP file, `resolution` is the one its faces were cut at when
+    /// that is not the normal one ([`Resolution::unusual`]).
+    pub fn of(
+        table: &Table,
+        sha256: &str,
+        order: &[usize],
+        resolution: Option<Resolution>,
+    ) -> PatchMap {
         PatchMap {
             format: PATCH_MAP_FORMAT.into(),
-            format_version: PATCH_MAP_VERSION.into(),
+            format_version: match resolution {
+                Some(_) => PATCH_MAP_VERSION_RESOLUTION,
+                None => PATCH_MAP_VERSION,
+            }
+            .into(),
+            resolution,
             source_sha256: sha256.into(),
             facet_count: order.len(),
             patches: table
@@ -1758,19 +1841,22 @@ impl PatchMap {
     /// Read a map and check it belongs to a surface of `facets` facets
     /// with the SHA-256 `sha256` and gives every facet one patch, no
     /// patch empty (KoflCraft BC-06): the patches and the facet indices
-    /// (PATCH001).
+    /// (PATCH001). `resolution` is the open STEP file's, as
+    /// [`PatchMap::of`] takes it: a map names the facets of one resolution.
     pub fn parse(
         text: &str,
         sha256: &str,
         facets: usize,
+        resolution: Option<Resolution>,
     ) -> Result<(Vec<Patch>, Vec<u32>), MeshError> {
         let map: PatchMap = serde_json::from_str(text)
             .map_err(|e| err("PATCH001", format!("not a KoflCraft patch map: {e}")))?;
-        if map.format != PATCH_MAP_FORMAT || map.format_version != PATCH_MAP_VERSION {
+        let known = [PATCH_MAP_VERSION, PATCH_MAP_VERSION_RESOLUTION];
+        if map.format != PATCH_MAP_FORMAT || !known.contains(&map.format_version.as_str()) {
             return Err(err(
                 "PATCH001",
                 format!(
-                    "expected format {PATCH_MAP_FORMAT} {PATCH_MAP_VERSION}, got {} {}",
+                    "expected format {PATCH_MAP_FORMAT} {PATCH_MAP_VERSION} or {PATCH_MAP_VERSION_RESOLUTION}, got {} {}",
                     map.format, map.format_version
                 ),
             ));
@@ -1778,7 +1864,18 @@ impl PatchMap {
         if !map.source_sha256.eq_ignore_ascii_case(sha256) {
             return Err(err(
                 "PATCH001",
-                "the patch map belongs to another STL file (source_sha256 differs)",
+                "the patch map belongs to another file (source_sha256 differs)",
+            ));
+        }
+        if map.resolution != resolution {
+            let words = |r: Option<Resolution>| r.unwrap_or_default().words();
+            return Err(err(
+                "PATCH001",
+                format!(
+                    "the patch map was made at the resolution {}, the model is open at {}: set that resolution first (step.set_resolution)",
+                    words(map.resolution),
+                    words(resolution)
+                ),
             ));
         }
         if map.facet_count != facets {
@@ -2235,7 +2332,7 @@ mod tests {
         let mut e = Editor::new(&m);
         e.select("t", &[0, 1], "inlet", None).unwrap();
         let order: Vec<usize> = (0..12).collect();
-        let map = PatchMap::of(&e.table, "ab12", &order);
+        let map = PatchMap::of(&e.table, "ab12", &order, None);
         let text = serde_json::to_string_pretty(&map).unwrap();
         let v: serde_json::Value = serde_json::from_str(&text).unwrap();
         let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
@@ -2254,22 +2351,22 @@ mod tests {
             v["patches"][1],
             serde_json::json!({"name": "inlet", "role": "inlet"})
         );
-        let (p, fp) = PatchMap::parse(&text, "AB12", 12).unwrap();
+        let (p, fp) = PatchMap::parse(&text, "AB12", 12, None).unwrap();
         assert_eq!(p, e.table.patches);
         assert_eq!(fp, *e.table.facet_patch);
         assert_eq!(
-            PatchMap::parse(&text, "cd34", 12).unwrap_err().code,
+            PatchMap::parse(&text, "cd34", 12, None).unwrap_err().code,
             "PATCH001"
         );
         assert_eq!(
-            PatchMap::parse(&text, "ab12", 13).unwrap_err().code,
+            PatchMap::parse(&text, "ab12", 13, None).unwrap_err().code,
             "PATCH001"
         );
         let mut bad = map.clone();
         bad.facet_patch[0] = 7;
         let t = serde_json::to_string(&bad).unwrap();
         assert_eq!(
-            PatchMap::parse(&t, "ab12", 12).unwrap_err().code,
+            PatchMap::parse(&t, "ab12", 12, None).unwrap_err().code,
             "PATCH001"
         );
         let mut empty = map.clone();
@@ -2280,11 +2377,11 @@ mod tests {
         });
         let t = serde_json::to_string(&empty).unwrap();
         assert_eq!(
-            PatchMap::parse(&t, "ab12", 12).unwrap_err().code,
+            PatchMap::parse(&t, "ab12", 12, None).unwrap_err().code,
             "PATCH001"
         );
         assert_eq!(
-            PatchMap::parse("{}", "ab12", 12).unwrap_err().code,
+            PatchMap::parse("{}", "ab12", 12, None).unwrap_err().code,
             "PATCH001"
         );
     }

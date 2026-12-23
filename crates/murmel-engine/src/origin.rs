@@ -29,6 +29,8 @@ pub enum Format {
     Openfoam,
     /// An STL surface (`.stl`, ASCII or binary).
     Stl,
+    /// A CAD model (`.step`, `.stp`).
+    Step,
     /// A Fluent mesh file (`.msh`, ASCII or binary).
     Fluent,
 }
@@ -40,6 +42,7 @@ impl Format {
             Format::Vtkhdf => "vtkhdf",
             Format::Openfoam => "openfoam",
             Format::Stl => "stl",
+            Format::Step => "step",
             Format::Fluent => "fluent",
         }
     }
@@ -58,18 +61,21 @@ pub enum Origin {
     Vtk,
     /// An STL surface of a CAD tool.
     Stl,
+    /// A CAD model of a CAD tool.
+    Step,
     /// A Fluent mesh of a mesher (Fluent meshing, ICEM, Pointwise, …).
     Fluent,
 }
 
 impl Origin {
-    pub const ALL: [Origin; 7] = [
+    pub const ALL: [Origin; 8] = [
         Origin::Koflcraft,
         Origin::Foehncraft,
         Origin::Murmelcraft,
         Origin::Openfoam,
         Origin::Vtk,
         Origin::Stl,
+        Origin::Step,
         Origin::Fluent,
     ];
 
@@ -81,6 +87,7 @@ impl Origin {
             Origin::Openfoam => "openfoam",
             Origin::Vtk => "vtk",
             Origin::Stl => "stl",
+            Origin::Step => "step",
             Origin::Fluent => "fluent",
         }
     }
@@ -117,6 +124,8 @@ impl Source {
             Format::Openfoam
         } else if metadata.contains_key("stl_format") {
             Format::Stl
+        } else if metadata.contains_key("step_sha256") {
+            Format::Step
         } else if metadata.contains_key("fluent_format") {
             Format::Fluent
         } else {
@@ -135,6 +144,8 @@ impl Source {
             Origin::Openfoam
         } else if format == Format::Stl {
             Origin::Stl
+        } else if format == Format::Step {
+            Origin::Step
         } else if format == Format::Fluent {
             Origin::Fluent
         } else {
@@ -144,11 +155,11 @@ impl Source {
     }
 
     /// Came in through a format of another tool: an OpenFOAM polyMesh
-    /// (KoflCraft's export too), an STL surface, a Fluent mesh, or a VTK
-    /// file none of our tools wrote.
+    /// (KoflCraft's export too), an STL surface, a CAD model, a Fluent mesh,
+    /// or a VTK file none of our tools wrote.
     pub fn imported(self) -> bool {
-        matches!(self.format, Format::Openfoam | Format::Stl | Format::Fluent)
-            || !self.origin.ours()
+        use Format::{Fluent, Openfoam, Step, Stl};
+        matches!(self.format, Openfoam | Stl | Step | Fluent) || !self.origin.ours()
     }
 
     /// The English name shown in Properties: "KoflCraft mesh (.vtu)",
@@ -162,6 +173,10 @@ impl Source {
             Format::Stl => match metadata.get("stl_format") {
                 Some(f) => format!(".stl, {f}"),
                 None => ".stl".to_string(),
+            },
+            Format::Step => match metadata.get("step_system").filter(|s| !s.is_empty()) {
+                Some(s) => format!("STEP, {s}"),
+                None => "STEP".to_string(),
             },
             Format::Openfoam => match metadata.get("openfoam_format") {
                 Some(f) => format!("OpenFOAM polyMesh, {f}"),
@@ -185,6 +200,7 @@ impl Source {
             },
             Origin::Vtk => format!("VTK file ({container})"),
             Origin::Stl => format!("STL surface ({container})"),
+            Origin::Step => format!("CAD model ({container})"),
             Origin::Fluent => format!("Fluent mesh ({container})"),
         };
         if self.imported() {

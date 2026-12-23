@@ -104,6 +104,8 @@ struct OpenInput {
     path: PathBuf,
     #[serde(default)]
     mode: murmel_engine::OpenMode,
+    #[serde(default)]
+    resolution: Option<crate::step::ResolutionIn>,
 }
 
 /// What an overview says of the volume it did not read.
@@ -190,6 +192,7 @@ fn mesh_summary(s: &Session) -> Value {
         "digest": m.digest,
         "items": std::iter::once(Item::Mesh).chain(all_items(&m.mesh)).map(|i| i.id(&m.mesh)).collect::<Vec<_>>(),
         "surface": {"triangles": m.surface.triangles(), "edges": m.surface.edges()},
+        "step": crate::step::facts(s),
         "overview": m.overview.as_deref().map(|o| overview_json(s, o)),
         "warnings": warnings,
     })
@@ -203,7 +206,8 @@ fn mesh_open(input: Value, s: &mut Session) -> Run {
     let offer = (i.mode == murmel_engine::OpenMode::Fit)
         .then(|| s.convert_offer(&i.path))
         .flatten();
-    s.open_as(&i.path, fit).map_err(mesh_err)?;
+    s.open_at(&i.path, fit, i.resolution.map(Into::into))
+        .map_err(mesh_err)?;
     let mut out = mesh_summary(s);
     if let Some(o) = offer
         && let Some(w) = out["warnings"].as_array_mut()
@@ -2255,6 +2259,9 @@ fn session_load(input: Value, s: &mut Session) -> Run {
     let mut warnings = Vec::new();
     match (f.mesh_path(&i.path), &f.mesh) {
         (Some(p), Some(saved)) => {
+            // A session names the resolution of a STEP file when it is not
+            // the normal one.
+            let resolution = saved.resolution.unwrap_or_default();
             // The open mesh is recognised by its digest, taken with the
             // hash the session saved it with (SHA-256 before 1.15).
             let saved = saved.digest();
@@ -2262,9 +2269,12 @@ fn session_load(input: Value, s: &mut Session) -> Run {
                 Some((hash, d)) => s.digest_as(hash).eq_ignore_ascii_case(d),
                 None => true,
             };
-            let open = s.mesh.as_ref().is_some_and(|m| same_path(&m.path, &p)) && same(s);
+            let open = s.mesh.as_ref().is_some_and(|m| same_path(&m.path, &p))
+                && s.step_model().is_none_or(|m| m.resolution == resolution)
+                && same(s);
             if !open {
-                s.open(&p).map_err(|e| {
+                let fit = s.fit_for(Default::default());
+                s.open_at(&p, fit, Some(resolution)).map_err(|e| {
                     Diagnostic::new(e.code, format!("the session's mesh: {}", e.message))
                 })?;
             }
@@ -3348,6 +3358,11 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
         "walks the Prepare for meshing panel's own history",
     ),
     ("prepare.save", "writes a file; the view stays as it is"),
+    ("step.status", READS_ONLY),
+    (
+        "step.set_resolution",
+        "cuts the CAD faces again: the Prepare for meshing panel's own history steps it back (prepare.undo)",
+    ),
     ("edge.detect", LINES_EDIT),
     ("edge.propose", LINES_EDIT),
     ("edge.set", LINES_EDIT),
@@ -3519,17 +3534,18 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         id: "mesh.open",
-        version: 8,
+        version: 9,
         action: Action::Read,
         label_key: "tool-mesh-open",
-        summary: "Load a mesh and the mesh-evidence.json beside it, replace the open mesh and fit the view; returns counts, zones, patches, the fields read with it and the files read. `path` is a KoflCraft mesh (foehncraft.vtu with its cell and point data as fields, or foehncraft.vtkhdf), a FoehnCraft result (.vtkhdf: mesh and fields in one HDF5 file) or a blocked .vtkhdf of MurmelCraft; it also imports the files of other tools: an OpenFOAM mesh (a case, constant or polyMesh folder, a .foam file in the case or a polyMesh file; ascii, binary, gzip) a Fluent .msh (ASCII or binary, 3D, any cells including polyhedra: each face zone that is not interior a patch, its role from its zone type or name, the cell zones as zones; `metadata` has fluent_format and fluent_zone_type.<patch>; baffles and periodic zones open with the warning MESH030, a 2D or Gmsh .msh is refused with MESH029), a VTK .vtu or .vtkhdf, or an STL surface (.stl, ASCII or binary: corners at the same point welded, each named solid a patch, a binary file the patch surface; the facets keep the file's order, and `metadata` has stl_format, stl_name and stl_sha256). MurmelCraft's surface file (a .vtkhdf PolyData with a patch per facet, docs/surface-file.md) opens as the same surface with its patches. A surface that is not closed, not manifold, wound both ways, of no positive volume, in several pieces or with degenerate facets opens anyway, with warnings MESH022 to MESH027. The result says `format` (vtu, vtkhdf, openfoam, stl, fluent), `origin` (the tool that wrote it, from the marks in the file: koflcraft, foehncraft, murmelcraft, openfoam, vtk, stl, fluent) and `imported` (true for a polyMesh, KoflCraft's export too, an STL, a Fluent mesh, and a VTK file none of our tools wrote). The files are checked with BLAKE3 (`hash`, the key of each file's digest), or with SHA-256 when the evidence beside them is KoflCraft's format 1.0. In the window the digests are taken after the mesh opens: until they are, `validity` is `checking` and `digest` and the files' digests are empty. `mode` fit (the default) opens the mesh whole when it fits the memory budget (settings.set_memory) and a blocked VTKHDF file (murmel blocks make) that does not as an overview: its boundary only, each cell field on it as the value of the cell behind each face, and `overview` (cells, blocks, memory a whole read needs); whole reads it whole whatever it needs; overview asks for the overview.",
+        summary: "Load a mesh and the mesh-evidence.json beside it, replace the open mesh and fit the view; returns counts, zones, patches, the fields read with it and the files read. `path` is a KoflCraft mesh (foehncraft.vtu with its cell and point data as fields, or foehncraft.vtkhdf), a FoehnCraft result (.vtkhdf: mesh and fields in one HDF5 file) or a blocked .vtkhdf of MurmelCraft; it also imports the files of other tools: an OpenFOAM mesh (a case, constant or polyMesh folder, a .foam file in the case or a polyMesh file; ascii, binary, gzip) a Fluent .msh (ASCII or binary, 3D, any cells including polyhedra: each face zone that is not interior a patch, its role from its zone type or name, the cell zones as zones; `metadata` has fluent_format and fluent_zone_type.<patch>; baffles and periodic zones open with the warning MESH030, a 2D or Gmsh .msh is refused with MESH029), a VTK .vtu or .vtkhdf, a STEP file (.step, .stp: AP203, AP214 or AP242; its CAD faces cut into triangles at `resolution`, in metres, one patch per body with its CAD name and colour; `step` has the facts step.status gives, `metadata` step_name, step_sha256, step_unit, step_system and step_resolution; parts that could not be read or cut open with the warning MESH031, faces coarser than asked with MESH032, a file that is no STEP file or gives no face is refused with MESH033 and a resolution that cannot be used with MESH034), or an STL surface (.stl, ASCII or binary: corners at the same point welded, each named solid a patch, a binary file the patch surface; the facets keep the file's order, and `metadata` has stl_format, stl_name and stl_sha256). MurmelCraft's surface file (a .vtkhdf PolyData with a patch per facet, docs/surface-file.md) opens as the same surface with its patches. A surface that is not closed, not manifold, wound both ways, of no positive volume, in several pieces or with degenerate facets opens anyway, with warnings MESH022 to MESH027. The result says `format` (vtu, vtkhdf, openfoam, stl, step, fluent), `origin` (the tool that wrote it, from the marks in the file: koflcraft, foehncraft, murmelcraft, openfoam, vtk, stl, step, fluent) and `imported` (true for a polyMesh, KoflCraft's export too, an STL, a STEP file, a Fluent mesh, and a VTK file none of our tools wrote). The files are checked with BLAKE3 (`hash`, the key of each file's digest), or with SHA-256 when the evidence beside them is KoflCraft's format 1.0. In the window the digests are taken after the mesh opens: until they are, `validity` is `checking` and `digest` and the files' digests are empty. `mode` fit (the default) opens the mesh whole when it fits the memory budget (settings.set_memory) and a blocked VTKHDF file (murmel blocks make) that does not as an overview: its boundary only, each cell field on it as the value of the cell behind each face, and `overview` (cells, blocks, memory a whole read needs); whole reads it whole whatever it needs; overview asks for the overview.",
         outputs: &[],
         reads: &["path"],
         input_schema: || {
             object(
                 json!({
-                    "path": {"type": "string", "description": "A KoflCraft mesh or FoehnCraft result (.vtu, .vtkhdf), or a MurmelCraft surface file (.vtkhdf); also imports an OpenFOAM case, constant or polyMesh folder (or a .foam file in the case), VTK files of other tools and STL surfaces (.stl)"},
-                    "mode": {"type": "string", "enum": ["fit", "whole", "overview"], "description": "fit (default): whole within the memory budget, else an overview of a blocked VTKHDF file; whole; overview"}
+                    "path": {"type": "string", "description": "A KoflCraft mesh or FoehnCraft result (.vtu, .vtkhdf), or a MurmelCraft surface file (.vtkhdf); also imports an OpenFOAM case, constant or polyMesh folder (or a .foam file in the case), VTK files of other tools, CAD models (.step, .stp) and STL surfaces (.stl)"},
+                    "mode": {"type": "string", "enum": ["fit", "whole", "overview"], "description": "fit (default): whole within the memory budget, else an overview of a blocked VTKHDF file; whole; overview"},
+                    "resolution": crate::step::resolution_schema("how finely the faces of a STEP file are cut into triangles: a preset, or own values in metres and degrees; default the one saved as your default (settings.set_default, kind step), else normal. Other files take no notice of it")
                 }),
                 &["path"],
             )
@@ -5943,7 +5959,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-patch-load",
-        summary: "Read the patches of the open surface model from path: a KoflCraft patch map (koflcraft.patch-map 1.0, .json) whose source_sha256 is the model's STL and whose facet_count is its facets, or a MurmelCraft surface file (.vtkhdf) of the same STL; every facet one patch, names FoehnCraft boundary names (PATCH001 otherwise, and nothing changes). An undo step of patch.undo.",
+        summary: "Read the patches of the open surface model from path: a KoflCraft patch map (koflcraft.patch-map 1.0, or 1.2 with the resolution of a STEP file, .json) whose source_sha256 is the model's STL or STEP file and whose facet_count is its facets, or a MurmelCraft surface file (.vtkhdf) of the same file (a STEP file at the same resolution); every facet one patch, names FoehnCraft boundary names (PATCH001 otherwise, and nothing changes). An undo step of patch.undo.",
         outputs: &[],
         reads: &["path"],
         input_schema: crate::patch::path_schema,
@@ -5954,7 +5970,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-patch-save",
-        summary: "Write the open surface model with its patches to path as a MurmelCraft surface file (VTKHDF PolyData, .vtkhdf, docs/surface-file.md): points, triangles, a patch per facet, the patch names and roles and the source STL's SHA-256; mesh.open reads it back as it was.",
+        summary: "Write the open surface model with its patches to path as a MurmelCraft surface file (VTKHDF PolyData, .vtkhdf, docs/surface-file.md): points, triangles, a patch per facet, the patch names and roles and the SHA-256 of the STL or STEP file; mesh.open reads it back as it was. A path ending in .json gets the KoflCraft patch map of the open STL or STEP file instead (kofl mesh --patches): what to give KoflCraft with the STEP file, so it meshes on the exact CAD faces.",
         outputs: &["path"],
         reads: &[],
         input_schema: crate::patch::path_schema,
@@ -5976,7 +5992,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-prepare-status",
-        summary: "The state of Prepare for meshing on the open surface model (docs/prepare-for-meshing.md): each step (patches, edges, small_features, check) done, look, stop, waits (for the feature-edge crate shared with KoflCraft) or none; the patches (count, facets, facets without a role); the surface file (path, format, unsaved changes); the undo and redo steps left.",
+        summary: "The state of Prepare for meshing on the open surface model (docs/prepare-for-meshing.md): each step (flow_space, of a STEP file only, heal, patches, edges, small_features, check) done, look, stop, waits (for the feature-edge crate shared with KoflCraft) or none; the patches (count, facets, facets without a role); the surface file (path, format, unsaved changes); the undo and redo steps left.",
         outputs: &[],
         reads: &[],
         input_schema: no_input,
@@ -6135,6 +6151,28 @@ pub static TOOLS: &[Tool] = &[
         reads: &[],
         input_schema: crate::edge::go_schema,
         run: crate::edge::feature_go,
+    },
+    Tool {
+        id: "step.status",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-step-status",
+        summary: "What the open STEP file holds and how finely its CAD faces are cut into triangles (step null when no STEP file is open): bodies, solids, faces by kind of surface, edges, the file's length unit (the model is in metres), the CAD system that wrote it, its materials with their bodies, the bodies it hides (shown all the same); the resolution (preset and own values, in words, and as chord, angle_deg and max_edge), the triangles and largest_distance, the largest distance of a triangle from its CAD face; what is missing or coarser than asked: skipped (parts not read, with the reason), refused (faces without triangles) and coarser (face numbers). default is the resolution a STEP file opens at. Changes nothing.",
+        outputs: &[],
+        reads: &[],
+        input_schema: no_input,
+        run: crate::step::step_status,
+    },
+    Tool {
+        id: "step.set_resolution",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-step-set-resolution",
+        summary: "Cut the CAD faces of the open STEP file into triangles again, at the resolution given whole: a preset (coarse, normal, fine: distances of the model's size and angles) and own values where given (chord and max_edge in metres, angle_deg 1 to 15); nothing given is normal. KoflCraft gives the same triangles for the same file and resolution. Patch names, roles and colours stay on their CAD faces (a face split between patches goes whole to the one with most of it: split_faces), the feature lines are found again and marks set by hand stay where the line still is (lost_marks). One undo step of prepare.undo. Refused with MESH034 without a STEP file or for a value out of range.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::step::set_resolution_schema,
+        run: crate::step::step_set_resolution,
     },
     Tool {
         id: "heal.check",

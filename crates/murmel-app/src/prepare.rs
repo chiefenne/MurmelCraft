@@ -1,6 +1,6 @@
 //! The Prepare for meshing panel (the maintainer's cards of 2026-12-10,
 //! `docs/prepare-for-meshing.md`): right of the viewport, a step bar
-//! (Patches, Edges, Small features, Check; any step opens with a click,
+//! (Flow space for a STEP file, `crate::flow_space_step`; Heal, Patches, Edges, Small features, Check; any step opens with a click,
 //! Next goes on), the step's own controls with its Auto, and a foot row
 //! with Undo, Redo, Save and Next. The Patches step is the patch editor
 //! (`crate::patching`); Edges and Small features are the feature lines
@@ -46,6 +46,11 @@ impl MurmelApp {
     /// Open the panel at `step`. The pick mode belongs to the Patches
     /// step, so another step stops it.
     pub(crate) fn open_prepare(&mut self, step: Step) {
+        // Only a STEP file has a flow space step.
+        let step = match step {
+            Step::FlowSpace if self.session.step_model().is_none() => step.next(),
+            s => s,
+        };
         self.show_prepare = true;
         self.prepare_step = step;
         if step != Step::Patches {
@@ -133,6 +138,7 @@ impl MurmelApp {
             ui.set_min_height(body);
             self.step_head(ui, &st);
             match self.prepare_step {
+                Step::FlowSpace => self.flow_space_step(ui, &st),
                 Step::Heal => self.heal_step(ui, &st),
                 Step::Patches => {
                     ui.label(
@@ -151,27 +157,53 @@ impl MurmelApp {
         self.prepare_foot(ui, &st);
     }
 
-    /// The five steps side by side, each with its state: a number (not
+    /// The model's steps side by side (six for a STEP file, else five), each with its state: a number (not
     /// done), a tick (done), ! (needs a look), ✕ (stops the mesh); with
     /// no surface model every step is dimmed.
     fn step_bar(&mut self, ui: &mut Ui, st: &Status) {
         let p = self.palette(ui.ctx()).clone();
         let gap = 2.0;
-        let n = Step::ALL.len() as f32;
+        let steps: Vec<Step> = if st.steps.is_empty() {
+            Step::ALL[1..].to_vec()
+        } else {
+            st.steps.iter().map(|s| s.step).collect()
+        };
+        let count = steps.len();
+        let n = count as f32;
         let w = ((ui.available_width() - (n - 1.0) * gap) / n).max(36.0);
+        // the largest letters in which every word fits its step
+        let words: Vec<String> = steps
+            .iter()
+            .map(|s| self.i18n.tr(&format!("prepare-step-{}", s.key())))
+            .flat_map(|l| l.split_whitespace().map(str::to_string).collect::<Vec<_>>())
+            .collect();
+        let fits = |size: f32| {
+            words.iter().all(|w2| {
+                let font = FontId::proportional(size);
+                let g = ui
+                    .painter()
+                    .layout_no_wrap(w2.clone(), font, Color32::WHITE);
+                g.size().x <= w - 2.0
+            })
+        };
+        let font = [11.5, 11.0, 10.5, 10.0]
+            .into_iter()
+            .find(|&s| fits(s))
+            .unwrap_or(9.5);
         let mut chosen = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            for (i, step) in Step::ALL.into_iter().enumerate() {
+            for (i, step) in steps.into_iter().enumerate() {
                 let state = st.state(step);
                 let on = self.prepare_step == step;
-                let (rect, resp) = ui.allocate_exact_size(vec2(w, 46.0), Sense::click());
+                let (rect, resp) = ui.allocate_exact_size(vec2(w, 54.0), Sense::click());
                 let label = self.i18n.tr(&format!("prepare-step-{}", step.key()));
                 let said = self.i18n.tr(&format!("prepare-state-{}", state_key(state)));
                 let name = self.i18n.tr_args(
                     "prepare-step-name",
                     &[
                         ("n", (i + 1).to_string().into()),
+                        ("count", count.to_string().into()),
                         ("step", label.clone().into()),
                         ("state", said.into()),
                     ],
@@ -204,7 +236,7 @@ impl MurmelApp {
                 };
                 let c = rect.center_top() + vec2(0.0, 12.0);
                 mark(&painter, c, i + 1, state, &p, text);
-                let galley = painter.layout(label, FontId::proportional(11.5), text, w - 4.0);
+                let galley = painter.layout(label, FontId::proportional(font), text, w - 1.0);
                 let at = egui::pos2(rect.center().x - galley.size().x / 2.0, rect.top() + 24.0);
                 painter.galley(at, galley, text);
             }
@@ -227,6 +259,10 @@ impl MurmelApp {
                     .size(14.0)
                     .color(color(p.text_primary)),
             );
+            // Finding the openings by itself comes with them (FS-09).
+            if step == Step::FlowSpace {
+                return;
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let label = self.i18n.tr("prepare-auto");
                 let typed = self
@@ -336,7 +372,7 @@ impl MurmelApp {
             small,
             (file_state, self.i18n.tr("prepare-check-file"), file_line),
         ];
-        for (state, head, line) in rows {
+        for (state, head, line) in self.flow_space_row(st).into_iter().chain(rows) {
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                 ui.painter()

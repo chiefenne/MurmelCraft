@@ -8,7 +8,9 @@
 //! ```text
 //! /VTKHDF                    Type = "PolyData", Version = [2, 4],
 //!                            murmelcraft_surface = "1.0",
-//!                            stl_sha256, stl_name, stl_format (the source)
+//!                            stl_sha256, stl_name, stl_format (the source),
+//!                            of a CAD model step_sha256, step_name, step_unit
+//!                            and step_resolution
 //!   NumberOfPoints [1]       Points [n, 3] (f64)
 //!   Vertices, Lines, Strips  empty
 //!   Polygons                 NumberOfCells [1], NumberOfConnectivityIds [1],
@@ -131,7 +133,15 @@ impl FeatureLines {
 pub const COLORS_KEY: &str = "patch_colors";
 
 /// The metadata keys of the source that go into the file and come back.
-const SOURCE_KEYS: [&str; 3] = ["stl_sha256", "stl_name", "stl_format"];
+const SOURCE_KEYS: [&str; 7] = [
+    "stl_sha256",
+    "stl_name",
+    "stl_format",
+    "step_sha256",
+    "step_name",
+    "step_unit",
+    "step_resolution",
+];
 
 fn failed(path: &Path, e: impl std::fmt::Display) -> MeshError {
     MeshError::new(

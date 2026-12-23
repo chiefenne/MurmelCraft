@@ -261,6 +261,11 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   Loading compares the digest with the hash it names, so an older
   session still finds its mesh unchanged (its SHA-256 is taken once and
   remembered in `checked-files.json`).
+- **The resolution of a STEP file** (format 1.41) is `mesh.resolution`,
+  `{"preset": "fine", "angle_deg": 3.0}` with `chord` and `max_edge` in
+  metres, as `step.set_resolution` takes it; left out for the normal one.
+  A STEP geometry beside the mesh keeps its own as `resolution`. The
+  faces are cut again on loading, never stored.
 - **Block boxes** (format 1.16): `display.show_blocks` is `true` while
   the boxes of an overview's blocks show (the eye of `blocks` in the
   model tree); left out otherwise. Like the render mode, it is kept with

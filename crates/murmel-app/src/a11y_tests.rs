@@ -4092,6 +4092,89 @@ fn prepare_panel_walks_its_steps() {
     assert_eq!(problems(&h), Vec::<String>::new(), "Check step");
 }
 
+/// Invariant (FS-04, FS-05): a STEP file opens Prepare for meshing at its
+/// Flow space step, first of six, with what the file holds and the
+/// presets; a preset cuts the faces again on a thread and shows the new
+/// count; a typed value goes on top of the preset; Ctrl + Z brings the
+/// triangles back and the panel to this step; a patch named before stays.
+/// Every control has a name. Breaks if the step is missing for a STEP
+/// file, shown for an STL, or the cut never reaches the model.
+#[test]
+fn flow_space_step_sets_the_resolution() {
+    use murmel_engine::prepare::Step;
+    use murmel_mesh::step::Preset;
+    let mut h = stl_harness_of("../step/valve_block.step");
+    assert!(h.state().show_prepare, "a STEP file opens the panel");
+    assert_eq!(h.state().prepare_step, Step::FlowSpace);
+    assert!(named(&h, "Step 1 of 6: Flow space, done"));
+    assert!(shows(&h, "10 (2 cylindrical, 8 flat)"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "Flow space step");
+    let model = |h: &Harness<'_, MurmelApp>| {
+        let m = h.state().session.step_model().unwrap();
+        (m.resolution, m.facet_face.len())
+    };
+    let cut = |h: &mut Harness<'_, MurmelApp>| {
+        let start = std::time::Instant::now();
+        while h.state().cutting() {
+            assert!(start.elapsed().as_secs() < 60, "the cut never came");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            h.run_steps(1);
+        }
+        h.run_steps(2);
+    };
+    let normal = model(&h);
+    assert_eq!(normal.0, Preset::Normal.into());
+    h.state_mut().call(
+        "patch.rename",
+        serde_json::json!({"from": "pin", "to": "stem"}),
+    );
+    h.get_by_role_and_label(Role::Button, "Fine").click();
+    h.run_steps(1);
+    assert!(h.state().cutting(), "the cut runs on a thread");
+    cut(&mut h);
+    let fine = model(&h);
+    assert_eq!(fine.0, Preset::Fine.into());
+    assert!(fine.1 > normal.1);
+    let text = format!("{} triangles, at most", crate::i18n::count(fine.1));
+    assert!(
+        h.query_all_by(|n| n.value().is_some_and(|v| v.starts_with(&text)))
+            .count()
+            > 0,
+        "{text}"
+    );
+    let names = |h: &Harness<'_, MurmelApp>| -> Vec<String> {
+        let m = h.state().session.mesh.as_ref().unwrap();
+        m.mesh.patches.iter().map(|p| p.name.clone()).collect()
+    };
+    assert_eq!(names(&h), ["block", "stem"]);
+    // an own angle on top of the preset
+    let angle = "Largest angle (°)";
+    h.get_by_role_and_label(Role::TextInput, angle).focus();
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::TextInput, angle)
+        .type_text("2");
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::Button, "Cut with these values")
+        .click();
+    h.run_steps(1);
+    cut(&mut h);
+    let own = model(&h);
+    assert_eq!(
+        (own.0.preset, own.0.angle_deg),
+        (Preset::Fine, Some(2.0)),
+        "{:?}",
+        h.state().error
+    );
+    assert!(own.1 > fine.1);
+    assert_eq!(problems(&h), Vec::<String>::new(), "own values");
+    h.get_by_label("Step 2 of 6: Heal, done").click();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(3);
+    assert_eq!(model(&h), fine, "Ctrl + Z");
+    assert_eq!(h.state().prepare_step, Step::FlowSpace, "at its step");
+}
+
 /// Invariant (problem zones, the maintainer's cards of 2026-12-11): the
 /// Check step lists the zones of a surface file kofl proposed, red
 /// first, each row named by its number, kind and level; the gap kofl

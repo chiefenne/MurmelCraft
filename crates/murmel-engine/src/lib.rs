@@ -69,6 +69,7 @@ pub mod settings;
 pub mod sight;
 pub mod slice_preview;
 pub mod spacemouse;
+pub mod step;
 pub mod steps_range;
 pub mod stream;
 pub mod stream_blocks;

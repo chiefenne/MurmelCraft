@@ -54,6 +54,7 @@ pub mod search;
 pub mod series;
 pub mod shots;
 mod spacemouse;
+mod step;
 mod stream;
 mod surface_values;
 mod tools;

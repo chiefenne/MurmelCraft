@@ -19,6 +19,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Open the charts of a run… → `charts.open`
 - Open run… → `runs.open`
 - **Import** ▸
+  - STEP model… → `mesh.open`
   - STL surface… → `mesh.open`
   - VTK file… → `mesh.open`
   - Fluent mesh… → `mesh.open`
@@ -308,11 +309,16 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 ## Prepare
 
 - Prepare for meshing `Shift + B` → `prepare.status`
+- Prepare: Flow space → `prepare.status`
 - Prepare: Heal → `prepare.status`
 - Prepare: Patches → `prepare.status`
 - Prepare: Edges → `prepare.status`
 - Prepare: Small features → `prepare.status`
 - Prepare: Check → `prepare.status`
+- **CAD face resolution** ▸
+  - Coarse resolution → `step.set_resolution`
+  - Normal resolution → `step.set_resolution`
+  - Fine resolution → `step.set_resolution`
 - Define patches → `patch.select_plane`
 - **Pick tool** ▸
   - Pick a flat face → `patch.select_plane`

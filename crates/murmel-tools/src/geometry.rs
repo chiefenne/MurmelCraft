@@ -203,6 +203,8 @@ struct GeometryAdd {
     scenery: bool,
     #[serde(default)]
     scale: Option<f64>,
+    #[serde(default)]
+    resolution: Option<crate::step::ResolutionIn>,
 }
 
 pub(crate) fn geometry_add(input: Value, s: &mut Session) -> Run {
@@ -214,7 +216,10 @@ pub(crate) fn geometry_add(input: Value, s: &mut Session) -> Run {
         ));
     }
     let scale = scale_of(i.scale)?;
-    let shape = murmel_engine::geometry::read_shape(&i.path)
+    let resolution = i
+        .resolution
+        .map_or_else(|| s.default_resolution(), Into::into);
+    let shape = murmel_engine::geometry::read_shape_at(&i.path, resolution)
         .map_err(|e| Diagnostic::new(e.code, format!("{}: {}", i.path.display(), e.message)))?;
     if shape.triangles.is_empty() {
         return Err(Diagnostic::new(
@@ -225,6 +230,9 @@ pub(crate) fn geometry_add(input: Value, s: &mut Session) -> Run {
     let missing = shape.missing.clone();
     let mut g = Added::new(i.path, shape);
     g.scenery = i.scenery;
+    if murmel_engine::geometry::is_step(&g.path) {
+        g.resolution = resolution;
+    }
     if let Some(x) = scale {
         g.set_scale(x);
     }
@@ -338,6 +346,7 @@ pub(crate) fn geometry_add_schema() -> Value {
             "opacity": {"type": "number", "minimum": 0.05, "maximum": 1.0},
             "scenery": {"type": "boolean"},
             "scale": {"type": "number", "exclusiveMinimum": 0},
+            "resolution": crate::step::resolution_schema("how finely the faces of a STEP file are cut into triangles, as in mesh.open"),
         }),
         &["path"],
     )

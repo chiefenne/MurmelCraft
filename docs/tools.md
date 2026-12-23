@@ -9,7 +9,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `system.info` | 1 | read | Version and platform of this build. |
 | `system.commands` | 1 | read | The catalogue of every tool with its input schema. |
 | `diag.codes` | 1 | read | The diagnostic codes with their severity, meaning and fix. |
-| `mesh.open` | 8 | read | Load a mesh and the mesh-evidence.json beside it, replace the open mesh and fit the view; returns counts, zones, patches, the fields read with it and the files read. `path` is a KoflCraft mesh (foehncraft.vtu with its cell and point data as fields, or foehncraft.vtkhdf), a FoehnCraft result (.vtkhdf: mesh and fields in one HDF5 file) or a blocked .vtkhdf of MurmelCraft; it also imports the files of other tools: an OpenFOAM mesh (a case, constant or polyMesh folder, a .foam file in the case or a polyMesh file; ascii, binary, gzip) a Fluent .msh (ASCII or binary, 3D, any cells including polyhedra: each face zone that is not interior a patch, its role from its zone type or name, the cell zones as zones; `metadata` has fluent_format and fluent_zone_type.<patch>; baffles and periodic zones open with the warning MESH030, a 2D or Gmsh .msh is refused with MESH029), a VTK .vtu or .vtkhdf, or an STL surface (.stl, ASCII or binary: corners at the same point welded, each named solid a patch, a binary file the patch surface; the facets keep the file's order, and `metadata` has stl_format, stl_name and stl_sha256). MurmelCraft's surface file (a .vtkhdf PolyData with a patch per facet, docs/surface-file.md) opens as the same surface with its patches. A surface that is not closed, not manifold, wound both ways, of no positive volume, in several pieces or with degenerate facets opens anyway, with warnings MESH022 to MESH027. The result says `format` (vtu, vtkhdf, openfoam, stl, fluent), `origin` (the tool that wrote it, from the marks in the file: koflcraft, foehncraft, murmelcraft, openfoam, vtk, stl, fluent) and `imported` (true for a polyMesh, KoflCraft's export too, an STL, a Fluent mesh, and a VTK file none of our tools wrote). The files are checked with BLAKE3 (`hash`, the key of each file's digest), or with SHA-256 when the evidence beside them is KoflCraft's format 1.0. In the window the digests are taken after the mesh opens: until they are, `validity` is `checking` and `digest` and the files' digests are empty. `mode` fit (the default) opens the mesh whole when it fits the memory budget (settings.set_memory) and a blocked VTKHDF file (murmel blocks make) that does not as an overview: its boundary only, each cell field on it as the value of the cell behind each face, and `overview` (cells, blocks, memory a whole read needs); whole reads it whole whatever it needs; overview asks for the overview. |
+| `mesh.open` | 9 | read | Load a mesh and the mesh-evidence.json beside it, replace the open mesh and fit the view; returns counts, zones, patches, the fields read with it and the files read. `path` is a KoflCraft mesh (foehncraft.vtu with its cell and point data as fields, or foehncraft.vtkhdf), a FoehnCraft result (.vtkhdf: mesh and fields in one HDF5 file) or a blocked .vtkhdf of MurmelCraft; it also imports the files of other tools: an OpenFOAM mesh (a case, constant or polyMesh folder, a .foam file in the case or a polyMesh file; ascii, binary, gzip) a Fluent .msh (ASCII or binary, 3D, any cells including polyhedra: each face zone that is not interior a patch, its role from its zone type or name, the cell zones as zones; `metadata` has fluent_format and fluent_zone_type.<patch>; baffles and periodic zones open with the warning MESH030, a 2D or Gmsh .msh is refused with MESH029), a VTK .vtu or .vtkhdf, a STEP file (.step, .stp: AP203, AP214 or AP242; its CAD faces cut into triangles at `resolution`, in metres, one patch per body with its CAD name and colour; `step` has the facts step.status gives, `metadata` step_name, step_sha256, step_unit, step_system and step_resolution; parts that could not be read or cut open with the warning MESH031, faces coarser than asked with MESH032, a file that is no STEP file or gives no face is refused with MESH033 and a resolution that cannot be used with MESH034), or an STL surface (.stl, ASCII or binary: corners at the same point welded, each named solid a patch, a binary file the patch surface; the facets keep the file's order, and `metadata` has stl_format, stl_name and stl_sha256). MurmelCraft's surface file (a .vtkhdf PolyData with a patch per facet, docs/surface-file.md) opens as the same surface with its patches. A surface that is not closed, not manifold, wound both ways, of no positive volume, in several pieces or with degenerate facets opens anyway, with warnings MESH022 to MESH027. The result says `format` (vtu, vtkhdf, openfoam, stl, step, fluent), `origin` (the tool that wrote it, from the marks in the file: koflcraft, foehncraft, murmelcraft, openfoam, vtk, stl, step, fluent) and `imported` (true for a polyMesh, KoflCraft's export too, an STL, a STEP file, a Fluent mesh, and a VTK file none of our tools wrote). The files are checked with BLAKE3 (`hash`, the key of each file's digest), or with SHA-256 when the evidence beside them is KoflCraft's format 1.0. In the window the digests are taken after the mesh opens: until they are, `validity` is `checking` and `digest` and the files' digests are empty. `mode` fit (the default) opens the mesh whole when it fits the memory budget (settings.set_memory) and a blocked VTKHDF file (murmel blocks make) that does not as an overview: its boundary only, each cell field on it as the value of the cell behind each face, and `overview` (cells, blocks, memory a whole read needs); whole reads it whole whatever it needs; overview asks for the overview. |
 | `mesh.close` | 1 | read | Drop the open mesh from the session. |
 | `mesh.info` | 1 | read | Counts, zones, patches, metadata and evidence of the open mesh. |
 | `view.get_camera` | 1 | read | The camera: target, distance, yaw, pitch, roll, the cube view it looks along, projection, eye and viewport. |
@@ -190,10 +190,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `patch.clear` | 1 | read | Clear a boundary definition: the facets of the patch name (or of every patch, all true) go back to the patch unassigned (role unspecified), which is made when it is not there; the patch is removed. An undo step of patch.undo. |
 | `patch.rest` | 1 | read | All the rest becomes walls: every facet of a patch with no role yet (role unspecified, the STL's own solids and unassigned among them), or of the patches from, goes to the patch name (default walls) with role (default the role the name suggests, else wall). An undo step of patch.undo. |
 | `patch.undo` | 1 | read | Step back the last patch edit (select_plane, rename, set_role, merge, clear, rest, load): the patch editor's own history, up to 200 steps; the session's journal (journal.undo) undoes the camera and the display, never the patches. |
-| `patch.load` | 1 | read | Read the patches of the open surface model from path: a KoflCraft patch map (koflcraft.patch-map 1.0, .json) whose source_sha256 is the model's STL and whose facet_count is its facets, or a MurmelCraft surface file (.vtkhdf) of the same STL; every facet one patch, names FoehnCraft boundary names (PATCH001 otherwise, and nothing changes). An undo step of patch.undo. |
-| `patch.save` | 1 | write-files | Write the open surface model with its patches to path as a MurmelCraft surface file (VTKHDF PolyData, .vtkhdf, docs/surface-file.md): points, triangles, a patch per facet, the patch names and roles and the source STL's SHA-256; mesh.open reads it back as it was. |
+| `patch.load` | 1 | read | Read the patches of the open surface model from path: a KoflCraft patch map (koflcraft.patch-map 1.0, or 1.2 with the resolution of a STEP file, .json) whose source_sha256 is the model's STL or STEP file and whose facet_count is its facets, or a MurmelCraft surface file (.vtkhdf) of the same file (a STEP file at the same resolution); every facet one patch, names FoehnCraft boundary names (PATCH001 otherwise, and nothing changes). An undo step of patch.undo. |
+| `patch.save` | 1 | write-files | Write the open surface model with its patches to path as a MurmelCraft surface file (VTKHDF PolyData, .vtkhdf, docs/surface-file.md): points, triangles, a patch per facet, the patch names and roles and the SHA-256 of the STL or STEP file; mesh.open reads it back as it was. A path ending in .json gets the KoflCraft patch map of the open STL or STEP file instead (kofl mesh --patches): what to give KoflCraft with the STEP file, so it meshes on the exact CAD faces. |
 | `patch.export_stl` | 1 | write-files | Write the open surface model to path as an ASCII STL with one named solid per patch (its facets grouped by patch), and beside it (map_path, default <name>.patches.json) the KoflCraft patch map 1.0 of that STL: its SHA-256, the facet count, the patches with their roles and the patch of each facet; what kofl generate-stl --patches and generate-duct read. |
-| `prepare.status` | 1 | read | The state of Prepare for meshing on the open surface model (docs/prepare-for-meshing.md): each step (patches, edges, small_features, check) done, look, stop, waits (for the feature-edge crate shared with KoflCraft) or none; the patches (count, facets, facets without a role); the surface file (path, format, unsaved changes); the undo and redo steps left. |
+| `prepare.status` | 1 | read | The state of Prepare for meshing on the open surface model (docs/prepare-for-meshing.md): each step (flow_space, of a STEP file only, heal, patches, edges, small_features, check) done, look, stop, waits (for the feature-edge crate shared with KoflCraft) or none; the patches (count, facets, facets without a role); the surface file (path, format, unsaved changes); the undo and redo steps left. |
 | `prepare.auto` | 1 | read | The Auto button of a Prepare for meshing step: patches puts every facet without a role into the patch walls (patch.rest; nothing to do when every facet has a role); check and all run Auto of every step not done, in order. Edges and small_features arrive with the feature-edge crate shared with KoflCraft and are refused until then (PREP001). An undo step of prepare.undo. |
 | `prepare.undo` | 1 | read | Step back the last edit of Prepare for meshing, whatever step made it: one history for the whole panel (today the patch edits, as patch.undo). Gives the edit undone, its step and the status. |
 | `prepare.redo` | 1 | read | Take the last undone edit of Prepare for meshing again (PATCH009 when there is none; a new edit drops the undone ones). Gives the edit redone, its step and the status. |
@@ -208,6 +208,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `edge.select` | 1 | read | Select feature lines: by number, the line under a screen point (ndc, a click) or every line with a point seen inside a screen box (box, a drag); mode set (default), add (Shift) or remove (Ctrl, Cmd). Gives the selection, its length and its reason codes; edge.set with selected true marks it. |
 | `edge.show` | 1 | read | Show or hide the feature lines of a class (keep, relax, unmarked) or the rings at loose ends: the eyes of the Edges step. |
 | `feature.go` | 1 | read | Frame a small feature (by number, feature.small): the view centres on it and shows a box of six times its size or cell around it. A camera step of journal.undo. |
+| `step.status` | 1 | read | What the open STEP file holds and how finely its CAD faces are cut into triangles (step null when no STEP file is open): bodies, solids, faces by kind of surface, edges, the file's length unit (the model is in metres), the CAD system that wrote it, its materials with their bodies, the bodies it hides (shown all the same); the resolution (preset and own values, in words, and as chord, angle_deg and max_edge), the triangles and largest_distance, the largest distance of a triangle from its CAD face; what is missing or coarser than asked: skipped (parts not read, with the reason), refused (faces without triangles) and coarser (face numbers). default is the resolution a STEP file opens at. Changes nothing. |
+| `step.set_resolution` | 1 | read | Cut the CAD faces of the open STEP file into triangles again, at the resolution given whole: a preset (coarse, normal, fine: distances of the model's size and angles) and own values where given (chord and max_edge in metres, angle_deg 1 to 15); nothing given is normal. KoflCraft gives the same triangles for the same file and resolution. Patch names, roles and colours stay on their CAD faces (a face split between patches goes whole to the one with most of it: split_faces), the feature lines are found again and marks set by hand stay where the line still is (lost_marks). One undo step of prepare.undo. Refused with MESH034 without a STEP file or for a value out of range. |
 | `heal.check` | 1 | read | The Heal step of the open surface model (Prepare for meshing, step 1): its checks (near-equal points, duplicate and sliver triangles, winding, holes, non-manifold edges, loose pieces, self-intersections, almost planar openings), each with the count MurmelCraft's STL import found (import_count, from its warning import_code; null where the import does not look), the options per item with the pre-selected first, and active false: the checks and repairs arrive with the heal module of KoflCraft's shared crate. Also the weld tolerance (a millionth of the model's size) and refused: KoflCraft would refuse the surface as it is (open or not manifold). Changes nothing. |
 | `zone.list` | 1 | read | The problem zones of the open surface model (Prepare for meshing): the small features where KoflCraft stops the mesh (level stop, red), where poor cells are likely (poor, yellow: resolved rings whose wall layers thin out, gaps narrower than a cell) and those a decision changed (decided: caps, features let go by hand), red first. Each zone has its small feature's number, kind, size, cell, place, a line of why, its options (cap, resolve, relax, smaller_cells, cad, auto: available or not, with a note) and for a cap the crate's preview (cap and removed area) or why the crate could not cap it. Changes nothing. |
 | `zone.set` | 1 | read | Take an option for a problem zone (by number, zone.list): cap (a dead-end gap narrower than a cell is closed at its mouth; the crate decides whether it can, and the file keeps only the action, kofl mesh caps again), relax (the mesh goes over it, as feature.small), smaller_cells (the min size of the whole surface becomes what resolves a gap that stops the mesh, and the proposal runs again; set the same min size for kofl mesh), cad (a place that stops the mesh is marked to be closed in the CAD: the run still stops there, and prepare.save lists it in the CAD to-do list beside the surface file), auto (back to the rule, the CAD mark too). resolve with a size of your own is refused with PREP009 until kofl mesh reads one. An undo step of prepare.undo; numbers can change after it. |
@@ -269,8 +271,52 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "type": "string"
     },
     "path": {
-      "description": "A KoflCraft mesh or FoehnCraft result (.vtu, .vtkhdf), or a MurmelCraft surface file (.vtkhdf); also imports an OpenFOAM case, constant or polyMesh folder (or a .foam file in the case), VTK files of other tools and STL surfaces (.stl)",
+      "description": "A KoflCraft mesh or FoehnCraft result (.vtu, .vtkhdf), or a MurmelCraft surface file (.vtkhdf); also imports an OpenFOAM case, constant or polyMesh folder (or a .foam file in the case), VTK files of other tools, CAD models (.step, .stp) and STL surfaces (.stl)",
       "type": "string"
+    },
+    "resolution": {
+      "anyOf": [
+        {
+          "enum": [
+            "coarse",
+            "normal",
+            "fine"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "angle_deg": {
+              "description": "the largest turn over one triangle or edge piece, degrees (coarse and normal 15, fine 5)",
+              "maximum": 15.0,
+              "minimum": 1.0,
+              "type": "number"
+            },
+            "chord": {
+              "description": "the largest distance of a triangle from its CAD face, m, at least a millionth of the model's size (coarse 1/500 of it, normal 1/2000, fine 1/10000)",
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "max_edge": {
+              "description": "the longest triangle edge, m, at least 1/10000 of the model's size (coarse 1/10 of it, normal 1/20, fine 1/40)",
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "preset": {
+              "description": "the values the others left out take (default normal)",
+              "enum": [
+                "coarse",
+                "normal",
+                "fine"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      ],
+      "description": "how finely the faces of a STEP file are cut into triangles: a preset, or own values in metres and degrees; default the one saved as your default (settings.set_default, kind step), else normal. Other files take no notice of it"
     }
   },
   "required": [
@@ -5123,6 +5169,50 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     "path": {
       "type": "string"
     },
+    "resolution": {
+      "anyOf": [
+        {
+          "enum": [
+            "coarse",
+            "normal",
+            "fine"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "angle_deg": {
+              "description": "the largest turn over one triangle or edge piece, degrees (coarse and normal 15, fine 5)",
+              "maximum": 15.0,
+              "minimum": 1.0,
+              "type": "number"
+            },
+            "chord": {
+              "description": "the largest distance of a triangle from its CAD face, m, at least a millionth of the model's size (coarse 1/500 of it, normal 1/2000, fine 1/10000)",
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "max_edge": {
+              "description": "the longest triangle edge, m, at least 1/10000 of the model's size (coarse 1/10 of it, normal 1/20, fine 1/40)",
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "preset": {
+              "description": "the values the others left out take (default normal)",
+              "enum": [
+                "coarse",
+                "normal",
+                "fine"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      ],
+      "description": "how finely the faces of a STEP file are cut into triangles, as in mesh.open"
+    },
     "scale": {
       "exclusiveMinimum": 0,
       "type": "number"
@@ -6992,7 +7082,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "prepare",
         "monitor",
         "schlieren",
-        "export"
+        "export",
+        "step"
       ]
     },
     "values": {
@@ -7032,7 +7123,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "prepare",
         "monitor",
         "schlieren",
-        "export"
+        "export",
+        "step"
       ]
     }
   },
@@ -9121,6 +9213,54 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   "required": [
     "number"
   ],
+  "type": "object"
+}
+```
+
+### `step.status`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `step.set_resolution`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "angle_deg": {
+      "description": "the largest turn over one triangle or edge piece, degrees (coarse and normal 15, fine 5)",
+      "maximum": 15.0,
+      "minimum": 1.0,
+      "type": "number"
+    },
+    "chord": {
+      "description": "the largest distance of a triangle from its CAD face, m, at least a millionth of the model's size (coarse 1/500 of it, normal 1/2000, fine 1/10000)",
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "max_edge": {
+      "description": "the longest triangle edge, m, at least 1/10000 of the model's size (coarse 1/10 of it, normal 1/20, fine 1/40)",
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "preset": {
+      "description": "the values the others left out take (default normal)",
+      "enum": [
+        "coarse",
+        "normal",
+        "fine"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [],
   "type": "object"
 }
 ```

@@ -237,6 +237,10 @@ window, `murmel` and the MCP server.
   streamlines are traced through the blocks they reach. A large `.vtu` or OpenFOAM mesh is offered for conversion
   once to a blocked copy beside it
   ([blocked-vtkhdf.md](blocked-vtkhdf.md)).
+- STEP models (File, Import, "STEP model…"): bodies as patches with their
+  CAD names and colours, the CAD faces cut at a coarse, normal or fine
+  resolution or your own values, the same triangles as in KoflCraft;
+  patches stay on their faces when the resolution changes.
 - STL surfaces (File, Import, "STL surface…"): ASCII and binary, named
   solids as patches, checks for holes, winding and volume as warnings;
   MurmelCraft's surface file of a surface and its patches (`.vtkhdf`,

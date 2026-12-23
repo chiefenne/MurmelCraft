@@ -40,7 +40,8 @@ assistant use (inputs in [tools.md](tools.md)).
 | I want to… | Window | Tool |
 |---|---|---|
 | open a KoflCraft mesh or a FoehnCraft result | File ▸ Open (Ctrl + O), or drop the file | `mesh.open` |
-| bring in an OpenFOAM, Fluent, VTK or STL file | File ▸ Import ▸ … | `mesh.open` |
+| bring in a CAD model (STEP) or an OpenFOAM, Fluent, VTK or STL file | File ▸ Import ▸ … | `mesh.open` |
+| set how finely the faces of a STEP model are cut | Prepare for meshing ▸ Flow space | `step.set_resolution` |
 | colour by patch, role, cell type, zone or quality | toolbar, Colour by | `display.color_by` |
 | see only the worst cells | quality colouring, threshold | `display.threshold`, `inspect.quality` |
 | cut the model open | X, Y, Z; Alt + C for another plane (up to 8) | `clip.set`, `clip.rotate` |
@@ -103,6 +104,7 @@ reference pages linked in each heading have the rest.
 | KoflCraft `foehncraft.vtu`, `foehncraft.vtkhdf` (+ `mesh-evidence.json`) | File ▸ Open | the mesh, zones, patches and roles, the evidence badge |
 | FoehnCraft `fields.vtkhdf`, `fields_<step>.vtkhdf`, `derived.vtkhdf`, `statistics.vtkhdf` | File ▸ Open | the mesh and its cell, point and boundary fields |
 | MurmelCraft session (`.murmel`), blocked mesh, surface file (`.vtkhdf`) | File ▸ Open | as saved |
+| STEP `.step` / `.stp` (AP203, AP214, AP242) | File ▸ Import ▸ STEP model… | a surface model in metres: bodies become patches with their CAD names and colours, at the resolution you choose |
 | STL (ASCII or binary) | File ▸ Import ▸ STL surface… | a surface model: named solids become patches |
 | VTK `.vtu` / `.vtkhdf` of ParaView, VTK or others | File ▸ Import ▸ VTK file… | the mesh with its cell and point data |
 | Fluent `.msh` (ASCII or binary, 3D, polyhedra too) | File ▸ Import ▸ Fluent mesh… | the mesh, face zones as patches, cell zones; no fields |
@@ -604,6 +606,7 @@ that list alone, and a test holds every command against it.
 | spray run | `series.open` folder → `parcels.set` colour by diameter → `charts.show` → `export.movie` series |
 | SPH run | `series.open` folder → `particles.set` form surface, colour, section or slab and a fixed range → `export.movie` series |
 | solver convergence | `runs.open` (two runs) → `runs.plot` → `runs.export` csv |
+| STEP model to KoflCraft | `mesh.open part.step` with `resolution` → `patch.select_plane` per opening → `prepare.auto` `{"step": "patches"}` → `patch.save part.json` → `kofl mesh part.step out --patches part.json` |
 | STL to KoflCraft | `mesh.open part.stl` → `patch.select_plane` / `patch.grow` per opening → `prepare.auto` `{"step": "patches"}` → `edge.propose` `{"cell_size": …}` → `edge.set` / `feature.small` where needed → `prepare.save` `{"path": …}` + `patch.export_stl` → `kofl mesh` |
 | a 50 M cell result | `blocks.make` (if not blocked) → `mesh.open` (overview) → `slice.set` → `region.set` box → `field.derive` → `probe.add` |
 | the same picture every run | a `murmel run --script` file of the calls above, run after each FoehnCraft run |

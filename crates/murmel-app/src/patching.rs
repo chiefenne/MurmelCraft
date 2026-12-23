@@ -1221,7 +1221,8 @@ impl MurmelApp {
     }
 
     /// Boundaries ▸ Save surface…: the surface file with its patches
-    /// (`patch.save`), beside the STL by default.
+    /// (`patch.save`), beside the STL by default; or the patch map
+    /// KoflCraft reads with the STL or STEP file itself.
     pub(crate) fn patch_save_dialog(&mut self) {
         if !self.patch_surface() {
             return;
@@ -1229,10 +1230,18 @@ impl MurmelApp {
         let picked = self
             .patch_file_dialog(self.i18n.tr("patch-save-title"))
             .add_filter(self.i18n.tr("patch-filter-surface"), &["vtkhdf"])
+            .add_filter(self.i18n.tr("patch-filter-map"), &["json"])
             .set_file_name(self.patch_file_name("vtkhdf"))
             .save_file();
         if let Some(path) = picked {
-            let path = with_extension(path, "vtkhdf");
+            let map = path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+            let path = if map {
+                path
+            } else {
+                with_extension(path, "vtkhdf")
+            };
             if let Some(r) = self.call("patch.save", json!({ "path": path })) {
                 self.notice_written(&r);
             }
@@ -1280,9 +1289,11 @@ impl MurmelApp {
 
     /// "Wrote <files>" in the status bar after a save or an export.
     fn notice_written(&mut self, r: &Value) {
-        let files: Vec<String> = ["path", "map_path"]
-            .iter()
-            .filter_map(|k| r[*k].as_str())
+        let files: Vec<String> = r["files"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|f| f.as_str())
             .filter_map(|p| {
                 std::path::Path::new(p)
                     .file_name()
