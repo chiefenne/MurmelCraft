@@ -609,11 +609,16 @@ mod tests {
         assert!(j.ask_read.is_empty());
         // a read outside your folders can be allowed on a card, and the
         // question says what the call is besides; a write outside cannot
-        let j = judge(&open, &json!({"path": "/elsewhere/m.vtu"}), &roots);
+        let far = if cfg!(windows) {
+            r"C:\elsewhere\m.vtu"
+        } else {
+            "/elsewhere/m.vtu"
+        };
+        let j = judge(&open, &json!({"path": far}), &roots);
         assert_eq!(j.kind, Kind::Outside);
-        assert_eq!(j.ask_read, vec![PathBuf::from("/elsewhere/m.vtu")]);
+        assert_eq!(j.ask_read, vec![PathBuf::from(far)]);
         assert!(j.why.contains("replaces what you have open"), "{}", j.why);
-        assert!(j.why.contains("/elsewhere/m.vtu"), "{}", j.why);
+        assert!(j.why.contains(far), "{}", j.why);
         let copy = ToolInfo {
             name: "mesh.copy".into(),
             reads: vec!["from".into()],
