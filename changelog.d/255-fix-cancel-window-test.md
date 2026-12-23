@@ -1,0 +1,1 @@
+- The window test of Cancel on a FoehnCraft derive no longer fails by chance: its stand-in program writes its file itself, and the test cancels only once there is a file to remove.
