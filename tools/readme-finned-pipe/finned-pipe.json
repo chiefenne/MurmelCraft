@@ -1,0 +1,15 @@
+[
+  {"tool": "mesh.open", "input": {"path": "runs/fins/fins.vtkhdf"}},
+  {"tool": "display.visibility", "input": {"action": "isolate", "items": ["zone:metal"]}},
+  {"tool": "display.render_mode", "input": {"mode": "shaded"}},
+  {"tool": "view.standard", "input": {"view": "front_right_top"}},
+  {"tool": "view.fit", "input": {}},
+  {"tool": "view.orbit", "input": {"yaw_deg": 20, "pitch_deg": 12}},
+  {"tool": "display.color_by", "input": {"by": "field", "field": "fin_local"}},
+  {"tool": "export.image", "input": {"path": "finned-pipe-efficiency.png", "width": 1600, "height": 1000}},
+  {"tool": "display.visibility", "input": {"action": "show_all"}},
+  {"tool": "slice.set", "input": {"axis": "z", "offset": 0.0}},
+  {"tool": "display.color_by", "input": {"by": "field", "field": "temperature"}},
+  {"tool": "view.standard", "input": {"view": "top"}},
+  {"tool": "export.image", "input": {"path": "finned-pipe-temperature.png", "width": 1600, "height": 1000}}
+]
