@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use crate::brain::{Brain, Link, Message, TurnRequest};
 use crate::openai::agent;
 use crate::toolset::{self, Wanted};
+use crate::web::{self, Source, WebEnd, WebStep};
 
 pub const URL: &str = "https://api.openai.com/v1/responses";
 /// The models offered, the default first.
@@ -77,6 +78,74 @@ struct Answered {
     output: u64,
     status: String,
     error: Option<String>,
+    /// Web searches, each with a price of its own.
+    searches: u64,
+}
+
+/// A `web_search_call` item as a step that ended.
+fn web_step(it: &Value) -> Option<WebStep> {
+    let id = it["id"].as_str()?;
+    let a = &it["action"];
+    let mut end = WebEnd {
+        problem: if it["status"] == "failed" {
+            "failed".into()
+        } else {
+            String::new()
+        },
+        sources: a["sources"]
+            .as_array()
+            .map(|s| web::sources(s))
+            .unwrap_or_default(),
+    };
+    Some(
+        match a["type"].as_str()? {
+            "open_page" | "find_in_page" => {
+                let url = a["url"].as_str().unwrap_or_default();
+                if web::is_address(url) && end.sources.is_empty() {
+                    end.sources.push(Source {
+                        title: String::new(),
+                        url: url.into(),
+                    });
+                }
+                WebStep::open(id, url)
+            }
+            _ => {
+                let q = a["queries"]
+                    .as_array()
+                    .map(|q| {
+                        q.iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    })
+                    .filter(|q| !q.is_empty());
+                WebStep::search(
+                    id,
+                    &q.unwrap_or_else(|| a["query"].as_str().unwrap_or_default().into()),
+                )
+            }
+        }
+        .ended(end),
+    )
+}
+
+/// The pages a message rests on that its text does not already link.
+fn unnamed_pages(it: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for part in it["content"].as_array().into_iter().flatten() {
+        let text = part["text"].as_str().unwrap_or_default();
+        for n in part["annotations"].as_array().into_iter().flatten() {
+            if n["type"] == "url_citation"
+                && let Some(u) = n["url"].as_str()
+                && web::is_address(u)
+                && !text.contains(u)
+                && !out.iter().any(|o| o == u)
+            {
+                out.push(u.into());
+            }
+        }
+    }
+    out
 }
 
 fn read_event(v: &Value, a: &mut Answered, link: &Link) {
@@ -95,6 +164,19 @@ fn read_event(v: &Value, a: &mut Answered, link: &Link) {
                         it["name"].as_str().unwrap_or_default().into(),
                         it["arguments"].as_str().unwrap_or_default().into(),
                     ));
+                }
+            } else if it["type"] == "web_search_call" {
+                if it["action"]["type"] == "search" {
+                    a.searches += 1;
+                }
+                if let Some(s) = web_step(it) {
+                    link.web(s);
+                }
+            } else if it["type"] == "message" {
+                let pages = unnamed_pages(it);
+                if !pages.is_empty() {
+                    let links: Vec<String> = pages.iter().map(|u| web::link(u)).collect();
+                    link.say(&format!(" ({})", links.join(", ")));
                 }
             }
         }
@@ -141,6 +223,7 @@ fn cost(model: &str, a: &Answered) -> f64 {
         return 0.0;
     };
     (a.input as f64 * i + a.cached as f64 * c + a.output as f64 * o) / 1e6
+        + a.searches as f64 * web::SEARCH_USD
 }
 
 impl Responses {
@@ -179,7 +262,7 @@ impl Responses {
 
 impl Brain for Responses {
     fn turn(&mut self, req: TurnRequest, link: &Link) -> Result<(), String> {
-        let tools: Vec<Value> = toolset::offered(&req.tools)
+        let mut tools: Vec<Value> = toolset::offered(&req.tools)
             .iter()
             .map(|t| {
                 json!({
@@ -191,7 +274,14 @@ impl Brain for Responses {
                 })
             })
             .collect();
+        // the pages a search read are only named when asked for
+        let mut include = json!([]);
+        if req.web {
+            tools.push(json!({"type": "web_search"}));
+            include = json!(["web_search_call.action.sources"]);
+        }
         let mut body = json!({
+            "include": include,
             "model": self.model,
             "instructions": req.system,
             "input": input(&req.history),
@@ -252,6 +342,7 @@ impl Brain for Responses {
                 items.push(json!({"role": "user", "content": content}));
             }
             body = json!({
+                "include": include,
                 "model": self.model,
                 "instructions": req.system,
                 "previous_response_id": a.id,
@@ -326,5 +417,32 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), crate::Event::Text("Fit".into()));
         let want = (30.0 * 2.0 + 20.0 * 0.10 + 7.0 * 10.0) / 1e6;
         assert!((cost("gpt-6.2-sol", &a) - want).abs() < 1e-12);
+        assert!(rx.try_recv().is_err());
+        // a search is a step with its pages and a price; a page the text
+        // does not link itself is named after it
+        for e in [
+            json!({"type": "response.output_item.done", "item": {"type": "web_search_call", "id": "w1", "status": "completed",
+                "action": {"type": "search", "queries": ["q", "r"], "sources": [{"type": "url", "url": "https://a.org"}]}}}),
+            json!({"type": "response.output_item.done", "item": {"type": "message", "content": [{"type": "output_text",
+                "text": "See [b](https://b.org).", "annotations": [
+                    {"type": "url_citation", "url": "https://b.org", "title": "B"},
+                    {"type": "url_citation", "url": "https://c.org/x", "title": "C"}]}]}}),
+        ] {
+            read_event(&e, &mut a, &link);
+        }
+        let page = Source {
+            title: String::new(),
+            url: "https://a.org".into(),
+        };
+        let step = WebStep::search("w1", "q; r").ended(WebEnd {
+            problem: String::new(),
+            sources: vec![page],
+        });
+        assert_eq!(rx.try_recv().unwrap(), crate::Event::Web(step));
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            crate::Event::Text(" ([c.org](https://c.org/x))".into())
+        );
+        assert!((cost("gpt-6.2-sol", &a) - want - web::SEARCH_USD).abs() < 1e-12);
     }
 }

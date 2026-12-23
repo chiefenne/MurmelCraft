@@ -5,7 +5,9 @@
 //! The brain keeps one `claude -p` running per chat, with stream-json in
 //! and out (code.claude.com/docs/en/headless, "Stream responses"):
 //!
-//! - its built-in tools are off (`--tools ""`), so it can only use ours;
+//! - its built-in tools are off (`--tools`), so it can only use ours and,
+//!   with the web switch on, its own WebSearch and WebFetch, whose steps
+//!   are read from its output and shown ([`crate::web`]);
 //! - its only MCP server is our relay (`--strict-mcp-config`), whose
 //!   tools are allowed without Claude Code's own prompt (`--allowedTools
 //!   mcp__murmel`, `--permission-mode dontAsk`): every call comes back to
@@ -25,10 +27,14 @@ use serde_json::{Value, json};
 
 use crate::brain::{Brain, Link, Message, ToolSpec, TurnRequest};
 use crate::relay::{self, Request};
+use crate::web::{self, WebEnd, WebStep};
 
 /// The MCP server's name, so Claude Code's tool names are
 /// `mcp__murmel__view__fit`.
 pub const SERVER: &str = "murmel";
+
+/// Claude Code's own tools the chat lets it use, with the web switch on.
+pub const WEB_TOOLS: &str = "WebSearch,WebFetch";
 
 /// Where `claude` is: `MURMEL_CLAUDE`, the PATH, then where its
 /// installers put it (a window started from the Dock or Finder has a
@@ -207,6 +213,10 @@ pub struct ClaudeCode {
     pub session: String,
     /// The model, if one is chosen (`--model`).
     pub model: Option<String>,
+    /// Whether it runs with its web tools (from the turn's request).
+    pub web: bool,
+    /// Web steps under way.
+    web_steps: Vec<WebStep>,
     /// The folder Claude Code starts in.
     cwd: PathBuf,
     proc: Option<Proc>,
@@ -227,6 +237,8 @@ impl ClaudeCode {
             relay: (me, vec![relay::ARG.into()]),
             session,
             model: None,
+            web: false,
+            web_steps: Vec::new(),
             cwd: std::env::temp_dir().join("murmel-chat-claude"),
             proc: None,
             inbox: None,
@@ -269,8 +281,13 @@ impl ClaudeCode {
         .map(|s| s.to_string())
         .collect();
         a.push(config.to_string());
-        a.extend(["--tools".into(), String::new()]);
-        a.extend(["--allowedTools".into(), format!("mcp__{SERVER}")]);
+        let web = if self.web { WEB_TOOLS } else { "" };
+        a.extend(["--tools".into(), web.into()]);
+        let mut allowed = format!("mcp__{SERVER}");
+        if self.web {
+            allowed = format!("{allowed},{WEB_TOOLS}");
+        }
+        a.extend(["--allowedTools".into(), allowed]);
         a.extend(["--permission-mode".into(), "dontAsk".into()]);
         if !system.is_empty() {
             a.extend(["--append-system-prompt".into(), system.into()]);
@@ -341,6 +358,10 @@ pub(crate) fn last_user(history: &[Message]) -> Option<&str> {
 pub enum Said {
     Session(String),
     Text(String),
+    /// Web steps it started.
+    Web(Vec<WebStep>),
+    /// Results of its tools: the id, whether it failed, the text.
+    Results(Vec<(String, bool, String)>),
     /// The turn's result: whether it failed, its text, tokens in and out.
     Result {
         error: bool,
@@ -372,6 +393,54 @@ pub fn read_line(line: &str) -> Said {
                     .into(),
             )
         }
+        Some("assistant") => {
+            let started: Vec<WebStep> = v["message"]["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|b| b["type"] == "tool_use")
+                .filter_map(|b| {
+                    let id = b["id"].as_str()?;
+                    let i = &b["input"];
+                    match b["name"].as_str()? {
+                        "WebSearch" => Some(WebStep::search(id, i["query"].as_str()?)),
+                        "WebFetch" => Some(WebStep::open(id, i["url"].as_str()?)),
+                        _ => None,
+                    }
+                })
+                .collect();
+            if started.is_empty() {
+                Said::Other
+            } else {
+                Said::Web(started)
+            }
+        }
+        Some("user") => {
+            let ended: Vec<(String, bool, String)> = v["message"]["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|b| b["type"] == "tool_result")
+                .filter_map(|b| {
+                    let text = match &b["content"] {
+                        Value::String(s) => s.clone(),
+                        Value::Array(a) => a
+                            .iter()
+                            .filter_map(|p| p["text"].as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                        _ => String::new(),
+                    };
+                    let bad = b["is_error"].as_bool().unwrap_or(false);
+                    Some((b["tool_use_id"].as_str()?.to_string(), bad, text))
+                })
+                .collect();
+            if ended.is_empty() {
+                Said::Other
+            } else {
+                Said::Results(ended)
+            }
+        }
         Some("result") => {
             let u = &v["usage"];
             let n = |k: &str| u[k].as_u64().unwrap_or(0);
@@ -385,6 +454,22 @@ pub fn read_line(line: &str) -> Said {
             }
         }
         _ => Said::Other,
+    }
+}
+
+/// How a web step ended, from its result's text.
+fn web_end(bad: bool, text: &str) -> WebEnd {
+    WebEnd {
+        problem: if bad {
+            let line = text.trim().lines().next().unwrap_or("failed");
+            let line = line
+                .trim_start_matches("<tool_use_error>")
+                .trim_end_matches("</tool_use_error>");
+            line.chars().take(160).collect()
+        } else {
+            String::new()
+        },
+        sources: web::links_in(text),
     }
 }
 
@@ -406,9 +491,17 @@ impl Brain for ClaudeCode {
         if let Ok(mut t) = self.tools.lock() {
             t.clone_from(&req.tools);
         }
+        if self.web != req.web {
+            // the web tools are chosen when it starts: start it anew, the
+            // session goes on with --resume
+            self.halt();
+            self.web = req.web;
+        }
         if self.proc.is_none() {
             self.start(&req.system)?;
         }
+        self.web_steps.clear();
+        let mut wrote = false;
         let sent = self
             .proc
             .as_mut()
@@ -443,7 +536,26 @@ impl Brain for ClaudeCode {
                             link.session(&s);
                         }
                     }
-                    Said::Text(t) => link.say(&t),
+                    Said::Text(t) => {
+                        wrote |= !t.trim().is_empty();
+                        link.say(&t);
+                    }
+                    Said::Web(steps) => {
+                        for s in steps {
+                            if !self.web_steps.iter().any(|o| o.id == s.id) {
+                                link.web(s.clone());
+                                self.web_steps.push(s);
+                            }
+                        }
+                    }
+                    Said::Results(ended) => {
+                        for (id, bad, text) in ended {
+                            if let Some(i) = self.web_steps.iter().position(|s| s.id == id) {
+                                let s = self.web_steps.remove(i);
+                                link.web(s.ended(web_end(bad, &text)));
+                            }
+                        }
+                    }
                     Said::Result {
                         error,
                         text,
@@ -457,6 +569,11 @@ impl Brain for ClaudeCode {
                             } else {
                                 format!("Claude Code: {text}")
                             });
+                        }
+                        // an answer that came whole, not in pieces (a
+                        // command of its own, a message about limits)
+                        if !wrote {
+                            link.say(&text);
                         }
                         return Ok(());
                     }
@@ -543,6 +660,26 @@ mod tests {
             Said::Result { error: true, .. }
         ));
         assert_eq!(read_line("not json"), Said::Other);
+        // its own web tools are steps; ours come through the relay
+        assert_eq!(
+            read_line(
+                r#"{"type":"assistant","message":{"content":[{"type":"text","text":"x"},{"type":"tool_use","id":"w1","name":"WebSearch","input":{"query":"q"}},{"type":"tool_use","id":"m","name":"mcp__murmel__view__fit","input":{}},{"type":"tool_use","id":"w2","name":"WebFetch","input":{"url":"https://a.org","prompt":"p"}}]}}"#
+            ),
+            Said::Web(vec![
+                WebStep::search("w1", "q"),
+                WebStep::open("w2", "https://a.org")
+            ])
+        );
+        assert_eq!(
+            read_line(
+                r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"w1","content":"hello"}]}}"#
+            ),
+            Said::Results(vec![("w1".into(), false, "hello".into())])
+        );
+        assert_eq!(
+            web_end(true, "<tool_use_error>no such host</tool_use_error>").problem,
+            "no such host"
+        );
     }
 
     /// Invariant: Claude Code starts with only our relay, no built-in
@@ -567,6 +704,12 @@ mod tests {
         assert_eq!(after("--resume").as_deref(), Some("s-1"));
         assert_eq!(after("--model").as_deref(), Some("sonnet"));
         assert!(a.contains(&"--strict-mcp-config".to_string()));
+        // the web switch adds these two and nothing else
+        b.web = true;
+        let w = b.args(4242, "tok", "");
+        let after_w = |flag: &str| w[w.iter().position(|x| x == flag).unwrap() + 1].clone();
+        assert_eq!(after_w("--tools"), "WebSearch,WebFetch");
+        assert_eq!(after_w("--allowedTools"), "mcp__murmel,WebSearch,WebFetch");
         let config: Value = serde_json::from_str(&after("--mcp-config").unwrap()).unwrap();
         assert_eq!(
             config["mcpServers"]["murmel"]["args"],

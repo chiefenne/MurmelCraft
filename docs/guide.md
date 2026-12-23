@@ -78,6 +78,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | print or save a PDF page | Ctrl + P; File ▸ Export ▸ Export PDF page… | `export.pdf` |
 | keep my work | Ctrl + S | `session.save`, `session.load` |
 | type what I want and let an assistant do it ([chat.md](chat.md); no mesh needed) | Window ▸ Chat (Shift + S) | `chat.send` |
+| let the assistant look something up online, with its sources ([chat.md](chat.md#search-the-web)) | the globe in the chat's message box | `settings.set_chat` with `web` |
 | let an assistant outside the window do it | Settings ▸ Agents | `murmel mcp`, `murmel mcp --live` |
 
 Not sure which entry it is? Press **S** (or Ctrl + K) and type: the search

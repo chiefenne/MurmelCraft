@@ -52,6 +52,8 @@ pub enum Action {
     Model(String),
     /// Let pictures go to the assistant, or not.
     Pictures(bool),
+    /// Let the assistant search the web, or not.
+    Web(bool),
     /// Move the chat into a window of its own (true) or dock it back.
     OwnWindow(bool),
     /// How large the conversation's text is.
@@ -226,12 +228,32 @@ pub const ENGLISH: &[(&str, &str)] = &[
         "What this program can do for the chat right now",
     ),
     ("chat-settings", "Chat settings"),
-    ("chat-settings-tip", "Pictures, the API key and the theme"),
+    (
+        "chat-settings-tip",
+        "Pictures, web search, the API key and the theme",
+    ),
     ("chat-theme-light", "Light theme"),
     ("chat-theme-dark", "Dark theme"),
     ("chat-provider", "Assistant"),
     ("chat-provider-tip", "Choose the assistant and its model"),
     ("chat-pictures", "Send pictures"),
+    ("chat-web", "Search the web"),
+    (
+        "chat-web-tip",
+        "Let the assistant search the web and read pages; each search shows as a step with its pages as links",
+    ),
+    (
+        "chat-web-none",
+        "This assistant has no web search. Claude Code, Codex, the Claude API and the OpenAI API have one",
+    ),
+    ("chat-web-is-on", "Web search is on. Click to switch it off"),
+    (
+        "chat-web-is-off",
+        "Web search is off. Click to switch it on",
+    ),
+    ("chat-web-pages", "Pages"),
+    ("tool-web-search", "Search the web"),
+    ("tool-web-open", "Read a web page"),
     ("chat-text-size", "Text size"),
     (
         "chat-text-size-tip",
@@ -250,6 +272,8 @@ pub const ENGLISH: &[(&str, &str)] = &[
     ("chat-hint", "Ask, or drop files and folders here…"),
     ("chat-keys", "Ctrl+Enter sends · Enter starts a new line"),
     ("chat-keys-mac", "Cmd+Enter sends · Enter starts a new line"),
+    ("chat-keys-send", "Ctrl+Enter sends"),
+    ("chat-keys-send-mac", "Cmd+Enter sends"),
     ("chat-send", "Send"),
     ("chat-stop", "Stop"),
     (

@@ -10,7 +10,8 @@
 //! and ends with `turn/completed`. Codex starts with `-c` overrides so
 //! that only our tools reach anything:
 //!
-//! - its shell, image viewer, apps and web search are off;
+//! - its shell, image viewer and apps are off, and its web search is on
+//!   only with the web switch ([`crate::web`]);
 //! - its only MCP server is our relay: the servers of your own
 //!   `~/.codex/config.toml` are switched off for this run, and every
 //!   call comes back to the conversation, which judges, asks and runs it;
@@ -29,6 +30,7 @@ use serde_json::{Value, json};
 use crate::brain::{Brain, Link, ToolSpec, TurnRequest};
 use crate::claude_code::{In, Proc, find_program, last_user, launch};
 use crate::relay::{self, Request};
+use crate::web::{WebEnd, WebStep};
 
 /// The MCP server's name in Codex.
 pub const SERVER: &str = "murmel";
@@ -103,6 +105,8 @@ pub struct Codex {
     pub session: String,
     /// The model, if one is chosen; none: Codex's own default.
     pub model: Option<String>,
+    /// Whether it runs with its web search (from the turn's request).
+    pub web: bool,
     /// Servers of your own configuration to switch off.
     pub own_servers: Vec<String>,
     cwd: PathBuf,
@@ -126,6 +130,7 @@ impl Codex {
             relay: (me, vec![relay::ARG.into()]),
             session,
             model: None,
+            web: false,
             own_servers: own_servers(),
             cwd: std::env::temp_dir().join("murmel-chat-codex"),
             proc: None,
@@ -160,7 +165,10 @@ impl Codex {
             "features.shell_tool=false".to_string(),
             "features.view_image=false".into(),
             "features.apps=false".into(),
-            "web_search=\"disabled\"".into(),
+            format!(
+                "web_search=\"{}\"",
+                if self.web { "live" } else { "disabled" }
+            ),
             "approval_policy=\"never\"".into(),
             "sandbox_mode=\"read-only\"".into(),
             format!(
@@ -348,6 +356,10 @@ impl Codex {
 #[derive(Debug, PartialEq)]
 pub enum Said {
     Text(String),
+    /// A message that is complete: its whole text.
+    Whole(String),
+    /// A web search or a page read, started or ended.
+    Web(WebStep),
     /// Tokens of a request (in, out).
     Usage(u64, u64),
     /// The turn ended: its status and the error's message, if any.
@@ -372,6 +384,17 @@ pub fn read_line(line: &str) -> Said {
         return Said::Asks(id.clone(), method.to_string());
     }
     match method {
+        "item/started" | "item/completed" => {
+            let i = &p["item"];
+            let done = method == "item/completed";
+            match i["type"].as_str() {
+                Some("webSearch") => web_step(i, done).map_or(Said::Other, Said::Web),
+                Some("agentMessage") if done => {
+                    Said::Whole(i["text"].as_str().unwrap_or_default().into())
+                }
+                _ => Said::Other,
+            }
+        }
         "item/agentMessage/delta" => Said::Text(p["delta"].as_str().unwrap_or_default().into()),
         "thread/tokenUsage/updated" => {
             let u = &p["tokenUsage"]["last"];
@@ -388,6 +411,30 @@ pub fn read_line(line: &str) -> Said {
         ),
         _ => Said::Other,
     }
+}
+
+/// Codex's `webSearch` item as a step. Codex names what it asked, not the
+/// pages it got.
+fn web_step(i: &Value, done: bool) -> Option<WebStep> {
+    let id = i["id"].as_str()?;
+    let a = &i["action"];
+    let s = match a["type"].as_str() {
+        Some("openPage" | "findInPage") => WebStep::open(id, a["url"].as_str()?),
+        _ => {
+            let q = i["query"]
+                .as_str()
+                .filter(|q| !q.is_empty())
+                .or_else(|| a["query"].as_str())
+                .or_else(|| a["queries"][0].as_str())
+                .unwrap_or_default();
+            // the item starts before Codex has written its question
+            if q.is_empty() && !done {
+                return None;
+            }
+            WebStep::search(id, q)
+        }
+    };
+    Some(if done { s.ended(WebEnd::default()) } else { s })
 }
 
 /// The answer to a request of Codex: commands, file changes and forms
@@ -413,6 +460,11 @@ impl Brain for Codex {
             .ok_or("nothing to send")?
             .to_string();
         self.tools.clone_from(&req.tools);
+        if self.web != req.web {
+            // chosen when it starts: start it anew, the thread is resumed
+            self.halt();
+            self.web = req.web;
+        }
         if self.proc.is_none()
             && let Err(e) = self.start(&req.system, link)
         {
@@ -437,6 +489,8 @@ impl Brain for Codex {
         }
         let (mut input, mut output) = (0, 0);
         let mut problem: Option<String> = None;
+        // whether pieces of the message under way arrived
+        let mut wrote = false;
         loop {
             if link.stopped() {
                 self.halt();
@@ -449,7 +503,18 @@ impl Brain for Codex {
             };
             match got {
                 Some(In::Line(l)) => match read_line(&l) {
-                    Said::Text(t) => link.say(&t),
+                    Said::Text(t) => {
+                        wrote |= !t.is_empty();
+                        link.say(&t);
+                    }
+                    Said::Whole(t) => {
+                        // a message that came whole, not in pieces
+                        if !wrote {
+                            link.say(&t);
+                        }
+                        wrote = false;
+                    }
+                    Said::Web(s) => link.web(s),
                     Said::Usage(i, o) => {
                         input += i;
                         output += o;
@@ -533,6 +598,11 @@ mod tests {
         ] {
             assert!(c.contains(&want), "{want} not in {c:?}");
         }
+        b.web = true;
+        assert!(
+            b.args(4242, "tok", "")
+                .contains(&"web_search=\"live\"".to_string())
+        );
         // each override is a TOML value Codex can read
         for o in &c {
             let (_, v) = o.split_once('=').unwrap();
@@ -549,6 +619,30 @@ mod tests {
         assert_eq!(
             read_line(r#"{"method":"item/agentMessage/delta","params":{"delta":"Hi"}}"#),
             Said::Text("Hi".into())
+        );
+        assert_eq!(
+            read_line(
+                r#"{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"m","text":"Hi there"}}}"#
+            ),
+            Said::Whole("Hi there".into())
+        );
+        assert_eq!(
+            read_line(
+                r#"{"method":"item/started","params":{"item":{"type":"webSearch","id":"w","query":"","action":null}}}"#
+            ),
+            Said::Other
+        );
+        assert_eq!(
+            read_line(
+                r#"{"method":"item/completed","params":{"item":{"type":"webSearch","id":"w","query":"fluidic oscillator","action":{"type":"search","query":"fluidic oscillator"}}}}"#
+            ),
+            Said::Web(WebStep::search("w", "fluidic oscillator").ended(WebEnd::default()))
+        );
+        assert_eq!(
+            read_line(
+                r#"{"method":"item/completed","params":{"item":{"type":"webSearch","id":"w","query":"","action":{"type":"openPage","url":"https://a.org"}}}}"#
+            ),
+            Said::Web(WebStep::open("w", "https://a.org").ended(WebEnd::default()))
         );
         assert_eq!(
             read_line(

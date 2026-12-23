@@ -44,6 +44,8 @@ pub struct Settings {
     /// A local server you named (empty: Ollama, then LM Studio).
     pub local_url: String,
     pub pictures: bool,
+    /// Let the assistant search the web.
+    pub web: bool,
     /// The most a chat may cost in US dollars (0: no cap).
     pub cost_cap_usd: f64,
     /// The project folder last used.
@@ -60,6 +62,7 @@ impl Default for Settings {
             models: BTreeMap::new(),
             local_url: String::new(),
             pictures: true,
+            web: true,
             cost_cap_usd: 0.0,
             project: None,
             dark: true,

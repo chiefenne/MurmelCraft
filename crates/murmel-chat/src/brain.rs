@@ -15,6 +15,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::web::WebStep;
+
 /// A tool as a brain sees it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolSpec {
@@ -49,6 +51,9 @@ pub struct TurnRequest {
     pub system: String,
     pub history: Vec<Message>,
     pub tools: Vec<ToolSpec>,
+    /// The assistant may use its own web search and page reader (the
+    /// switch in Chat settings; [`crate::web`]).
+    pub web: bool,
 }
 
 /// What a brain sends while it answers.
@@ -62,6 +67,10 @@ pub enum Event {
         tool: String,
         input: Value,
     },
+    /// The assistant used its own web search or read a page; the service
+    /// did the work, the chat only shows it. Sent once when it starts and
+    /// once, with the same id, when it ended.
+    Web(WebStep),
     /// Tokens of this turn's requests, added to the chat's count.
     Usage { input: u64, output: u64 },
     /// What this turn's requests cost in US dollars, as the provider's
@@ -134,6 +143,11 @@ impl Link {
         }
     }
 
+    /// Show a web search or a page read.
+    pub fn web(&self, step: WebStep) {
+        self.send(Event::Web(step));
+    }
+
     /// The provider's id of this conversation.
     pub fn session(&self, id: &str) {
         self.send(Event::Session(id.into()));
@@ -183,6 +197,8 @@ pub enum Step {
     Fail(String),
     /// Report dollars spent.
     Cost(f64),
+    /// Show a web search or a page read.
+    Web(WebStep),
 }
 
 /// A brain that plays a script, one list of steps per turn: for tests
@@ -232,6 +248,7 @@ impl Brain for ScriptBrain {
                 }
                 Step::Fail(m) => return Err(m),
                 Step::Cost(usd) => link.cost(usd),
+                Step::Web(w) => link.web(w),
             }
         }
         if let Some((input, output)) = self.usage {

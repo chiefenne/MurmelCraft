@@ -123,6 +123,10 @@ pub struct ChatSettings {
     /// maintainer's card of 2026-12-09).
     #[serde(default = "yes")]
     pub pictures: bool,
+    /// Let the assistant search the web with its own search (on by
+    /// default, the maintainer's card of 2026-12-23).
+    #[serde(default = "yes")]
+    pub web: bool,
     /// The model chosen for each assistant that has several.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub models: std::collections::BTreeMap<String, String>,
@@ -152,6 +156,7 @@ impl Default for ChatSettings {
         Self {
             provider: commands(),
             pictures: true,
+            web: true,
             models: Default::default(),
             local_url: String::new(),
             cost_cap_usd: 0.0,

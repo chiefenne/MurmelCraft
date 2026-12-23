@@ -112,4 +112,30 @@ fn a_line_goes_through_claude_code_and_the_relay() {
     let brain = conv.take_brain("claude-code").unwrap();
     conv.send("again", "claude-code", brain, &mut host).unwrap();
     assert_eq!(host.ran.len(), 2);
+    // its web search showed as a step with its page, once a turn
+    let searches = |conv: &Conversation| {
+        conv.chat()
+            .unwrap()
+            .entries
+            .iter()
+            .filter(|e| {
+                matches!(e, Entry::Call { tool, state: CallState::Finished, result, .. }
+                    if tool == "web.search" && result["pages"][0]["url"] == "https://a.org")
+            })
+            .count()
+    };
+    assert_eq!(searches(&conv), 2);
+    // switched off, it starts anew without its web tools
+    conv.web = false;
+    let brain = conv.take_brain("claude-code").unwrap();
+    conv.send("offline", "claude-code", brain, &mut host)
+        .unwrap();
+    assert_eq!(searches(&conv), 2);
+    // an answer that did not come in pieces is still shown
+    let brain = conv.take_brain("claude-code").unwrap();
+    conv.send("whole", "claude-code", brain, &mut host).unwrap();
+    assert!(matches!(
+        conv.chat().unwrap().entries.last(),
+        Some(Entry::Assistant { text }) if text == "All at once."
+    ));
 }

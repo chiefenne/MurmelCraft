@@ -571,7 +571,10 @@ fn call_row(
             let (color, hollow) = mark(look, c.state);
             look::dot(ui, color, hollow);
             let program = logos::program_of(c.tool, view.home);
-            if let Some(t) = view.logos.get(program) {
+            if crate::web::is_web(c.tool) {
+                // the assistant's own search, none of the programs'
+                look::glyph(ui, icon::GLOBE, 14.0, look.dim);
+            } else if let Some(t) = view.logos.get(program) {
                 ui.add(egui::Image::new(t).fit_to_exact_size(vec2(14.0, 14.0)));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -655,6 +658,10 @@ fn call_row(
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 4.0;
+                if crate::web::is_web(c.tool) {
+                    web_detail(ui, look, tr, &c);
+                    return;
+                }
                 ui.label(RichText::new(c.tool).small().monospace().color(look.dim));
                 ui.label(RichText::new(tr("chat-input-label")).small().strong());
                 ui.label(RichText::new(pretty(c.input)).small().monospace());
@@ -670,6 +677,46 @@ fn call_row(
                     );
                 }
             });
+    }
+}
+
+/// An opened web step: what was asked, and the pages as links.
+fn web_detail(ui: &mut Ui, look: &Look, tr: &dyn Fn(&str) -> String, c: &CallRow<'_>) {
+    if let Some(q) = c.input["query"].as_str() {
+        ui.label(RichText::new(q).small());
+    }
+    if let Some(p) = c.result["problem"].as_str() {
+        ui.label(RichText::new(p).small());
+    }
+    let pages = c.result["pages"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut links: Vec<(&str, &str)> = pages
+        .iter()
+        .filter_map(|p| Some((p["url"].as_str()?, p["title"].as_str().unwrap_or_default())))
+        .collect();
+    if links.is_empty()
+        && let Some(u) = c.input["url"].as_str()
+    {
+        links.push((u, ""));
+    }
+    links.retain(|(u, _)| crate::web::is_address(u));
+    if links.is_empty() {
+        return;
+    }
+    ui.label(RichText::new(tr("chat-web-pages")).small().color(look.dim));
+    for (url, title) in links {
+        let site = crate::web::site(url);
+        let words = if title.is_empty() {
+            url.to_string()
+        } else {
+            format!("{title} ({site})")
+        };
+        ui.add(
+            egui::Hyperlink::from_label_and_url(
+                RichText::new(words).small().color(look.accent),
+                url,
+            )
+            .open_in_new_tab(true),
+        );
     }
 }
 

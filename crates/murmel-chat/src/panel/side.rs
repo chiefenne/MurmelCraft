@@ -448,6 +448,16 @@ fn settings(
             {
                 out.push(Action::Pictures(pictures));
             }
+            let can = crate::web::can_search(&conv.provider);
+            let mut web = conv.web && can;
+            if ui
+                .add_enabled(can, egui::Checkbox::new(&mut web, tr("chat-web")))
+                .on_hover_text(tr("chat-web-tip"))
+                .on_disabled_hover_text(tr("chat-web-none"))
+                .changed()
+            {
+                out.push(Action::Web(web));
+            }
             ui.horizontal(|ui| {
                 ui.label(tr("chat-text-size"))
                     .on_hover_text(tr("chat-text-size-tip"));

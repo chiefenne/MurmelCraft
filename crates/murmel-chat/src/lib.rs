@@ -21,6 +21,7 @@ pub mod providers;
 pub mod relay;
 pub mod responses;
 pub mod toolset;
+pub mod web;
 
 #[cfg(feature = "panel")]
 pub mod panel;

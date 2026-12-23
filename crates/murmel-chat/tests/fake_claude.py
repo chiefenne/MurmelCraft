@@ -34,6 +34,18 @@ out({"type": "system", "subtype": "init", "session_id": session})
 for line in sys.stdin:
     msg = json.loads(line)
     text = msg["message"]["content"][0]["text"]
+    if text == "whole":
+        # an answer that is only in the result line
+        out({"type": "result", "subtype": "success", "is_error": False, "result": "All at once.",
+             "session_id": session, "usage": {"input_tokens": 1, "output_tokens": 1}})
+        continue
+    if args[args.index("--tools") + 1] == "WebSearch,WebFetch":
+        assert "WebSearch,WebFetch" in args[args.index("--allowedTools") + 1]
+        out({"type": "assistant", "parent_tool_use_id": None, "message": {"content": [
+            {"type": "tool_use", "id": f"w{n}", "name": "WebSearch", "input": {"query": text}}]}})
+        out({"type": "user", "parent_tool_use_id": None, "message": {"content": [
+            {"type": "tool_result", "tool_use_id": f"w{n}", "content":
+             'Web search results\n\nLinks: [{"title":"A","url":"https://a.org"}]\n\nREMINDER'}]}})
     names = [t["name"] for t in tools]
     r = rpc("tools/call", {"name": "view__fit", "arguments": {}})["result"]
     said = "fitted" if not r["isError"] else "refused: " + r["content"][0]["text"]

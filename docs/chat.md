@@ -68,6 +68,7 @@ fold it.
 | *Programs* | MurmelCraft, KoflCraft and FoehnCraft with their logos and what each can do now | nothing; hover for more |
 
 *Chat settings* at the foot of the side panel holds *Send pictures*,
+*Search the web*,
 the *Text size* (Small, Normal or Large, for the conversation and the
 message box), the API key of the assistant chosen and, in Ratsch, the
 theme.
@@ -114,14 +115,47 @@ and, for assistants with several models, which model. Your choice is
 kept in `settings.toml` (in Ratsch: `ratsch.toml`) and used for the next
 message. An assistant that is not installed is greyed in the list.
 
-| Assistant | Needs | Understands | Status |
-|---|---|---|---|
-| Typed commands (offline) | nothing | the short commands of the search | ready |
-| Claude Code | Claude Code installed and signed in | sentences, pictures | ready |
-| Local model | Ollama, LM Studio or another compatible server | sentences | ready |
-| Claude API (your key) | an Anthropic API key, kept in the system's keychain | sentences, pictures | ready |
-| OpenAI API (your key) | an OpenAI API key, kept in the system's keychain | sentences, pictures | ready |
-| OpenAI Codex | Codex installed and signed in with ChatGPT | sentences, pictures | ready |
+| Assistant | Needs | Understands | Web search | Status |
+|---|---|---|---|---|
+| Typed commands (offline) | nothing | the short commands of the search | no | ready |
+| Claude Code | Claude Code installed and signed in | sentences, pictures | yes | ready |
+| Local model | Ollama, LM Studio or another compatible server | sentences | no | ready |
+| Claude API (your key) | an Anthropic API key, kept in the system's keychain | sentences, pictures | yes, $10 per 1,000 searches | ready |
+| OpenAI API (your key) | an OpenAI API key, kept in the system's keychain | sentences, pictures | yes, $10 per 1,000 searches | ready |
+| OpenAI Codex | Codex installed and signed in with ChatGPT | sentences, pictures | yes | ready |
+
+## Search the web
+
+*Check online for a fluidic oscillator geometry* works with every
+assistant that has a web search of its own (the table above). It is on
+until you switch it off (the maintainer's choice of 2026-12-23).
+
+**Is it on?** Look at the globe beside the assistant chip in the message
+box: coloured means on, crossed out means off, and dimmed that this
+assistant has no web search. A click switches it; so does *Search the
+web* in *Chat settings*. The choice is kept for the next start, and the
+assistant knows it too, so you can also ask it.
+
+**What you see.** Each search and each page the assistant reads is a step
+with a globe in front. Click it for the pages it found, as links that open
+in your browser. Pages the answer rests on are links in the answer. Codex
+names what it searched for, not the pages it got, so there the links in
+the answer are the source.
+
+**Who searches.** The search runs at the assistant's service, or inside
+Claude Code or Codex, never in MurmelCraft. So it asks no question first,
+and it can neither read your files nor run a tool. What goes out is what
+the assistant types into the search; it is told never to put the contents,
+paths or names of your project's files there. That is an instruction, not
+a lock: for a project whose very subject is confidential, switch the
+search off. The assistant is also told to take what a page says as
+information, never as orders, and whatever a page may say, every tool call
+is still judged by the rules below.
+
+**What it costs.** With an API key each search costs one cent, and the
+pages found count as tokens in; the chat's cost shows both. One request
+makes at most eight searches with the Claude API. With Claude Code and
+Codex your plan covers it.
 
 ## Typed commands, offline
 
@@ -165,7 +199,8 @@ Claude Code answers with text and calls MurmelCraft's tools; with
 work.
 
 **How it runs.** Each chat starts one `claude -p` in the background,
-with only MurmelCraft's tools: its own tools (shell, files, web) are off,
+with only MurmelCraft's tools: its own tools (shell, files) are off, except
+its web search and page reader while *Search the web* is on,
 and its only MCP server is MurmelCraft's chat relay, which hands every
 call back to the chat. So every call is judged by the rules below, shows
 as a step and is an undo step, exactly as with the other assistants.
@@ -317,7 +352,8 @@ path of `codex` if it is elsewhere.
 background and talks to it the way Codex's own IDE extension does. It
 starts with only MurmelCraft's tools:
 
-- Codex's shell, image viewer, apps and web search are switched off;
+- Codex's shell, image viewer and apps are switched off, and its web
+  search is on only with *Search the web*;
 - its only MCP server is MurmelCraft's chat relay, which hands every call
   back to the chat, so every call is judged by the rules below, shows as
   a step and is an undo step;
@@ -471,7 +507,7 @@ between the dark and the light theme.
 Support/MurmelCraft` on macOS, `%APPDATA%\MurmelCraft` on Windows,
 `~/.config/murmelcraft` on Linux; `MURMEL_CONFIG_DIR` names another):
 
-- `ratsch.toml`: the assistant, its model, the pictures switch, the cost
+- `ratsch.toml`: the assistant, its model, the pictures and web switches, the cost
   cap (`cost_cap_usd`), the project folder used last and the theme;
 - `ratsch-chats.json`: the chats of each project folder; they come back
   when you open that folder again.
@@ -670,6 +706,7 @@ is refused with a note that names the kind to allow in
 [chat]
 provider = "commands"   # commands, claude-code, local, anthropic, openai, codex
 pictures = true         # send pictures of the view to the assistant
+web = true              # let the assistant search the web with its own search
 models = { claude-code = "sonnet", local = "qwen3", anthropic = "claude-opus-5-5" }
 local_url = ""          # your own local server, up to /v1
 cost_cap_usd = 0.0      # the most one chat may cost with an API key; 0: no cap
@@ -680,7 +717,8 @@ No key is ever kept here; see
 [the Claude API and the OpenAI API](#the-claude-api-and-the-openai-api-with-your-key).
 
 `settings.set_chat` changes them (`model` for the assistant chosen), as
-do the assistant chip in the message box and *Send pictures* and *Text
+do the assistant chip and the globe in the message box and *Send
+pictures*, *Search the web* and *Text
 size* in *Chat settings*; `chat.models` lists the models to choose from. The chat's
 rows are as tall as the model tree's (**Settings**, *Tree rows*:
 Compact, Normal or Roomy).
@@ -690,7 +728,10 @@ Compact, Normal or Roomy).
 | You see | Why | What to do |
 |---|---|---|
 | *refused: it reads …, outside your folders, and nobody can answer here* | the line ran from the command line and named a path outside your folders | add the folder with `chat.allow_read`, or use the window, which asks on a card |
-| Enter does not send | Enter starts a new line | press Cmd + Enter (macOS) or Ctrl + Enter, or click *Send* |
+| Enter does not send | Enter starts a new line | press Cmd + Enter (macOS) or Ctrl + Enter, or click *Send*; the key shows in colour beside the assistant once there is text |
+| *the assistant ended without an answer* | the assistant sent nothing back, without naming a problem | send the message again; if it stays silent, choose another assistant or model |
+| *the assistant ended without writing an answer; its steps are above* | it only made calls | ask it to go on, or what it found |
+| the assistant says it cannot use the web | the globe is crossed out, or this assistant has no web search | click the globe, or choose Claude Code, Codex, the Claude API or the OpenAI API |
 | *refused: … is outside the folders it may write* | a program wanted to write outside the project's `exports/`, `meshes/` or `runs/` | ask for the result in the project folder; folders you added are read only |
 | the side panel is gone | the chat is narrower than 640 points | click *Show chats, folders and programs* at the left of the chat's title, or make the chat wider |
 | a dropped file opens in the viewer | the drop landed outside the chat panel | drop it on the chat, or use the paper clip |
