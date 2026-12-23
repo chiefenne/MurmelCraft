@@ -166,6 +166,16 @@ pub fn judge(tool: &str, input: &Value, roots: &Roots, chosen: &str) -> Judged {
                     .collect();
                 why.push_str(&format!(", which uses {}", more.join(", ")));
             }
+            if fence().is_none() {
+                // nothing holds it: name what else it could load unseen
+                let more = beside(&path, &shown);
+                if !more.is_empty() {
+                    why.push_str(&format!(
+                        ". Python can also load the other files beside it: {}",
+                        more.join(", ")
+                    ));
+                }
+            }
             (
                 Kind::Python,
                 why,
@@ -271,6 +281,24 @@ fn shown(script: &Path, roots: &Roots) -> Result<Vec<Value>, String> {
         seen.push(p);
     }
     Ok(out)
+}
+
+/// The Python files beside a script that the card does not show.
+fn beside(script: &Path, shown: &[Value]) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(script.parent().unwrap_or(Path::new(".")))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".py"))
+        .filter(|n| {
+            !shown
+                .iter()
+                .any(|f| f["path"].as_str().is_some_and(|p| p.ends_with(n.as_str())))
+        })
+        .collect();
+    v.sort();
+    v
 }
 
 /// The modules a script names in its import lines.
@@ -1049,9 +1077,11 @@ fn install(
         return Err("the commands changed after they were shown; call it again".into());
     }
     let mut output = String::new();
+    // not in the project: Python loads modules from where it starts
+    let scratch = Scratch::new()?;
     for s in &steps {
         let mut c = Command::new(&s[0]);
-        c.args(&s[1..]).current_dir(home);
+        c.args(&s[1..]).current_dir(&scratch.0);
         // pip needs your proxy and its settings, not your keys
         for (k, _) in std::env::vars_os() {
             let name = k.to_string_lossy().to_uppercase();
