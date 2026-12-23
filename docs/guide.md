@@ -55,7 +55,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | see a compressible flow as a schlieren image | Alt + K (Alt + Shift + K: line of sight) | `schlieren.set` |
 | look inside the domain | Alt + T (see-through), Alt + O (cutout), G (hide geometry) | `geometry.set`, `cutout.set` |
 | work on part of a large mesh | Alt + R | `region.set` |
-| click a cell or a face and read it | click; P for Properties | `select.pick`, `inspect.item` |
+| click a cell or a face and read it | click; the i button in the toolbar (or P) shows Properties, hidden at first | `select.pick`, `inspect.item` |
 | measure a distance or an angle | M; Shift + M | `measure.add` |
 | read every field at a point | Shift + P, then click | `probe.add`, `probe.history` |
 | play a time series | File ▸ Open time series…; Space | `series.open`, `series.play` |
@@ -186,7 +186,7 @@ murmel run --script compare.json   # runs.open x2, runs.plot, runs.export
 
 | What | Window | Tool |
 |---|---|---|
-| pick a cell or a face, read it | click; Shift + click adds; P shows Properties | `select.pick`, `inspect.at`, `inspect.item` |
+| pick a cell or a face, read it | click; Shift + click adds; the i button (or P) shows Properties | `select.pick`, `inspect.at`, `inspect.item` |
 | distance, angle | M; Shift + M (point, vertex, point) | `measure.add`, `measure.snap` |
 | probe: every field at a point | Shift + P, then click | `probe.add`, `probe.at` |
 | a probe over the time series, as CSV | Probes, History…; Export CSV… | `probe.history`, `probe.export` |

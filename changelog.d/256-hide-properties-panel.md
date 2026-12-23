@@ -1,0 +1,1 @@
+- **Properties stay out of the way.** The Properties panel is hidden when MurmelCraft starts and when a file opens. The i button in the toolbar (or P) shows and hides it.

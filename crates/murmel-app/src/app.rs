@@ -36,7 +36,9 @@ pub struct MurmelApp {
     pub(crate) settings_open: bool,
     pub(crate) installed_theme: Option<Theme>,
     pub(crate) logo: Option<egui::TextureHandle>,
-    /// Side panels shown (T and P toggle them).
+    /// Side panels shown (T and P toggle them). The properties stay
+    /// hidden until the person asks for them: opening a file or
+    /// selecting never shows them.
     pub(crate) show_tree: bool,
     pub(crate) show_props: bool,
     pub(crate) tree_filter: String,
@@ -343,7 +345,7 @@ impl MurmelApp {
             settings_open: false,
             installed_theme: None,
             show_tree: true,
-            show_props: true,
+            show_props: false,
             tree_filter: String::new(),
             view_edit: None,
             focus_filter: false,

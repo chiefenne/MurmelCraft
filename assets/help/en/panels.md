@@ -3,7 +3,7 @@ covers = ["window.tree", "window.properties", "window.filter", "window.next_regi
 related = ["selection", "visibility"]
 chapter = "getting-started"
 +++
-The model tree on the left has three groups under tinted bands: **Model** (the case, added geometries, cutouts, zones, cell types, patches and clip planes), **Results** (slices and surfaces, regions) and **Inspect** (measurements, probes and saved views). Properties on the right shows what is selected.
+The model tree on the left has three groups under tinted bands: **Model** (the case, added geometries, cutouts, zones, cell types, patches and clip planes), **Results** (slices and surfaces, regions) and **Inspect** (measurements, probes and saved views). Properties on the right shows what is selected; it stays hidden until you click the **i** button in the toolbar (or press P).
 
 <!-- more -->
 
