@@ -35,6 +35,7 @@ impl MurmelApp {
         if self.show_prepare && (self.prepare_step != Step::Patches || picking) {
             self.show_prepare = false;
             self.patching = None;
+            self.stop_flow_pick();
             return;
         }
         self.open_prepare(self.prepare_step);
@@ -57,6 +58,9 @@ impl MurmelApp {
             self.patching = None;
             self.patch_drag = None;
         }
+        if step != Step::FlowSpace {
+            self.stop_flow_pick();
+        }
     }
 
     /// Save (the foot row, Ctrl + S while the panel is open): the surface
@@ -65,7 +69,12 @@ impl MurmelApp {
         if !self.patch_surface() {
             return;
         }
-        if self.prepare_status().file.path.is_none() {
+        let st = self.prepare_status();
+        if st.flow.is_some_and(|f| !f.openings.is_empty()) {
+            self.flow_save();
+            return;
+        }
+        if st.file.path.is_none() {
             self.patch_save_dialog();
             return;
         }
@@ -119,6 +128,7 @@ impl MurmelApp {
                 if self.tip(b, "window.prepare").clicked() {
                     self.show_prepare = false;
                     self.patching = None;
+                    self.stop_flow_pick();
                 }
             });
         });
@@ -138,7 +148,13 @@ impl MurmelApp {
             ui.set_min_height(body);
             self.step_head(ui, &st);
             match self.prepare_step {
-                Step::FlowSpace => self.flow_space_step(ui, &st),
+                // its openings can be more than the panel is high
+                Step::FlowSpace => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("flow-space-step")
+                        .auto_shrink(false)
+                        .show(ui, |ui| self.flow_space_step(ui, &st));
+                }
                 Step::Heal => self.heal_step(ui, &st),
                 Step::Patches => {
                     ui.label(
@@ -259,10 +275,6 @@ impl MurmelApp {
                     .size(14.0)
                     .color(color(p.text_primary)),
             );
-            // Finding the openings by itself comes with them (FS-09).
-            if step == Step::FlowSpace {
-                return;
-            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let label = self.i18n.tr("prepare-auto");
                 let typed = self
@@ -274,10 +286,15 @@ impl MurmelApp {
                     .filter(|c| *c > 0.0);
                 let stored = st.edges.as_ref().and_then(|e| e.cell_size);
                 let lines_step = matches!(step, Step::Edges | Step::SmallFeatures);
+                // the likely openings are those of one solid part (FS-09)
+                let flow = step == Step::FlowSpace;
+                let solid = st.flow.as_ref().is_some_and(|f| !f.parts.is_empty());
                 // Heal's Auto (the safe repairs) arrives with KoflCraft's
                 // heal module
-                let ready =
-                    st.surface && step != Step::Heal && (!lines_step || typed.or(stored).is_some());
+                let ready = st.surface
+                    && step != Step::Heal
+                    && (!lines_step || typed.or(stored).is_some())
+                    && (!flow || solid);
                 let b = ui.add_enabled(
                     ready,
                     egui::Button::new(RichText::new(&label).color(color(p.bg_app)))
@@ -285,13 +302,21 @@ impl MurmelApp {
                 );
                 let line = if step == Step::Heal {
                     Some(self.i18n.tr("heal-auto-waits"))
+                } else if flow {
+                    Some(self.i18n.tr(if solid {
+                        "flow-auto-tip"
+                    } else {
+                        "flow-no-solid"
+                    }))
                 } else {
                     (lines_step && !ready && st.surface)
                         .then(|| self.i18n.tr("prepare-edges-cell-needed"))
                 };
                 let b = self.tip_as(b, "prepare.auto", Some(label), line);
                 if b.clicked() {
-                    if lines_step && typed.is_some() {
+                    if flow {
+                        self.flow_auto(st);
+                    } else if lines_step && typed.is_some() {
                         let min = self
                             .lines
                             .min
@@ -372,7 +397,8 @@ impl MurmelApp {
             small,
             (file_state, self.i18n.tr("prepare-check-file"), file_line),
         ];
-        for (state, head, line) in self.flow_space_row(st).into_iter().chain(rows) {
+        let first = (self.flow_space_row(st).into_iter()).chain(self.flow_check_row(st));
+        for (state, head, line) in first.chain(rows) {
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                 ui.painter()

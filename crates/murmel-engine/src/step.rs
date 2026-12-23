@@ -73,6 +73,35 @@ pub struct Recut {
     pub lost_marks: usize,
 }
 
+/// The area every patch of `table` holds of every CAD face of `model`.
+fn held_by_faces(table: &Table, areas: &[f64], model: &StepModel) -> Vec<Vec<(u32, f64)>> {
+    let mut held = vec![Vec::<(u32, f64)>::new(); model.brep.faces.len()];
+    let facets = model.facet_face.iter().zip(table.facet_patch.iter());
+    for ((&f, &p), &a) in facets.zip(areas) {
+        let Some(h) = held.get_mut(f as usize) else {
+            continue;
+        };
+        match h.iter_mut().find(|(q, _)| *q == p) {
+            Some((_, sum)) => *sum += a,
+            None => h.push((p, a)),
+        }
+    }
+    held
+}
+
+fn most(held: &[(u32, f64)]) -> Option<u32> {
+    held.iter()
+        .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+        .map(|(p, _)| *p)
+}
+
+/// The patch that holds most of every CAD face of `model`; `None` for a
+/// face without triangles.
+pub(crate) fn patch_of_faces(table: &Table, areas: &[f64], model: &StepModel) -> Vec<Option<u32>> {
+    let held = held_by_faces(table, areas, model);
+    held.iter().map(|h| most(h)).collect()
+}
+
 /// `table`, the patches of `old`'s facets, on the facets of `new`: every
 /// CAD face whole in the patch that held most of its area. With the faces
 /// that were split.
@@ -84,27 +113,9 @@ fn carry(
     unassigned: u64,
 ) -> (Table, Vec<usize>) {
     let n = table.patches.len();
-    let faces = old.brep.faces.len();
-    let mut held = vec![Vec::<(u32, f64)>::new(); faces];
-    let facets = old.facet_face.iter().zip(table.facet_patch.iter());
-    for ((&f, &p), &a) in facets.zip(areas) {
-        let Some(h) = held.get_mut(f as usize) else {
-            continue;
-        };
-        match h.iter_mut().find(|(q, _)| *q == p) {
-            Some((_, sum)) => *sum += a,
-            None => h.push((p, a)),
-        }
-    }
-    let split = (0..faces).filter(|&f| held[f].len() > 1).collect();
-    let of_face: Vec<Option<u32>> = held
-        .iter()
-        .map(|h| {
-            h.iter()
-                .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
-                .map(|(p, _)| *p)
-        })
-        .collect();
+    let held = held_by_faces(table, areas, old);
+    let split = (0..held.len()).filter(|&f| held[f].len() > 1).collect();
+    let of_face: Vec<Option<u32>> = held.iter().map(|h| most(h)).collect();
     let facet_patch: Vec<u32> = new
         .facet_face
         .iter()
@@ -121,6 +132,7 @@ fn carry(
         ids: table.ids.clone(),
         facet_patch: Arc::new(facet_patch),
         features: None,
+        flow: table.flow.clone(),
     };
     // a face that had no triangles before belongs to no patch yet
     if out.facet_patch.iter().any(|&p| p as usize == n) {
@@ -191,32 +203,8 @@ impl crate::Session {
         let (mut table, split_faces) =
             carry(&old_table, &editor.facets.areas, &model, &new, unassigned);
         let removed = table.drop_empty();
-        let mut lost_marks = 0;
-        if let Some(f) = &old_table.features {
-            let near = 2.0 * model.options.chord.max(new.options.chord);
-            let by_hand = f.origin.iter().filter(|&&o| o == 1).count();
-            let found = crate::features::surface_of(&mesh).and_then(|s| {
-                crate::features::on_other_facets(&old_mesh.points, &s, &table.facet_patch, f, near)
-            });
-            // a model that can carry no lines at this resolution has none
-            (table.features, lost_marks) = match found {
-                Ok((lines, lost)) => (Some(Arc::new(lines)), lost),
-                Err(_) => (None, by_hand),
-            };
-        }
-        let facets = Arc::new(Facets::of(&mesh));
         let triangles = mesh.boundary.len();
-        editor.commit_facets(
-            TOOL,
-            table,
-            Facetting {
-                mesh: Arc::new(mesh),
-                facets,
-            },
-        );
-        self.display.edge_lines.selected.clear();
-        self.display.edge_lines.preview = None;
-        self.show_patches(&old_table);
+        let lost_marks = self.swap_facets(TOOL, mesh, table, &model)?;
         Ok(Recut {
             changed: true,
             triangles_before: before,
@@ -225,6 +213,60 @@ impl crate::Session {
             removed,
             lost_marks,
         })
+    }
+
+    /// Put `mesh`, another cut of the open STEP file than `old`, in place
+    /// of the model, with the patches `table`, as one undo step of the
+    /// panel. The feature lines are found again, and a mark set by hand goes
+    /// to the line at its place: how many found none.
+    pub(crate) fn swap_facets(
+        &mut self,
+        tool: &str,
+        mesh: Mesh,
+        mut table: Table,
+        old: &StepModel,
+    ) -> Result<usize, MeshError> {
+        let Some(new) = mesh.step.clone() else {
+            return Err(MeshError::new("MESH034", "the STEP file gave no model"));
+        };
+        let old_points = match &self.mesh {
+            Some(m) => m.mesh.clone(),
+            None => return Err(MeshError::new("MESH034", "no model is open")),
+        };
+        let editor = self.patch_editor()?;
+        let before = editor.table.clone();
+        let mut lost_marks = 0;
+        if let Some(f) = &before.features {
+            let near = 2.0 * old.options.chord.max(new.options.chord);
+            let by_hand = f.origin.iter().filter(|&&o| o == 1).count();
+            let found = crate::features::surface_of(&mesh).and_then(|s| {
+                crate::features::on_other_facets(
+                    &old_points.points,
+                    &s,
+                    &table.facet_patch,
+                    f,
+                    near,
+                )
+            });
+            // a model that can carry no lines at this resolution has none
+            (table.features, lost_marks) = match found {
+                Ok((lines, lost)) => (Some(Arc::new(lines)), lost),
+                Err(_) => (None, by_hand),
+            };
+        }
+        let facets = Arc::new(Facets::of(&mesh));
+        editor.commit_facets(
+            tool,
+            table,
+            Facetting {
+                mesh: Arc::new(mesh),
+                facets,
+            },
+        );
+        self.display.edge_lines.selected.clear();
+        self.display.edge_lines.preview = None;
+        self.show_patches(&before);
+        Ok(lost_marks)
     }
 }
 

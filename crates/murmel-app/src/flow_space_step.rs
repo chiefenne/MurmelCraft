@@ -1,7 +1,8 @@
 //! The Flow space step of Prepare for meshing (requirements FS-04 to
 //! FS-07, the maintainer's cards of 2026-12-23): step 1 of a STEP file,
 //! before Heal. It shows what the file holds and how finely its CAD faces
-//! are cut into triangles: a preset (Coarse, Normal, Fine) or own values.
+//! are cut into triangles: a preset (Coarse, Normal, Fine) or own values;
+//! below are the openings of the flow space (`crate::openings`).
 //! The cut runs on a thread, so the window keeps drawing; the change
 //! itself is `step.set_resolution`, one undo step of the panel.
 
@@ -184,7 +185,7 @@ impl MurmelApp {
             });
         }
         ui.add_space(8.0);
-        small(ui, self.i18n.tr("flow-space-later"), secondary);
+        self.openings_section(ui, st);
     }
 
     /// What the file holds, as rows of a name and a value.
@@ -318,12 +319,40 @@ impl MurmelApp {
                 }
             }
         });
-        ui.add_space(6.0);
-        ui.label(
+        // the presets do for most parts: the boxes are folded away until an
+        // own value is set, so the openings fit below
+        let own = wanted.chord.or(wanted.angle_deg).or(wanted.max_edge);
+        let asked = egui::CollapsingHeader::new(
             RichText::new(self.i18n.tr("flow-space-own"))
                 .small()
                 .color(color(p.text_secondary)),
-        );
+        )
+        .id_salt("step-own")
+        .default_open(own.is_some())
+        .show(ui, |ui| self.own_values(ui, f, wanted))
+        .body_returned
+        .unwrap_or_default();
+        if let Some((tool, input)) = save.or(asked.1) {
+            self.call(tool, input);
+        }
+        if let Some(r) = cut.or(asked.0) {
+            self.cut_at(r);
+        }
+    }
+
+    /// The boxes of the own values and their button: the resolution to cut
+    /// at and the default to save, if asked for.
+    fn own_values(
+        &mut self,
+        ui: &mut Ui,
+        f: &StepFacts,
+        wanted: Resolution,
+    ) -> (
+        Option<Resolution>,
+        Option<(&'static str, serde_json::Value)>,
+    ) {
+        let p = self.palette(ui.ctx()).clone();
+        let (mut cut, mut save) = (None, None);
         let hints = [
             format_size(1000.0 * f.chord),
             format_size(f.angle_deg),
@@ -374,12 +403,7 @@ impl MurmelApp {
         if (b.clicked() || enter) && ready {
             cut = own;
         }
-        if let Some((tool, input)) = save {
-            self.call(tool, input);
-        }
-        if let Some(r) = cut {
-            self.cut_at(r);
-        }
+        (cut, save)
     }
 
     /// The Check step's row of this step; none without a STEP file.

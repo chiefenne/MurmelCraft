@@ -87,8 +87,8 @@ pub(crate) fn auto_schema() -> Value {
     object(
         json!({"step": {
             "type": "string",
-            "enum": ["heal", "patches", "edges", "small_features", "check", "all"],
-            "description": "the step whose Auto runs; check and all run every step that is not done, in order (Heal's Auto, the safe repairs, arrives with KoflCraft's heal module)",
+            "enum": ["flow_space", "heal", "patches", "edges", "small_features", "check", "all"],
+            "description": "the step whose Auto runs; flow_space marks the likely openings of a STEP file's part (flow.propose); check and all run every step that is not done, in order (Heal's Auto, the safe repairs, arrives with KoflCraft's heal module)",
         }}),
         &["step"],
     )
@@ -144,17 +144,15 @@ pub(crate) fn prepare_auto(input: Value, s: &mut Session) -> Run {
                 json!({"ran": [auto_edges(s, step)?], "waiting": []})
             }
             Some(Step::FlowSpace) => {
-                return Err(Diagnostic::new(
-                    "PREP001",
-                    "the flow space step has no Auto yet: set the resolution with step.set_resolution",
-                ));
+                s.flow_propose(None).map_err(diag)?;
+                json!({"ran": [{"step": k, "changed": true}], "waiting": []})
             }
             Some(Step::Check) => unreachable_step()?,
             None => {
                 return Err(Diagnostic::new(
                     "TOOL002",
                     format!(
-                        "step {k:?} is none of heal, patches, edges, small_features, check, all"
+                        "step {k:?} is none of flow_space, heal, patches, edges, small_features, check, all"
                     ),
                 ));
             }
@@ -217,7 +215,7 @@ pub(crate) fn save_schema() -> Value {
     object(
         json!({"path": {
             "type": "string",
-            "description": "the surface file written (.vtkhdf); default the one written last or opened",
+            "description": "the surface file written (.vtkhdf), or the flow space file (.flow.toml) once openings are marked on a CAD part; default the one written last or opened",
         }}),
         &[],
     )
@@ -228,7 +226,19 @@ pub(crate) fn save_schema() -> Value {
 pub(crate) fn prepare_save(input: Value, s: &mut Session) -> Run {
     let i: SaveIn = parse(input)?;
     surface(s)?;
-    let path = match i.path.or_else(|| prepare::status(s).file.path) {
+    let st = prepare::status(s);
+    let marked = st.flow.is_some_and(|f| !f.openings.is_empty());
+    let flow = match &i.path {
+        Some(p) => murmel_mesh::flow_space::is_flow_space(p),
+        None => marked,
+    };
+    if flow {
+        let mut r = crate::flow::flow_save(json!({"path": i.path}), s)?;
+        r["format"] = json!(murmel_mesh::flow_space::FORMAT);
+        r["status"] = status_json(s);
+        return Ok(r);
+    }
+    let path = match i.path.or(st.file.path) {
         Some(p) => p,
         None => {
             return Err(Diagnostic::new(

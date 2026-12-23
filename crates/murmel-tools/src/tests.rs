@@ -1386,6 +1386,7 @@ fn reads_only_tools_change_nothing() {
             "probe.at" => json!({"at": {"ndc": [0.0, 0.0]}}),
             "patch.preview" | "patch.at" => json!({"seed": {"facet": 0}}),
             "help.get" => json!({"id": "view.fit"}),
+            "flow.at" => json!({"at": {"edge": 0}}),
             _ => json!({}),
         };
         let e = call(t.id, input, &mut s);
@@ -1403,8 +1404,11 @@ fn reads_only_tools_change_nothing() {
         // problem zones, nor a Heal step.
         let no_surface = matches!(t.id, "edge.list" | "zone.list" | "heal.check")
             && e.diagnostics.first().is_some_and(|d| d.code == "PATCH005");
+        // Nor is it a CAD part with openings.
+        let no_part = matches!(t.id, "flow.find" | "flow.at")
+            && e.diagnostics.first().is_some_and(|d| d.code == "FLOW001");
         assert!(
-            e.ok() || no_results || no_series || no_surface,
+            e.ok() || no_results || no_series || no_surface || no_part,
             "{}: {:?}",
             t.id,
             e.diagnostics
@@ -8280,7 +8284,7 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.41\""), "the session format of today");
+    assert!(text.contains("\"1.42\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);

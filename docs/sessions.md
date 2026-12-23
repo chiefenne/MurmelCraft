@@ -266,6 +266,12 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   metres, as `step.set_resolution` takes it; left out for the normal one.
   A STEP geometry beside the mesh keeps its own as `resolution`. The
   faces are cut again on loading, never stored.
+- **The flow space of a CAD part** (format 1.42) is `mesh.flow_space`,
+  `{"choices": "…", "used": true}`: the openings, ducts and named walls
+  as the text of the file `flow.save` writes (`koflcraft.flow-space`),
+  and whether the flow space is shown or the part. The openings are marked again on loading; when the STEP file
+  changed since (SESS003) they are left out, because its edges may have
+  other numbers. A session without it shows the file as it opens.
 - **Block boxes** (format 1.16): `display.show_blocks` is `true` while
   the boxes of an overview's blocks show (the eye of `blocks` in the
   model tree); left out otherwise. Like the render mode, it is kept with

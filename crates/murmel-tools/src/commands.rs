@@ -2698,6 +2698,40 @@ pub fn commands() -> Vec<Command> {
             Dynamic("step.set_resolution", input),
         ));
     }
+    // The openings of a CAD part and the space the fluid fills behind them
+    // (FS-09 to FS-14, FS-18): found by Auto, marked by pointing at the picture,
+    // used as the model, and kept in a file beside the STEP file.
+    v.push(cmd(
+        "flow.propose",
+        "cmd-flow-propose",
+        "patch",
+        &[],
+        Dynamic("flow.propose", |s| {
+            s.step_model().is_some().then(|| json!({}))
+        }),
+    ));
+    for (id, label, tool) in [
+        ("window.flow_mark", "cmd-flow-mark", "flow.mark"),
+        ("window.flow_inside", "cmd-flow-inside", "flow.inside"),
+    ] {
+        v.push(cmd(id, label, "patch", &[], Window(Some(tool))));
+    }
+    v.push(cmd(
+        "flow.use",
+        "cmd-flow-use",
+        "patch",
+        &[],
+        Dynamic("flow.use", |s| {
+            let f = s.flow_facts()?;
+            (f.used || f.closed).then(|| json!({"on": !f.used}))
+        }),
+    ));
+    for (id, label, tool) in [
+        ("window.flow_save", "cmd-flow-save", "flow.save"),
+        ("window.flow_load", "cmd-flow-load", "flow.load"),
+    ] {
+        v.push(cmd(id, label, "patch", &[], Window(Some(tool))));
+    }
     v.push(cmd(
         "prepare.auto:patches",
         "cmd-prepare-auto-patches",
@@ -3182,6 +3216,26 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
     (
         "display.opacity",
         "an opacity is a number: the slider in each result's context menu and in the geometry's look menu sets it",
+    ),
+    (
+        "flow.status",
+        "the Flow space step of Prepare for meshing shows it (window.prepare)",
+    ),
+    (
+        "flow.find",
+        "the Flow space step lists the other holes of the part",
+    ),
+    (
+        "flow.at",
+        "the Mark openings mode's hover draws the opening under the pointer",
+    ),
+    (
+        "flow.edit",
+        "needs an opening: its name, role and length in the Flow space step",
+    ),
+    (
+        "flow.remove",
+        "needs an opening: its Remove button in the Flow space step",
     ),
     (
         "patch.at",
@@ -3792,9 +3846,9 @@ mod tests {
                     assert!(e.ok(), "{}: {:?}", c.id, e.diagnostics);
                 }
                 // Undo and redo apply only with a step to walk; the
-                // journal tests run them. The patch, line, zone and
-                // prepare commands need a surface model; their tools'
-                // tests run them.
+                // journal tests run them. The patch, line, zone, flow
+                // space and prepare commands need a surface model; their
+                // tools' tests run them.
                 None => assert!(
                     matches!(c.run, Run::Window(_))
                         || c.id == "select.clear"
@@ -3803,6 +3857,7 @@ mod tests {
                         || c.id.starts_with("edge.")
                         || c.id.starts_with("zone.")
                         || c.id.starts_with("step.")
+                        || c.id.starts_with("flow.")
                         || c.id.starts_with("prepare."),
                     "{} has no input with a selection",
                     c.id

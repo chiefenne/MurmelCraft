@@ -18,6 +18,7 @@ pub mod estimate;
 pub mod evidence;
 pub mod fasthash;
 pub mod field;
+pub mod flow_space;
 pub mod fluent;
 pub mod h5write;
 pub mod hash;
@@ -259,6 +260,36 @@ pub const CODES: &[(&str, &str, &str)] = &[
         "It shows as it is; check the named zones in the mesher if they are meant to be boundaries.",
     ),
     (
+        "MESH031",
+        "Parts of the STEP file are missing from the model: they could not be read, or a CAD face could not be cut into triangles.",
+        "The rest shows; step.status lists the parts (skipped, refused). Export them again from the CAD program, or repair them there.",
+    ),
+    (
+        "MESH032",
+        "Some CAD faces of the STEP file stay farther from their triangles than the resolution asked for.",
+        "It shows as it is; step.status lists the faces (coarser), and a finer resolution (step.set_resolution) brings the triangles closer.",
+    ),
+    (
+        "MESH033",
+        "The STEP file cannot be read: it is no STEP file, it is broken or cut off, or it holds no face that can be shown.",
+        "Export the file again from the CAD program (AP203, AP214 or AP242, solids or surfaces).",
+    ),
+    (
+        "MESH034",
+        "The resolution cannot be used (a value out of range), or the open model has no CAD faces that could be cut again (an STL, a surface file).",
+        "Give an angle of 1 to 15 degrees and lengths no smaller than the message says, on an open STEP file.",
+    ),
+    (
+        "MESH035",
+        "The flow space file (.flow.toml) cannot be opened: it is not one or holds a wrong value, the STEP file it names is not beside it, or that file has changed since.",
+        "The message names the line or the file. When the STEP file changed, open it and mark the openings again: its faces and edges may have other numbers.",
+    ),
+    (
+        "MESH036",
+        "The openings in the flow space file make no closed space, so the part shows instead of its flow space.",
+        "flow.status says why (problem): mark or close the holes it lists, then flow.use.",
+    ),
+    (
         "MESH015",
         "The OpenFOAM boundary patches do not cover the boundary faces once each (startFace, nFaces).",
         "Check constant/polyMesh/boundary; renumbering or checkMesh shows the faces of each patch.",
@@ -270,7 +301,7 @@ pub const CODES: &[(&str, &str, &str)] = &[
 /// open).
 pub const WARNINGS: &[&str] = &[
     "MESH011", "MESH022", "MESH023", "MESH024", "MESH025", "MESH026", "MESH027", "MESH030",
-    "MESH031", "MESH032",
+    "MESH031", "MESH032", "MESH036",
 ];
 
 /// The type of a volume cell, classed by its faces (UI spec, Cell type).
@@ -841,7 +872,8 @@ impl Mesh {
 }
 
 /// Read a mesh: a `.vtu` file, an STL surface (`.stl`), a CAD model
-/// (`.step`, `.stp`, at the normal resolution), a Fluent mesh (`.msh`), or an OpenFOAM mesh given by its case,
+/// (`.step`, `.stp`, at the normal resolution), a flow space file
+/// (`.flow.toml`, [`flow_space`]), a Fluent mesh (`.msh`), or an OpenFOAM mesh given by its case,
 /// `constant` or `polyMesh` folder, a `.foam` file in the case or one of
 /// the polyMesh files ([`polymesh::is_openfoam`]).
 pub fn read(path: &Path) -> Result<Mesh, MeshError> {
@@ -865,7 +897,8 @@ pub fn read_results_with(path: &Path, hash: bool) -> Result<(Mesh, field::Result
 }
 
 /// As [`read_results_with`], the faces of a STEP file cut into triangles
-/// at `resolution` (every other file is as fine as it is).
+/// at `resolution` (every other file is as fine as it is, a flow space file
+/// as fine as it says).
 pub fn read_results_at(
     path: &Path,
     hash: bool,
@@ -873,6 +906,9 @@ pub fn read_results_at(
 ) -> Result<(Mesh, field::Results), MeshError> {
     if step::is_step(path) {
         return step::read_step_at(path, hash, resolution).map(|m| (m, field::Results::default()));
+    }
+    if flow_space::is_flow_space(path) {
+        return flow_space::read_flow_space(path, hash).map(|m| (m, field::Results::default()));
     }
     if stl::is_stl(path) {
         return stl::read_stl_with(path, hash).map(|m| (m, field::Results::default()));

@@ -659,6 +659,10 @@ pub struct Table {
     /// lines are found or a file with them is opened. They go with the
     /// patches so the panel has one undo history (card 7, 2026-12-10).
     pub features: Option<Arc<murmel_mesh::surface_file::FeatureLines>>,
+    /// The choices for the flow space of a STEP model
+    /// ([`crate::flow_space`]), in the same history; `None` while nothing
+    /// is marked.
+    pub flow: Option<Arc<crate::flow_space::Flow>>,
 }
 
 impl Table {
@@ -787,6 +791,8 @@ pub struct Editor {
     /// The surface file the patches were last written to, or the one
     /// the model was opened from.
     pub saved_to: Option<std::path::PathBuf>,
+    /// The flow space file last written or read, with what it held.
+    pub(crate) flow_saved: Option<(std::path::PathBuf, murmel_mesh::flow_space::FlowFile)>,
     /// The surface as the shared feature-line crate holds it (edges with
     /// their turn), made the first time lines are worked on
     /// ([`crate::features`]).
@@ -853,6 +859,7 @@ impl Editor {
             ids: (0..n as u64).collect(),
             facet_patch: Arc::new(facet_patch),
             features: mesh.features.clone().map(Arc::new),
+            flow: None,
         };
         // A file may give a facet no patch of its own (an index past the
         // table) or name patches no facet has: every facet gets one.
@@ -869,18 +876,21 @@ impl Editor {
             table.facet_patch = Arc::new(fixed);
         }
         table.drop_empty();
+        let mut next_id = n as u64 + 1;
+        crate::flow_space::opened(mesh, &mut table, &mut next_id);
         Editor {
             table,
             facets: Arc::new(Facets::of(mesh)),
             undo: Vec::new(),
             redo: Vec::new(),
-            next_id: n as u64 + 1,
+            next_id,
             undone: None,
             stepped_back: false,
             state: 0,
             next_state: 0,
             saved_state: 0,
             saved_to: None,
+            flow_saved: None,
             lines_surface: None,
             arriving: None,
         }
@@ -956,6 +966,14 @@ impl Editor {
         {
             self.undo.remove(0);
         }
+    }
+
+    /// The table as it is now is where the undo steps start: a session
+    /// put it there.
+    pub(crate) fn forget_steps(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+        self.saved_state = self.state;
     }
 
     /// Make `new`, a table of the facets `to`, the table: a STEP model
@@ -1268,6 +1286,7 @@ impl Editor {
             ids,
             facet_patch: Arc::new(facet_patch),
             features: self.table.features.clone(),
+            flow: self.table.flow.clone(),
         };
         t.drop_empty();
         self.commit("patch.load", t);
@@ -1426,6 +1445,9 @@ impl crate::Session {
             let mut e = Editor::new(&m.mesh);
             if m.mesh.metadata.contains_key("murmelcraft_surface") {
                 e.saved_to = Some(m.path.clone());
+            }
+            if let Some(f) = m.mesh.step.as_ref().and_then(|x| x.flow_file.as_ref()) {
+                e.flow_saved = Some((m.path.clone(), (**f).clone()));
             }
             self.patches = Some(e);
         }

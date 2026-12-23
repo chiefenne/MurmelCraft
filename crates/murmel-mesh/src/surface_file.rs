@@ -133,7 +133,7 @@ impl FeatureLines {
 pub const COLORS_KEY: &str = "patch_colors";
 
 /// The metadata keys of the source that go into the file and come back.
-const SOURCE_KEYS: [&str; 7] = [
+const SOURCE_KEYS: [&str; 8] = [
     "stl_sha256",
     "stl_name",
     "stl_format",
@@ -141,6 +141,7 @@ const SOURCE_KEYS: [&str; 7] = [
     "step_name",
     "step_unit",
     "step_resolution",
+    crate::flow_space::PART_KEY,
 ];
 
 fn failed(path: &Path, e: impl std::fmt::Display) -> MeshError {

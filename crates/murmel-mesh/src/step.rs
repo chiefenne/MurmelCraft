@@ -39,7 +39,8 @@ use serde::Serialize;
 pub use mesh_step::resolution::{MAX_ANGLE_DEG, MIN_ANGLE_DEG, MIN_CHORD, MIN_EDGE};
 pub use mesh_step::resolution::{Preset, Resolution};
 
-use crate::{FileHash, Mesh, MeshError, NO_CELL, Polygons, boundary, stl, surface_file};
+use crate::flow_space::{FlowFile, Taken};
+use crate::{FileHash, Mesh, MeshError, NO_CELL, Patch, Polygons, boundary, stl, surface_file};
 
 /// The CAD model of an open STEP file, and how it was cut into the facets
 /// of its [`Mesh`].
@@ -55,10 +56,20 @@ pub struct StepModel {
     pub size: f64,
     /// The CAD face of every facet.
     pub facet_face: Vec<u32>,
+    /// The points every CAD edge was cut at, along it, as the triangles
+    /// have them (empty for an edge of no face).
+    pub edge_lines: Arc<Vec<Vec<[f64; 3]>>>,
+    /// The patches the model opens with, one per body that shows.
+    pub body_patches: Vec<Patch>,
     /// The largest distance of each CAD face's triangles from it (metres).
     pub deviation: Vec<f64>,
     /// The CAD faces that could not be cut into triangles, and why.
     pub refused: Vec<(usize, String)>,
+    /// When the model is the flow space of a CAD part: the STEP file's own
+    /// model and where the faces come from ([`crate::flow_space`]).
+    pub taken: Option<Arc<Taken>>,
+    /// The choices of the flow space file the model was opened from.
+    pub flow_file: Option<Arc<FlowFile>>,
 }
 
 /// What an open STEP file holds and how finely it is cut: the facts of the
@@ -166,10 +177,16 @@ pub fn at_resolution(mesh: &Mesh, resolution: Resolution) -> Result<Mesh, MeshEr
     let mut out = cut(step.brep.clone(), resolution, mesh.metadata.clone())?;
     out.files = mesh.files.clone();
     out.file_blake3 = mesh.file_blake3.clone();
+    if let Some(cut) = out.step.as_mut().and_then(Arc::get_mut) {
+        cut.taken = step.taken.clone();
+        cut.flow_file = step.flow_file.clone();
+    }
     Ok(out)
 }
 
-fn cut(
+/// Cut the faces of `brep` at `resolution`: a surface model with one patch
+/// per body.
+pub(crate) fn cut(
     brep: Arc<StepBrep>,
     resolution: Resolution,
     mut metadata: BTreeMap<String, String>,
@@ -251,9 +268,20 @@ fn cut(
         options,
         size,
         facet_face: t.face_of.iter().map(|&f| f as u32).collect(),
+        edge_lines: Arc::new(
+            (t.edge_points.iter())
+                .map(|line| {
+                    let at = |&p: &usize| t.points[p];
+                    line.iter().map(at).map(|q| [q.x, q.y, q.z]).collect()
+                })
+                .collect(),
+        ),
+        body_patches: mesh.patches.clone(),
         deviation: t.deviation,
         refused: t.refused,
         brep,
+        taken: None,
+        flow_file: None,
     };
     mesh.warnings.extend(model.warnings());
     mesh.step = Some(Arc::new(model));
@@ -327,9 +355,15 @@ impl StepModel {
         out
     }
 
-    /// The facts of the model.
+    /// The points of every CAD edge of the STEP file, by its number there,
+    /// also while the flow space of a part is shown.
+    pub fn part_lines(&self) -> &Arc<Vec<Vec<[f64; 3]>>> {
+        self.taken.as_ref().map_or(&self.edge_lines, |t| &t.lines)
+    }
+
+    /// The facts of the file, and of the triangles shown.
     pub fn facts(&self) -> StepFacts {
-        let b = &self.brep;
+        let b = self.taken.as_ref().map_or(&self.brep, |t| &t.part);
         let mut materials: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for body in &b.bodies {
             if let Some(m) = &body.material {
@@ -372,10 +406,8 @@ impl StepModel {
                 .iter()
                 .map(|(f, why)| RefusedFace {
                     face: *f,
-                    body: b
-                        .faces
-                        .get(*f)
-                        .and_then(|x| b.bodies.get(x.body))
+                    body: (self.brep.faces.get(*f))
+                        .and_then(|x| self.brep.bodies.get(x.body))
                         .map_or_else(String::new, |x| x.name.clone()),
                     reason: why.clone(),
                 })

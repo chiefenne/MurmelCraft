@@ -12,6 +12,7 @@ use murmel_engine::patches::{
     self, Editor, PatchMap, PlaneRule, REST_NAME, Seed, Table, next_name, plane_fill,
 };
 use murmel_engine::{Item, Rgb, Session};
+use murmel_mesh::flow_space::PART_KEY;
 use murmel_mesh::step::Resolution;
 use murmel_mesh::{FileHash, Mesh, MeshError, PatchRole};
 use serde::Deserialize;
@@ -870,6 +871,12 @@ pub(crate) fn path_schema() -> Value {
 /// The SHA-256 (hex) of the STL or STEP file the open model was read
 /// from: the reader's record of it, else the digest of the `.stl` file itself.
 fn source_sha256(path: &Path, mesh: &Mesh) -> Result<String, Diagnostic> {
+    if mesh.metadata.contains_key(PART_KEY) {
+        return Err(Diagnostic::new(
+            "PATCH001",
+            "a patch map names the triangles of the STEP file, and this is the flow space taken out of it: its patches go into the flow space file (flow.save, .flow.toml), which kofl mesh reads",
+        ));
+    }
     if let Some(d) = source_mark(mesh) {
         return Ok(d.clone());
     }
@@ -935,7 +942,8 @@ pub(crate) fn patch_load(input: Value, s: &mut Session) -> Run {
         let same_source = match (source_mark(&m.mesh), source_mark(&other)) {
             (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
             _ => false,
-        } && resolution_of(&m.mesh) == resolution_of(&other);
+        } && resolution_of(&m.mesh) == resolution_of(&other)
+            && m.mesh.metadata.get(PART_KEY) == other.metadata.get(PART_KEY);
         if other.cell_count() > 0 || other.boundary.len() != facets || !same_source {
             return Err(Diagnostic::new(
                 "PATCH001",

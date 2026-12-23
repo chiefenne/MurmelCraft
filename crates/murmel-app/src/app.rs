@@ -204,6 +204,8 @@ pub struct MurmelApp {
     pub(crate) measure_edit: Option<(String, String)>,
     /// The patch pick mode ("Define patches") while it is on.
     pub(crate) patching: Option<crate::patching::Patching>,
+    /// The openings of a CAD part in the Flow space step.
+    pub(crate) openings: crate::openings::OpeningsUi,
     /// The Prepare for meshing panel shows (right of the viewport).
     pub(crate) show_prepare: bool,
     /// The step of the panel that shows.
@@ -426,6 +428,7 @@ impl MurmelApp {
             measure_labels: Vec::new(),
             measure_edit: None,
             patching: None,
+            openings: Default::default(),
             show_prepare: false,
             prepare_step: murmel_engine::prepare::Step::Patches,
             prepare_cache: None,
@@ -546,6 +549,7 @@ impl MurmelApp {
             if matches!(id, "mesh.open" | "mesh.close" | "session.load") {
                 self.lines = Default::default();
                 self.resolution = Default::default();
+                self.openings = Default::default();
             }
             // Undo and Redo of the panel go to the step of the edit.
             if matches!(id, "prepare.undo" | "prepare.redo")
@@ -720,10 +724,12 @@ impl MurmelApp {
             .file_dialog(self.i18n.tr("cmd-open"))
             .add_filter(
                 self.i18n.tr("open-filter-ours"),
-                &[session, "vtu", "vtkhdf"],
+                &[session, "vtu", "vtkhdf", "toml"],
             )
             .add_filter(self.i18n.tr("open-filter-session"), &[session])
             .add_filter(self.i18n.tr("open-filter-meshes"), &["vtu", "vtkhdf"])
+            // the system asks for the last part of an ending alone
+            .add_filter(self.i18n.tr("open-filter-flow"), &["toml"])
             .pick_file();
         if let Some(p) = picked {
             self.open_path(p);
@@ -1435,6 +1441,9 @@ impl MurmelApp {
             return h;
         }
         if let Some(h) = self.patch_hint() {
+            return h;
+        }
+        if let Some(h) = self.flow_hint() {
             return h;
         }
         let nav = &self.session.navigation;

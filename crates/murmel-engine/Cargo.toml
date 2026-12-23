@@ -12,6 +12,7 @@ murmel-chat.workspace = true
 murmel-mesh.workspace = true
 mesh-features.workspace = true
 mesh-porous.workspace = true
+mesh-flow.workspace = true
 mesh-step.workspace = true
 serde.workspace = true
 serde_json.workspace = true

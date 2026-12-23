@@ -196,6 +196,49 @@ fn readme_spacemouse() {
     save(&mut h, "spacemouse.png");
 }
 
+/// The Flow space step of Prepare for meshing on a part drawn as metal:
+/// `flow-openings.png` with the openings Auto proposed, `flow-space.png`
+/// with the space the fluid fills as the model. `MURMEL_README_STEP` is
+/// the STEP file (KoflCraft's heat exchanger,
+/// `test-fixtures/heat-exchanger/SHELL_TUBE_HX.step`), the optional
+/// `MURMEL_README_PART` the part of a file with several.
+#[test]
+#[ignore = "picture: needs MURMEL_README_STEP and MURMEL_README_OUT and a GPU or lavapipe"]
+fn flow_space_pictures() {
+    let step = env_path("MURMEL_README_STEP");
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(SIZE[0], SIZE[1]))
+        .with_pixels_per_point(2.0)
+        .with_render_cursor(false)
+        .wgpu()
+        .build_eframe(move |cc| {
+            let mut app = MurmelApp::new(cc, None).unwrap();
+            app.session.config_dir = None;
+            app.bridge_path = None;
+            app.background_bytes = u64::MAX;
+            app.open_path(step.clone());
+            app
+        });
+    h.run_steps(3);
+    assert!(h.state().session.mesh.is_some(), "the STEP file opened");
+    h.state_mut().show_props = false;
+    h.state_mut()
+        .open_prepare(murmel_engine::prepare::Step::FlowSpace);
+    let mut input = json!({});
+    if let Ok(part) = std::env::var("MURMEL_README_PART") {
+        input["part"] = json!(part);
+    }
+    call(&mut h, "flow.propose", input);
+    h.run_steps(3);
+    let view = std::env::var("MURMEL_README_VIEW").unwrap_or_else(|_| "front_right_top".into());
+    call(&mut h, "view.standard", json!({"view": view}));
+    call(&mut h, "view.fit", json!({}));
+    save(&mut h, "flow-openings.png");
+    call(&mut h, "flow.use", json!({"on": true}));
+    h.run_steps(3);
+    save(&mut h, "flow-space.png");
+}
+
 /// Drag with the primary button from `from` to `to` (a window's title bar
 /// or its resize corner).
 fn drag(h: &mut Harness<'static, MurmelApp>, from: egui::Pos2, to: egui::Pos2) {
