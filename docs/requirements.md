@@ -15,7 +15,7 @@ so a requirement both tools share reads the same in both.
 The column *Waits for* names what has to exist first. **crate** is the
 shared feature-edge crate `mesh-features` in the KoflCraft repository:
 MurmelCraft takes it as a git dependency (pinned to KoflCraft commit
-@PIN@ since 2026-12-24, first c5fd430; a tag once KoflCraft releases it) and does
+e872d2c since 2026-12-24, first c5fd430; a tag once KoflCraft releases it) and does
 not write its own version of what the crate computes (PM-07). Where the
 crate is the only thing a row waited for, the column is now empty.
 The block crate `mesh-blocking` of the Blocking editor (section 3) is
