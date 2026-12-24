@@ -5,7 +5,9 @@ from `crates/murmel-tools/src/commands.rs`; a test fails when it is out of date.
 On macOS `Ctrl` is the Command key (⌘ Cmd) and `Alt` the Option key (⌥ Option); the
 window names them so. The views match the digit's place on the keyboard, so
 Option + 7 works on layouts where it types a character. Every command is also in the command palette
-(Ctrl + K), with the palette-only commands below the keyed ones.
+(Ctrl + K), with the palette-only commands below the keyed ones. The Blocking editor's keys
+(Blocking: …) act only while the Blocking panel shows a blocking, and there they win over the
+same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 
 | Keys | Command | Calls |
 |---|---|---|
@@ -103,6 +105,15 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `Ctrl + Z` | Undo (camera and display) | `journal.undo` (input from the session) |
 | `Ctrl + Shift + Z` | Redo | `journal.redo` (input from the session) |
 | `Shift + B` | Prepare for meshing | window, then `prepare.status` |
+| `Q` | Blocking: Corners tool | `block.tool` (input from the session) |
+| `X` | Blocking: Section tool | `block.tool` (input from the session) |
+| `E` | Blocking: Extrude tool | `block.tool` (input from the session) |
+| `B` | Blocking: Connect tool | `block.tool` (input from the session) |
+| `S` | Blocking: Split tool | `block.tool` (input from the session) |
+| `V` | Blocking: Move tool | `block.tool` (input from the session) |
+| `Ctrl + Z` | Blocking: undo | `block.undo` (input from the session) |
+| `Ctrl + Shift + Z` | Blocking: redo | `block.redo` (input from the session) |
+| `Delete`, `Backspace` | Blocking: delete the selected blocks or corners | `block.delete` (input from the session) |
 | `K` | Keep the selected lines | `edge.set` (input from the session) |
 | `Shift + K` | Relax the selected lines | `edge.set` (input from the session) |
 | `U` | Selected lines back to automatic | `edge.set` (input from the session) |
@@ -443,6 +454,33 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | palette | Undo the last preparing edit | `prepare.undo` (input from the session) |
 | palette | Redo the last preparing edit | `prepare.redo` (input from the session) |
 | palette | Save surface file | window, then `prepare.save` |
+| palette | New blocking… | window, then `block.new` |
+| palette | Open blocking… | window, then `block.open` |
+| palette | Blocking panel | window, then `block.info` |
+| palette | Save blocking | window, then `block.save` |
+| palette | Close blocking | `block.close` (input from the session) |
+| palette | Blocking: clear the selection | `block.select` (input from the session) |
+| palette | Blocking: pick anything | `block.filter` (input from the session) |
+| palette | Blocking: pick corners | `block.filter` (input from the session) |
+| palette | Blocking: pick edges | `block.filter` (input from the session) |
+| palette | Blocking: pick faces | `block.filter` (input from the session) |
+| palette | Blocking: pick blocks | `block.filter` (input from the session) |
+| palette | Blocking: hidden edges dimmed, shown or off | `block.look` (input from the session) |
+| palette | Blocking: halos on or off | `block.look` (input from the session) |
+| palette | Blocking: rock view on or off | `block.look` (input from the session) |
+| palette | Blocking: Select tool | `block.tool` (input from the session) |
+| palette | Blocking: remove the selected corners | `block.remove_vertex` (input from the session) |
+| palette | Blocking: remove the selected blocks | `block.remove_block` (input from the session) |
+| palette | Blocking: build the block of the eight corners picked | `block.add_block` (input from the session) |
+| palette | Blocking: clear the corners picked for the next block | `block.ring` (input from the session) |
+| palette | Blocking: split the chain of the selected edge in the middle | `block.split_block` (input from the session) |
+| palette | Blocking: connect the two selected faces with a block | `block.connect` (input from the session) |
+| palette | Blocking: weld the first selected face onto the second | `block.weld_faces` (input from the session) |
+| palette | Blocking: fill the closed gap behind the selected face | `block.fill_gap` (input from the session) |
+| palette | Blocking: one more cell along the selected edge's chain | `block.set_count` (input from the session) |
+| palette | Blocking: one cell fewer along the selected edge's chain | `block.set_count` (input from the session) |
+| palette | Blocking: weld the first selected corner onto the second | `block.weld_vertices` (input from the session) |
+| palette | Blocking: free the selected corner of its tie | `block.set_tie` (input from the session) |
 | palette | Find feature lines | `edge.detect` (input from the session) |
 | palette | Propose keep or relax for the cell size | `edge.propose` (input from the session) |
 | palette | Prepare: Small features | window, then `feature.small` |

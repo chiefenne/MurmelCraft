@@ -515,6 +515,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "block-smoother"
+version = "0.1.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=14d69be34289c332b4860c85364497107c69fa43#14d69be34289c332b4860c85364497107c69fa43"
+
+[[package]]
 name = "block2"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2469,6 +2474,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "mesh-algorithms"
+version = "0.6.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=14d69be34289c332b4860c85364497107c69fa43#14d69be34289c332b4860c85364497107c69fa43"
+dependencies = [
+ "block-smoother",
+ "mesh-core",
+ "mesh-geometry",
+ "mesh-step",
+]
+
+[[package]]
+name = "mesh-blocking"
+version = "0.6.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=14d69be34289c332b4860c85364497107c69fa43#14d69be34289c332b4860c85364497107c69fa43"
+dependencies = [
+ "mesh-algorithms",
+ "mesh-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "mesh-core"
+version = "0.6.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=14d69be34289c332b4860c85364497107c69fa43#14d69be34289c332b4860c85364497107c69fa43"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "mesh-features"
 version = "0.6.0"
 source = "git+https://github.com/chiefenne/KoflCraft?rev=14d69be34289c332b4860c85364497107c69fa43#14d69be34289c332b4860c85364497107c69fa43"
@@ -2485,6 +2520,15 @@ dependencies = [
  "mesh-step",
  "serde",
  "toml",
+]
+
+[[package]]
+name = "mesh-geometry"
+version = "0.6.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=14d69be34289c332b4860c85364497107c69fa43#14d69be34289c332b4860c85364497107c69fa43"
+dependencies = [
+ "mesh-core",
+ "mesh-step",
 ]
 
 [[package]]
@@ -2586,6 +2630,7 @@ version = "0.12.0"
 dependencies = [
  "fluent-bundle",
  "glam",
+ "mesh-blocking",
  "mesh-features",
  "mesh-flow",
  "mesh-porous",
@@ -4341,7 +4386,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",

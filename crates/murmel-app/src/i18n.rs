@@ -78,6 +78,8 @@ mod tests {
             include_str!("tips.rs"),
             include_str!("help_panel.rs"),
             include_str!("print.rs"),
+            include_str!("blocking_panel.rs"),
+            include_str!("blocking_edit.rs"),
         ];
         for s in src {
             for part in s

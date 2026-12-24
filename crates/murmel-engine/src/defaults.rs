@@ -85,10 +85,13 @@ pub enum Kind {
     /// it opens (FS-05): a preset and an angle, no length of one model; and
     /// whether several parts keep a wall patch each (FS-15).
     Step,
+    /// The look of the Blocking editor: its depth cues, the wall's
+    /// opacity while it is open, the widths of edges and corner marks.
+    Blocking,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 19] = [
+    pub const ALL: [Kind; 20] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -108,6 +111,7 @@ impl Kind {
         Kind::Schlieren,
         Kind::Export,
         Kind::Step,
+        Kind::Blocking,
     ];
 
     pub fn key(self) -> &'static str {
@@ -131,6 +135,7 @@ impl Kind {
             Kind::Schlieren => "schlieren",
             Kind::Export => "export",
             Kind::Step => "step",
+            Kind::Blocking => "blocking",
         }
     }
 
@@ -186,6 +191,7 @@ impl Kind {
             Kind::Schlieren => &["look", "sensitivity", "angle", "line_of_sight"],
             Kind::Export => &crate::export_look::KEYS,
             Kind::Step => &["preset", "angle_deg", "wall_per_part"],
+            Kind::Blocking => &crate::blocking::LOOK_KEYS,
         }
     }
 
@@ -246,6 +252,7 @@ impl Kind {
             Kind::Schlieren => serde_json::to_value(crate::schlieren::Image::default()),
             Kind::Export => serde_json::to_value(crate::export_look::ExportLook::default()),
             Kind::Step => serde_json::to_value(crate::step::StepSettings::default()),
+            Kind::Blocking => serde_json::to_value(crate::blocking::Look::default()),
         };
         v.unwrap_or(Value::Null)
     }
@@ -312,6 +319,10 @@ impl Kind {
                 .and_then(|l| l.check())
                 .map_err(serde::de::Error::custom),
             Kind::Step => serde_json::from_value::<crate::step::StepSettings>(item).map(|_| ()),
+            Kind::Blocking => serde_json::from_value::<crate::blocking::Look>(item)
+                .map_err(|e| e.to_string())
+                .and_then(|l| l.check())
+                .map_err(serde::de::Error::custom),
         };
         typed.map_err(|e| format!("{}.{key} = {value}: {e}", self.key()))?;
         let number = value.as_f64().unwrap_or(f64::NAN);

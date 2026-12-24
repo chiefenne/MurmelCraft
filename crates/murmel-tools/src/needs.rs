@@ -55,6 +55,7 @@ pub const MESH: &[(&str, &str)] = &[
     ("window.flow_*", CAD),
     ("window.prepare*", PATCHES),
     ("window.feature_*", PATCHES),
+    ("window.block_new", WALL),
     ("measure.*", SNAP),
     ("window.measure_*", SNAP),
     ("window.probe", SNAP),
@@ -66,6 +67,7 @@ const CUT: &str = "it is cut through the mesh's cells";
 const CELLS: &str = "it picks from the mesh's cells";
 const PATCHES: &str = "it works on the patches of the open surface or mesh";
 const CAD: &str = "it works on the CAD faces of the open STEP file";
+const WALL: &str = "a new blocking is built on the open geometry";
 const SNAP: &str = "its points snap to the mesh's points, edges and faces";
 
 /// The commands that need something to look at.
@@ -134,6 +136,7 @@ mod tests {
         ("journal.*", "a step to undo or redo"),
         ("settings.set_default:*", "a selected item with settings"),
         ("particles.*", "particles"),
+        ("block.*", "an open blocking"),
     ];
 
     fn call(tool: &str, input: Value, s: &mut Session) {

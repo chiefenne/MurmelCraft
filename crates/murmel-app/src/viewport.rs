@@ -91,12 +91,20 @@ impl MurmelApp {
         self.navigate(ui, &resp, rect);
         let dark = self.dark(ui.ctx());
         let cam = self.shown_camera(ui.ctx());
+        let cam = self.rock_camera(ui.ctx(), cam, resp.hovered());
         self.draw_mesh(ui, frame, rect, dark, &cam);
         self.overlays(ui, rect, dark, &cam);
         if self.export.open {
             self.frame_guide(ui, rect);
         }
-        let (hover_pos, alt) = ui.input(|i| (i.pointer.hover_pos(), i.modifiers.alt));
+        let (hover_pos, alt, ctrl, shift) = ui.input(|i| {
+            (
+                i.pointer.hover_pos(),
+                i.modifiers.alt,
+                i.modifiers.ctrl || i.modifiers.command,
+                i.modifiers.shift,
+            )
+        });
         self.viewport_hover = hover_pos.filter(|_| resp.hovered());
         let pointer = hover_pos
             .filter(|_| resp.hovered() && self.drag.is_none())
@@ -108,6 +116,13 @@ impl MurmelApp {
         }
         self.flow_hover(rect, pointer.map(|(p, _)| p));
         self.flow_overlay(ui, rect, &cam, dark);
+        self.block_hover_at(
+            rect,
+            pointer.map(|(p, _)| p),
+            crate::blocking_edit::snap(ctrl, alt),
+            shift,
+        );
+        self.block_overlay(ui, rect, &cam, dark);
         if self.edges_active() {
             self.edge_hover_at(rect, pointer.map(|(p, _)| p));
         } else if self.lines.tip.is_some() || self.session.display.edge_lines.hover.is_some() {
@@ -135,7 +150,16 @@ impl MurmelApp {
         // The pick mode shows a crosshair, so it is plain whether Shift + B
         // turned it on or off.
         let picking = self.patching.is_some() || self.flow_picking().is_some();
-        if (self.zoom_armed || self.band.is_some() || picking) && resp.hovered() {
+        let placing = matches!(
+            self.block_tool(),
+            Some(
+                murmel_engine::blocking::Tool::Corners
+                    | murmel_engine::blocking::Tool::Section
+                    | murmel_engine::blocking::Tool::Split
+                    | murmel_engine::blocking::Tool::Connect
+            )
+        );
+        if (self.zoom_armed || self.band.is_some() || picking || placing) && resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
 
@@ -287,6 +311,29 @@ impl MurmelApp {
             {
                 self.patch_drag_start(at);
             }
+            // The Move tool of the Blocking editor: a drag that starts
+            // on a corner moves the corner.
+            if button == Some(Button::Primary)
+                && (m == Mods::NONE
+                    || m == (Mods {
+                        alt: true,
+                        ..Mods::NONE
+                    }))
+                && let Some(at) = start
+            {
+                self.block_drag_start(at, rect);
+            }
+            // Stage M3: the Corners tool pulls a ring of four, the
+            // Section tool sweeps, the Extrude tool grows a face (Shift
+            // its front, Alt straight).
+            if button == Some(Button::Primary)
+                && !m.ctrl
+                && !m.cmd
+                && self.block_drag.is_none()
+                && let Some(at) = start
+            {
+                self.block_grow_start(at, rect, m.shift, m.alt);
+            }
             // In the Edges step a primary drag draws a box of lines:
             // plain sets the selection, Shift adds and Ctrl (Cmd) takes
             // away, unless that drag is bound to the view.
@@ -325,7 +372,13 @@ impl MurmelApp {
                 }
             }
             self.drag = match button {
-                _ if self.patch_drag.is_some() || self.lines.band.is_some() => None,
+                _ if self.patch_drag.is_some()
+                    || self.lines.band.is_some()
+                    || self.block_drag.is_some()
+                    || self.block_grow.is_some() =>
+                {
+                    None
+                }
                 Some(Button::Primary) if self.zoom_armed => Some(Action::ZoomBox),
                 Some(b) => nav.drag(b, m),
                 None => None,
@@ -349,6 +402,20 @@ impl MurmelApp {
             && let Some(p) = resp.interact_pointer_pos()
         {
             self.patch_drag_to(p, rect);
+        }
+        if resp.dragged()
+            && self.block_drag.is_some()
+            && let Some(p) = resp.interact_pointer_pos()
+            && resp.drag_delta() != egui::Vec2::ZERO
+        {
+            self.block_drag_to(p, rect, m.alt);
+        }
+        if resp.dragged()
+            && self.block_grow.is_some()
+            && let Some(p) = resp.interact_pointer_pos()
+            && resp.drag_delta() != egui::Vec2::ZERO
+        {
+            self.block_grow_to(p, rect);
         }
         if resp.dragged()
             && let (Some((a, _, mode)), Some(p)) = (self.lines.band, resp.interact_pointer_pos())
@@ -395,6 +462,12 @@ impl MurmelApp {
             if self.lines.band.is_some() {
                 self.edge_band_end(rect, nav.click_slop_px);
             }
+            if self.block_drag.is_some() {
+                self.block_drag_end();
+            }
+            if self.block_grow.is_some() {
+                self.block_grow_end();
+            }
             if self.drag == Some(Action::ZoomBox) {
                 self.finish_band(rect, nav.click_slop_px);
             }
@@ -419,6 +492,16 @@ impl MurmelApp {
                 self.flow_click(p, rect, m.shift);
             } else if self.edges_active() {
                 self.edge_click(p, rect, m.shift, m.ctrl || m.cmd);
+            } else if self.show_blocking && self.session.blocking.is_some() {
+                // the Blocking editor: the Corners tool places a corner
+                // where the click lands; else the front item under the
+                // pointer (BE-61). Shift adds.
+                self.block_click(
+                    p,
+                    rect,
+                    m.shift,
+                    crate::blocking_edit::snap(m.ctrl || m.cmd, m.alt),
+                );
             } else if let Some(item) = self.measure_label_at(p) {
                 let id = item.id(self.session.mesh_or_empty());
                 self.call("select.item", json!({"item": id, "add": m.shift}));
@@ -720,8 +803,12 @@ impl MurmelApp {
         }
         let edges = display.draw_edges() && !moving.hide;
         let cutouts: Vec<_> = display.active_cutouts().copied().collect();
+        let blocks = self.session.block_draw();
+        let blocks_key = blocks
+            .as_ref()
+            .map(|b| (b.revision, format!("{:?}", b.look)));
         let key = format!(
-            "{cam:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{porous_key:?}|{particles_key:?}|{sight_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}|{look:?}|{materials:?}",
+            "{cam:?}|{blocks_key:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{porous_key:?}|{particles_key:?}|{sight_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}|{look:?}|{materials:?}",
             display.render_mode,
             display.geometry_alpha()
         );
@@ -754,6 +841,7 @@ impl MurmelApp {
                     particles: particles.as_ref(),
                     geometry_alpha: self.session.display.geometry_alpha(),
                     sight: sight.as_ref(),
+                    blocks: blocks.as_ref(),
                     tile: None,
                     look,
                     materials: &materials,

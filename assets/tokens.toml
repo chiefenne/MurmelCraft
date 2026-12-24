@@ -160,6 +160,14 @@ zone_stop = "#D93C3C"
 zone_poor = "#E8C547"
 zone_cap = "#2FB3A6"
 zone_ghost = "#AEB9CA"
+# The Blocking editor (plan "Manual mesh blocking editor", Final design):
+# block edges a clear blue-violet (OKLCH 0.58 0.19 280), apart from the
+# geometry's steel blue, the green mesh, the amber kept lines and the
+# magenta selection, readable on both viewports; corner marks a deeper
+# shade of it, so a corner reads as a point on its edges. Selected
+# corners, edges, faces and blocks take the selection colour.
+block_edge = "#6A5FE0"
+block_corner = "#4537B8"
 
 # Patch roles (UI spec, Colour by): wall grey, inlet blue, outlet orange,
 # symmetry green, interface violet, unspecified sand. Searched in OKLCH

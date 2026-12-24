@@ -172,3 +172,13 @@ script stores it. The same script and most files are in FoehnCraft's
 | `extensible_array_*` | resizable rows (`maxshape=(None, …)`): the extensible-array index, with secondary blocks, deflate, and from `libver="latest"` (layout message version 5) |
 | `btree2_*` | two resizable dimensions: the version 2 B-tree index with internal nodes, deflate, `latest` |
 | `sparse_arrays.h5` | not VTKHDF: chunks mostly unwritten, so whole pages of a paged fixed array and of an extensible array's paged data blocks are missing |
+
+## Blockings (`blocking/`)
+
+Made up for the prototypes of the Blocking editor (2026-12-14, round 3,
+PR #217); no real part. MIT, as the repository.
+
+| File | What |
+|---|---|
+| `blocking/tee/topo.json` | a tee of five hexahedral blocks of 6 x 6 x 6 cells, built by hand in the prototype's window, `koflcraft.block-topology` 1.0 with its wall `tee.stl` and the patches `wall` and `open`; KoflCraft's `kofl mesh` grids it into 1,080 cells (smallest scaled Jacobian 1.000) |
+| `blocking/tee/tee.stl` | the tee's wall, 216 triangles, ASCII STL, from the prototype's built-in shape `shapes3::tee` |

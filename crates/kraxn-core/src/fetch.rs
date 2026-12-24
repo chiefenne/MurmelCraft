@@ -46,11 +46,11 @@ impl Source {
                 if let Some(t) = token {
                     req = req.header("Authorization", &format!("Bearer {t}"));
                 }
-                let mut resp = req.call().map_err(|e| net_error(&url, e))?;
+                let mut resp = req.call().map_err(|e| http_error(&url, e))?;
                 let body = resp
                     .body_mut()
                     .read_to_string()
-                    .map_err(|e| net_error(&url, e))?;
+                    .map_err(|e| http_error(&url, e))?;
                 parse_github(product, &body)
             }
         }
@@ -70,16 +70,22 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-fn net_error(url: &str, e: impl std::fmt::Display) -> crate::diag::Diagnostic {
-    let mut m = format!("{url}: {e}");
-    if m.contains("403") || m.contains("429") {
-        m.push_str(
-            " (GitHub limits requests without a sign-in to 60 an hour: wait, or set GITHUB_TOKEN)",
-        );
+/// A failed request as a diagnostic. The hint goes by the answer's status
+/// alone (403 or 429 is GitHub's request limit), never by the digits in
+/// the message: a URL holds "403" or "429" by chance too (a port, a
+/// version, the id of a release file).
+fn http_error(url: &str, e: ureq::Error) -> crate::diag::Diagnostic {
+    let limited = matches!(e, ureq::Error::StatusCode(403 | 429));
+    net_error(url, e, limited)
+}
+
+fn net_error(url: &str, e: impl std::fmt::Display, limited: bool) -> crate::diag::Diagnostic {
+    let hint = if limited {
+        "GitHub limits requests without a sign-in to 60 an hour: wait, or set GITHUB_TOKEN"
     } else {
-        m.push_str(" (no internet? Install from a folder of downloaded files instead)");
-    }
-    diag("KRX003", m)
+        "no internet? Install from a folder of downloaded files instead"
+    };
+    diag("KRX003", format!("{url}: {e} ({hint})"))
 }
 
 /// Copies or downloads `file` to `dest`, calling `progress(done, total)`
@@ -102,7 +108,7 @@ pub fn fetch(file: &ReleaseFile, dest: &Path, progress: &mut dyn FnMut(u64, u64)
         .get(url)
         .header("User-Agent", USER_AGENT)
         .call()
-        .map_err(|e| net_error(url, e))?;
+        .map_err(|e| http_error(url, e))?;
     let total = resp
         .headers()
         .get("content-length")
@@ -114,7 +120,9 @@ pub fn fetch(file: &ReleaseFile, dest: &Path, progress: &mut dyn FnMut(u64, u64)
     let mut buf = vec![0u8; 1 << 16];
     let mut done = 0u64;
     loop {
-        let n = reader.read(&mut buf).map_err(|e| net_error(url, e))?;
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| net_error(url, e, false))?;
         if n == 0 {
             break;
         }
@@ -203,4 +211,44 @@ pub fn verify(
         sha256: have,
         verified: false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Invariant: the hint under a failed request goes by the answer's
+    /// status: 403 and 429 name GitHub's request limit, everything else
+    /// asks about the internet. Breaks if the digits are looked for in the
+    /// whole message again: a URL holds "403" or "429" by chance (here a
+    /// port), and a page that is not there was then explained as the
+    /// request limit. No other test holds this: the window test
+    /// `wizard_builds_from_source` failed only in the runs where its
+    /// stand-in server got such a port (about one in fifty), because the
+    /// longer hint pushed the next control out of view.
+    #[test]
+    fn the_hint_of_a_failed_request_goes_by_its_status_not_by_its_url() {
+        for url in [
+            "http://127.0.0.1:42981/repos/a/b/releases?per_page=50",
+            "http://127.0.0.1:40300/repos/a/b/releases?per_page=50",
+        ] {
+            let missing = http_error(url, ureq::Error::StatusCode(404)).to_string();
+            assert!(missing.contains("no internet?"), "{missing}");
+            assert!(!missing.contains("GITHUB_TOKEN"), "{missing}");
+        }
+        for status in [403, 429] {
+            let url = "https://api.github.com/repos/a/b/releases?per_page=50";
+            let limited = http_error(url, ureq::Error::StatusCode(status)).to_string();
+            assert!(limited.contains("GITHUB_TOKEN"), "{limited}");
+            assert!(!limited.contains("no internet?"), "{limited}");
+        }
+        // a read that breaks off has no status: never the request limit
+        let cut = net_error(
+            "https://example.org/v1.429/file",
+            std::io::Error::other("the line dropped"),
+            false,
+        )
+        .to_string();
+        assert!(cut.contains("no internet?"), "{cut}");
+    }
 }

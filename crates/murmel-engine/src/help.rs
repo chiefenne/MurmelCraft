@@ -101,6 +101,7 @@ pages!(
     "probes",
     "prepare",
     "flow-space",
+    "blocking",
     "feature-lines",
     "problem-zones",
     "patches",
