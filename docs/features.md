@@ -257,9 +257,11 @@ window, `murmel` and the MCP server.
   undo ([tutorial](blocking-tutorial.md)).
 - Porous structures (Geometry, "Porous structure", `porous.*`): TPMS
   lattices (nine types or your own formula) and honeycombs of straight
-  channels, drawn live on the GPU from KoflCraft's own field, put into an
-  STL or STEP housing and joined to its wall, with ports and seals for two
-  fluids; saved for KoflCraft, or as an exact surface.
+  channels, drawn live on the GPU from KoflCraft's own field; walls and
+  cells that change across the part, by curves you drag or by formulas
+  (`porous.grade`); put into an STL or STEP housing and joined to its
+  wall, with ports and seals for two fluids; saved for KoflCraft, or as an
+  exact surface.
 - Render settings (View, "Render settings…", `render.set`,
   `render.material`): materials for every surface (fourteen presets or
   your own), studio, soft box and outdoor light, a sun with shadows,

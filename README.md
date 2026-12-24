@@ -152,7 +152,7 @@ with what (with combination matrices and a command card) is in the
   space of a part or an assembly taken out of the metal, a Blocking editor
   for KoflCraft's block mesher
   ([tutorial](docs/blocking-tutorial.md)), and porous structures (TPMS
-  lattices, honeycombs) shown live and joined into housings.
+  lattices, honeycombs) shown live, graded and joined into housings.
 - **Boundary patches.** Naming the patches of an STL before KoflCraft
   meshes it, with five pick tools and the surface file
   ([docs/patches.md](docs/patches.md)).
