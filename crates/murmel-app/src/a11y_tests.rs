@@ -7,6 +7,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{AccessKitNode, NodeT as _, Queryable as _};
 
 use crate::app::MurmelApp;
+use crate::porous_grading_panel::Part;
 use serde_json::json;
 
 fn channel() -> std::path::PathBuf {
@@ -5654,6 +5655,41 @@ fn porous_grading_from_the_window() {
             .graded()
             .is_none()
     );
+}
+
+/// Invariant: showing the panel changes nothing: a file whose sizes lie
+/// beyond the sliders (cells of 80, a point of a curve almost on the
+/// next, a cell factor above the picture) keeps them until the person
+/// changes them. A slider or number box that pulls the value it shows
+/// into its own range fails here; every other test starts from KoflCraft's
+/// starter, which lies inside all of them.
+#[test]
+fn the_porous_panel_leaves_the_file_as_it_is() {
+    let mut h = harness();
+    let dir = std::env::temp_dir().join(format!("murmel-porous-kept-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("wide.toml");
+    h.state_mut().call("porous.new", json!({"family": "tpms"}));
+    h.state_mut()
+        .call("porous.set", json!({"cell": 80.0, "wall": 0.5}));
+    let grade = json!({
+        "thickness": {
+            "x": {"kind": "power", "over": [0, 160], "from": 1, "to": 2, "exponent": 30},
+            "z": {"kind": "table", "points": [[0, 1], [0.01, 2], [0.02, 12]]},
+        },
+    });
+    h.state_mut().call("porous.grade", grade);
+    h.state_mut().call("porous.save", json!({ "path": file }));
+    let saved = h.state().session.porous.as_ref().unwrap().file.clone();
+    h.state_mut().open_porous_grading();
+    for part in [Part::Walls, Part::Cells, Part::Blend] {
+        h.state_mut().porous.grading.part = part;
+        h.run_steps(4);
+        let p = h.state().session.porous.as_ref().unwrap();
+        assert_eq!(p.file, saved, "{part:?}");
+        assert!(!p.changed);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Invariant: the Render settings panel names every control and its

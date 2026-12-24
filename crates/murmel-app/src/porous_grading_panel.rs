@@ -471,6 +471,7 @@ fn value(ui: &mut Ui, name: String, x: &mut f64, speed: f64, limits: [f64; 2]) -
         egui::DragValue::new(x)
             .speed(speed)
             .range(limits[0]..=limits[1])
+            .clamp_existing_to_range(false)
             .max_decimals(4),
     );
     r.widget_info(|| WidgetInfo::labeled(egui::Role::SpinButton, true, name.as_str()));

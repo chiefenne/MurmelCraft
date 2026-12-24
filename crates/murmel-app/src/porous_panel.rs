@@ -88,7 +88,8 @@ fn form_name(f: FormName) -> &'static str {
 }
 
 /// A labelled slider with its number box beside it, both named by the
-/// label; whether the value changed.
+/// label; whether the value changed. A value outside the range, from a
+/// file, stays until the person changes it.
 pub(crate) fn slider(
     ui: &mut Ui,
     label: String,
@@ -102,12 +103,18 @@ pub(crate) fn slider(
             .add(
                 egui::Slider::new(x, range.clone())
                     .logarithmic(log)
+                    .clamping(egui::SliderClamping::Edits)
                     .show_value(false),
             )
             .labelled_by(l.id);
         let speed = (range.end() - range.start()) / 400.0;
         let b = ui
-            .add(egui::DragValue::new(x).range(range).speed(speed))
+            .add(
+                egui::DragValue::new(x)
+                    .range(range)
+                    .clamp_existing_to_range(false)
+                    .speed(speed),
+            )
             .labelled_by(l.id);
         a.changed() || b.changed()
     })
@@ -129,6 +136,7 @@ fn per_axis<const N: usize>(
         let r = ui.add(
             egui::DragValue::new(&mut values[k])
                 .range(range.clone())
+                .clamp_existing_to_range(false)
                 .speed(speed)
                 .prefix(format!("{axis} ")),
         );
