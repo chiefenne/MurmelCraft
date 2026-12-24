@@ -4,9 +4,12 @@
 //! solid field on the GPU, and its exact surface on demand. In a housing
 //! (stage 4, [`crate::porous_housing`]) it fills the inside, joined to the
 //! wall, and the exact surface is housing and structure as one solid.
+//! Walls and cells can change across the part (stage 3, grading): the
+//! crate finds the lattice for what is shown ([`Porous::lattice`]), and
+//! its report says what the grading gives there.
 //!
 //! The field is KoflCraft's own: the crate `mesh-porous` reads and checks
-//! the file, gives the field on the CPU (`Zone::solid_at`) and writes the
+//! the file, gives the field on the CPU (`Lattice::solid`) and writes the
 //! WGSL of the same field for the preview (`mesh_porous::wgsl`), so the
 //! picture and the mesh KoflCraft makes come from one definition. Nothing
 //! here computes the field itself.
@@ -20,13 +23,17 @@
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use mesh_porous;
 
 use mesh_porous::file::{FormName, FrameSpec, GeneratorSpec, Size2, Size3};
+use mesh_porous::grade::{CurvesSpec, GradeChange};
 use mesh_porous::housing::{self, Across, HouseOptions, Kind, Passage, PortSpec, RampSpec, Role};
 use mesh_porous::wgsl::Shown;
-use mesh_porous::{CellRequest, CellShape, Generator, Issue, PorousFile, Structure, TpmsType};
+use mesh_porous::{
+    CellRequest, CellShape, Generator, GradeReport, Issue, Lattice, PorousFile, Structure, TpmsType,
+};
 use serde::Deserialize;
 
 pub use crate::porous_housing::HousingShown;
@@ -35,6 +42,9 @@ pub use crate::porous_housing::HousingShown;
 pub const PARAMS: usize = mesh_porous::wgsl::PARAMS;
 /// Numbers in the uniform `PorousHousing`.
 pub const HOUSING_PARAMS: usize = mesh_porous::wgsl::HOUSING_PARAMS;
+
+/// Numbers in the uniform `PorousGrade`.
+pub const GRADE_PARAMS: usize = mesh_porous::wgsl::GRADE_PARAMS;
 
 /// Unit cells shown along each lattice axis, at most.
 pub const MAX_CELLS: u32 = 16;
@@ -54,6 +64,12 @@ pub struct Porous {
     /// channel lengths of the longer pitch).
     pub cells: [u32; 3],
     pub shown: bool,
+    /// The zone's lattice for what is shown (the cells, or the inside of
+    /// the housing), its phases found; `None` where `problem` says why.
+    pub lattice: Option<Arc<Lattice>>,
+    lattice_problem: Option<String>,
+    /// What the preview needs of a graded lattice.
+    graded: Option<GradeDraw>,
     /// The WGSL of the zone's field and an id of it, so the renderer
     /// builds its pipeline again only when the code changes.
     pub code: Arc<str>,
@@ -62,6 +78,8 @@ pub struct Porous {
     /// finds them again.
     kept_wall: Option<f64>,
     kept_level: Option<f64>,
+    /// The wall's grading of a sheet and of a network, likewise.
+    kept_thickness: [Option<CurvesSpec>; 2],
     /// The housing named in the file, once read.
     pub housing: Option<HousingShown>,
     /// Why the housing named in the file could not be read.
@@ -100,6 +118,42 @@ pub struct PorousDraw {
     pub view: f32,
     /// The housing round it: `code` then is the joined field's.
     pub housed: Option<HousedDraw>,
+    /// The grading, of a zone that has one.
+    pub graded: Option<GradeDraw>,
+}
+
+/// The grading's part of [`PorousDraw`]: the curves, distances and phases
+/// `code` reads.
+#[derive(Clone, Debug)]
+pub struct GradeDraw {
+    /// The uniform `PorousGrade`, `GRADE_PARAMS` numbers.
+    pub params: Arc<Vec<f32>>,
+    /// The texture `porous_phases`; one empty node when the phases need
+    /// none.
+    pub nodes: [u32; 3],
+    pub phases: Arc<Vec<[f32; 4]>>,
+    /// Another number for every grading made.
+    pub id: u64,
+}
+
+impl PartialEq for GradeDraw {
+    fn eq(&self, o: &Self) -> bool {
+        self.id == o.id
+    }
+}
+
+impl GradeDraw {
+    fn of(lattice: &Lattice) -> Option<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let params = mesh_porous::wgsl::grade_params(lattice)?;
+        let grid = mesh_porous::wgsl::phase_grid(lattice);
+        Some(Self {
+            params: Arc::new(params),
+            nodes: grid.map_or([1; 3], |g| g.nodes.map(|n| n as u32)),
+            phases: Arc::new(grid.map_or(vec![[0.0; 4]], |g| g.values.clone())),
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+        })
+    }
 }
 
 /// The housing's part of [`PorousDraw`].
@@ -142,17 +196,21 @@ impl Porous {
             zone: 0,
             cells: [2, 2, 2],
             shown: true,
+            lattice: None,
+            lattice_problem: None,
+            graded: None,
             code: Arc::from(""),
             code_id: 0,
             kept_wall: None,
             kept_level: None,
+            kept_thickness: [None, None],
             housing: None,
             housing_problem: None,
             show: Shown::Structure,
         };
         p.read_housing();
         p.cells = p.default_cells();
-        p.recode();
+        p.settle()?;
         Ok(p)
     }
 
@@ -214,7 +272,25 @@ impl Porous {
     /// Why the structure is not shown in the housing its file names.
     pub fn problem(&self) -> Option<&str> {
         let of_housing = self.housing.as_ref().and_then(|h| h.problem.as_deref());
-        self.housing_problem.as_deref().or(of_housing)
+        self.housing_problem
+            .as_deref()
+            .or(of_housing)
+            .or(self.lattice_problem.as_deref())
+    }
+
+    /// What the zone's grading gives where it is shown, with places;
+    /// `None` without one.
+    pub fn graded(&self) -> Option<&GradeReport> {
+        self.lattice.as_ref()?.report.as_ref()
+    }
+
+    /// From where to where x, y, z and the distance r from the z axis run
+    /// in what is shown, in the lattice frame.
+    pub fn extent(&self) -> Option<[[f64; 2]; 4]> {
+        let r = &self.lattice.as_ref()?.region;
+        let far = |k: usize| r.lo[k].abs().max(r.hi[k].abs());
+        let [x, y, z] = [0, 1, 2].map(|k| [r.lo[k], r.hi[k]]);
+        Some([x, y, z, [0.0, far(0).hypot(far(1))]])
     }
 
     /// The housing's name in a structure file at `file` (absolute while
@@ -233,12 +309,14 @@ impl Porous {
         let name = Self::housing_name(path, self.path.as_deref());
         let (file, shown) =
             HousingShown::place(&self.file, path, &name, options).map_err(Refused)?;
-        self.structure = mesh_porous::check(&file).map_err(Refused)?;
-        self.file = file;
-        self.housing = Some(shown);
-        self.housing_problem = None;
-        self.changed = true;
-        self.recode();
+        let mut next = self.clone();
+        next.structure = mesh_porous::check(&file).map_err(Refused)?;
+        next.file = file;
+        next.housing = Some(shown);
+        next.housing_problem = None;
+        next.changed = true;
+        next.settle()?;
+        *self = next;
         Ok(())
     }
 
@@ -248,22 +326,28 @@ impl Porous {
         let Some(h) = file.housing.take() else {
             return Ok(());
         };
-        file.format_version = mesh_porous::FORMAT_VERSION.to_string();
         for (z, checked) in file.zones.iter_mut().zip(&self.structure.zones) {
             z.join = None;
             z.fill = None;
             z.keep_out.clear();
-            if z.frame == housing::frame_for(&checked.generator, &h.ports) {
-                z.frame = None;
+            let round = round_of(z);
+            if z.frame == housing::frame_for(&checked.generator, &h.ports, round) {
+                z.frame = round.map(|r| FrameSpec {
+                    cylindrical: Some(r),
+                    ..FrameSpec::default()
+                });
             }
         }
-        self.structure = mesh_porous::check(&file).map_err(Refused)?;
-        self.file = file;
-        self.housing = None;
-        self.housing_problem = None;
-        self.show = Shown::Structure;
-        self.changed = true;
-        self.recode();
+        file.format_version = file.version().to_string();
+        let mut next = self.clone();
+        next.structure = mesh_porous::check(&file).map_err(Refused)?;
+        next.file = file;
+        next.housing = None;
+        next.housing_problem = None;
+        next.show = Shown::Structure;
+        next.changed = true;
+        next.settle()?;
+        *self = next;
         Ok(())
     }
 
@@ -291,21 +375,42 @@ impl Porous {
     }
 
     /// The zone in its housing, for the crate's joined field.
-    fn housed(&self) -> Option<mesh_porous::Housed<'_>> {
+    pub fn housed(&self) -> Option<mesh_porous::Housed<'_>> {
         let shell = self.housing.as_ref()?.shell.as_deref()?;
-        mesh_porous::Housed::new(&self.structure, self.zone()?, shell)
+        mesh_porous::Housed::new(&self.structure, self.lattice.as_deref()?, shell)
     }
 
-    fn recode(&mut self) {
-        let code = match (self.housed(), self.zone()) {
-            (Some(h), _) => mesh_porous::wgsl::housed_shader(h.zone),
-            (None, Some(z)) => mesh_porous::wgsl::shader(z),
+    /// Find the lattice for what is shown, and what the preview draws of
+    /// it. A grading that cannot be drawn is refused, unless it only
+    /// waits for a housing that could not be read.
+    fn settle(&mut self) -> Result<(), Refused> {
+        let shell = self.housing.as_ref().and_then(|h| h.shell.as_deref());
+        let made = self.zone().map(|zone| match shell {
+            Some(shell) => Lattice::in_housing(zone, shell),
+            None => {
+                let r = self.request(4);
+                Lattice::piece(zone, r.cells, r.length)
+            }
+        });
+        (self.lattice, self.lattice_problem) = match made {
+            Some(Ok(l)) => (Some(Arc::new(l)), None),
+            Some(Err(e)) if self.structure.housing.is_some() && shell.is_none() => {
+                (None, Some(e.message))
+            }
+            Some(Err(e)) => return Err(Refused(vec![e])),
+            None => (None, None),
+        };
+        self.graded = self.lattice.as_deref().and_then(GradeDraw::of);
+        let code = match (self.housed(), self.lattice.as_deref()) {
+            (Some(h), _) => mesh_porous::wgsl::housed_shader(h.lattice),
+            (None, Some(l)) => mesh_porous::wgsl::shader(l),
             _ => String::new(),
         };
         let mut h = std::collections::hash_map::DefaultHasher::new();
         code.hash(&mut h);
         self.code_id = h.finish();
         self.code = Arc::from(code);
+        Ok(())
     }
 
     /// The box shown, in the lattice frame: the cells asked for, as
@@ -344,9 +449,8 @@ impl Porous {
             }
             return Some((b.min, b.max));
         }
-        let g = self.generator()?;
-        let grid = mesh_porous::plan(g, &self.request(4)).ok()?;
-        Some((grid.lo, grid.hi))
+        let r = &self.lattice.as_ref()?.region;
+        Some((r.lo, r.hi))
     }
 
     /// The box's corners in the file's coordinates.
@@ -381,6 +485,13 @@ impl Porous {
     /// Apply `change` to the zone shown. The file is checked as KoflCraft
     /// checks it; a change it refuses leaves the structure as it was.
     pub fn apply(&mut self, change: &Change) -> Result<(), Refused> {
+        let mut next = self.clone();
+        next.take(change)?;
+        *self = next;
+        Ok(())
+    }
+
+    fn take(&mut self, change: &Change) -> Result<(), Refused> {
         if let Some(c) = change.cells
             && c.iter().any(|&n| n == 0 || n > MAX_CELLS)
         {
@@ -394,6 +505,7 @@ impl Porous {
         }
         let mut file = self.file.clone();
         let (mut kept_wall, mut kept_level) = (self.kept_wall, self.kept_level);
+        let form = file.zones.get(self.zone).and_then(form_of);
         if change.takes_housing_again() {
             file = self.taken_again(&file, change)?;
         }
@@ -404,9 +516,18 @@ impl Porous {
             let ports = self.file.housing.as_ref().map_or(&[][..], |h| &h.ports);
             (
                 housing::default_join(&z.generator),
-                housing::frame_for(&z.generator, ports),
+                housing::frame_for(
+                    &z.generator,
+                    ports,
+                    self.file.zones.get(self.zone).and_then(round_of),
+                ),
             )
         });
+        let placed_usual = file
+            .zones
+            .get(self.zone)
+            .zip(usual.as_ref())
+            .is_some_and(|(z, (_, frame))| z.frame == *frame);
         let family_changed = {
             let Some(zone) = file.zones.get_mut(self.zone) else {
                 return Err(Refused(vec![Issue {
@@ -427,6 +548,12 @@ impl Porous {
                 let starter = mesh_porous::parse(text).map_err(Refused)?;
                 if let Some(z) = starter.zones.into_iter().next() {
                     zone.generator = z.generator;
+                    // What was graded was the other family's.
+                    zone.grade = None;
+                    if let Some(f) = &mut zone.frame {
+                        f.cylindrical = None;
+                    }
+                    zone.frame = zone.frame.take().filter(|f| *f != FrameSpec::default());
                     switched = true;
                 }
             }
@@ -436,9 +563,30 @@ impl Porous {
                 }
                 GeneratorSpec::Honeycomb(h) => apply_honeycomb(h, change),
             }
+            // The wall's grading belongs to the form it was made for.
+            let now = form_of(zone);
+            if !switched && now != form {
+                let curves = zone.grade.as_mut().and_then(|g| g.thickness.take());
+                let slot = |f| match f {
+                    Some(FormName::Sheet) => Some(0),
+                    Some(FormName::Network) => Some(1),
+                    _ => None,
+                };
+                if let (Some(i), Some(c)) = (slot(form), curves) {
+                    self.kept_thickness[i] = Some(c);
+                }
+                if let Some(c) = slot(now).and_then(|i| self.kept_thickness[i].clone()) {
+                    zone.grade.get_or_insert_default().thickness = Some(c);
+                }
+                zone.grade = zone.grade.take().filter(|g| *g != Default::default());
+            }
             switched
         };
-        if let (Some(h), Some((join, frame))) = (&file.housing, usual) {
+        if let Some(g) = &change.grade {
+            file.regrade(self.zone, g);
+        }
+        file.format_version = file.version().to_string();
+        if let (Some(h), Some((join, _))) = (&file.housing, usual) {
             let mut bare = file.clone();
             bare.zones.iter_mut().for_each(|z| z.join = None);
             let generator = mesh_porous::check(&bare)
@@ -452,8 +600,8 @@ impl Porous {
                 if z.join.as_ref() == Some(&join) || change.usual_join || family_changed {
                     z.join = Some(housing::default_join(&g));
                 }
-                if z.frame == frame {
-                    z.frame = housing::frame_for(&g, &ports);
+                if placed_usual {
+                    z.frame = housing::frame_for(&g, &ports, round_of(z));
                 }
                 change.apply_place(z);
             }
@@ -479,9 +627,9 @@ impl Porous {
         if let Some(c) = change.cells {
             self.cells = c;
         }
-        if edited {
-            self.changed = true;
-            self.recode();
+        self.changed |= edited;
+        if edited || change.cells.is_some() {
+            self.settle()?;
         }
         Ok(())
     }
@@ -513,10 +661,11 @@ impl Porous {
         if !self.shown {
             return None;
         }
-        let zone = self.zone()?;
+        let lattice = self.lattice.as_deref()?;
+        let zone = &lattice.zone;
         let (lo, hi) = self.bounds_local()?;
         let corners = self.corners()?;
-        let mut params = mesh_porous::wgsl::params(zone);
+        let mut params = mesh_porous::wgsl::params(lattice);
         // The frame's origin as drawn, in file units: the uniform's
         // origin row.
         let moved = shift.map(|x| x * view);
@@ -554,6 +703,7 @@ impl Porous {
             material: crate::look::Material::default(),
             view: view as f32,
             housed,
+            graded: self.graded.clone(),
         })
     }
 
@@ -589,7 +739,8 @@ impl Porous {
         let body = mesh_porous::Body::clone(&shown.body);
         let shell = mesh_porous::Shell::new(coarse.housing.clone(), body, None)
             .map_err(|e| e.to_string())?;
-        let housed = mesh_porous::Housed::new(&self.structure, zone, &shell)
+        let lattice = Lattice::in_housing(zone, &shell).map_err(|e| e.to_string())?;
+        let housed = mesh_porous::Housed::new(&self.structure, &lattice, &shell)
             .ok_or("the housing read is not the file's")?;
         let request = mesh_porous::BodyRequest { resolution };
         mesh_porous::fused_body(&housed, self.structure.units, &request).map_err(|e| e.to_string())
@@ -613,6 +764,19 @@ fn family_of(g: &GeneratorSpec) -> &'static str {
         GeneratorSpec::Tpms(_) => "tpms",
         GeneratorSpec::Honeycomb(_) => "honeycomb",
     }
+}
+
+/// The form of a zone's TPMS.
+fn form_of(z: &mesh_porous::file::ZoneSpec) -> Option<FormName> {
+    match &z.generator {
+        GeneratorSpec::Tpms(t) => Some(t.form),
+        GeneratorSpec::Honeycomb(_) => None,
+    }
+}
+
+/// The cells round an axis of a zone's frame.
+fn round_of(z: &mesh_porous::file::ZoneSpec) -> Option<mesh_porous::CylindricalSpec> {
+    z.frame.as_ref().and_then(|f| f.cylindrical)
 }
 
 /// A change of the zone shown (`porous.set`): every field left out stays.
@@ -695,6 +859,10 @@ pub struct Change {
     /// channels) runs.
     #[serde(default)]
     pub along: Option<[f64; 3]>,
+    /// How walls and cells change across the part, cells round an axis
+    /// and a blend of two types (the tool `porous.grade`).
+    #[serde(skip)]
+    pub grade: Option<GradeChange>,
 }
 
 /// [`Shown`] as the tools name it.

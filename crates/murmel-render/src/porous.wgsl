@@ -10,8 +10,9 @@
 // method for the antialiased ray tracing of implicit surfaces"): steps of
 // 0.6 of the field's value, which is close to the distance to the walls
 // (the TPMS forms are normalised by their gradient, Taubin 1994; the
-// honeycomb's is an exact distance), at most a tenth of the smallest
-// period so thin walls are not jumped over. Where "in the walls" changes
+// honeycomb's is an exact distance), at most a tenth of the cell there
+// (which a grading changes along the ray, so it is asked for again now
+// and then), so thin walls are not jumped over. Where "in the walls" changes
 // between two steps, eight bisections find the wall. A clip plane or a
 // cutout that cuts geometries takes its side out of the walls, so the cut
 // shows the wall's section; the box closes the walls where it cuts them.
@@ -62,12 +63,10 @@ fn porous_in(p: vec3<f32>, s: f32) -> bool {
     return s < 0.0 && !porous_cut(p);
 }
 
-fn porous_period() -> f32 {
-    var m = 1e30;
-    if (pz.cell.x > 0.0) { m = min(m, pz.cell.x); }
-    if (pz.cell.y > 0.0) { m = min(m, pz.cell.y); }
-    if (pz.cell.z > 0.0 && pz.cell.w < 0.5) { m = min(m, pz.cell.z); }
-    return m;
+// The cell at `p`: the shortest one, and of cells that go round an axis
+// not less than a quarter of the shortest that counts.
+fn porous_period(p: vec3<f32>) -> f32 {
+    return max(porous_shortest(p, pz), 0.25 * pz.pitch.z);
 }
 
 fn porous_grad(p: vec3<f32>, h: f32) -> vec3<f32> {
@@ -108,10 +107,9 @@ fn fs_porous(f: BoxOut) -> IsoFrag {
     if (t_out <= t_in) {
         discard;
     }
-    let period = porous_period();
-    let max_step = 0.1 * period;
+    var max_step = 0.1 * porous_period(o + d * t_in);
     let housed = pv.scale.y > 0.5;
-    let min_step = 2e-4 * period;
+    let min_step = 2e-4 * pz.pitch.z;
     let open = u32(pv.lo.w + 0.5) == 2u;
     var t = t_in;
     var s = porous_solid(o + d * t, pz);
@@ -123,6 +121,9 @@ fn fs_porous(f: BoxOut) -> IsoFrag {
         hit = t_in;
     } else {
         for (var i = 0u; i < 2048u; i = i + 1u) {
+            if (i % 4u == 3u) {
+                max_step = 0.1 * porous_period(o + d * t);
+            }
             var step = clamp(0.6 * abs(s), min_step, max_step);
             // Clear of every wall the field is no distance, but how far
             // the walls are is known.
@@ -162,6 +163,7 @@ fn fs_porous(f: BoxOut) -> IsoFrag {
         discard;
     }
     let p = o + d * hit;
+    let period = porous_period(p);
     let h = 0.02 * period;
     let sp = porous_solid(p, pz);
     var nrm = -d;
