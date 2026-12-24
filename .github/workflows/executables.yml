@@ -62,6 +62,14 @@ on:
         description: "Attach the files to the release (unchecked: build only)"
         type: boolean
         default: false
+      # GitHub has fewer free Macs with Apple silicon on some days; both
+      # kinds build the same universal programs. Only Apple silicon starts
+      # both halves of `murmel` as a check, an Intel Mac its own half.
+      mac_runner:
+        description: "Mac that builds: macos-15 (Apple silicon) or macos-15-intel"
+        type: choice
+        options: [macos-15, macos-15-intel]
+        default: macos-15
   pull_request:
     paths:
       - ".github/workflows/executables.yml"
@@ -197,7 +205,7 @@ jobs:
 
   macos:
     name: macOS universal
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac_runner || 'macos-15' }}
     steps:
       - uses: actions/checkout@v4
         with:
