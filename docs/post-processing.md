@@ -110,7 +110,7 @@ iso-surfaces and spray parcels too.
 
 | What | Window | Tool |
 |---|---|---|
-| Clip normal to X, Y or Z | X, Y, Z | `clip.set` `axis` |
+| Clip normal to X, Y or Z; the same key again turns it off | X, Y, Z | `clip.set` `axis`, `enabled` |
 | Add a plane (up to 8) | Alt + C, or the tree's Clip planes, "Add clip plane" | `clip.set` `{"new": true}` |
 | Move it | drag the slide arrow; Alt + Shift + Up and Down; the toolbar's slider | `clip.set` `offset` |
 | Tilt it | drag a tilt arc; Alt + arrow keys | `clip.rotate` |

@@ -133,7 +133,7 @@ murmel call view.screenshot --input '{"mesh": "foehncraft.vtu", "view": "iso", "
 | colour by block (KoflCraft block meshes, `BlockId`) and pull blocks apart | Colour by: category; explode | `display.color_by` `category`, `display.explode` |
 | quality histogram, only the worst cells | quality colouring; threshold slider | `inspect.quality`, `display.threshold` |
 | a patch's colour off and on, or a new colour | click or double-click its swatch | `display.color_switch`, `display.set_color` |
-| clip normal to X, Y or Z; another plane | X, Y, Z; Alt + C | `clip.set` |
+| clip normal to X, Y or Z, the same key again turns it off; another plane | X, Y, Z; Alt + C | `clip.set` |
 | move, tilt, flip | drag the arrow or the arcs; Alt + arrows; Shift + C | `clip.set` `offset`, `clip.rotate`, `clip.set` `flip` |
 | whole cells or cut cells | toolbar, Clip mode | `clip.set` `mode` `crinkle` / `flat` |
 | what a plane cuts (all, geometry, results, items) | right-click its row, Cuts | `clip.set` `targets` |
@@ -706,7 +706,7 @@ murmel info                               # version and platform
 |---|---|---|---|
 | Ctrl + O | Open | S, Ctrl + K | search and run |
 | 1 – 4 | render mode | T | model tree |
-| X, Y, Z | clip plane | P | Properties |
+| X, Y, Z | clip plane; same key again: off | P | Properties |
 | Alt + C | another clip plane | M, Shift + M | distance, angle |
 | Shift + X/Y/Z, Alt + S | slice | Shift + P | probe |
 | Alt + I | iso-surface | Alt + R | region |

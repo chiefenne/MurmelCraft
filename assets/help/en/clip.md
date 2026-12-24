@@ -11,7 +11,7 @@ Cut the mesh open with clip planes to see inside. Clip along X, Y or Z, along th
 
 ## Clip planes
 
-- **Clip normal to X, Y or Z**, or **along the view direction**.
+- **Clip normal to X, Y or Z**, or **along the view direction**. The same axis again turns the plane off (press X, then X again); another axis switches to it.
 - **Add a clip plane** adds another; several planes cut together.
 - **Flip the clip side** swaps the half that is cut away.
 - **Crinkle cut** shows whole cells along the cut, so cell shapes stay visible. **Flat cut** cuts the cells in the plane.

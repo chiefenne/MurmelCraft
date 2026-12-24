@@ -62,9 +62,9 @@ Option + 7 works on layouts where it types a character. Every command is also in
 | `C` | Colour by… | window |
 | `B` | Field: next colouring (flat, smooth, banded) | `field.style` (input from the session) |
 | `L` | Field: contour lines on or off | `field.style` (input from the session) |
-| `X` | Clip normal to X | `clip.set` `{"axis":"x"}` |
-| `Y` | Clip normal to Y | `clip.set` `{"axis":"y"}` |
-| `Z` | Clip normal to Z | `clip.set` `{"axis":"z"}` |
+| `X` | Clip normal to X | `clip.set` (input from the session) |
+| `Y` | Clip normal to Y | `clip.set` (input from the session) |
+| `Z` | Clip normal to Z | `clip.set` (input from the session) |
 | `Alt + C` | Add a clip plane | `clip.set` (input from the session) |
 | `Shift + C` | Flip the clip side | `clip.set` (input from the session) |
 | `Alt + Shift + Up` | Clip plane: cut more away | `clip.set` (input from the session) |
