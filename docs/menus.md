@@ -168,6 +168,8 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Put into a housing file… → `porous.house`
   - Structure alone or with its housing → `porous.set`
   - Take out of the housing → `porous.unhouse`
+  - Walls and cells that change across the part… → `porous.grade`
+  - Even walls and cells again → `porous.grade`
   - Exact porous surface… → `porous.surface`
   - Show or hide the porous structure → `porous.set`
   - Close the porous structure → `porous.close`

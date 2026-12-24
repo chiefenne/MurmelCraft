@@ -2,7 +2,8 @@
 //! stage 2, PS-38): the structure shown (a TPMS lattice or a honeycomb of
 //! KoflCraft's `koflcraft.porous` file), its family, type or shape, form,
 //! sizes, walls and the cells shown, each change drawn on the next frame
-//! by the GPU preview; New, Open, Save as, Exact surface and Close. Every
+//! by the GPU preview; how walls and cells change across the part
+//! (`porous_grading_panel.rs`); New, Open, Save as, Exact surface and Close. Every
 //! change calls a tool (`porous.*`); a change KoflCraft's check refuses
 //! leaves the structure as it was and its message shows here.
 
@@ -29,13 +30,17 @@ pub struct PorousWindow {
     /// from (taken again when another type or file comes).
     pub formula: String,
     pub formula_of: u64,
-    /// Why the last change was refused (the tool's message).
+    /// The grading's rows.
+    pub grading: crate::porous_grading_panel::GradingRows,
+    /// Why the last change was refused (the tool's message), and whether
+    /// that was the grading.
     pub error: Option<String>,
+    pub error_in_grading: bool,
     /// What the last exact surface measured, as a line.
     pub report: Option<String>,
 }
 
-const TYPES: [&str; 10] = [
+pub(crate) const TYPES: [&str; 10] = [
     "gyroid",
     "schwarz_p",
     "schwarz_d",
@@ -50,7 +55,7 @@ const TYPES: [&str; 10] = [
 
 const SHAPES: [&str; 4] = ["square", "rectangle", "hexagon", "triangle"];
 
-fn type_name(t: TpmsType) -> &'static str {
+pub(crate) fn type_name(t: TpmsType) -> &'static str {
     match t {
         TpmsType::Gyroid => "gyroid",
         TpmsType::SchwarzP => "schwarz_p",
@@ -354,6 +359,11 @@ impl MurmelApp {
                     None => {}
                 }
                 ui.separator();
+                self.porous_grading_rows(ui, s, &mut w.grading, &w.formula, &mut calls);
+                if let Some(e) = w.error.as_ref().filter(|_| w.error_in_grading) {
+                    ui.label(RichText::new(e).small().color(error));
+                }
+                ui.separator();
                 self.porous_housing_rows(ui, s, &mut calls, &mut dialogs);
                 ui.separator();
                 // In a housing the structure fills it.
@@ -368,7 +378,7 @@ impl MurmelApp {
                 {
                     calls.push(("porous.set", json!({"shown": shown})));
                 }
-                if let Some(e) = &w.error {
+                if let Some(e) = w.error.as_ref().filter(|_| !w.error_in_grading) {
                     ui.label(RichText::new(e).small().color(error));
                 }
                 if let Some(r) = &w.report {
@@ -417,6 +427,7 @@ impl MurmelApp {
     /// Call a tool for the panel, keeping why it was refused.
     pub(crate) fn porous_call(&mut self, tool: &str, input: Value) {
         let e = self.call_envelope(tool, input);
+        self.porous.error_in_grading = tool == "porous.grade";
         self.porous.error = e
             .diagnostics
             .first()

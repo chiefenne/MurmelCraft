@@ -124,21 +124,28 @@ pub struct PorousDraw {
 
 /// The grading's part of [`PorousDraw`]: the curves, distances and phases
 /// `code` reads.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct GradeDraw {
     /// The uniform `PorousGrade`, `GRADE_PARAMS` numbers.
     pub params: Arc<Vec<f32>>,
-    /// The texture `porous_phases`; one empty node when the phases need
-    /// none.
-    pub nodes: [u32; 3],
-    pub phases: Arc<Vec<[f32; 4]>>,
-    /// Another number for every grading made.
+    /// The texture `porous_phases`, uploaded again when it is another
+    /// one; `None` when the phases need none.
+    pub phases: Option<Phases>,
+    /// Another number for every grading made, so a frame knows whether
+    /// it changed.
     pub id: u64,
 }
 
-impl PartialEq for GradeDraw {
+/// Solved phases as a texture: its nodes and their values, x fastest.
+#[derive(Clone, Debug)]
+pub struct Phases {
+    pub nodes: [u32; 3],
+    pub values: Arc<Vec<[f32; 4]>>,
+}
+
+impl PartialEq for Phases {
     fn eq(&self, o: &Self) -> bool {
-        self.id == o.id
+        Arc::ptr_eq(&self.values, &o.values)
     }
 }
 
@@ -146,11 +153,13 @@ impl GradeDraw {
     fn of(lattice: &Lattice) -> Option<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let params = mesh_porous::wgsl::grade_params(lattice)?;
-        let grid = mesh_porous::wgsl::phase_grid(lattice);
+        let phases = mesh_porous::wgsl::phase_grid(lattice).map(|g| Phases {
+            nodes: g.nodes.map(|n| n as u32),
+            values: g.values.clone(),
+        });
         Some(Self {
             params: Arc::new(params),
-            nodes: grid.map_or([1; 3], |g| g.nodes.map(|n| n as u32)),
-            phases: Arc::new(grid.map_or(vec![[0.0; 4]], |g| g.values.clone())),
+            phases,
             id: NEXT.fetch_add(1, Ordering::Relaxed),
         })
     }
@@ -385,11 +394,12 @@ impl Porous {
     /// waits for a housing that could not be read.
     fn settle(&mut self) -> Result<(), Refused> {
         let shell = self.housing.as_ref().and_then(|h| h.shell.as_deref());
+        let before = self.lattice.as_deref();
         let made = self.zone().map(|zone| match shell {
-            Some(shell) => Lattice::in_housing(zone, shell),
+            Some(shell) => Lattice::in_housing_after(before, zone, shell),
             None => {
                 let r = self.request(4);
-                Lattice::piece(zone, r.cells, r.length)
+                Lattice::piece_after(before, zone, r.cells, r.length)
             }
         });
         (self.lattice, self.lattice_problem) = match made {
@@ -1238,6 +1248,51 @@ mod tests {
             panic!("tpms")
         };
         assert_eq!((t.kind, &t.formula), (TpmsType::Gyroid, &None));
+    }
+
+    /// Invariant: a grading is one change like the others: refused, it
+    /// leaves the structure, what it draws and its report as they were;
+    /// taken, it draws with another number and tells what came of it;
+    /// a network and back finds the walls' curves again, and another
+    /// family starts without any. The tool's test sees one structure; it
+    /// does not switch form or family, nor look at what is drawn.
+    #[test]
+    fn a_grading_is_a_change_like_the_others() {
+        let grade = |v: serde_json::Value| Change {
+            grade: Some(serde_json::from_value(v).expect("a change")),
+            ..Change::default()
+        };
+        let mut p = Porous::starter("tpms").expect("tpms");
+        assert!(p.graded.is_none() && p.graded().is_none());
+        let line = |to: f64| {
+            serde_json::json!({"thickness": {"x":
+                {"kind": "linear", "over": [0, 10], "from": 1, "to": to}}})
+        };
+        p.apply(&grade(line(2.0))).expect("thicker along x");
+        let drawn = p.graded.clone().expect("drawn");
+        let wall = p.graded().and_then(|g| g.thickness).expect("report");
+        assert!(wall.max.value > 0.7 && wall.min.value < 0.5, "{wall:?}");
+        let before = p.file.clone();
+        let refused = serde_json::json!({"cell": {"x": {"kind": "constant", "value": 0.0}}});
+        p.apply(&grade(refused)).expect_err("cells of size 0");
+        assert_eq!((&p.file, p.graded.as_ref()), (&before, Some(&drawn)));
+        p.apply(&grade(line(3.0))).expect("thicker still");
+        assert_ne!(p.graded.as_ref().map(|g| g.id), Some(drawn.id));
+
+        let form = |form| Change {
+            form: Some(form),
+            ..Change::default()
+        };
+        p.apply(&form(FormName::Network)).expect("network");
+        assert!(p.file.zones[0].grade.is_none(), "factors on no wall");
+        p.apply(&form(FormName::Sheet)).expect("sheet");
+        assert!(p.graded().and_then(|g| g.thickness).is_some());
+        p.apply(&Change {
+            family: Some("honeycomb".into()),
+            ..Change::default()
+        })
+        .expect("honeycomb");
+        assert!(p.graded.is_none() && p.file.zones[0].grade.is_none());
     }
 
     /// Invariant: a honeycomb's alternatives replace each other (cpsi or

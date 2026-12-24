@@ -9,7 +9,7 @@
 //! where the cells follow a formula, their phases from another texture.
 
 use bytemuck::{Pod, Zeroable};
-use murmel_engine::porous::{GRADE_PARAMS, GradeDraw, HOUSING_PARAMS, HousedDraw, PorousDraw};
+use murmel_engine::porous::{GRADE_PARAMS, HOUSING_PARAMS, HousedDraw, Phases, PorousDraw};
 use wgpu::util::DeviceExt;
 
 use crate::{DEPTH, FORMAT, MAX_PREVIEW_PLANES, SAMPLES};
@@ -38,9 +38,9 @@ pub(crate) struct PorousGpu {
     housing: wgpu::Buffer,
     grade: wgpu::Buffer,
     sampler: wgpu::Sampler,
-    /// The bindings, with the ids of the housing's texture and of the
-    /// phases' in them (0: the empty one); made when first drawn.
-    bound: Option<([u64; 2], wgpu::BindGroup)>,
+    /// The bindings, with the id of the housing's texture (0: the empty
+    /// one) and the phases in them; made when first drawn.
+    bound: Option<((u64, Option<Phases>), wgpu::BindGroup)>,
     vertices: Option<wgpu::Buffer>,
 }
 
@@ -114,12 +114,8 @@ fn grid_view(
 
 /// The phases solved for graded cells as a texture; one empty node when
 /// there are none.
-fn phase_view(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    g: Option<&GradeDraw>,
-) -> wgpu::TextureView {
-    let (nodes, texels) = g.map_or(([1; 3], &[[0f32; 4]][..]), |g| (g.nodes, &g.phases[..]));
+fn phase_view(device: &wgpu::Device, queue: &wgpu::Queue, p: Option<&Phases>) -> wgpu::TextureView {
+    let (nodes, texels) = p.map_or(([1; 3], &[[0f32; 4]][..]), |p| (p.nodes, &p.values[..]));
     let format = wgpu::TextureFormat::Rgba32Float;
     volume_view(device, queue, nodes, format, bytemuck::cast_slice(texels))
 }
@@ -346,21 +342,16 @@ impl PorousGpu {
             self.pipeline = Some((d.code_id, p));
         }
         queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&d.params));
-        // Only solved phases are a texture; other gradings share the
-        // empty one.
-        let solved = d.graded.as_ref().filter(|g| g.phases.len() > 1);
-        let volumes = [
-            d.housed.as_ref().map_or(0, |h| h.texels_id),
-            solved.map_or(0, |g| g.id),
-        ];
-        if self.bound.as_ref().map(|b| b.0) != Some(volumes) {
+        let phases = d.graded.as_ref().and_then(|g| g.phases.clone());
+        let volumes = (d.housed.as_ref().map_or(0, |h| h.texels_id), phases);
+        if self.bound.as_ref().map(|b| &b.0) != Some(&volumes) {
             let group = bind(
                 device,
                 &self.layout,
                 [&self.params, &self.view, &self.housing, &self.grade],
                 [
                     &grid_view(device, queue, d.housed.as_ref()),
-                    &phase_view(device, queue, solved),
+                    &phase_view(device, queue, volumes.1.as_ref()),
                 ],
                 &self.sampler,
             );
@@ -516,7 +507,7 @@ pub fn field_on_gpu(d: &PorousDraw, points: &[[f32; 3]]) -> Result<Vec<f32>, cra
                 bytemuck::cast_slice(&g.params),
                 wgpu::BufferUsages::UNIFORM,
             ),
-            phase_view(device, queue, Some(g)),
+            phase_view(device, queue, g.phases.as_ref()),
         )
     });
     if let Some((grade, phases)) = &grade {

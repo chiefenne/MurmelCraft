@@ -72,6 +72,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | see what an STL needs healing before KoflCraft can mesh it | Prepare for meshing panel, Heal step (step 1) | `heal.check` |
 | see where KoflCraft will stop or make poor cells, and decide each place | Prepare for meshing panel, Check step, Problem zones | `zone.list`, `zone.set`, `zone.show`, `zone.go` |
 | show a TPMS lattice or a honeycomb (KoflCraft's porous file) and change it live | Geometry ▸ Porous structure ▸ … | `porous.new`, `porous.open`, `porous.set`, `porous.save`, `porous.surface` |
+| let the walls or cells of a TPMS lattice or a honeycomb change in size across the part, or one type turn into another | the Porous structure panel, Grading (Geometry ▸ Porous structure ▸ Walls and cells that change across the part…) | `porous.grade` |
 | put a TPMS lattice or a honeycomb into a housing (STL or STEP) and join it to the wall | open the housing, then Geometry ▸ Porous structure ▸ Put into the open surface, or Put into a housing file… | `porous.house`, `porous.set`, `porous.surface`, `porous.unhouse` |
 | make surfaces look like chrome, gold, plastic or glass, and light them like a studio | View ▸ Render settings ▸ Render settings…; Material… in an item's menu | `render.set`, `render.material`, `render.status` |
 | shade curved surfaces smoothly, or see each face of the mesh | Render settings panel, Smooth shading | `render.set` `smooth`, `crease_deg` |
@@ -495,9 +496,47 @@ chats with every call.
    fine walls. Take out of the housing (`porous.unhouse`) shows the
    plain cells again.
 
+6. **Grading.** Geometry ▸ Porous structure ▸ Walls and cells that
+   change across the part… opens the panel at its Grading section
+   (`porous.grade`). Choose what changes:
+   - **Walls**: the wall of a sheet or a honeycomb. A network has no
+     wall; there you set the length by which its struts grow.
+   - **Cells**: the cell size, along each axis on its own. *Whole cells
+     round the z axis* bends the lattice into rings, as for a pipe; its
+     cells then change along r and z.
+   - **Second type** (TPMS): a type the first one turns into, by its
+     share from 0 to 1.
+
+   For each of them pick a curve along x, y, z or r (the distance from
+   the structure's z axis): constant, linear, power, smooth step, or
+   points. Drag the points in the picture; double-click adds one,
+   right-click takes one away, and the same numbers stand below as
+   boxes. The dashed line is the size set above. Values are factors on
+   that size, or lengths added to it; the switch turns the curves into
+   the other kind.
+
+   A **formula** goes where curves cannot: thicker towards the housing
+   (`1 + 2 * exp(-d_housing / 3)`), smaller cells near a port
+   (`mix(0.6, 1, smoothstep(0, 20, d_inlet))`) or near a point, an axis
+   or a plane you add under *Measure from*. The panel lists the names
+   you can use.
+
+   The lines below the curves say what came of it: the thinnest and
+   thickest wall and the smallest and largest cells, with their places
+   as tips. Nothing is limited silently: a wall that vanishes or closes
+   its passages is named in red with its place, and drawn as it is.
+   Walls stay as thick as asked however the cells change. A curve of
+   the cells is met exactly; a formula of the cells is met as nearly as
+   cells can without tearing, and the panel names the largest
+   difference (KoflCraft's
+   [porous.md](https://github.com/chiefenne/KoflCraft/blob/main/docs/porous.md)
+   has the method). Such a formula is solved in the whole part, which
+   takes a fraction of a second, so a curve dragged beside one follows
+   when you let go. *Even everywhere* takes the grading away.
+
 The structure is drawn in the numbers of its file (a 5 mm cell spans 5
-units); in a housing opened as the mesh, in the housing's. Grading and
-several zones come in the next stages of the porous plan.
+units); in a housing opened as the mesh, in the housing's. Several zones
+come in a later stage of the porous plan.
 
 ### 12. Materials and light ([render.md](../assets/help/en/render.md))
 
@@ -764,7 +803,9 @@ that list alone, and a test holds every command against it.
 | the surface of SPH walls | not built: walls stay spheres | open the geometry with the particles |
 | shadows cast by SPH particles | not built | — |
 | clicks, measurements and probes on the porous preview | not built: they pass through it | make the exact surface (`porous.surface`): clicks land on it |
-| graded walls, several zones shown at once | later stages of the porous plan | the first zone of the file is shown |
+| several zones shown at once | a later stage of the porous plan | the first zone of the file is shown |
+| cells of any size everywhere at once | limited: neighbouring cells share their walls, so a size by formula is met as nearly as they can (`porous.status` `graded` `farthest_from_asked`) | curves along the axes are met exactly; change the size over more cells |
+| undo of a change of the porous structure | not built: the structure is a file's content | save a version first (`porous.save`) |
 | a housing whose inside is not closed off by its ports, or whose surface has holes | refused with the place (PORO001) | mark the missing opening as a port (Add a port), or close the surface (File ▸ Prepare for meshing) |
 | very thin walls in a large housing (a 400 cpsi monolith wider than about 1 cm) as an exact solid | refused: the grid would be too large (PORO003) | the live preview shows it; a part of the housing, or larger cells, as the exact solid |
 | shadows cast by the porous preview onto the mesh or the ground | not built: the preview is not in the shadow maps (its own walls shade each other) | make the exact surface (`porous.surface`) as a geometry: it casts |
@@ -794,6 +835,7 @@ murmel run --script steps.json            # [{"tool": "...", "input": {...}}, ..
 # porous structures (no mesh needed)
 murmel call porous.new --input '{"family": "tpms"}'
 murmel run --script porous.json          # docs/recipes/everyday.md#porous-structure
+murmel run --script graded.json          # docs/recipes/everyday.md#porous-grading
 
 # materials and light
 murmel run --script chrome.json          # docs/recipes/everyday.md#chrome-picture

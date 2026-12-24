@@ -2023,6 +2023,25 @@ pub fn commands() -> Vec<Command> {
             s.porous.as_ref()?.file.housing.as_ref().map(|_| json!({}))
         }),
     ));
+    // Walls and cells that change across the part (stage 3).
+    v.push(cmd(
+        "window.porous_grading",
+        "cmd-porous-grading",
+        "geometry",
+        &[],
+        Window(Some("porous.grade")),
+    ));
+    v.push(cmd(
+        "porous.grade:none",
+        "cmd-porous-grade-none",
+        "geometry",
+        &[],
+        Dynamic("porous.grade", |s| {
+            let p = s.porous.as_ref()?;
+            p.zone().filter(|z| !z.is_plain())?;
+            Some(json!({"thickness": null, "cell": null, "blend": null, "around": null}))
+        }),
+    ));
     v.push(cmd(
         "porous.close",
         "cmd-porous-close",

@@ -1870,6 +1870,32 @@ fn porous_hexagon_honeycomb_turned() {
     check_session("porous_hexagon_honeycomb_turned", &s);
 }
 
+/// Keep rule: the invariant is the picture of a graded structure: walls
+/// that thicken along x, cells that shrink round a point (solved phases,
+/// so the texture is read), turning into Schwarz P towards the top. The
+/// field test compares numbers at points; it does not march rays, so
+/// steps too long for the small cells, a cap that ignores the grading or
+/// a phase texture bound to the wrong group shows here only.
+#[test]
+fn porous_graded_walls_cells_and_type() {
+    let mut s = porous_session("tpms", serde_json::json!({"cells": [4, 4, 3]}));
+    let p = s.porous.as_mut().unwrap();
+    let grade = serde_json::json!({
+        "thickness": {"x": {"kind": "linear", "over": [0, 20], "from": 0.7, "to": 2.0}},
+        "cell": {"formula": "0.6 + 0.6 * smoothstep(0, 18, d_corner)"},
+        "blend": {"type": "schwarz_p",
+            "weight": {"z": {"kind": "smooth", "over": [6, 13], "from": 0, "to": 1}}},
+        "datums": [{"name": "corner", "point": [20, 0, 0]}],
+    });
+    p.apply(&murmel_engine::porous::Change {
+        grade: Some(serde_json::from_value(grade).unwrap()),
+        ..Default::default()
+    })
+    .unwrap();
+    s.fit();
+    check_session("porous_graded_walls_cells_and_type", &s);
+}
+
 /// The solid field of `s`'s structure on the CPU (KoflCraft's
 /// `Lattice::solid`) and on the GPU (the code the preview draws) at
 /// points spread through the box shown; the largest difference and the
