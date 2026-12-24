@@ -1,1 +1,0 @@
-- STEP files as geometry and scenery: **Add geometry…** and **Add scenery…** read .step and .stp, tessellated by the crate KoflCraft meshes from (`mesh-step`), in metres. A **Size** menu (right-click the row; `scale` of `geometry.add` and `geometry.set`) multiplies a file by 0.001 or 1000 when its unit differs from the model's. New codes GEOM005 to GEOM007.

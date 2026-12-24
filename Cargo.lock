@@ -2581,7 +2581,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-app"
-version = "0.12.0"
+version = "1.0.0"
 dependencies = [
  "eframe",
  "egui",
@@ -2601,7 +2601,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-chat"
-version = "0.12.0"
+version = "1.0.0"
 dependencies = [
  "base64",
  "egui",
@@ -2615,7 +2615,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-cli"
-version = "0.12.0"
+version = "1.0.0"
 dependencies = [
  "murmel-engine",
  "murmel-input",
@@ -2626,7 +2626,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-engine"
-version = "0.12.0"
+version = "1.0.0"
 dependencies = [
  "fluent-bundle",
  "glam",
@@ -2645,7 +2645,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-input"
-version = "0.12.0"
+version = "1.0.0"
 dependencies = [
  "hidapi",
  "libloading 0.9.1",
@@ -2653,7 +2653,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-mcp"
-version = "0.12.0"
+version = "1.0.0"
 dependencies = [
  "base64",
  "murmel-engine",
@@ -2664,7 +2664,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-mesh"
-version = "0.12.0"
+version = "1.0.0"
 dependencies = [
  "base64",
  "blake3",
@@ -2680,7 +2680,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-render"
-version = "0.12.0"
+version = "1.0.0"
 dependencies = [
  "bytemuck",
  "glam",
@@ -2696,7 +2696,7 @@ dependencies = [
 
 [[package]]
 name = "murmel-tools"
-version = "0.12.0"
+version = "1.0.0"
 dependencies = [
  "base64",
  "flate2",
@@ -3617,7 +3617,7 @@ checksum = "ca45419789ae5a7899559e9512e58ca889e41f04f1f2445e9f4b290ceccd1d08"
 
 [[package]]
 name = "ratsch"
-version = "0.12.0"
+version = "1.0.0"
 dependencies = [
  "eframe",
  "egui",

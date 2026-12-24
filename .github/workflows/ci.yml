@@ -55,12 +55,18 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: nextest
+      # The `env` context does not hold the runner's own variables, so the
+      # cache key gets the image's version from here: with an empty one the
+      # first Mesa ever cached stays for good.
+      - name: Name the runner image
+        id: image
+        run: echo "name=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
       - name: Cache the Mesa packages
         id: mesa
         uses: actions/cache@v4
         with:
           path: ~/mesa-debs
-          key: mesa-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageOS }}-${{ env.ImageVersion }}
+          key: mesa-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.name }}
       - name: Install Mesa lavapipe (software Vulkan for the render tests)
         run: |
           if [ "${{ steps.mesa.outputs.cache-hit }}" != "true" ]; then
@@ -73,6 +79,7 @@ jobs:
           # Skip the man page index rebuild that dpkg triggers.
           sudo rm -f /var/lib/man-db/auto-update
           sudo dpkg -i ~/mesa-debs/*.deb > /dev/null
+          dpkg-query -W mesa-vulkan-drivers
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests

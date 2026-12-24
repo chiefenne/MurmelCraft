@@ -1,1 +1,0 @@
-- **Shadows reach everything drawn**: an added geometry larger than the mesh or standing beside it (a floor, a wall) now casts and receives shadows and is no longer cut off at the far edge of the picture. The ambient occlusion is soft: it fades with distance and no longer leaves stepped copies of the parts on flat surfaces.

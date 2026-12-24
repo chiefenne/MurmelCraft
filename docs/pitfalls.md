@@ -31,6 +31,13 @@ problem took more than a few minutes to understand.
 - **Render tests across drivers.** Rasterisers differ in a few edge pixels,
   so the comparison allows 1 % of pixels to differ by more than 24 levels.
   Bless an intended change with `MURMEL_BLESS=1`; do not raise the tolerance.
+- **Mesa 26.0.3 shades graded porous structures wrongly.** Its software
+  renderer (lavapipe with LLVM 21) gave wrong shading over 5 % of the
+  picture `porous_graded_walls_cells_and_type` on processors with AVX2;
+  without its optimiser (`GALLIVM_PERF=nopt`), without AVX2 and from Mesa
+  25.2.8 and 26.2.4 the picture is right. CI kept that Mesa because its cache key
+  had an empty image version. When a render test fails on one machine only,
+  compare the Mesa versions first.
 
 ## Window input
 

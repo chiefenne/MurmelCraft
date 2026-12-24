@@ -1,2 +1,0 @@
-- **Long runs go on in the background of the chat** (the maintainer's choice of 2026-12-23): a mesh build, a solver run or a script that takes longer than 20 seconds no longer blocks the conversation. A row above the message box shows each job with its progress and a cross that ends it; you keep writing, and when a job ends the assistant is told and goes on by itself. `chat.list` names the jobs, `chat.stop` with `job` ends one.
-- *Stop* now also ends the call under way of the answer it stops, and nothing the chat started outlives the window.

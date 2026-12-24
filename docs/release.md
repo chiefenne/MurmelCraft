@@ -7,7 +7,7 @@ release whose notes are that version's section of
 
 The minor version follows the milestone of the UI spec that is done
 (0.6.0 after V0.6), and 1.0.0 is the V1.0 milestone. 0.7.0, 0.8.0,
-0.9.0, 0.10.0, 0.11.0 and 0.12.0 are the maintainer's exceptions while V1.0 is in progress: 0.7.0 a
+0.9.0, 0.10.0, 0.11.0 and 0.12.0 were the maintainer's exceptions while V1.0 was in progress: 0.7.0 a
 minor step released together with Foehncraft 1.3.0 and KoflCraft 0.3.0,
 0.8.0 for patch picking, the SpaceMouse and new file format versions,
 0.9.0 for the geometry apart from the results, surface and datum values
