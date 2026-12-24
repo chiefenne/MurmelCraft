@@ -1,1 +1,0 @@
-- **Streamlines run through polyhedral meshes.** They stopped partway inside KoflCraft's polyhedral meshes, because the search for the next cell took the faces of polyhedra for flat. In a flow through the heat exchanger's housing (92,905 polyhedra), 68 of 75 lines stopped inside before; now none does: 74 reach an outlet and one ends at the wall.
