@@ -160,6 +160,7 @@ one. Session files go to format 1.44; older files open as before.
 - The chat relay's test of a wrong token no longer fails now and then: the listener may hang up before the refused client's second line, which the test took for an error.
 - The window test of Cancel on a FoehnCraft derive no longer fails by chance: its stand-in program writes its file itself, and the test cancels only once there is a file to remove.
 - The requirements list names the stages of the flow space plan as the plan does (FS-17, FS-19, FS-20, FS-21).
+- The checks on GitHub take a current Mesa for the picture tests again: the cache kept the first one, whose software renderer shaded graded porous structures wrongly.
 
 ## 0.12.0 (2026-12-21) – Chat panel, Ratsch and richer image export
 
