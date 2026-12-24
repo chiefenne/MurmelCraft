@@ -1323,7 +1323,14 @@ impl crate::Session {
         }
         for s in &mut file.solids {
             if names.is_none_or(|n| n.contains(&s.name)) {
-                s.kind = kind.unwrap_or(s.kind);
+                let kind = kind.unwrap_or(s.kind);
+                // KoflCraft's mesher for a solid does not go with a fluid,
+                // nor the other way round: it is open again, with its reason
+                if (kind == Kind::Fluid) != (s.kind == Kind::Fluid) {
+                    s.mesher = None;
+                    s.note.clear();
+                }
+                s.kind = kind;
                 if let Some(m) = material {
                     s.material = m.trim().to_string();
                 }

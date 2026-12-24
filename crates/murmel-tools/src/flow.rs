@@ -1026,6 +1026,48 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Invariant (KoflCraft MD-26): what KoflCraft wrote about each part and
+    /// fluid (whether it is meshed, its mesher, its thickness and why) is
+    /// still in the file after MurmelCraft changed something else. A mesher
+    /// that no longer goes with the kind of its part is open again, since
+    /// KoflCraft refuses the pair and the file could not be saved.
+    #[test]
+    fn the_table_of_regions_is_kept() {
+        let (dir, step) = folder("regions", "loose_pipe.step");
+        let mut s = session();
+        run(&mut s, "mesh.open", json!({"path": step}));
+        run(&mut s, "flow.propose", json!({}));
+        run(&mut s, "flow.gap", json!({"state": "close"}));
+        run(&mut s, "flow.save", json!({}));
+        let path = dir.join("loose_pipe.flow.toml");
+        let row = "meshed = true\nmesher = \"polyhedral\"\nthickness_mm = 2.0\nnote = \"thick\"";
+        let fluid = "\n[[fluid]]\nname = \"fluid_2\"\nmaterial = \"water\"\nmesher = \"polyhedral_layers\"\n";
+        let text = std::fs::read_to_string(&path).unwrap();
+        let parts = text.matches("meshed = false").count();
+        assert_eq!(parts, 4, "{text}");
+        let text = text.replace("meshed = false", row) + fluid;
+        std::fs::write(&path, text).unwrap();
+
+        let mut s = session();
+        run(&mut s, "mesh.open", json!({"path": path}));
+        let steel = json!({"parts": ["tank"], "material": "steel"});
+        run(&mut s, "flow.solid", steel);
+        run(&mut s, "flow.save", json!({}));
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches(row).count(), parts, "{text}");
+        assert!(text.contains(fluid.trim()), "{text}");
+
+        for (kind, solids) in [("porous", parts), ("fluid", parts - 1)] {
+            let float = json!({"parts": ["float"], "kind": kind});
+            run(&mut s, "flow.solid", float);
+            run(&mut s, "flow.save", json!({}));
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(text.matches("meshed = true").count(), parts);
+            assert_eq!(text.matches(row).count(), solids, "{kind}: {text}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Invariant (FS-11, FS-15): the air side and the water side of a whole
     /// shell-and-tube heat exchanger come out of the open CAD file at once,
     /// with the air side Gmsh gives (1,166,661 mm³), and the metal's walls
