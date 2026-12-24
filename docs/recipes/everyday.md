@@ -261,18 +261,16 @@ round a bolt that runs along y.
   {"tool": "porous.new", "input": {"family": "tpms"}},
   {"tool": "porous.set", "input": {"cell": 5.0, "wall": 0.5, "cells": [8, 4, 4]}},
   {"tool": "porous.grade", "input": {
-    "thickness": {"x": {"kind": "linear", "over": [0, 40], "from": 1, "to": 2}},
-    "cell": {"z": {"kind": "smooth", "over": [0, 20], "from": 1, "to": 0.6}}}},
-  {"tool": "porous.grade", "input": {
     "datums": [{"name": "bolt", "axis": {"through": [20, 0, 10], "along": [0, 1, 0]}}],
     "thickness": {
       "x": {"kind": "linear", "over": [0, 40], "from": 1, "to": 2},
-      "formula": "1 + 0.8 * exp(-d_bolt / 3)"}}},
+      "formula": "1 + 0.8 * exp(-d_bolt / 3)"},
+    "cell": {"z": {"kind": "smooth", "over": [0, 20], "from": 1, "to": 0.6}}}},
   {"tool": "view.standard", "input": {"view": "iso"}},
   {"tool": "view.fit", "input": {}},
   {"tool": "export.image", "input": {"path": "graded.png", "width": 1200, "height": 800}},
   {"tool": "porous.save", "input": {"path": "graded.toml"}},
-  {"tool": "porous.surface", "input": {"path": "graded.stl", "resolution": 16, "show": false}}
+  {"tool": "porous.surface", "input": {"path": "graded.stl", "resolution": 8, "show": false}}
 ]
 ```
 

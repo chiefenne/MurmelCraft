@@ -4333,6 +4333,11 @@ mod tests {
             if c.id == "mesh.close" || c.id.starts_with("display.visibility") {
                 continue;
             }
+            if c.id == "porous.grade:none" {
+                // Something to take away.
+                let twice = json!({"thickness": {"z": {"kind": "constant", "value": 2}}});
+                assert!(crate::call("porous.grade", twice, &mut s).ok());
+            }
             match c.input(&s) {
                 Some((tool, input)) => {
                     // The channel has no statistics (statistics.vtkhdf)
