@@ -2646,3 +2646,78 @@ fn the_drawn_solid_is_the_joined_one(s: &Session) {
     // The texture's filter weights have eight bits.
     assert!(worst < 0.05 * shell.baked.step, "{worst}");
 }
+
+/// Invariant (Blocking editor M1, cards 13 and 14 of the plan): a
+/// blocking draws its edges as wide lines over the see-through wall
+/// (35 %), the edges in front of the wall full, those behind it dimmed
+/// and dashed, with halos in the background's colour and a depth fade;
+/// the corners are marks; the selected block is lit over everything.
+/// The made-up tee of the fixture, from the iso view. Breaks when the
+/// wall's depth no longer splits the edges, the selection hides behind
+/// the wall, or the block pass stops drawing; no other test draws a
+/// blocking.
+#[test]
+fn blocking_tee_in_its_wall() {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    s.open_blocking(&root().join("test-fixtures/blocking/tee/topo.json"))
+        .unwrap();
+    s.camera.set_standard(StandardView::ISO);
+    s.fit();
+    if let Some(b) = s.blocking.as_mut() {
+        b.select(Some(murmel_engine::blocking::Pick::Block(1)), false);
+    }
+    check_session("blocking-tee", &s);
+}
+
+/// Invariant (Blocking editor M2, BE-31 and BE-52): corner marks show
+/// their tie by their shape (a square free, a dot on the wall, a diamond
+/// on a line, a triangle on a fixed point), shaded towards the rim and
+/// smaller with distance, and a corner in no block yet is hollow; the
+/// corner under the pointer is larger. The made-up tee from the front,
+/// marks at 14 pixels. Breaks when the shape flags are lost on the way
+/// to the shader, the hollow rim fills, or the halo of a round mark is
+/// square; the engine's tests check the shapes the engine asks for, not
+/// what is drawn.
+#[test]
+fn blocking_corner_marks_by_tie() {
+    use murmel_engine::blocking::{FixedPoint, Target, Tie};
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    s.open_blocking(&root().join("test-fixtures/blocking/tee/topo.json"))
+        .unwrap();
+    s.camera.set_standard(StandardView::FRONT);
+    s.fit();
+    let b = s.blocking.as_mut().unwrap();
+    b.look.corner_px = 14.0;
+    let wall = || "wall".to_string();
+    b.set_tie(0, Some(Tie::Wall { surface: wall() })).unwrap();
+    b.set_tie(
+        1,
+        Some(Tie::Line {
+            surface: wall(),
+            line: 0,
+        }),
+    )
+    .unwrap();
+    b.set_tie(
+        2,
+        Some(Tie::Fixed {
+            surface: wall(),
+            at: FixedPoint::LineCorner,
+        }),
+    )
+    .unwrap();
+    let c = b.size();
+    let p = b.file.vertices[3];
+    let loose = b
+        .add_corner([p[0] + 0.08 * c, p[1], p[2] + 0.12 * c], None)
+        .unwrap();
+    b.hover = Some(Target::Corner {
+        corner: 4,
+        at: b.file.vertices[4],
+    });
+    b.touch();
+    assert_eq!(loose, b.file.vertices.len() - 1);
+    check_session("blocking-corners", &s);
+}

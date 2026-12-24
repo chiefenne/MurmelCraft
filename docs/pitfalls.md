@@ -51,6 +51,10 @@ problem took more than a few minutes to understand.
   Alt by the physical key too (`commands::consume`). Strings that name
   keys take `{ $ctrl }` and `{ $alt }`, which say Cmd and Option on
   macOS.
+- **The Mac's delete key is Backspace.** The big key labelled delete on
+  a Mac keyboard reports `Backspace`; egui's `Delete` is the forward
+  delete (fn + delete). A command that deletes binds both
+  (`measure.remove`, `block.delete`), or it does nothing on a Mac.
 - **A colour button inside a context menu.** egui's
   `color_edit_button_srgb` opens its picker as a popup of the menu; the
   click into the picker lands outside the menu, the menu closes and the
@@ -90,6 +94,11 @@ problem took more than a few minutes to understand.
   the key is consumed before the field is drawn.
 - **kittest's `type_text` types into whatever has focus.** It sends a
   `Text` event and does not focus the node; click the field first.
+- **A frame is a quarter second in kittest.** The harness gives egui no
+  time, so each step advances it by `step_dt` (0.25 s). `Harness::run()`
+  between a press and its release can take several steps when something
+  asks for repaints (a held Alt did), and past 0.8 s egui no longer counts
+  a click. A click with modifiers presses and lets go one step apart.
 
 ## Display
 

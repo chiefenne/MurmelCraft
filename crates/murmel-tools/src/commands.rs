@@ -49,6 +49,12 @@ pub struct Command {
 }
 
 impl Command {
+    /// Whether the command is one of the Blocking editor's own keys
+    /// ([`EDITOR`]): it acts only while the Blocking panel is open.
+    pub fn editor(&self) -> bool {
+        self.group == EDITOR
+    }
+
     /// The tool this command calls in the end, if any.
     pub fn tool(&self) -> Option<&'static str> {
         match &self.run {
@@ -70,6 +76,12 @@ impl Command {
 
 /// The palette groups in the order of the shortcut sheet; every command's
 /// group is one of them (a test checks).
+/// The group of the Blocking editor's own keys (the Final design, keys
+/// decided 2026-12-14): they apply while the Blocking panel is open and
+/// win there over MurmelCraft's other keys, so they may share a key with
+/// one of those; within the group a key is bound once.
+pub const EDITOR: &str = "editor";
+
 pub const GROUPS: &[&str] = &[
     "view",
     "edit",
@@ -83,6 +95,8 @@ pub const GROUPS: &[&str] = &[
     "slice",
     "region",
     "patch",
+    "blocking",
+    EDITOR,
     "measure",
     "series",
     "runs",
@@ -103,6 +117,43 @@ const VIEW_KEYS: [(&str, &str); 6] = [
     ("top", "Alt+7"),
     ("bottom", "Ctrl+Alt+7"),
 ];
+
+/// The corners selected in the open blocking, in the order picked;
+/// `None` without a blocking.
+fn selected_corners(s: &Session) -> Option<Vec<usize>> {
+    let b = s.blocking.as_ref()?;
+    Some(
+        b.selection
+            .iter()
+            .filter_map(|p| match p {
+                murmel_engine::blocking::Pick::Corner(v) => Some(*v),
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
+/// The selected block edge of the open blocking, if one is.
+fn selected_edge(s: &Session) -> Option<[usize; 2]> {
+    s.blocking.as_ref()?.selection.iter().find_map(|p| match p {
+        murmel_engine::blocking::Pick::Edge(e) => Some(*e),
+        _ => None,
+    })
+}
+
+/// How many selected faces of the open blocking are outside faces.
+fn selected_outside_faces(s: &Session) -> Option<usize> {
+    let b = s.blocking.as_ref()?;
+    Some(
+        b.selection
+            .iter()
+            .filter(|p| match p {
+                murmel_engine::blocking::Pick::Face(k) => b.outside_face(*k).is_some(),
+                _ => false,
+            })
+            .count(),
+    )
+}
 
 /// The ids of the selected items (the mesh left out); `None` when there
 /// are none.
@@ -2822,6 +2873,341 @@ pub fn commands() -> Vec<Command> {
         &[],
         Window(Some("prepare.save")),
     ));
+    // The Blocking editor, stage M1 (plan "Manual mesh blocking
+    // editor"): open, show and save a blocking, what a click picks, its
+    // depth cues. Its own keys (group EDITOR) arrive with its tools,
+    // stage M2 on.
+    v.push(cmd(
+        "window.block_new",
+        "cmd-block-new",
+        "blocking",
+        &[],
+        Window(Some("block.new")),
+    ));
+    v.push(cmd(
+        "window.block_open",
+        "cmd-block-open",
+        "blocking",
+        &[],
+        Window(Some("block.open")),
+    ));
+    v.push(cmd(
+        "window.blocking",
+        "cmd-blocking",
+        "blocking",
+        &[],
+        Window(Some("block.info")),
+    ));
+    v.push(cmd(
+        "window.block_save",
+        "cmd-block-save",
+        "blocking",
+        &[],
+        Window(Some("block.save")),
+    ));
+    v.push(cmd(
+        "block.close",
+        "cmd-block-close",
+        "blocking",
+        &[],
+        Dynamic("block.close", |s| s.blocking.is_some().then(|| json!({}))),
+    ));
+    v.push(cmd(
+        "block.select:clear",
+        "cmd-block-select-clear",
+        "blocking",
+        &[],
+        Dynamic("block.select", |s| {
+            s.blocking
+                .as_ref()
+                .is_some_and(|b| !b.selection.is_empty())
+                .then(|| json!({"clear": true}))
+        }),
+    ));
+    for f in murmel_engine::blocking::Filter::ALL {
+        v.push(cmd(
+            format!("block.filter:{}", f.key()),
+            format!("cmd-block-filter-{}", f.key()),
+            "blocking",
+            &[],
+            match f {
+                murmel_engine::blocking::Filter::Any => Dynamic("block.filter", |s| {
+                    s.blocking.is_some().then(|| json!({"filter": "any"}))
+                }),
+                murmel_engine::blocking::Filter::Corners => Dynamic("block.filter", |s| {
+                    s.blocking.is_some().then(|| json!({"filter": "corners"}))
+                }),
+                murmel_engine::blocking::Filter::Edges => Dynamic("block.filter", |s| {
+                    s.blocking.is_some().then(|| json!({"filter": "edges"}))
+                }),
+                murmel_engine::blocking::Filter::Faces => Dynamic("block.filter", |s| {
+                    s.blocking.is_some().then(|| json!({"filter": "faces"}))
+                }),
+                murmel_engine::blocking::Filter::Blocks => Dynamic("block.filter", |s| {
+                    s.blocking.is_some().then(|| json!({"filter": "blocks"}))
+                }),
+            },
+        ));
+    }
+    v.push(cmd(
+        "block.look:hidden",
+        "cmd-block-look-hidden",
+        "blocking",
+        &[],
+        Dynamic("block.look", |s| {
+            s.blocking.as_ref().map(|b| {
+                use murmel_engine::blocking::Hidden;
+                let next = match b.look.hidden {
+                    Hidden::Dimmed => Hidden::Shown,
+                    Hidden::Shown => Hidden::Off,
+                    Hidden::Off => Hidden::Dimmed,
+                };
+                json!({"hidden": next.key()})
+            })
+        }),
+    ));
+    v.push(cmd(
+        "block.look:halos",
+        "cmd-block-look-halos",
+        "blocking",
+        &[],
+        Dynamic("block.look", |s| {
+            s.blocking.as_ref().map(|b| json!({"halos": !b.look.halos}))
+        }),
+    ));
+    v.push(cmd(
+        "block.look:rock",
+        "cmd-block-look-rock",
+        "blocking",
+        &[],
+        Dynamic("block.look", |s| {
+            s.blocking.as_ref().map(|b| json!({"rock": !b.look.rock}))
+        }),
+    ));
+    // The editor's own keys (stage M2 "Corners"): they act while the
+    // Blocking panel is open and win there over the other keys (V is the
+    // view's elsewhere, Ctrl + Z the view's undo).
+    for t in murmel_engine::blocking::Tool::ALL {
+        use murmel_engine::blocking::Tool;
+        let keys: &[&'static str] = match t {
+            Tool::Select => &[],
+            Tool::Corners => &["Q"],
+            Tool::Section => &["X"],
+            Tool::Extrude => &["E"],
+            Tool::Connect => &["B"],
+            Tool::Split => &["S"],
+            Tool::Move => &["V"],
+        };
+        v.push(cmd(
+            format!("block.tool:{}", t.key()),
+            format!("cmd-block-tool-{}", t.key()),
+            EDITOR,
+            keys,
+            match t {
+                Tool::Select => Dynamic("block.tool", |s| {
+                    s.blocking.is_some().then(|| json!({"tool": "select"}))
+                }),
+                Tool::Corners => Dynamic("block.tool", |s| {
+                    s.blocking.is_some().then(|| json!({"tool": "corners"}))
+                }),
+                Tool::Section => Dynamic("block.tool", |s| {
+                    s.blocking.is_some().then(|| json!({"tool": "section"}))
+                }),
+                Tool::Extrude => Dynamic("block.tool", |s| {
+                    s.blocking.is_some().then(|| json!({"tool": "extrude"}))
+                }),
+                Tool::Connect => Dynamic("block.tool", |s| {
+                    s.blocking.is_some().then(|| json!({"tool": "connect"}))
+                }),
+                Tool::Split => Dynamic("block.tool", |s| {
+                    s.blocking.is_some().then(|| json!({"tool": "split"}))
+                }),
+                Tool::Move => Dynamic("block.tool", |s| {
+                    s.blocking.is_some().then(|| json!({"tool": "move"}))
+                }),
+            },
+        ));
+    }
+    v.push(cmd(
+        "block.undo",
+        "cmd-block-undo",
+        EDITOR,
+        &["Ctrl+Z"],
+        Dynamic("block.undo", |s| {
+            s.blocking
+                .as_ref()
+                .is_some_and(|b| !b.history.undo_steps().is_empty())
+                .then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "block.redo",
+        "cmd-block-redo",
+        EDITOR,
+        &["Ctrl+Shift+Z"],
+        Dynamic("block.redo", |s| {
+            s.blocking
+                .as_ref()
+                .is_some_and(|b| !b.history.redo_steps().is_empty())
+                .then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "block.remove_vertex",
+        "cmd-block-remove-vertex",
+        EDITOR,
+        &[],
+        Dynamic("block.remove_vertex", |s| {
+            selected_corners(s)
+                .filter(|v| !v.is_empty())
+                .map(|v| json!({"vertices": v}))
+        }),
+    ));
+    // Stage M3 "Build": Delete takes the selected blocks, else the
+    // selected corners; the ring, a block of the ring, a split at the
+    // middle and the cells of a chain from the palette.
+    v.push(cmd(
+        "block.delete",
+        "cmd-block-delete",
+        EDITOR,
+        // Backspace too: the big delete key of a Mac keyboard is
+        // Backspace, its forward Delete needs fn (docs/pitfalls.md).
+        &["Delete", "Backspace"],
+        Dynamic("block.delete", |s| {
+            let b = s.blocking.as_ref()?;
+            b.selection
+                .iter()
+                .any(|p| {
+                    matches!(
+                        p,
+                        murmel_engine::blocking::Pick::Block(_)
+                            | murmel_engine::blocking::Pick::Corner(_)
+                    )
+                })
+                .then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "block.remove_block",
+        "cmd-block-remove-block",
+        EDITOR,
+        &[],
+        Dynamic("block.remove_block", |s| {
+            let blocks: Vec<usize> = s
+                .blocking
+                .as_ref()?
+                .selection
+                .iter()
+                .filter_map(|p| match p {
+                    murmel_engine::blocking::Pick::Block(k) => Some(*k),
+                    _ => None,
+                })
+                .collect();
+            (!blocks.is_empty()).then(|| json!({"blocks": blocks}))
+        }),
+    ));
+    v.push(cmd(
+        "block.add_block",
+        "cmd-block-add-block",
+        EDITOR,
+        &[],
+        Dynamic("block.add_block", |s| {
+            (s.blocking.as_ref()?.ring.len() == 8).then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "block.ring",
+        "cmd-block-ring-clear",
+        EDITOR,
+        &[],
+        Dynamic("block.ring", |s| {
+            (!s.blocking.as_ref()?.ring.is_empty()).then(|| json!({"corners": []}))
+        }),
+    ));
+    v.push(cmd(
+        "block.split_block",
+        "cmd-block-split-block",
+        EDITOR,
+        &[],
+        Dynamic("block.split_block", |s| {
+            selected_edge(s).map(|e| json!({"edge": e, "at": 0.5}))
+        }),
+    ));
+    // Stage M4 "Connect": two selected outside faces connected or the
+    // first welded onto the second, the closed gap behind the selected
+    // face filled.
+    v.push(cmd(
+        "block.connect",
+        "cmd-block-connect",
+        EDITOR,
+        &[],
+        Dynamic("block.connect", |s| {
+            (selected_outside_faces(s)? == 2).then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "block.weld_faces",
+        "cmd-block-weld-faces",
+        EDITOR,
+        &[],
+        Dynamic("block.weld_faces", |s| {
+            (selected_outside_faces(s)? == 2).then(|| json!({}))
+        }),
+    ));
+    v.push(cmd(
+        "block.fill_gap",
+        "cmd-block-fill-gap",
+        EDITOR,
+        &[],
+        Dynamic("block.fill_gap", |s| {
+            let b = s.blocking.as_ref()?;
+            let face = b.first_face()?;
+            b.gap_behind(face).map(|_| json!({"face": face}))
+        }),
+    ));
+    v.push(cmd(
+        "block.set_count:more",
+        "cmd-block-set-count-more",
+        EDITOR,
+        &[],
+        Dynamic("block.set_count", |s| {
+            selected_edge(s).map(|e| json!({"edge": e, "by": 1}))
+        }),
+    ));
+    v.push(cmd(
+        "block.set_count:fewer",
+        "cmd-block-set-count-fewer",
+        EDITOR,
+        &[],
+        Dynamic("block.set_count", |s| {
+            selected_edge(s).map(|e| json!({"edge": e, "by": -1}))
+        }),
+    ));
+    v.push(cmd(
+        "block.weld_vertices",
+        "cmd-block-weld-vertices",
+        EDITOR,
+        &[],
+        Dynamic("block.weld_vertices", |s| {
+            selected_corners(s)
+                .filter(|v| v.len() == 2)
+                .map(|v| json!({"pairs": [[v[0], v[1]]]}))
+        }),
+    ));
+    v.push(cmd(
+        "block.set_tie:free",
+        "cmd-block-set-tie-free",
+        EDITOR,
+        &[],
+        Dynamic("block.set_tie", |s| {
+            let b = s.blocking.as_ref()?;
+            let tied: Vec<usize> = selected_corners(s)?
+                .into_iter()
+                .filter(|v| b.file.ties.contains_key(v))
+                .collect();
+            (tied.len() == 1).then(|| json!({"vertex": tied[0]}))
+        }),
+    ));
     // The Edges and Small features steps (the feature lines, on the
     // crate shared with KoflCraft): find the lines, propose for the cell
     // size given once, mark the lines selected (K, R, U while lines are
@@ -3188,6 +3574,29 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
         "porous.status",
         "the Porous structure window shows the structure; agents ask for it",
     ),
+    ("block.check", "the Blocking panel's check list"),
+    ("block.pick", "a click in the view while a blocking is open"),
+    (
+        "block.add_vertex",
+        "a click of the Corners tool (Q), or the Blocking panel's typed corner",
+    ),
+    (
+        "block.move_vertex",
+        "a drag of the Move tool (V), or the Blocking panel's typed coordinates",
+    ),
+    (
+        "block.hover",
+        "the pointer over the view while a blocking is open",
+    ),
+    (
+        "block.grow",
+        "a drag of the Corners tool (Q) on a ring of four, or of the Section tool (X)",
+    ),
+    ("block.section", "a click of the Section tool (X)"),
+    (
+        "block.extrude",
+        "a drag of the Extrude tool (E) from an outside face",
+    ),
     ("chat.select", "the chat panel's list of chats picks one"),
     (
         "chat.answer",
@@ -3528,10 +3937,15 @@ pub fn with_keys(map: &KeyMap) -> Vec<Command> {
     all
 }
 
-/// The commands other than `except` that `key` (canonical) runs now.
+/// The commands other than `except` that `key` (canonical) runs now, in
+/// `except`'s scope: the Blocking editor's own keys ([`EDITOR`]) clash
+/// only with each other, the others only with the others. An `except`
+/// that is no command looks at every command.
 pub fn holders<'a>(all: &'a [Command], key: &str, except: &str) -> Vec<&'a Command> {
+    let scope = all.iter().find(|c| c.id == except).map(Command::editor);
     all.iter()
         .filter(|c| c.id != except && c.keys.iter().any(|k| k == key))
+        .filter(|c| scope.is_none_or(|e| c.editor() == e))
         .collect()
 }
 
@@ -3539,15 +3953,19 @@ pub fn holders<'a>(all: &'a [Command], key: &str, except: &str) -> Vec<&'a Comma
 /// only a hand-edited settings.toml can make; the window and
 /// `settings.set_keys` refuse one).
 pub fn clashes(all: &[Command]) -> Vec<(String, Vec<String>)> {
-    let mut by: std::collections::BTreeMap<&str, Vec<String>> = Default::default();
+    // A key of the editor's group and the same key elsewhere is no clash:
+    // the editor's wins while its panel is open.
+    let mut by: std::collections::BTreeMap<(bool, &str), Vec<String>> = Default::default();
     for c in all {
         for k in &c.keys {
-            by.entry(k.as_str()).or_default().push(c.id.clone());
+            by.entry((c.editor(), k.as_str()))
+                .or_default()
+                .push(c.id.clone());
         }
     }
     by.into_iter()
         .filter(|(_, ids)| ids.len() > 1)
-        .map(|(k, ids)| (k.to_string(), ids))
+        .map(|((_, k), ids)| (k.to_string(), ids))
         .collect()
 }
 
@@ -3620,7 +4038,9 @@ pub fn keys_markdown() -> String {
          On macOS `Ctrl` is the Command key (⌘ Cmd) and `Alt` the Option key (⌥ Option); the\n\
          window names them so. The views match the digit's place on the keyboard, so\n\
          Option + 7 works on layouts where it types a character. Every command is also in the command palette\n\
-         (Ctrl + K), with the palette-only commands below the keyed ones.\n\n\
+         (Ctrl + K), with the palette-only commands below the keyed ones. The Blocking editor's keys\n\
+         (Blocking: …) act only while the Blocking panel shows a blocking, and there they win over the\n\
+         same keys elsewhere (Ctrl + Z steps the blocking back, not the view).\n\n\
          | Keys | Command | Calls |\n|---|---|---|\n",
     );
     let all = commands();
@@ -3693,20 +4113,30 @@ mod tests {
         }
     }
 
-    /// Invariant: no key runs two commands (modifiers in any order), and
-    /// the spec's keys are where it puts them.
+    /// Invariant: no key runs two commands (modifiers in any order) in
+    /// one scope (the Blocking editor's keys act only while its panel is
+    /// open and win there), and the spec's keys are where it puts them.
     #[test]
     fn keys_are_unique() {
         let all = commands();
         let mut keys: Vec<String> = all
             .iter()
-            .flat_map(|c| c.keys.iter().map(|k| normalise(k)))
+            .flat_map(|c| {
+                c.keys
+                    .iter()
+                    .map(move |k| format!("{}|{}", c.editor(), normalise(k)))
+            })
             .collect();
         keys.sort();
         let n = keys.len();
         keys.dedup();
         assert_eq!(keys.len(), n, "a key is bound twice");
         let key_of = |id: &str| all.iter().find(|c| c.id == id).map(|c| c.keys.clone());
+        // The Blocking editor's own keys (the maintainer's card of
+        // 2026-12-14, "Own keys while the editor is open").
+        assert_eq!(key_of("block.tool:corners"), Some(vec!["Q".to_string()]));
+        assert_eq!(key_of("block.tool:move"), Some(vec!["V".to_string()]));
+        assert_eq!(key_of("block.undo"), Some(vec!["Ctrl+Z".to_string()]));
         assert_eq!(
             key_of("window.palette"),
             Some(vec!["S".to_string(), "Ctrl+K".to_string()])
@@ -3906,8 +4336,9 @@ mod tests {
                 }
                 // Undo and redo apply only with a step to walk; the
                 // journal tests run them. The patch, line, zone, flow
-                // space and prepare commands need a surface model; their
-                // tools' tests run them.
+                // space and prepare commands need a surface model, the
+                // block commands an open blocking; their tools' tests run
+                // them.
                 None => assert!(
                     matches!(c.run, Run::Window(_))
                         || c.id == "select.clear"
@@ -3917,7 +4348,8 @@ mod tests {
                         || c.id.starts_with("zone.")
                         || c.id.starts_with("step.")
                         || c.id.starts_with("flow.")
-                        || c.id.starts_with("prepare."),
+                        || c.id.starts_with("prepare.")
+                        || (c.id.starts_with("block.") && s.blocking.is_none()),
                     "{} has no input with a selection",
                     c.id
                 ),

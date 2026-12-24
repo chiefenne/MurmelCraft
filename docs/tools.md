@@ -116,6 +116,37 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `datum.clear` | 1 | read | Remove a datum surface (datum: its number; left out, the one selected last, else added last) or all of them (all); the ones after it move up one. |
 | `schlieren.set` | 1 | read | Make or change the schlieren image of the result and show it on the slices, the walls and a 2-D result (the field schlieren, coloured grey from black 0 to white 1; the colour look colours by hue). look: exponential (exp(-k |g| / g_ref), Quirk and Karni 1996: every density gradient dark), knife_edge (1/2 + 1/2 tanh(k g.d / g_ref), the gradient's component along angle in the image), colour (hue the gradient's direction in the image, brightness 1 - exp(-k |g| / g_ref)) or shadowgraph (1/2 - 1/2 tanh(k lap / s_ref), the Laplacian across the light). g is the gradient of n - 1 across the light (its part along the light left out), g_ref and s_ref the 99th percentile over the cells (at least a thousandth of the largest). n - 1 is K rho by Gladstone-Dale (air's K, or the mixture's from the Y_ species), else from the temperature at 1 atm (rho = p0 / (R T)), else the field named in source as it is. sensitivity: k (0.001 to 1000, a new image's from your defaults, else 3). angle: the knife edge's angle (degrees; 0 the image's right, 90 its up). light: view (the view's direction now; on a 2-D mesh its thin axis from the side the view looks from), an axis (x, -y, +z) or a vector; up: the image's up. Fields left out keep the image's; a new one starts from your defaults and the view. enabled: its eye (colouring by it, or back to the colouring before); left out, a new one shows and a hidden one stays hidden. The field is made again at each step of a series and kept in session files. The result's schlieren lists it and what n was made from. |
 | `schlieren.clear` | 1 | read | Take the schlieren image away: the colouring goes back to what it was before, the field schlieren goes. Refused while an iso-surface, the arrows or a streamline set is made from it. |
+| `block.open` | 1 | read | Open a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0 or 1.1, the topo.json kofl mesh grids) in the Blocking editor: its blocks drawn over the wall with the depth cues of its look (block.look), its check listed. Its first STL or surface file (beside it, under the name it gives) opens as the mesh unless open already, see-through at the look's wall opacity; without one, a mesh must be open (BLOCKING006). Walls named by a patch map or STEP faces are not read yet (warning BLOCKING003). Replaces an open blocking; stays open when another mesh opens. The result lists corners, edges, faces, blocks, patches, the walls read, the check, the selection and the look. |
+| `block.save` | 1 | write-files | Write the open blocking as KoflCraft's topology file (JSON, koflcraft.block-topology 1.1 when a corner is tied, else 1.0, written by the shared crate) to path, else to the file it was opened from or saved to last; kofl mesh grids it. The walls keep the names the file gives them, relative to its folder. |
+| `block.close` | 1 | read | Close the open blocking; the mesh stays. |
+| `block.info` | 1 | read | The open blocking: path, corners, edges, faces, blocks, patches, surfaces, the walls read (points, triangles), notes, the check, the selection with each item's details (a corner's place and blocks, an edge's curve, distribution, cells and length, a face's blocks, patch and surface, a block's corners, cells and issues), the click filter and the look. |
+| `block.check` | 1 | read | The live check of the open blocking by the crate MurmelCraft shares with KoflCraft (mesh-blocking): passed, the list the Blocking panel shows (blocks, cells, points, chains, each issue with its kind, message and the blocks it names), and KoflCraft's own block.check answer (counts, chains, faces, the keep-or-relax class of the walls' edges) or why it refuses. The check warns and never takes an edit back. |
+| `block.select` | 1 | read | Select corners, edges, faces and blocks of the open blocking by id: corner:<n>, edge:<a>-<b>, face:<a>-<b>-<c>-<d> (corners in any order: a face two blocks share has one id) or block:<n>, numbered as in the file from 0. add adds (an item already selected is taken out); else the items replace the selection; clear clears it first. The selection is drawn in the selection colour over everything. |
+| `block.pick` | 1 | read | Pick the item of the open blocking under a point of the view (ndc, -1..1 each way, y up), as a click does: corners and edges within 8 pixels of it, faces under it; what is in front wins, and of items at one place corners before edges before faces (block.filter limits it to one kind; blocks are picked through their faces). add adds it (Shift + click); else it replaces the selection, and a click on nothing clears it. The result's picked names it. |
+| `block.filter` | 1 | read | What a click in the view picks in the Blocking editor: any (corners before edges before faces at one place), corners, edges, faces or blocks. |
+| `block.look` | 1 | read | The look of the open blocking (its depth cues, the maintainer's cards 13 and 14): hidden (block edges behind the wall dimmed and dashed, shown, or off), dim (how much background a hidden edge takes on), fade (depth fade of the farthest edges, 0 off), halos (a gap about each edge in front), rock (the window rocks the view while the pointer rests), wall_opacity (the see-through wall), line_px and corner_px. Fields left out keep theirs; a new blocking starts from your defaults (settings.set_default kind blocking). |
+| `block.new` | 1 | write-files | Start a new, empty blocking on the open mesh (its wall) and write it to path at once (koflcraft.block-topology 1.0 while no corner is tied); corners are then placed with block.add_vertex. A mesh must be open (BLOCKING006). Replaces an open blocking. |
+| `block.add_vertex` | 1 | read | Place a corner of the open blocking (an edit of the shared crate, one step of block.undo): at typed coordinates (point), or where a click at ndc lands: on the front corner within 8 pixels (then that corner is picked and none placed), else on the work plane (the clip plane that cuts), else on the wall drawn there (BLOCKING009 over empty space). The new corner is selected (add: added to the selection). The result's added is its number, target what the click landed on. The snap to sharp lines and triangle corners comes with KoflCraft stage K3. |
+| `block.move_vertex` | 1 | read | Move a corner of the open blocking: to typed coordinates (to), by a vector (by), or dragged to a point of the view (ndc): in the work plane when it lies on it, else in the plane through it across the view. Inside a gesture (journal.group, a held pointer) all moves are one step of block.undo. The check runs again and never takes the move back. |
+| `block.remove_vertex` | 1 | read | Remove corners of the open blocking that nothing uses (vertices, else the selected corners), as one step; a corner of a block, an edge or a face is refused (BLOCKING007). Higher numbers move down. |
+| `block.weld_vertices` | 1 | read | Weld corners of the open blocking: each pair's first corner is put onto its second, which takes its place in every block, edge and face (KoflCraft's block.weld_vertices, one edit and one step). Faces brought together become shared. Refused when a weld would put two corners of one block on one point (BLOCKING007). The corners kept are selected. |
+| `block.set_tie` | 1 | read | Tie a corner of the open blocking to a fixed point, a line or the wall of one of its surfaces, or free it (tie left out); file format 1.3 is written while a corner is tied. Its mark takes the tie's shape: free a square, wall a dot, line a diamond, fixed point a triangle. One step of block.undo. |
+| `block.undo` | 1 | read | Step back the last edit of the open blocking (the Blocking editor's own history: placed, moved, welded, removed and tied corners; one drag is one step). BLOCKING008 when there is none. |
+| `block.redo` | 1 | read | Take the last undone edit of the open blocking again. BLOCKING008 when there is none. |
+| `block.tool` | 1 | read | The tool the pointer works with in the Blocking editor: select (a click picks), corners (a click places a corner where it lands, or picks the corner there), move (a drag moves a corner; dropped on another corner it is welded). |
+| `block.hover` | 1 | read | What the pointer is over in the Blocking editor (ndc; left out: nothing): the target a click would land on (a corner, the work plane, the wall) for the snap marker, the corner there drawn larger; except leaves out the corner being dragged. With the Section tool the preview is the squared section of the duct under the pointer and its four corners, with Extrude the outside face under it (front: its whole front), with Split the cut through the edge under it at the nearest cell border, with Connect what a click on the outside face under it would do (pick, fill, bridge, corner, gap, weld with front = Shift, or refused with the reason) and the block it would build. |
+| `block.ring` | 1 | read | Set the ring of the next block of the open blocking: up to eight corners in the order picked (the Corners tool fills it click by click and builds the block at the eighth); empty or left out: clear it (Esc). Not an edit of the blocking. |
+| `block.add_block` | 1 | read | Build a block of the open blocking on eight corners (KoflCraft's block_of_corners, shared crate): the four of one face in any order, then the four across in any order; old corners by number, new ones by point and tie; left out: the ring of the Corners tool. The rings are ordered and paired and the block turned right-handed; it takes the cells of the chains it joins and the look's cells for the rest; its faces on a wall go to the patch named as the surface, the others to open. One step of block.undo; the new block is selected. |
+| `block.grow` | 1 | read | Grow a face of four corners that is no block's yet into a block (KoflCraft's block_on_face): pulled off the wall along its inset normal when it lies on the wall (wall quad and pull), swept along its duct when a section surrounds it (it stops where the duct ends or branches; built.stop says so), else or with straight (Alt) moved as it is. The face: face, else the squared section at the wall point section, else the ring of the Corners tool. How far: distance, or a drag from from to ndc read along the face's normal in space or along the duct. Inside a gesture (journal.group) every call builds again from where it began: one drag, one step. |
+| `block.section` | 1 | read | Place the four corners of the squared section of the duct under a click (ndc) or at a wall point (point), tied to its lines or the wall, as one step (KoflCraft's section_under); they become the ring of the next block, which block.grow sweeps along the duct. |
+| `block.extrude` | 1 | read | Grow outside faces of blocks into blocks, together, along their mean outward normal (KoflCraft's extrude): faces, else the outside face under from, else the selected faces; front (Shift) takes the whole front of one face; a face across a duct is swept along it unless straight (Alt). How far: distance, or a drag from from to ndc. The new blocks share the faces' corners and counts. Inside a gesture every call builds again from where it began. |
+| `block.split_block` | 1 | read | Split the chain of blocks through an edge of the open blocking at the cell border nearest at (0..1 along the edge from its first corner; default 0.5), or at the edge and place under a click (ndc); KoflCraft's split: every block on the chain is cut, new corners on a wall face's edge go onto the wall or its line, tied. A chain of one cell is refused (BLOCKING007). One step. |
+| `block.connect` | 1 | read | The Connect tool of the Blocking editor (KoflCraft's connect): the block that connects two outside faces of blocks, a bridge on the eight corners of two faces apart or a block in the corner between two faces that share an edge (its two far corners complete the parallelograms and settle on a corner, a line or the wall, tied). faces names both; a click (ndc) with no face picked picks the face under it (the answer names the closed gap behind it, if one), on the picked face again fills that gap (block.fill_gap), on another face connects the two; weld (Shift) welds the picked face onto the second (block.weld_faces). Answers what it did: pick, fill, bridge, corner, gap or weld. One step. |
+| `block.fill_gap` | 1 | read | Fill the closed gap behind an outside face of a block (face, else the selected face) with one block on its eight corners (KoflCraft's fill_gap): the gap's twelve edges must all be block edges already, else BLOCKING007 says so. The block's faces against blocks become shared, its counts come from its neighbours. One step. |
+| `block.weld_faces` | 1 | read | Weld the outside face from onto the outside face onto in one edit (KoflCraft's weld_faces; left out: the first of two selected faces onto the second): each corner of from goes onto the corner across, paired with the least twist, so the two blocks share the face; onto keeps its corners, places, ties and counts, from's corners go and the corners after them are numbered down. A face onto itself, two faces of one block or a face already shared are refused (BLOCKING007). One step. |
+| `block.remove_block` | 1 | read | Remove blocks of the open blocking together (blocks, else the selected blocks; KoflCraft's remove_blocks): their faces left outside go to the patch open; the corners stay. The last block may go too. One step. |
+| `block.delete` | 1 | read | Delete what is selected in the open blocking (Delete): the selected blocks together (as block.remove_block), else the selected corners that nothing uses (as block.remove_vertex). One step. |
+| `block.set_count` | 1 | read | Set the cells along the chain of an edge of the open blocking (edge, else the selected edge): cells, or by this many more or fewer (at least 1). Every block on the chain takes the count (KoflCraft's block.set_count). One step. |
 | `datum.list` | 1 | read | List the datum surfaces: id, shape, centre, size and axis (or the geometry it lies on), enabled, opacity and triangles drawn. |
 | `cutout.list` | 1 | read | List the cutouts: id, shape, centre, size, axis, invert, targets and enabled. |
 | `geometry.remove` | 1 | read | Remove an added geometry (geometry: geometry:<n>; left out, the one selected last, else the one added last), or all of them (all). The ones after it move up one, their ids with them. The case's geometry stays with its mesh (hide it with geometry.set). |
@@ -6122,6 +6153,1034 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `block.open`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "description": "A block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0, the topo.json that kofl mesh reads)",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `block.save`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "description": "Where to write the topology (.json); left out: the file it was opened from or saved to last",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.close`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.info`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.check`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.select`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "add": {
+      "description": "Add to the selection (an item already in it is taken out); else the items replace it",
+      "type": "boolean"
+    },
+    "clear": {
+      "description": "Clear the selection first",
+      "type": "boolean"
+    },
+    "items": {
+      "description": "Ids: corner:<n>, edge:<a>-<b>, face:<a>-<b>-<c>-<d> (corners in any order) or block:<n>; numbers as in the file, from 0",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.pick`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "add": {
+      "description": "Add to the selection (Shift + click); else the item replaces it, and nothing there clears it",
+      "type": "boolean"
+    },
+    "ndc": {
+      "description": "The point in the view, -1..1 each way, y up",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    }
+  },
+  "required": [
+    "ndc"
+  ],
+  "type": "object"
+}
+```
+
+### `block.filter`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "filter": {
+      "description": "What a click picks: any (corners before edges before faces at one place), corners, edges, faces or blocks (through their faces)",
+      "enum": [
+        "any",
+        "corners",
+        "edges",
+        "faces",
+        "blocks"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "filter"
+  ],
+  "type": "object"
+}
+```
+
+### `block.look`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cells": {
+      "description": "The cells along each edge of a new block that no neighbouring block gives a count",
+      "maximum": 10000,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "corner_px": {
+      "description": "Size of corner marks, pixels",
+      "maximum": 16.0,
+      "minimum": 3.0,
+      "type": "number"
+    },
+    "dim": {
+      "description": "How much of the background a hidden edge takes on",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "fade": {
+      "description": "Depth fade: how much of the background the farthest edges take on (0 off)",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "halos": {
+      "description": "A gap in the background's colour about each edge, so edges in front break those behind",
+      "type": "boolean"
+    },
+    "hidden": {
+      "description": "Block edges behind the wall: dimmed (dimmed and dashed), shown (as those in front) or off",
+      "enum": [
+        "dimmed",
+        "shown",
+        "off"
+      ],
+      "type": "string"
+    },
+    "inset": {
+      "description": "How far inside the wall a corner clicked on it lands (BE-38), in the model's units; it is free there. 0: on the wall, tied to what it snapped to",
+      "minimum": 0,
+      "type": "number"
+    },
+    "line_px": {
+      "description": "Width of block edges, pixels",
+      "maximum": 6.0,
+      "minimum": 1.0,
+      "type": "number"
+    },
+    "rock": {
+      "description": "The window rocks the view a few degrees while the pointer rests in it (after 2.5 s)",
+      "type": "boolean"
+    },
+    "wall_opacity": {
+      "description": "The see-through wall's opacity while the blocking is open",
+      "maximum": 1,
+      "minimum": 0.05000000074505806,
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.new`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "description": "Where the new blocking is written (.json), at once and with every Save",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `block.add_vertex`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "add": {
+      "description": "Add the corner to the selection (Shift + click); else it replaces the selection",
+      "type": "boolean"
+    },
+    "ndc": {
+      "description": "The point in the view, -1..1 each way, y up: where a click lands (the front corner within 8 pixels, else the work plane, else the wall under it, snapped by snap)",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "point": {
+      "description": "The new corner's coordinates (typed)",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "snap": {
+      "default": "all",
+      "description": "What a click snaps to: all (a corner, else on the wall a corner of sharp lines, a triangle corner or a sharp line within 8 pixels, else the wall; the new corner is tied to it), wall (Ctrl: the wall only, tied to it), none (Alt: a free corner where the pointer meets the wall). With an inset set (block.look), a click on the wall lands that far inside it, free",
+      "enum": [
+        "all",
+        "wall",
+        "none"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.move_vertex`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "by": {
+      "description": "A move by this vector",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "lift": {
+      "description": "Alt: lift the corner off what it is tied to; it moves as a free corner and is freed in the same step",
+      "type": "boolean"
+    },
+    "ndc": {
+      "description": "A drag to this point of the view (-1..1, y up): a tied corner slides on what it is tied to (the wall under the pointer, along its line, to the nearest fixed point of its kind); a free one moves in the work plane when it lies on it, else in the plane through it across the view",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "to": {
+      "description": "Its new coordinates (typed)",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "vertex": {
+      "description": "The corner, numbered as in the file from 0",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "vertex"
+  ],
+  "type": "object"
+}
+```
+
+### `block.remove_vertex`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "vertices": {
+      "description": "The corners to remove; left out: the selected corners. A corner a block, an edge or a face uses is refused (BLOCKING007); higher numbers move down",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.weld_vertices`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "pairs": {
+      "description": "Pairs [corner, onto]: the first corner is put onto the second, which takes its place in every block, edge and face; the first goes and higher numbers move down. Faces brought together become shared (BE-26). Refused when a weld would put two corners of one block on one point",
+      "items": {
+        "items": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "minItems": 1,
+      "type": "array"
+    }
+  },
+  "required": [
+    "pairs"
+  ],
+  "type": "object"
+}
+```
+
+### `block.set_tie`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "tie": {
+      "description": "What the corner is tied to (file format 1.3); left out: free",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "description": "line_corner: where kept lines end or meet; triangle_corner: a corner of the STL's triangles",
+              "enum": [
+                "line_corner",
+                "triangle_corner"
+              ],
+              "type": "string"
+            },
+            "on": {
+              "const": "fixed"
+            },
+            "surface": {
+              "description": "A surface of the file (its name)",
+              "type": "string"
+            }
+          },
+          "required": [
+            "on",
+            "surface",
+            "at"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "line": {
+              "description": "The line, numbered as block.check lists the surface's edges",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "on": {
+              "const": "line"
+            },
+            "surface": {
+              "description": "A surface of the file (its name)",
+              "type": "string"
+            }
+          },
+          "required": [
+            "on",
+            "surface",
+            "line"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "on": {
+              "const": "wall"
+            },
+            "surface": {
+              "description": "A surface of the file (its name)",
+              "type": "string"
+            }
+          },
+          "required": [
+            "on",
+            "surface"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "vertex": {
+      "description": "The corner, numbered as in the file from 0",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "vertex"
+  ],
+  "type": "object"
+}
+```
+
+### `block.undo`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.redo`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.tool`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "tool": {
+      "description": "select: a click picks; corners: a click places a corner where it lands (or picks the corner there) and puts it in the ring of the next block, built at the eighth, and a drag pulls a ring of four into a block; section: a click places the four corners of the duct's section under the pointer, a drag sweeps it into a block; extrude: a drag grows an outside face into a block (Shift its front, Alt straight); connect: a click picks an outside face, a click on a second face builds the block that connects them (a bridge, or a block in their corner), a second click on the same face fills the closed gap behind it, Shift + click welds the first face onto the second; split: a click cuts the chain of the edge under the pointer at the nearest cell border; move: a drag moves a corner, dropped on another corner it is welded",
+      "enum": [
+        "select",
+        "corners",
+        "section",
+        "extrude",
+        "connect",
+        "split",
+        "move"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "tool"
+  ],
+  "type": "object"
+}
+```
+
+### `block.hover`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "except": {
+      "description": "A corner left out (the one being dragged)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "front": {
+      "description": "Shift held: the Extrude tool's preview takes the whole front of the face, the Connect tool's shows the weld onto the face",
+      "type": "boolean"
+    },
+    "ndc": {
+      "description": "The pointer, -1..1 each way, y up; left out: the pointer left the view",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "snap": {
+      "default": "all",
+      "description": "What a click snaps to: all (a corner, else on the wall a corner of sharp lines, a triangle corner or a sharp line within 8 pixels, else the wall; the new corner is tied to it), wall (Ctrl: the wall only, tied to it), none (Alt: a free corner where the pointer meets the wall). With an inset set (block.look), a click on the wall lands that far inside it, free",
+      "enum": [
+        "all",
+        "wall",
+        "none"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.ring`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "corners": {
+      "description": "The corners picked for the next block, in order (the Corners tool fills it click by click); left out or empty: clear it (Esc)",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 8,
+      "type": "array"
+    }
+  },
+  "required": [
+    "corners"
+  ],
+  "type": "object"
+}
+```
+
+### `block.add_block`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "corners": {
+      "description": "Eight corners: the four of one face in any order, then the four across in any order; old ones by number, new ones by point and tie. Left out: the ring of the Corners tool",
+      "items": {
+        "oneOf": [
+          {
+            "description": "A corner of the blocking, by its number",
+            "minimum": 0,
+            "type": "integer"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "tie": {
+                "description": "Its tie, as block.set_tie takes it; left out: free",
+                "type": "object"
+              }
+            },
+            "required": [
+              "tie"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "maxItems": 8,
+      "minItems": 8,
+      "type": "array"
+    }
+  },
+  "required": [
+    "corners"
+  ],
+  "type": "object"
+}
+```
+
+### `block.grow`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "distance": {
+      "description": "How far the face grows along its normal, or along the duct for a sweep (negative: the other way)",
+      "type": "number"
+    },
+    "face": {
+      "description": "The face to grow, four corners round it (old by number, new by point and tie); its normal by their order (counter-clockwise seen from where it points). Left out: the ring of the Corners tool, which holds four",
+      "items": {
+        "oneOf": [
+          {
+            "description": "A corner of the blocking, by its number",
+            "minimum": 0,
+            "type": "integer"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "tie": {
+                "description": "Its tie, as block.set_tie takes it; left out: free",
+                "type": "object"
+              }
+            },
+            "required": [
+              "tie"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    },
+    "from": {
+      "description": "A drag: where it started in the view (-1..1, y up)",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "ndc": {
+      "description": "A drag: where the pointer is now; the distance is the pointer read along the face's normal in space, or along the duct's line for a sweep",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "section": {
+      "description": "Instead of face: a point of the wall; the face is the squared section of the duct there (four new corners tied to its lines or the wall)",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "straight": {
+      "description": "Alt: the face moves as it is, straight along its normal",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "face",
+    "section",
+    "distance",
+    "from",
+    "ndc",
+    "straight"
+  ],
+  "type": "object"
+}
+```
+
+### `block.section`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "ndc": {
+      "description": "A click in the view (-1..1, y up): the wall under it",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "point": {
+      "description": "A point of the wall of a duct",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    }
+  },
+  "required": [
+    "point",
+    "ndc"
+  ],
+  "type": "object"
+}
+```
+
+### `block.extrude`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "distance": {
+      "description": "How far the faces grow outwards (negative: into their blocks is refused by the check)",
+      "type": "number"
+    },
+    "faces": {
+      "description": "Outside faces of blocks by their corners; left out: the outside face under from (a drag), else the selected faces",
+      "items": {
+        "items": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxItems": 4,
+        "minItems": 4,
+        "type": "array"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "from": {
+      "description": "A drag: where it started in the view (-1..1, y up)",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "front": {
+      "description": "Shift: the whole front of the (one) face: the outside faces joined to it that look the same way",
+      "type": "boolean"
+    },
+    "ndc": {
+      "description": "A drag: where the pointer is now; read along the faces' mean outward normal in space, or along the duct for a sweep",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "straight": {
+      "description": "Alt: the faces move straight along their normal (no sweep along a duct)",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "faces",
+    "front",
+    "straight",
+    "distance",
+    "from",
+    "ndc"
+  ],
+  "type": "object"
+}
+```
+
+### `block.split_block`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "at": {
+      "description": "Where along the edge from its first corner (0..1, default 0.5); the cut goes to the nearest cell border",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "edge": {
+      "description": "A block edge by its two corners; left out: the selected edge, else the edge under ndc",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "ndc": {
+      "description": "A click in the view (-1..1, y up): the edge under it and the place along it",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    }
+  },
+  "required": [
+    "edge",
+    "at",
+    "ndc"
+  ],
+  "type": "object"
+}
+```
+
+### `block.connect`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "faces": {
+      "description": "The two faces to connect, first then second; left out: a click (ndc), else the two selected faces in the order picked",
+      "items": {
+        "description": "An outside face of a block by its four corners, any order",
+        "items": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxItems": 4,
+        "minItems": 4,
+        "type": "array"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "ndc": {
+      "description": "A click of the Connect tool in the view (-1..1, y up): with no face picked it picks the face under it; on the picked face again it fills the closed gap behind it; on another face it connects the two (weld: welds the picked face onto it)",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "weld": {
+      "description": "Shift held: weld the first face onto the second instead (block.weld_faces)",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "faces",
+    "ndc",
+    "weld"
+  ],
+  "type": "object"
+}
+```
+
+### `block.fill_gap`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "face": {
+      "description": "An outside face of a block at the gap, by its four corners; left out: the selected face",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    }
+  },
+  "required": [
+    "face"
+  ],
+  "type": "object"
+}
+```
+
+### `block.weld_faces`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "from": {
+      "description": "The outside face whose corners go, by its four corners; left out with onto: the first of two selected faces",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    },
+    "onto": {
+      "description": "The outside face it is welded onto, which keeps its corners, places, ties and counts; left out with from: the second selected face",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    }
+  },
+  "required": [
+    "from",
+    "onto"
+  ],
+  "type": "object"
+}
+```
+
+### `block.remove_block`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "blocks": {
+      "description": "The blocks to remove; left out: the selected blocks. Their faces left outside go to the patch open; the last block may go too",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "blocks"
+  ],
+  "type": "object"
+}
+```
+
+### `block.delete`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `block.set_count`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "by": {
+      "description": "Instead of cells: this many more (negative: fewer), at least 1",
+      "type": "integer"
+    },
+    "cells": {
+      "description": "The cells along the chain through the edge (every block on it)",
+      "maximum": 10000,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "edge": {
+      "description": "A block edge by its two corners; left out: the selected edge",
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    }
+  },
+  "required": [
+    "edge",
+    "cells",
+    "by"
+  ],
+  "type": "object"
+}
+```
+
 ### `datum.list`
 
 ```json
@@ -7098,7 +8157,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "monitor",
         "schlieren",
         "export",
-        "step"
+        "step",
+        "blocking"
       ]
     },
     "values": {
@@ -7139,7 +8199,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "monitor",
         "schlieren",
         "export",
-        "step"
+        "step",
+        "blocking"
       ]
     }
   },
@@ -10431,6 +11492,15 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `CUT002` | error | As many cutouts as allowed are set already (8). | Remove one with cutout.clear first. |
 | `CUT003` | error | The targets name something that cannot be cut. | Give all, geometry, results or a list of ids: geometry:case, geometry:<n>, slice:<n>, iso:<n>, surface:<n>, stream:<n>, arrows, parcels, devices. |
 | `CUT004` | error | The cutout's size or axis makes no shape. | Give sizes above zero and an axis that is not zero. |
+| `BLOCKING001` | error | The file cannot be read as a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0 or 1.1). | Open a topo.json that kofl mesh reads; the message says what is wrong with it. |
+| `BLOCKING002` | error | No blocking is open in the Blocking editor. | Open one with block.open. |
+| `BLOCKING003` | warning | A wall surface the blocking names was not read: a missing or unreadable file, a patch it does not have, a patch map or STEP faces (not read by MurmelCraft yet). | Put the STL or surface file beside the topology under the name it gives; the check lists what it refuses without the wall. |
+| `BLOCKING004` | error | No corner, edge, face or block of the open blocking has this id. | Use corner:<n>, edge:<a>-<b>, face:<a>-<b>-<c>-<d> or block:<n>, numbered as in the file from 0; block.info lists the counts. |
+| `BLOCKING005` | error | The blocking cannot be written. | Check the folder and its permissions. |
+| `BLOCKING006` | error | The blocking names no STL wall that exists, and no mesh is open to show it on (or to build a new blocking on). | Open the geometry first (File, Open, or Import, STL surface), then the blocking. |
+| `BLOCKING007` | error | The shared crate refuses the edit: it would break the file itself (a corner that does not exist, a corner used by a block removed, a weld that puts two corners of one block on one point, a tie that is not whole). Nothing changed. | Read the reason in the message; what the check finds (a left-handed block, a face without a patch) never refuses an edit. |
+| `BLOCKING008` | error | There is no edit of the blocking to undo, or no undone edit to redo. |  |
+| `BLOCKING009` | error | Nothing to place a corner on or move it to under the point: no corner, no work plane and no wall there. | Point at the wall, a corner or the work plane (a clip plane that cuts), or type the coordinates. |
 | `DATUM001` | error | No datum surface has the number given, or there is none. | Name one datum.list lists (datum:1 is the first), or add one with datum.set new. |
 | `DATUM002` | error | As many datum surfaces as allowed are set already (8). | Remove one with datum.clear first. |
 | `DATUM003` | error | The geometry named is not one added beside the case. | Name one geometry.list lists as geometry:<n>, or add one with geometry.add. |
