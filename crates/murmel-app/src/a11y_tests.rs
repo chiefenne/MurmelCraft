@@ -7,6 +7,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{AccessKitNode, NodeT as _, Queryable as _};
 
 use crate::app::MurmelApp;
+use crate::porous_grading_panel::Part;
 use serde_json::json;
 
 fn channel() -> std::path::PathBuf {
@@ -5488,6 +5489,207 @@ fn porous_housing_from_the_window() {
     h.get_by_label("Take out").click();
     h.run_steps(3);
     assert_eq!(ports(&h), None);
+}
+
+/// Invariant: the grading's rows of the panel name every control and
+/// reach the tool: a curve chosen for the walls grades the structure, its
+/// end point dragged up makes them thicker there and the arrow keys move
+/// it too; the cells have curves along r and z once they go round the
+/// axis; a size by formula, which takes a moment to solve, follows a
+/// dragged curve only when the drag ends; a second type has its share;
+/// a place to measure from adds its name; a refused formula says why and
+/// changes nothing; Even everywhere ends it. A point without a name, a
+/// curve that moves the wrong number, or a solve on every frame of a
+/// drag fails here; the tool tests know nothing of the curves.
+#[test]
+fn porous_grading_from_the_window() {
+    use murmel_engine::porous::mesh_porous::grade::{GradeSpec, ProfileSpec, RangeSpec};
+    let mut h = harness();
+    h.state_mut().call("porous.new", json!({"family": "tpms"}));
+    h.state_mut().open_porous_grading();
+    h.run_steps(4);
+    assert_eq!(problems(&h), Vec::<String>::new(), "even walls");
+    type Window = Harness<'static, MurmelApp>;
+    let grade = |h: &Window| -> GradeSpec {
+        let p = h.state().session.porous.as_ref().unwrap();
+        p.file.zones[p.zone].grade.clone().unwrap_or_default()
+    };
+    let pick = |h: &mut Window, list: &str, entry: &str| {
+        h.get_by_label(list).click();
+        h.run_steps(3);
+        h.get_by_role_and_label(Role::Button, entry).click();
+        h.run_steps(3);
+    };
+    let ends = |p: Option<ProfileSpec>| match p {
+        Some(ProfileSpec::Linear(RangeSpec { over, from, to })) => (over, from, to),
+        other => panic!("{other:?}"),
+    };
+    let button = |h: &mut Window, pos, pressed| {
+        h.input_mut().events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(1);
+    };
+    let go = |h: &mut Window, pos| {
+        h.input_mut().events.push(egui::Event::PointerMoved(pos));
+        h.run_steps(2);
+    };
+    let last = |h: &Window, name: &str| {
+        let wanted = format!("{name}: 2 ·");
+        h.root()
+            .children_recursive()
+            .find(|n| {
+                let l = n.accesskit_node().label();
+                l.is_some_and(|l| l.starts_with(&wanted))
+                    && n.accesskit_node().role() == Role::Slider
+            })
+            .map(|n| n.rect().center())
+            .unwrap()
+    };
+
+    // Walls: a line along z, its far end dragged up.
+    pick(&mut h, "Walls: Along z: None", "Linear");
+    let (over, from, to) = ends(grade(&h).thickness.unwrap().z);
+    assert!(over[0] < over[1] && from == 1.0 && to == 1.5);
+    assert_eq!(problems(&h), Vec::<String>::new(), "a curve");
+    let at = last(&h, "Walls: Along z");
+    go(&mut h, at);
+    button(&mut h, at, true);
+    for d in [6.0, 14.0, 20.0] {
+        go(&mut h, at - egui::vec2(0.0, d));
+    }
+    let (_, _, dragged) = ends(grade(&h).thickness.unwrap().z);
+    assert!(dragged > 1.6, "the drag shows while it goes on: {dragged}");
+    button(&mut h, at - egui::vec2(0.0, 20.0), false);
+    h.run_steps(2);
+    let (same, from, _) = ends(grade(&h).thickness.unwrap().z);
+    assert!(same == over && from == 1.0, "only its value moved");
+    let r = h.state().session.porous.as_ref().unwrap().graded().unwrap();
+    let wall = r.thickness.unwrap();
+    assert!(wall.max.value > 1.5 * wall.min.value, "{wall:?}");
+    // Reached with the keyboard, a point moves with the arrow keys.
+    let before = ends(grade(&h).thickness.unwrap().z).2;
+    h.get_by_role_and_label(Role::Slider, "Walls: Along z: 1 · 0")
+        .focus();
+    h.run_steps(2);
+    h.key_press(egui::Key::Tab);
+    h.run_steps(2);
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(2);
+    let moved = ends(grade(&h).thickness.unwrap().z);
+    assert!(moved.2 < before && moved.1 == 1.0, "{moved:?}");
+
+    // A formula that names nothing known is refused with its reason.
+    let formula = |h: &mut Window, field: &str, text: &str| {
+        h.get_by_role_and_label(Role::TextInput, field).click();
+        h.run_steps(2);
+        h.input_mut().events.push(egui::Event::Text(text.into()));
+        h.run_steps(2);
+        h.get_by_label(&format!("Apply: {field}")).click();
+        h.run_steps(3);
+    };
+    formula(&mut h, "Walls: Formula", "1 + w");
+    assert!(grade(&h).thickness.unwrap().formula.is_none());
+    let why = h.state().porous.error.clone().unwrap();
+    assert!(
+        why.contains('w') && h.state().porous.error_in_grading,
+        "{why}"
+    );
+
+    // Cells: a line along x; with a formula it follows at the drag's end.
+    h.get_by_role_and_label(Role::Button, "Cells").click();
+    h.run_steps(3);
+    pick(&mut h, "Cells: Along x: None", "Linear");
+    formula(&mut h, "Cells: Formula", "1 + 0.1*y/10");
+    assert_eq!(h.state().porous.error, None);
+    assert!(grade(&h).cell.as_ref().unwrap().formula.is_some());
+    assert_eq!(problems(&h), Vec::<String>::new(), "cells by formula");
+    let old = ends(grade(&h).cell.unwrap().x);
+    let at = last(&h, "Cells: Along x");
+    go(&mut h, at);
+    button(&mut h, at, true);
+    for d in [6.0, 14.0] {
+        go(&mut h, at - egui::vec2(0.0, d));
+    }
+    assert_eq!(ends(grade(&h).cell.unwrap().x), old, "not while dragged");
+    button(&mut h, at - egui::vec2(0.0, 14.0), false);
+    h.run_steps(2);
+    assert!(ends(grade(&h).cell.unwrap().x).2 > old.2);
+
+    // Round the axis the curve along x is the one along r.
+    h.get_by_label("Whole cells round the z axis").click();
+    h.run_steps(3);
+    assert_eq!(h.state().porous.error, None);
+    let c = grade(&h).cell.unwrap();
+    assert!(c.x.is_none() && c.r.is_some());
+    assert!(!named(&h, "Cells: Along x: None"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "round the axis");
+
+    // A second type, and a place to measure from.
+    h.get_by_role_and_label(Role::Button, "Second type").click();
+    h.run_steps(3);
+    pick(&mut h, "Turns into: None", "Schwarz P");
+    assert!(grade(&h).blend.is_some());
+    h.get_by_label("Measure from a new place: Point")
+        .scroll_to_me();
+    h.run_steps(3);
+    h.get_by_label("Measure from a new place: Point").click();
+    h.run_steps(3);
+    h.get_by_label("Names for formulas: x, y, z, r, d_point_1");
+    assert_eq!(problems(&h), Vec::<String>::new(), "a second type");
+
+    h.get_by_label("Even everywhere").scroll_to_me();
+    h.run_steps(3);
+    h.get_by_label("Even everywhere").click();
+    h.run_steps(3);
+    assert_eq!(grade(&h), GradeSpec::default());
+    assert!(
+        h.state()
+            .session
+            .porous
+            .as_ref()
+            .unwrap()
+            .graded()
+            .is_none()
+    );
+}
+
+/// Invariant: showing the panel changes nothing: a file whose sizes lie
+/// beyond the sliders (cells of 80, a point of a curve almost on the
+/// next, a cell factor above the picture) keeps them until the person
+/// changes them. A slider or number box that pulls the value it shows
+/// into its own range fails here; every other test starts from KoflCraft's
+/// starter, which lies inside all of them.
+#[test]
+fn the_porous_panel_leaves_the_file_as_it_is() {
+    let mut h = harness();
+    let dir = std::env::temp_dir().join(format!("murmel-porous-kept-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("wide.toml");
+    h.state_mut().call("porous.new", json!({"family": "tpms"}));
+    h.state_mut()
+        .call("porous.set", json!({"cell": 80.0, "wall": 0.5}));
+    let grade = json!({
+        "thickness": {
+            "x": {"kind": "power", "over": [0, 160], "from": 1, "to": 2, "exponent": 30},
+            "z": {"kind": "table", "points": [[0, 1], [0.01, 2], [0.02, 12]]},
+        },
+    });
+    h.state_mut().call("porous.grade", grade);
+    h.state_mut().call("porous.save", json!({ "path": file }));
+    let saved = h.state().session.porous.as_ref().unwrap().file.clone();
+    h.state_mut().open_porous_grading();
+    for part in [Part::Walls, Part::Cells, Part::Blend] {
+        h.state_mut().porous.grading.part = part;
+        h.run_steps(4);
+        let p = h.state().session.porous.as_ref().unwrap();
+        assert_eq!(p.file, saved, "{part:?}");
+        assert!(!p.changed);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Invariant: the Render settings panel names every control and its

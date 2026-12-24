@@ -52,8 +52,11 @@ mod parcels;
 mod particles_panel;
 mod patching;
 mod player;
+mod porous_grading_panel;
 mod porous_housing_panel;
 mod porous_panel;
+#[cfg(test)]
+mod porous_pictures;
 mod prepare;
 mod print;
 mod probe_history;

@@ -5,10 +5,11 @@
 //! built again only when that code changes (another type or formula);
 //! sizes, walls and frames are uniforms. In a housing the code reads the
 //! housing's distances from a 3D texture, uploaded when the housing
-//! changes.
+//! changes; graded walls and cells read their curves from a uniform and,
+//! where the cells follow a formula, their phases from another texture.
 
 use bytemuck::{Pod, Zeroable};
-use murmel_engine::porous::{HOUSING_PARAMS, HousedDraw, PorousDraw};
+use murmel_engine::porous::{GRADE_PARAMS, HOUSING_PARAMS, HousedDraw, Phases, PorousDraw};
 use wgpu::util::DeviceExt;
 
 use crate::{DEPTH, FORMAT, MAX_PREVIEW_PLANES, SAMPLES};
@@ -35,10 +36,11 @@ pub(crate) struct PorousGpu {
     params: wgpu::Buffer,
     view: wgpu::Buffer,
     housing: wgpu::Buffer,
+    grade: wgpu::Buffer,
     sampler: wgpu::Sampler,
-    /// The bindings, with the id of the housing's texture in them (0:
-    /// the empty one); made when first drawn.
-    bound: Option<(u64, wgpu::BindGroup)>,
+    /// The bindings, with the id of the housing's texture (0: the empty
+    /// one) and the phases in them; made when first drawn.
+    bound: Option<((u64, Option<Phases>), wgpu::BindGroup)>,
     vertices: Option<wgpu::Buffer>,
 }
 
@@ -68,13 +70,26 @@ fn housing_bindings(group: u32, binding: u32) -> String {
     )
 }
 
-/// The bindings the generated `code` needs, none without a housing.
+/// The bindings the generated `code` needs from `binding` on: three for a
+/// housing, then the grading's numbers and its phases.
 fn host(code: &str, group: u32, binding: u32) -> String {
+    let mut out = String::new();
     if code.contains("struct PorousHousing") {
-        housing_bindings(group, binding)
-    } else {
-        String::new()
+        out += &housing_bindings(group, binding);
     }
+    if code.contains("struct PorousGrade") {
+        out += &format!(
+            "@group({group}) @binding({}) var<uniform> pg: PorousGrade;\n",
+            binding + 3
+        );
+    }
+    if code.contains("porous_phases") {
+        out += &format!(
+            "@group({group}) @binding({}) var porous_phases: texture_3d<f32>;\n",
+            binding + 4
+        );
+    }
+    out
 }
 
 fn grid_sampler(device: &wgpu::Device) -> wgpu::Sampler {
@@ -93,10 +108,29 @@ fn grid_view(
     h: Option<&HousedDraw>,
 ) -> wgpu::TextureView {
     let (nodes, texels) = h.map_or(([1; 3], &[[0u16; 4]][..]), |h| (h.nodes, &h.texels[..]));
+    let format = wgpu::TextureFormat::Rgba16Float;
+    volume_view(device, queue, nodes, format, bytemuck::cast_slice(texels))
+}
+
+/// The phases solved for graded cells as a texture; one empty node when
+/// there are none.
+fn phase_view(device: &wgpu::Device, queue: &wgpu::Queue, p: Option<&Phases>) -> wgpu::TextureView {
+    let (nodes, texels) = p.map_or(([1; 3], &[[0f32; 4]][..]), |p| (p.nodes, &p.values[..]));
+    let format = wgpu::TextureFormat::Rgba32Float;
+    volume_view(device, queue, nodes, format, bytemuck::cast_slice(texels))
+}
+
+fn volume_view(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    nodes: [u32; 3],
+    format: wgpu::TextureFormat,
+    texels: &[u8],
+) -> wgpu::TextureView {
     let texture = device.create_texture_with_data(
         queue,
         &wgpu::TextureDescriptor {
-            label: Some("murmel-porous-grid"),
+            label: Some("murmel-porous-volume"),
             size: wgpu::Extent3d {
                 width: nodes[0],
                 height: nodes[1],
@@ -105,12 +139,12 @@ fn grid_view(
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D3,
-            format: wgpu::TextureFormat::Rgba16Float,
+            format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         },
         wgpu::util::TextureDataOrder::LayerMajor,
-        bytemuck::cast_slice(texels),
+        texels,
     );
     texture.create_view(&Default::default())
 }
@@ -147,13 +181,13 @@ fn box_vertices(c: &[[f32; 3]; 8]) -> Vec<f32> {
     out
 }
 
-/// Bind group 1: the structure's, the view's and the housing's uniforms
-/// and the housing's grid.
+/// Bind group 1: the structure's, the view's, the housing's and the
+/// grading's uniforms, the housing's grid and the phases.
 fn bind(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    [params, view, housing]: [&wgpu::Buffer; 3],
-    grid: &wgpu::TextureView,
+    [params, view, housing, grade]: [&wgpu::Buffer; 4],
+    [grid, phases]: [&wgpu::TextureView; 2],
     sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
     let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
@@ -166,27 +200,30 @@ fn bind(
             entry(2, wgpu::BindingResource::TextureView(grid)),
             entry(3, wgpu::BindingResource::Sampler(sampler)),
             entry(4, housing.as_entire_binding()),
+            entry(5, grade.as_entire_binding()),
+            entry(6, wgpu::BindingResource::TextureView(phases)),
         ],
     })
 }
 
 impl PorousGpu {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
+        let volume = |binding, filterable| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable },
+                view_dimension: wgpu::TextureViewDimension::D3,
+                multisampled: false,
+            },
+            count: None,
+        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("murmel-porous"),
             entries: &[
                 uniform_entry(0),
                 uniform_entry(1),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D3,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
+                volume(2, true),
                 wgpu::BindGroupLayoutEntry {
                     binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -194,26 +231,22 @@ impl PorousGpu {
                     count: None,
                 },
                 uniform_entry(4),
+                uniform_entry(5),
+                volume(6, false),
             ],
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("murmel-porous-params"),
-            size: (4 * murmel_engine::porous::PARAMS) as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let view = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("murmel-porous-view"),
-            size: std::mem::size_of::<ViewUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let housing = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("murmel-porous-housing"),
-            size: (4 * HOUSING_PARAMS) as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let uniform = |label: &str, size: usize| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: size as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let params = uniform("murmel-porous-params", 4 * murmel_engine::porous::PARAMS);
+        let view = uniform("murmel-porous-view", std::mem::size_of::<ViewUniform>());
+        let housing = uniform("murmel-porous-housing", 4 * HOUSING_PARAMS);
+        let grade = uniform("murmel-porous-grade", 4 * GRADE_PARAMS);
         let sampler = grid_sampler(device);
         PorousGpu {
             layout,
@@ -221,6 +254,7 @@ impl PorousGpu {
             params,
             view,
             housing,
+            grade,
             sampler,
             bound: None,
             vertices: None,
@@ -308,16 +342,23 @@ impl PorousGpu {
             self.pipeline = Some((d.code_id, p));
         }
         queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&d.params));
-        let grid = d.housed.as_ref().map_or(0, |h| h.texels_id);
-        if self.bound.as_ref().map(|b| b.0) != Some(grid) {
+        let phases = d.graded.as_ref().and_then(|g| g.phases.clone());
+        let volumes = (d.housed.as_ref().map_or(0, |h| h.texels_id), phases);
+        if self.bound.as_ref().map(|b| &b.0) != Some(&volumes) {
             let group = bind(
                 device,
                 &self.layout,
-                [&self.params, &self.view, &self.housing],
-                &grid_view(device, queue, d.housed.as_ref()),
+                [&self.params, &self.view, &self.housing, &self.grade],
+                [
+                    &grid_view(device, queue, d.housed.as_ref()),
+                    &phase_view(device, queue, volumes.1.as_ref()),
+                ],
                 &self.sampler,
             );
-            self.bound = Some((grid, group));
+            self.bound = Some((volumes, group));
+        }
+        if let Some(g) = &d.graded {
+            queue.write_buffer(&self.grade, 0, bytemuck::cast_slice(&g.params));
         }
         if let Some(h) = &d.housed {
             queue.write_buffer(&self.housing, 0, bytemuck::cast_slice(&h.params));
@@ -381,7 +422,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 /// The solid field of `d` at `points` (in file units, relative to
 /// `d.shift`),
 /// computed on the shared offscreen GPU by the code the preview draws:
-/// what PS-39 compares with the CPU's field (`Zone::solid_at`).
+/// what PS-39 compares with the CPU's field (`Lattice::solid`).
 pub fn field_on_gpu(d: &PorousDraw, points: &[[f32; 3]]) -> Result<Vec<f32>, crate::RenderError> {
     use crate::RenderError;
     if points.is_empty() {
@@ -458,6 +499,22 @@ pub fn field_on_gpu(d: &PorousDraw, points: &[[f32; 3]]) -> Result<Vec<f32>, cra
         entries.push(entry(3, wgpu::BindingResource::TextureView(grid)));
         entries.push(entry(4, wgpu::BindingResource::Sampler(sampler)));
         entries.push(entry(5, housing.as_entire_binding()));
+    }
+    let grade = d.graded.as_ref().map(|g| {
+        (
+            init(
+                "murmel-porous-samples-grade",
+                bytemuck::cast_slice(&g.params),
+                wgpu::BufferUsages::UNIFORM,
+            ),
+            phase_view(device, queue, g.phases.as_ref()),
+        )
+    });
+    if let Some((grade, phases)) = &grade {
+        entries.push(entry(6, grade.as_entire_binding()));
+        if d.code.contains("porous_phases") {
+            entries.push(entry(7, wgpu::BindingResource::TextureView(phases)));
+        }
     }
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("murmel-porous-samples"),

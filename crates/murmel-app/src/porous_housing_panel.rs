@@ -29,6 +29,7 @@ fn length(ui: &mut Ui, label: &str, name: &str, value: f64, most: f64, rest: boo
     let r = ui.add(
         egui::DragValue::new(&mut x)
             .range(0.0..=most)
+            .clamp_existing_to_range(false)
             .speed(most / 400.0)
             .max_decimals(3),
     );

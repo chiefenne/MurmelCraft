@@ -758,6 +758,7 @@ impl MurmelApp {
                 (d.code_id, d.params, d.corners, d.color, d.form),
                 (&d.clips, d.material, d.view),
                 d.housed.as_ref().map(|h| (h.params, h.texels_id)),
+                d.graded.as_ref().map(|g| g.id),
             )
         });
         // The particles shown: the instances by id, the rest as they are.

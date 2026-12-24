@@ -99,16 +99,17 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `geometry.list` | 1 | read | List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces; then each geometry added beside it (geometry:1 on) with its name, file, eye, look, opacity, cells, boundary faces, triangles, feature edges and box. |
 | `geometry.add` | 1 | read | Add a geometry beside the case's, for display only: any mesh MurmelCraft reads (an STL, a surface .vtkhdf, a .vtu or .vtkhdf volume mesh, an OpenFOAM case), drawn by its boundary faces, lit, in its own colour (field colour geometry unless display.set_color gives it one), with its feature edges (faces meeting at more than 35 degrees, and open borders) while it is see-through or an outline or the render mode draws edges. Needs no open mesh; up to 8 geometries. look: faces (the default), see_through or outline; opacity: while see-through, 0.05 to 1 (0.25 unless given). It gives no results and no cells, but clicks and measurements land on it, and the clip planes cut it as they cut the case. Its id is geometry:<n> in the order added; the result's added lists it. Saved in session files (1.25) and read again on loading. A STEP file (.step, .stp) is read in metres and tessellated by KoflCraft's shared crate; CAD faces it cannot triangulate are warned about (GEOM006), an unreadable file is GEOM005. scale: a factor on the file's coordinates (1 unless given; 1000 puts a STEP file beside a model in millimetres, 0.001 a millimetre STL beside a model in metres; out of 1e-9 to 1e9 is GEOM007). scenery: true adds it as surroundings of the model (a room, a table or a duct round a part): drawn with its material and in the shadows, but not picked, not cut and not part of Fit. |
 | `porous.new` | 1 | read | Start a porous structure from KoflCraft's starter file (koflcraft.porous 1.0, docs/porous.md of KoflCraft) and show it: family tpms (a gyroid sheet, 5 mm cells, 0.4 mm wall; two cells each way) or honeycomb (square channels, 400 cpsi, 4 mil wall; four pitches across, one long). It is drawn live by a ray cast of its solid field on the GPU, from the WGSL KoflCraft's crate mesh-porous writes for it, so the picture is the field KoflCraft meshes; in the numbers of the file (a 5 mm cell spans 5 units), with or without a mesh (without one the view frames it). It replaces the structure shown; porous.save keeps it. The result's porous says what is shown (as porous.status). |
-| `porous.open` | 1 | read | Open a porous structure file (koflcraft.porous 1.0 or 1.1: TOML with [[zone]] entries, each a TPMS lattice or a honeycomb in its frame, and from 1.1 a [housing]) and show its first zone as porous.new does, in its housing if it names one (beside the file); without the housing's file, or with one that has no inside, the plain cells show and porous.housing.problem says why. The file is checked as KoflCraft checks it; a file it refuses opens nothing, and PORO001 lists each problem with where it is (zone[0].generator.wall, say). |
-| `porous.set` | 1 | read | Change the porous structure shown; what is left out stays. family: tpms or honeycomb (another family starts from its starter). TPMS: type (gyroid, schwarz_p, schwarz_d, iwp, neovius, fischer_koch_s, frd, lidinoid, split_p, or formula), formula (your own f(X, Y, Z), periodic in 2 pi; sets the type to formula), form (sheet: a wall of thickness wall between two fluids; network: the solid where f < level; surface: the zero set alone, no walls; switching keeps the wall and level aside), cell (one size or three), wall, level. Honeycomb: shape (square, rectangle, hexagon, triangle), cpsi or pitch (each replaces the other; a rectangle gets the second number it needs), aspect, wall or wall_mil (each replaces the other), fillet. cells: the unit cells shown along each lattice axis, 1 to 16 (honeycomb z: lengths of the longer pitch); in a housing the structure fills the housing and cells are not used. shown: draw it or not. In a housing (porous.house) also: show (structure: the structure alone with its fillets, the housing's own surface see-through round it; solid: housing and structure as the one solid porous.surface writes); housing_kind (solid: the file is the housing's metal; flow: the space inside it) and housing_units (mm, cm, m or in for an STL), each finding the ports again; housing_wall (the wall round a flow space, 0 for none); port {name, then what changes: rename, role inlet or outlet, passage both, a or b (the two sides of a TPMS sheet or the two sets of channels; a or b closes the other with a seal), clear (free space before the structure), across housing or port, seal (that layer's thickness)}; ports (the whole list); join {fillet (the radius where the walls meet), ramp (the band over which walls thicken towards the housing), ramp_to (a wall's thickness there) or ramp_add (a network's), skin (a closed layer on the housing's wall), fill_below (channels of which less than this share stays open are filled)}, 0 taking each away; usual_join (true: back to the join porous.house gives); origin (where the cells start) and along (the way the structure's z axis, a honeycomb's channels, runs). A join or a place never changed follows a new type or size. The changed file is checked as KoflCraft checks it: a change it refuses leaves the structure as it was (PORO001 says why). A new type or formula builds the preview's shader again; sizes and walls are uniforms, drawn the next frame. |
+| `porous.open` | 1 | read | Open a porous structure file (koflcraft.porous 1.0 to 1.2: TOML with [[zone]] entries, each a TPMS lattice or a honeycomb in its frame, from 1.1 a [housing] and from 1.2 gradings) and show its first zone as porous.new does, in its housing if it names one (beside the file); without the housing's file, or with one that has no inside, the plain cells show and porous.housing.problem says why. The file is checked as KoflCraft checks it; a file it refuses opens nothing, and PORO001 lists each problem with where it is (zone[0].generator.wall, say). |
+| `porous.set` | 1 | read | Change the porous structure shown; what is left out stays. family: tpms or honeycomb (another family starts from its starter). TPMS: type (gyroid, schwarz_p, schwarz_d, iwp, neovius, fischer_koch_s, frd, lidinoid, split_p, or formula), formula (your own f(X, Y, Z), periodic in 2 pi; sets the type to formula), form (sheet: a wall of thickness wall between two fluids; network: the solid where f < level; surface: the zero set alone, no walls; switching keeps the wall and level aside), cell (one size or three), wall, level. Honeycomb: shape (square, rectangle, hexagon, triangle), cpsi or pitch (each replaces the other; a rectangle gets the second number it needs), aspect, wall or wall_mil (each replaces the other), fillet. cells: the unit cells shown along each lattice axis, 1 to 16 (honeycomb z: lengths of the longer pitch); in a housing the structure fills the housing and cells are not used. shown: draw it or not. In a housing (porous.house) also: show (structure: the structure alone with its fillets, the housing's own surface see-through round it; solid: housing and structure as the one solid porous.surface writes); housing_kind (solid: the file is the housing's metal; flow: the space inside it) and housing_units (mm, cm, m or in for an STL), each finding the ports again; housing_wall (the wall round a flow space, 0 for none); port {name, then what changes: rename, role inlet or outlet, passage both, a or b (the two sides of a TPMS sheet or the two sets of channels; a or b closes the other with a seal), clear (free space before the structure), across housing or port, seal (that layer's thickness)}; ports (the whole list); join {fillet (the radius where the walls meet), ramp (the band over which walls thicken towards the housing), ramp_to (a wall's thickness there) or ramp_add (a network's), skin (a closed layer on the housing's wall), fill_below (channels of which less than this share stays open are filled)}, 0 taking each away; usual_join (true: back to the join porous.house gives); origin (where the cells start) and along (the way the structure's z axis, a honeycomb's channels, runs). A join or a place never changed follows a new type or size. How walls and cells change across the part is porous.grade; another family starts without it, and another form keeps the wall's grading aside with the wall. The changed file is checked as KoflCraft checks it: a change it refuses leaves the structure as it was (PORO001 says why). A new type or formula builds the preview's shader again; sizes and walls are uniforms, drawn the next frame. |
 | `render.set` | 1 | read | Set how surfaces are lit (render settings): environment head_light (one light at the eye with a fixed ambient part, the flat look for reading meshes and results; materials show only their colour and opacity), studio (a dark studio with key, fill and rim soft boxes and a strip light), soft_box (one large soft box above a light surround) or outdoor (sky, ground and sun); exposure in stops, -3 to 3 (0 unless changed); follow_view: the lights turn with the view (true, the default) or stay with the model as it turns. The main light (the studio's key, the soft box, the sun outdoors) is the sun: azimuth (degrees round the up axis from the viewer, or from -Y when the lights stay with the model and Z is up; negative to the left, -180 to 180, -45 unless changed) and elevation (degrees above the horizon, 5 to 90, 35 unless changed); sun: it casts shadows between the parts (true unless changed); ground: a shadow on a ground under the model's lowest point (true unless changed); occlusion: how much the surround darkens where it is hidden (ambient occlusion, 0 to 1, 0.6 unless changed). Shadows and occlusion show in every environment but the head light. smooth: shade surfaces smoothly with every light, a normal blended from the faces meeting at each point (Phong shading; true unless changed); crease_deg: faces meeting at more than this many degrees keep a sharp edge (0 to 180, 30 unless changed). Surfaces are shaded physically (metal and roughness, GGX, Karis 2013) in every environment but the head light; results coloured by a field always stay matte, so their colours read as the colour bar says. up: the model's up direction (x, y, z, -x, -y or -z; z unless changed), for the sun's height, the ground and the floor; floor: a visible floor under the model (false unless changed; its material: render.material item floor); floor_height: how far it lies above the model's lowest point, in model units (0 unless changed, negative below). What is left out stays. A view default (settings.set_default kind view: environment, exposure, follow_view, material, shadows, smooth, crease_deg, up, floor). |
 | `render.material` | 1 | read | Set what surfaces are made of. item: all (left out: the material of every surface without one of its own), porous (the porous structure), floor (the floor under the model, render.set floor), or an item with faces: mesh (geometry:case), geometry:<n>, slice:<n>, iso:<n>, stream:<n>, surface:<n>, datum:<n>, arrows, parcels, devices; up to 15 items have their own (LOOK002). preset first (matte, satin, plastic, rubber, ceramic, chrome, steel, brushed_steel, aluminium, titanium, gold, copper, brass, glass; metals bring their colour, the others take the item's), then each value given over it: color (#rrggbb, or item for the item's own colour), metallic, roughness, clearcoat, clearcoat_roughness (0 to 1 each), opacity (0.05 to 1; below 1 the faces are blended as see-through results are). reset: an item back to the look of every surface, all back to matte. Metal, roughness and the clear coat show in every environment but the head light (render.set); a result coloured by a field stays matte. The result lists the look and the items' own materials. |
 | `render.status` | 1 | read | The render settings: environment, exposure, follow_view, physical (whether materials show their metal, roughness and clear coat: any environment but the head light), the material of every surface (preset when it is one unchanged, color or item, metallic, roughness, clearcoat, clearcoat_roughness, opacity), the items' own materials by item id, and the presets and environments there are. |
 | `porous.house` | 1 | read | Put the porous structure shown into a housing: a closed surface in an STL or STEP file. path left out takes the surface open in the view (the mesh, else the last geometry added). units: mm (unless given), cm, m or in for an STL; a STEP file brings its own. kind: solid (the file is the housing's metal, its bores open at the ports) or flow (the file is the space inside, closed at the ports); left out it is found from the surface. wall: put a wall this thick round a flow space. The openings become ports (two are named inlet and outlet, more of them port_1, port_2, ...), a honeycomb's channels run from the first to the last, and the usual join is set: a TPMS lattice gets a fillet and a ramp, a honeycomb a skin. The structure then fills the housing's inside, cut to its wall, and is drawn live inside the see-through housing; porous.set changes the ports and the join, porous.surface writes the one closed solid, porous.unhouse takes it out. A surface that is not closed, or whose inside leaks, is refused with the place (PORO001). |
+| `porous.grade` | 1 | read | Let walls and cells of the porous structure shown change in size across the part (KoflCraft's grading, koflcraft.porous 1.2), drawn live. What is left out stays, null takes it away. thickness (the wall of a sheet or a honeycomb; a network's struts) and cell (the cell sizes) each hold profiles along x, y, z and r (the distance from the structure's z axis), in the structure's own frame and units: {kind: constant, value}, {kind: linear or smooth, over: [start, end], from, to}, {kind: power, over, from, to, exponent} or {kind: table, points: [[place, value], ...]} (up to 16, straight between them), each constant beyond its ends; a formula of the names in porous.names (x, y, z, r, d_housing: the distance to the housing's wall, d_<port>, d_<datum>) with + - * / ^, sin, cos, exp, sqrt, abs, min, max, clamp(v, lo, hi), mix(a, b, t) and smoothstep(lo, hi, v), for the cells also one per axis {x, y, z}; and combine: product (factors on the wall or cell set by porous.set, the default) or sum (lengths added to it; the only way for a network). A profile of cell changes the size along its own axis and is met exactly; a formula of cell changes it anywhere, and the cells come as near to it as they can without tearing. blend {type, formula, level, weight}: the TPMS turns into a second type where weight (profiles and a formula, held to 0 to 1) goes from 0 to 1. around: a whole number of cells round the z axis, cell x then being the size along r. datums: named places formulas measure from, {name, point} or {name, axis: {through, along}} or {name, plane: {through, normal}} in the file's coordinates, the whole list. The result's porous.graded says what came of it: the thinnest and thickest wall and the smallest and largest cell along each axis, each with its place, where a cell is farthest from the size asked (farthest_from_asked), and problems (a wall that is gone or fills its cell, with the place): nothing is limited silently. What cannot be drawn (a cell size of 0, an unknown name) is refused (PORO001) and leaves the structure as it was. |
 | `porous.unhouse` | 1 | read | Take the porous structure out of its housing: ports, join and the place found for it go, and the plain cells show again. The housing's surface stays in the view. |
-| `porous.status` | 1 | read | What porous structure is shown: open (false without one), path, changed (since read or saved), units, zone, family, generator (the zone's definition as in the file), frame and join (as in the file), housing (null without one; else as in the file, with path, problem (why the structure is not in it, or null), show and the openings found in its surface: middle, outward direction, radius and whether it is likely a port), cells, shown, and bounds (the box shown, as the view shows it). |
-| `porous.save` | 1 | write-files | Write the porous structure shown to path as a koflcraft.porous file (1.1 with a housing, named as seen from path), which KoflCraft reads (kofl porous inspect, cell and body) and porous.open opens again; the comments of a starter are not kept. |
-| `porous.surface` | 1 | write-files | Make the exact surface of the cells shown, with KoflCraft's code (the unit cell of kofl porous cell: marching tetrahedra on a grid of resolution cubes along the shortest period, 32 unless given, closed at the box for a sheet, a network and a honeycomb), or in a housing the one closed solid that housing and structure make (KoflCraft's kofl porous body; resolution left out takes the grid the walls need, seconds to a minute), and write it to path as a binary STL in the file's coordinates. show (true unless false) adds it beside an open mesh as a geometry (geometry.add), or opens it as the mesh without one (mesh.open), and hides the preview. The result's report is KoflCraft's (solid fraction, porosity, wetted area, hydraulic diameter; a sheet's measured wall, a honeycomb's numbers beside their closed forms; in a housing also the passages with the ports each reaches, loose parts and closed pockets, ok and problems). A grid too large is refused (PORO003). |
+| `porous.status` | 1 | read | What porous structure is shown: open (false without one), path, changed (since read or saved), units, zone, family, generator (the zone's definition as in the file), frame, join and grade (as in the file), datums, names (what the formulas of porous.grade may use), extent (from where to where x, y, z and r run in what is shown, in the structure's frame), graded (null for even walls and cells; else the thinnest and thickest wall and the smallest and largest cell along each axis with their places, farthest_from_asked and problems), housing (null without one; else as in the file, with path, problem (why the structure is not in it, or null), show and the openings found in its surface: middle, outward direction, radius and whether it is likely a port), cells, shown, and bounds (the box shown, as the view shows it). |
+| `porous.save` | 1 | write-files | Write the porous structure shown to path as a koflcraft.porous file (1.1 with a housing, named as seen from path, 1.2 with a grading), which KoflCraft reads (kofl porous inspect, cell and body) and porous.open opens again; the comments of a starter are not kept. |
+| `porous.surface` | 1 | write-files | Make the exact surface of the cells shown, with KoflCraft's code (the unit cell of kofl porous cell: marching tetrahedra on a grid of resolution cubes along the shortest period, 32 unless given, closed at the box for a sheet, a network and a honeycomb; graded walls and cells give the piece shown), or in a housing the one closed solid that housing and structure make (KoflCraft's kofl porous body; resolution left out takes the grid the walls need, seconds to a minute), and write it to path as a binary STL in the file's coordinates. show (true unless false) adds it beside an open mesh as a geometry (geometry.add), or opens it as the mesh without one (mesh.open), and hides the preview. The result's report is KoflCraft's (solid fraction, porosity, wetted area, hydraulic diameter; a sheet's measured wall, a honeycomb's numbers beside their closed forms; in a housing also the passages with the ports each reaches, loose parts and closed pockets, ok and problems). A grid too large is refused (PORO003). |
 | `porous.close` | 1 | read | Close the porous structure shown, saved or not (porous.save first keeps it). |
 | `cutout.set` | 1 | read | Add or change a cutout (cutout: its number, cutout:1 is the first; left out: the one selected last, else added last; new: add one, up to 8): a box, sphere or cylinder that takes away what lies inside it, so you look into the domain onto the results. shape: box (the default), sphere or cylinder; centre; size: one number or three (a box's lengths across its axis and along it; a sphere's diameter; a cylinder's diameter and, third, its length), or radius and length; axis: a box's or cylinder's main axis (z unless given); invert: keep only the inside; targets: what it cuts, geometry (the default: the case's and the added geometries), results, all, or a list of ids (a list cuts the kinds it names); enabled: its eye. A new one is a box half the mesh's size about its centre. The cut is open and made on the GPU: moving it builds nothing again, clicks pass through its hole. The result's cutout lists it. |
 | `cutout.clear` | 1 | read | Remove a cutout (cutout: its number; left out, the one selected last, else added last) or all of them (all); the ones after it move up one. |
@@ -5788,6 +5789,332 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     "wall": {
       "exclusiveMinimum": 0,
       "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `porous.grade`
+
+```json
+{
+  "$defs": {
+    "curves": {
+      "additionalProperties": false,
+      "properties": {
+        "combine": {
+          "enum": [
+            "product",
+            "sum"
+          ]
+        },
+        "formula": {
+          "description": "one for each axis for cell only",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "r": {
+                  "type": "string"
+                },
+                "x": {
+                  "type": "string"
+                },
+                "y": {
+                  "type": "string"
+                },
+                "z": {
+                  "type": "string"
+                }
+              },
+              "required": [],
+              "type": "object"
+            }
+          ]
+        },
+        "r": {
+          "$ref": "#/$defs/profile"
+        },
+        "x": {
+          "$ref": "#/$defs/profile"
+        },
+        "y": {
+          "$ref": "#/$defs/profile"
+        },
+        "z": {
+          "$ref": "#/$defs/profile"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "profile": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "constant"
+            },
+            "value": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "type": "number"
+            },
+            "kind": {
+              "enum": [
+                "linear",
+                "smooth"
+              ]
+            },
+            "over": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "to": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "over",
+            "from",
+            "to"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "exponent": {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "from": {
+              "type": "number"
+            },
+            "kind": {
+              "const": "power"
+            },
+            "over": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "to": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "over",
+            "from",
+            "to",
+            "exponent"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "table"
+            },
+            "points": {
+              "items": {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "maxItems": 16,
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "points"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "around": {
+      "oneOf": [
+        {
+          "maximum": 100000,
+          "minimum": 3,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "blend": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "formula": {
+              "type": "string"
+            },
+            "level": {
+              "type": "number"
+            },
+            "type": {
+              "enum": [
+                "gyroid",
+                "schwarz_p",
+                "schwarz_d",
+                "iwp",
+                "neovius",
+                "fischer_koch_s",
+                "frd",
+                "lidinoid",
+                "split_p",
+                "formula"
+              ]
+            },
+            "weight": {
+              "$ref": "#/$defs/curves"
+            }
+          },
+          "required": [
+            "type",
+            "weight"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "cell": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/curves"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "datums": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "axis": {
+            "additionalProperties": false,
+            "properties": {
+              "along": {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "through": {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              }
+            },
+            "required": [
+              "through",
+              "along"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plane": {
+            "additionalProperties": false,
+            "properties": {
+              "normal": {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "through": {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              }
+            },
+            "required": [
+              "through",
+              "normal"
+            ],
+            "type": "object"
+          },
+          "point": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "maxItems": 8,
+      "type": "array"
+    },
+    "thickness": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/curves"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [],

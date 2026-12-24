@@ -1870,14 +1870,41 @@ fn porous_hexagon_honeycomb_turned() {
     check_session("porous_hexagon_honeycomb_turned", &s);
 }
 
+/// Keep rule: the invariant is the picture of a graded structure: walls
+/// that thicken along x, cells that shrink round a point (solved phases,
+/// so the texture is read), turning into Schwarz P towards the top. The
+/// field test compares numbers at points; it does not march rays, so
+/// steps too long for the small cells, a cap that ignores the grading or
+/// a phase texture bound to the wrong group shows here only.
+#[test]
+fn porous_graded_walls_cells_and_type() {
+    let mut s = porous_session("tpms", serde_json::json!({"cells": [4, 4, 3]}));
+    let p = s.porous.as_mut().unwrap();
+    let grade = serde_json::json!({
+        "thickness": {"x": {"kind": "linear", "over": [0, 20], "from": 0.7, "to": 2.0}},
+        "cell": {"formula": "0.6 + 0.6 * smoothstep(0, 18, d_corner)"},
+        "blend": {"type": "schwarz_p",
+            "weight": {"z": {"kind": "smooth", "over": [6, 13], "from": 0, "to": 1}}},
+        "datums": [{"name": "corner", "point": [20, 0, 0]}],
+    });
+    p.apply(&murmel_engine::porous::Change {
+        grade: Some(serde_json::from_value(grade).unwrap()),
+        ..Default::default()
+    })
+    .unwrap();
+    s.fit();
+    check_session("porous_graded_walls_cells_and_type", &s);
+}
+
 /// The solid field of `s`'s structure on the CPU (KoflCraft's
-/// `Zone::solid_at`) and on the GPU (the code the preview draws) at
+/// `Lattice::solid`) and on the GPU (the code the preview draws) at
 /// points spread through the box shown; the largest difference and the
 /// smallest period.
 fn gpu_and_cpu(s: &Session) -> (f64, f64, usize) {
     let p = s.porous.as_ref().unwrap();
     let d = s.porous_drawn().unwrap();
     let zone = p.zone().unwrap();
+    let lattice = p.lattice.as_ref().unwrap();
     let mut points = Vec::new();
     // A lattice of points that never lines up with the cells (steps of
     // irrational fractions of the box).
@@ -1903,7 +1930,7 @@ fn gpu_and_cpu(s: &Session) -> (f64, f64, usize) {
     let mut worst = 0.0_f64;
     let mut near = 0;
     for (p, g) in points.iter().zip(&gpu) {
-        let c = zone.solid_at(*p);
+        let c = lattice.solid(zone.frame.to_local(*p), None);
         // Near the walls, where the preview finds them; far from them
         // the TPMS forms' value is only a step size.
         if c.abs() < 0.25 * period {
@@ -1917,7 +1944,7 @@ fn gpu_and_cpu(s: &Session) -> (f64, f64, usize) {
 /// Keep rule (PS-39): the preview's field is the CPU's. For each of the
 /// nine TPMS types in their three forms, a typed formula, and each
 /// honeycomb shape in a turned frame, the GPU's value of the generated
-/// WGSL at 1500 points matches `Zone::solid_at` within a thousandth of
+/// WGSL at 1500 points matches `Lattice::solid` within a thousandth of
 /// the smallest period near the walls. A coefficient changed in the CPU
 /// form only, a frame row transposed in the WGSL, or a honeycomb fold
 /// that differs shows the preview another surface than KoflCraft meshes;
@@ -1978,6 +2005,118 @@ fn the_preview_field_is_the_cpu_field() {
             worst < 1e-3 * period,
             "{change}: the GPU's field differs by {worst} (period {period}) in {}",
             tpms_text(&s)
+        );
+    }
+}
+
+/// Keep rule (PS-39 of the grading stage): graded walls and cells are
+/// drawn where KoflCraft makes them. For every kind of curve, formulas
+/// with distances to datums, cells by integral and by the solved phases,
+/// cells round an axis, blended types and each honeycomb shape, the GPU's
+/// field matches `Lattice::solid` within a thousandth of the smallest
+/// period near the walls. The curves' numbers travel in a uniform and the
+/// solved phases in a texture whose layouts only the two sides together
+/// define: a row off by one, a transposed axis or a spline read half a
+/// node away draws another part than the one that is printed.
+#[test]
+fn the_graded_preview_field_is_the_cpu_field() {
+    let linear = |over: [f64; 2], from: f64, to: f64| serde_json::json!({"kind": "linear", "over": over, "from": from, "to": to});
+    let every = serde_json::json!({
+        "x": {"kind": "table", "points": [[0, 1.0], [3, 2.0], [7, 0.8], [12, 1.5]]},
+        "y": {"kind": "power", "over": [1, 9], "from": 1.0, "to": 1.8, "exponent": 2.5},
+        "z": {"kind": "smooth", "over": [2, 8], "from": 0.7, "to": 1.4},
+        "r": linear([0.0, 14.0], 1.2, 0.9),
+        "formula": "1 + 0.2*sin(x)*cos(y/2) + 0.1*smoothstep(1, 5, z)",
+    });
+    let datums = serde_json::json!([
+        {"name": "Corner", "point": [2.0, 1.0, 0.0]},
+        {"name": "rod", "axis": {"through": [3.0, 0.0, 1.0], "along": [0.0, 1.0, 1.0]}},
+        {"name": "hot plate", "plane": {"through": [0.0, 0.0, 1.0], "normal": [1.0, 0.0, 2.0]}},
+    ]);
+    let far = "clamp(0.6 + 0.05*d_corner + 0.04*d_rod + 0.03*d_hot_plate, 0.5, 2)";
+    let mut cases = vec![
+        ("tpms", serde_json::json!({"thickness": every})),
+        (
+            "tpms",
+            serde_json::json!({"thickness": {"formula": far}, "datums": datums}),
+        ),
+        (
+            "tpms",
+            serde_json::json!({"cell": {"x": linear([0.0, 10.0], 1.0, 0.5),
+                "z": {"kind": "table", "points": [[0, 1.0], [4, 0.6], [9, 1.3]]}}}),
+        ),
+        (
+            "tpms",
+            serde_json::json!({"cell": {"formula": "0.8 + 0.04*y + 0.02*x"}}),
+        ),
+        (
+            "tpms",
+            serde_json::json!({"cell": {"y": linear([0.0, 10.0], 1.0, 0.7),
+                "formula": {"x": far, "z": "1 + 0.03*x"}}, "thickness": {"formula": "1 + 0.05*d_rod"},
+                "datums": datums}),
+        ),
+        (
+            "tpms",
+            serde_json::json!({"around": 18, "cell": {"r": linear([0.0, 14.0], 1.0, 0.6)}}),
+        ),
+        (
+            "tpms",
+            serde_json::json!({"around": 18, "cell": {"formula": {"r": "1 - 0.02*z", "z": "1 + r/30"}}}),
+        ),
+        (
+            "tpms",
+            serde_json::json!({"blend": {"type": "schwarz_p", "weight": {"x": linear([2.0, 8.0], 0.0, 1.0),
+                "formula": "smoothstep(0, 6, y)"}}}),
+        ),
+        (
+            "tpms",
+            serde_json::json!({"blend": {"type": "formula", "formula": "sin(X)*cos(Y) + 0.5*cos(Z)",
+                "weight": {"combine": "sum", "z": linear([0.0, 10.0], 0.1, 1.2)}},
+                "cell": {"formula": "1 - 0.03*x"}}),
+        ),
+    ];
+    let comb = serde_json::json!({"thickness": {"x": linear([0.0, 5.0], 1.0, 3.0), "formula": "1 + y/9"},
+        "cell": {"x": linear([0.0, 5.0], 1.0, 0.6), "y": linear([0.0, 5.0], 0.8, 1.2)}});
+    let bent = serde_json::json!({"cell": {"formula": "1 + 0.06*x - 0.05*y"}});
+    for shape in ["square", "rectangle", "hexagon", "triangle"] {
+        for grade in [
+            &comb,
+            &bent,
+            &serde_json::json!({"around": 24, "thickness": {"r": linear([0.0, 7.0], 1.0, 2.0)}}),
+        ] {
+            cases.push((shape, grade.clone()));
+        }
+    }
+    for (kind, grade) in cases {
+        let (family, set) = match kind {
+            "tpms" => ("tpms", serde_json::json!({})),
+            shape => (
+                "honeycomb",
+                serde_json::json!({"shape": shape, "fillet": 0.05, "cells": [4, 4, 1]}),
+            ),
+        };
+        let mut s = porous_session(family, set);
+        let p = s.porous.as_mut().unwrap();
+        let text = p.text().unwrap().replace(
+            "[zone.generator]",
+            "[zone.frame]\norigin = [1.5, -2.0, 0.25]\nrotate = { axis = [1.0, 2.0, 3.0], angle_deg = 33.0 }\n\n[zone.generator]",
+        );
+        let cells = p.cells;
+        *p = murmel_engine::porous::Porous::from_text(&text, None).unwrap();
+        p.apply(&murmel_engine::porous::Change {
+            cells: Some(cells),
+            grade: Some(serde_json::from_value(grade.clone()).unwrap()),
+            ..Default::default()
+        })
+        .unwrap_or_else(|e| panic!("{kind} {grade}: {e}"));
+        let (worst, period, near) = gpu_and_cpu(&s);
+        assert!(
+            near > 100,
+            "{kind} {grade}: only {near} points near the walls"
+        );
+        assert!(
+            worst < 1e-3 * period,
+            "{kind} {grade}: the GPU's field differs by {worst} (period {period})"
         );
     }
 }
@@ -2463,10 +2602,12 @@ fn a_housing_and_a_porous_structure_without_a_mesh() {
 /// shown in other units than the structure's file. The uniforms and the
 /// texture are laid out here, the formulas there: a swapped binding, a
 /// texture axis transposed or a shift in the wrong units shows a
-/// structure beside its housing, which no test of either side sees.
+/// structure beside its housing, which no test of either side sees. The
+/// same with walls that follow the distance to the housing and the inlet
+/// and cells that change with their place (stage 3).
 #[test]
 fn the_preview_in_a_housing_is_the_joined_solid() {
-    use murmel_engine::porous::mesh_porous::{HouseOptions, Housed};
+    use murmel_engine::porous::mesh_porous::HouseOptions;
     let stl = root().join("test-fixtures/porous/can.stl");
     // Taken as centimetres: the file's millimetres are ten times these.
     let mut s = Session::new(Tokens::builtin().unwrap());
@@ -2480,6 +2621,23 @@ fn the_preview_in_a_housing_is_the_joined_solid() {
     let change = serde_json::json!({"show": "solid", "port": {"name": "inlet", "clear": 20.0}, "cell": 50.0, "wall": 5.0, "join": {"fillet": 3.0}});
     p.apply(&serde_json::from_value(change).unwrap()).unwrap();
     s.porous = Some(p);
+    the_drawn_solid_is_the_joined_one(&s);
+    let grade = serde_json::json!({
+        "thickness": {"formula": "mix(1.6, 1, smoothstep(0, 40, d_housing)) + d_inlet/900"},
+        "cell": {"formula": "1 - z/900 + x/600"},
+    });
+    let change = murmel_engine::porous::Change {
+        grade: Some(serde_json::from_value(grade).unwrap()),
+        ..Default::default()
+    };
+    s.porous.as_mut().unwrap().apply(&change).unwrap();
+    the_drawn_solid_is_the_joined_one(&s);
+}
+
+/// The field drawn against KoflCraft's joined field, for a can shown in
+/// centimetres.
+fn the_drawn_solid_is_the_joined_one(s: &Session) {
+    use murmel_engine::porous::mesh_porous::Housed;
     let d = s.porous_drawn().unwrap();
     assert!((d.view - 10.0).abs() < 1e-6);
     let b = s.porous_bounds().unwrap();
@@ -2489,7 +2647,7 @@ fn the_preview_in_a_housing_is_the_joined_solid() {
     );
     let p = s.porous.as_ref().unwrap();
     let shell = p.housing.as_ref().unwrap().shell.as_ref().unwrap();
-    let housed = Housed::new(&p.structure, p.zone().unwrap(), shell).unwrap();
+    let housed = Housed::new(&p.structure, p.lattice.as_ref().unwrap(), shell).unwrap();
     let (mut points, mut drawn) = (Vec::new(), Vec::new());
     for i in 0..4000 {
         let f = |k: f64| ((i as f64 + 0.5) * k).fract();

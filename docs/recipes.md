@@ -23,6 +23,7 @@ workflows. Pictures are in the [gallery](gallery.md), every tool input in
 | [Look into a large result through a region](recipes/everyday.md#large-result) | [Everyday work](recipes/everyday.md) |
 | [Compare two solver runs and keep the numbers](recipes/everyday.md#compare-runs) | [Everyday work](recipes/everyday.md) |
 | [A porous structure for KoflCraft, its picture and its unit cell](recipes/everyday.md#porous-structure) | [Everyday work](recipes/everyday.md) |
+| [A gyroid whose walls and cells change across the part](recipes/everyday.md#porous-grading) | [Everyday work](recipes/everyday.md) |
 | [A part on a table: scenery from an STL or STEP](recipes/everyday.md#scenery) | [Everyday work](recipes/everyday.md) |
 | [The particles of an SPH run: a picture, a slab, the liquid's surface, a movie](recipes/everyday.md#sph-particles) | [Everyday work](recipes/everyday.md) |
 | [Check a block topology for KoflCraft and see it](recipes/everyday.md#check-blocking) | [Everyday work](recipes/everyday.md) |

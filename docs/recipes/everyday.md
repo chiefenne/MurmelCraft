@@ -23,6 +23,7 @@ when it was written.
 | [Compare two solver runs and keep the numbers](#compare-runs) |
 | [A porous structure for KoflCraft, its picture and its unit cell](#porous-structure) |
 | [A gyroid joined into a housing](#porous-housing) |
+| [A gyroid whose walls and cells change across the part](#porous-grading) |
 | [A chrome picture in studio light](#chrome-picture) |
 | [The particles of an SPH run: a picture, a slab, the liquid's surface, a movie](#sph-particles) |
 | [Check a block topology for KoflCraft and see it](#check-blocking) |
@@ -245,6 +246,41 @@ solid, and the solid itself as one closed STL.
 which ports each passage joins. `"kind": "flow"` in `porous.house` takes
 the file as the space inside the housing, and `"wall": 2.0` puts a 2 mm
 wall round it.
+
+---
+
+<a id="porous-grading"></a>
+## A gyroid whose walls and cells change across the part
+
+A block of 8 × 4 × 4 gyroid cells of 5 mm: walls twice as thick at the
+far end in x, cells that get smaller towards the top, and thicker walls
+round a bolt that runs along y.
+
+```json
+[
+  {"tool": "porous.new", "input": {"family": "tpms"}},
+  {"tool": "porous.set", "input": {"cell": 5.0, "wall": 0.5, "cells": [8, 4, 4]}},
+  {"tool": "porous.grade", "input": {
+    "datums": [{"name": "bolt", "axis": {"through": [20, 0, 10], "along": [0, 1, 0]}}],
+    "thickness": {
+      "x": {"kind": "linear", "over": [0, 40], "from": 1, "to": 2},
+      "formula": "1 + 0.8 * exp(-d_bolt / 3)"},
+    "cell": {"z": {"kind": "smooth", "over": [0, 20], "from": 1, "to": 0.6}}}},
+  {"tool": "view.standard", "input": {"view": "iso"}},
+  {"tool": "view.fit", "input": {}},
+  {"tool": "export.image", "input": {"path": "graded.png", "width": 1200, "height": 800}},
+  {"tool": "porous.save", "input": {"path": "graded.toml"}},
+  {"tool": "porous.surface", "input": {"path": "graded.stl", "resolution": 8, "show": false}}
+]
+```
+
+What `porous.grade` leaves out stays, and `null` takes it away; walls and
+cells are factors on the sizes of `porous.set`, or lengths added to them
+with `"combine": "sum"`. `porous.graded` in the result says how thick and
+how large they became and where, and lists what is wrong, such as a wall
+that closes its passages. In a housing (`porous.house`) formulas also
+know `d_housing` and the distance to each port, `d_inlet`. In the window:
+the Porous structure panel, Grading, where the curves are dragged.
 
 ---
 

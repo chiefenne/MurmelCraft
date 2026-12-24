@@ -335,7 +335,7 @@ part (stage 2) or of several together (stage 3).
   Patches step are those of the openings, and parts of the wall named
   there go into the file.
 - **The file** is `part.flow.toml` beside the STEP file
-  (`koflcraft.flow-space` 1.1, FS-18), the Save of the panel once openings
+  (`koflcraft.flow-space` 1.3, FS-18; 1.0 to 1.2 are read too), the Save of the panel once openings
   are marked. It holds the resolution, the parts, the gaps, the openings by
   CAD edge, the ducts and the named walls, and the BLAKE3 of the STEP file: a changed STEP file
   is refused until stage 4 (FS-19).
