@@ -1407,8 +1407,14 @@ fn reads_only_tools_change_nothing() {
         // Nor is it a CAD part with openings.
         let no_part = matches!(t.id, "flow.find" | "flow.at")
             && e.diagnostics.first().is_some_and(|d| d.code == "FLOW001");
+        // No blocking is open: the block tools say so (their own tests
+        // read one).
+        let no_blocking = matches!(t.id, "block.info" | "block.check")
+            && e.diagnostics
+                .first()
+                .is_some_and(|d| d.code == "BLOCKING002");
         assert!(
-            e.ok() || no_results || no_series || no_surface || no_part,
+            e.ok() || no_results || no_series || no_surface || no_part || no_blocking,
             "{}: {:?}",
             t.id,
             e.diagnostics
@@ -8284,7 +8290,7 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.43\""), "the session format of today");
+    assert!(text.contains("\"1.44\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);

@@ -236,6 +236,15 @@ struct Globals {
     sun_proj: [[f32; 4]; 4],
     ao_proj: [[[f32; 4]; 4]; shadow::AO_DIRS],
     ao_dir: [[f32; 4]; shadow::AO_DIRS],
+    /// The blocking's depth cues ([`murmel_engine::blocking::Look`]): x
+    /// how much of the background a hidden edge takes on, y the depth
+    /// fade, z the dash of hidden edges in pixels (0: solid), w the halo
+    /// in pixels on each side.
+    blocks: [f32; 4],
+    /// x, y the distances from the eye of the blocking's nearest and
+    /// farthest points (the fade runs between them), z how far a halo is
+    /// pushed back from the eye.
+    blocks_depth: [f32; 4],
 }
 
 /// The materials one frame draws ([`murmel_engine::session::MAX_MATERIALS`]).
@@ -326,6 +335,28 @@ const LINE_PX: f32 = 1.5;
 /// pixel; they scale with [`View::line_width`] in exports.
 const THICK_PX: f32 = 3.0;
 
+/// The dash of block edges behind the wall, pixels (on, then off), at a
+/// line width of one pixel.
+const DASH_PX: f32 = 6.0;
+/// The halo about a block edge on each side, pixels.
+const HALO_PX: f32 = 2.0;
+/// How far a halo lies behind its edge, as a share of the blocking's
+/// radius: far enough that edges meeting at a corner keep it whole.
+const HALO_PUSH: f64 = 0.02;
+
+/// A segment of the blocking as one instance (the layout of the wide
+/// lines): its ends relative to the surface's origin, its colour, and in
+/// `extra` its width in pixels and its flags (1 selected, 2 a corner
+/// mark).
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct BlockVertex {
+    p0: [f32; 3],
+    color: [f32; 3],
+    p1: [f32; 3],
+    extra: [f32; 3],
+}
+
 /// What to draw in one frame.
 pub struct View<'a> {
     /// Width of edge and outline lines in pixels: 1 in the window, the
@@ -400,6 +431,10 @@ pub struct View<'a> {
     /// The materials and the faces each covers
     /// ([`murmel_engine::Session::material_slots`]).
     pub materials: &'a murmel_engine::session::MaterialSlots,
+    /// The open blocking of the Blocking editor
+    /// ([`murmel_engine::Session::block_draw`]): its edges and corners
+    /// drawn over everything else, tested against the wall's depth.
+    pub blocks: Option<&'a murmel_engine::blocking::BlockDraw>,
 }
 
 /// The iso preview's uniform (`IsoGrid` in the shader).
@@ -565,6 +600,17 @@ pub struct MeshRenderer {
     /// The thin layer of a clip drag ([`View::layer`]) and its revision.
     layer: Option<Geometry>,
     layer_revision: Option<u64>,
+    /// The blocking's segments (corner marks as segments of no length),
+    /// as [`BlockVertex`] instances, and the revision uploaded.
+    blocks: Option<(wgpu::Buffer, u32)>,
+    blocks_revision: Option<u64>,
+    /// The wall's depth alone (no colour), for the blocking's test of
+    /// what lies behind a see-through wall.
+    wall_depth_pipeline: wgpu::RenderPipeline,
+    block_hidden_pipeline: wgpu::RenderPipeline,
+    block_halo_pipeline: wgpu::RenderPipeline,
+    block_front_pipeline: wgpu::RenderPipeline,
+    block_selected_pipeline: wgpu::RenderPipeline,
     targets: Option<Targets>,
     /// The most bytes one buffer of the surface takes: [`PIECE_BYTES`],
     /// or less where the device allows less.
@@ -1561,6 +1607,98 @@ impl MeshRenderer {
                 bias: Default::default(),
             },
         );
+        // The blocking (Blocking editor, stage M1): the wall's depth, then
+        // the edges behind it (dimmed, dashed), the halos, the edges in
+        // front, and the selection over all.
+        let depth_only = |compare, write| wgpu::DepthStencilState {
+            format: DEPTH,
+            depth_write_enabled: Some(write),
+            depth_compare: Some(compare),
+            stencil: Default::default(),
+            bias: Default::default(),
+        };
+        let wall_depth_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("murmel-wall-depth"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_face"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: FACE_STRIDE,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &face_attrs,
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            // Pushed back further than the see-through faces' own bias,
+            // so those still pass the depth test against it, and edges
+            // lying on the wall count as in front.
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: wgpu::DepthBiasState {
+                    constant: 8,
+                    slope_scale: 3.0,
+                    clamp: 0.0,
+                },
+            }),
+            multisample: wgpu::MultisampleState {
+                count: SAMPLES,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_wall_depth"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::empty(),
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let block_pipeline = |label: &str, vs: &str, fs: &str, depth| {
+            pipeline(
+                label,
+                vs,
+                fs,
+                &[Some(wide_layout.clone())],
+                wgpu::PrimitiveTopology::TriangleList,
+                depth,
+            )
+        };
+        let block_hidden_pipeline = block_pipeline(
+            "murmel-blocks-hidden",
+            "vs_block",
+            "fs_block_hidden",
+            depth_only(wgpu::CompareFunction::Greater, false),
+        );
+        let block_halo_pipeline = block_pipeline(
+            "murmel-blocks-halo",
+            "vs_block_halo",
+            "fs_block_halo",
+            depth_only(wgpu::CompareFunction::Less, true),
+        );
+        let block_front_pipeline = block_pipeline(
+            "murmel-blocks-front",
+            "vs_block",
+            "fs_block_front",
+            depth_only(wgpu::CompareFunction::LessEqual, true),
+        );
+        let block_selected_pipeline = block_pipeline(
+            "murmel-blocks-selected",
+            "vs_block",
+            "fs_block_selected",
+            depth_only(wgpu::CompareFunction::Always, false),
+        );
         let wide_outline_pipeline = pipeline(
             "murmel-wide-outline",
             "vs_wide",
@@ -1925,6 +2063,13 @@ impl MeshRenderer {
             slots_key: None,
             layer: None,
             layer_revision: None,
+            blocks: None,
+            blocks_revision: None,
+            wall_depth_pipeline,
+            block_hidden_pipeline,
+            block_halo_pipeline,
+            block_front_pipeline,
+            block_selected_pipeline,
             revision: None,
             targets: None,
             piece: PIECE_BYTES.min(device.limits().max_buffer_size),
@@ -2125,9 +2270,21 @@ impl MeshRenderer {
         if oit {
             self.ensure_oit(device);
         }
-        let (origin, radius) = view
+        let (origin, mut radius) = view
             .surface
             .map_or(([0.0; 3], 1.0), |s| (s.origin, s.radius));
+        // The blocking may reach past the wall: the depth range holds it.
+        if let Some(b) = view
+            .blocks
+            .filter(|b| !b.lines.is_empty() || !b.marks.is_empty())
+        {
+            let c = b.centre();
+            let off = (0..3)
+                .map(|k| (c[k] - origin[k]).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            radius = radius.max(off + b.radius());
+        }
         // The porous structure need not lie in the mesh: the depth range
         // takes in its box too (its corners are relative to `origin`).
         let radius = view.porous.map_or(radius, |d| {
@@ -2151,6 +2308,7 @@ impl MeshRenderer {
         } else {
             reach
         };
+        self.upload_blocks(device, view.blocks, origin);
         let frame = view.camera.frame_reaching(
             origin,
             radius,
@@ -2385,6 +2543,32 @@ impl MeshRenderer {
             sun_proj: sun_proj.to_cols_array_2d(),
             ao_proj: std::array::from_fn(|k| light(dirs[k]).to_cols_array_2d()),
             ao_dir: std::array::from_fn(|k| f32x3(dirs[k].into())),
+            blocks: view.blocks.map_or([0.0; 4], |b| {
+                let l = &b.look;
+                let w = view.line_width.max(1.0);
+                let dimmed = l.hidden == murmel_engine::blocking::Hidden::Dimmed;
+                [
+                    if dimmed { l.dim } else { 0.0 },
+                    l.fade,
+                    if dimmed { DASH_PX * w } else { 0.0 },
+                    HALO_PX * w,
+                ]
+            }),
+            blocks_depth: view.blocks.map_or([0.0; 4], |b| {
+                let c = b.centre();
+                let e = frame.eye;
+                let d = (0..3)
+                    .map(|k| (c[k] - origin[k] - f64::from(e[k])).powi(2))
+                    .sum::<f64>()
+                    .sqrt();
+                let r = b.radius().max(1e-9);
+                [
+                    (d - r).max(0.0) as f32,
+                    (d + r) as f32,
+                    (HALO_PUSH * r) as f32,
+                    0.0,
+                ]
+            }),
         };
         // What casts the shadows: the faces drawn, cut and see-through as
         // the view draws them. The maps are drawn again only when it (or
@@ -2633,6 +2817,28 @@ impl MeshRenderer {
                 let (n, w) = (&self.outline_pipeline, &self.wide_outline_pipeline);
                 lines(&mut pass, &geo.outline, 0..geo.outline_count, n, w);
             }
+            if let (Some((buf, count)), Some(b)) = (&self.blocks, view.blocks)
+                && sight.is_none()
+            {
+                // A see-through wall leaves no depth: lay it down alone.
+                if faces && mesh_see_through {
+                    self.draw_faces(&mut pass, &self.wall_depth_pipeline, [true, false], &ranges);
+                }
+                pass.set_vertex_buffer(0, buf.slice(..));
+                let mut steps = Vec::new();
+                if b.look.hidden != murmel_engine::blocking::Hidden::Off {
+                    steps.push(&self.block_hidden_pipeline);
+                }
+                if b.look.halos && !view.transparent {
+                    steps.push(&self.block_halo_pipeline);
+                }
+                steps.push(&self.block_front_pipeline);
+                steps.push(&self.block_selected_pipeline);
+                for p in steps {
+                    pass.set_pipeline(p);
+                    pass.draw(0..6, 0..*count);
+                }
+            }
         }
         if let Some(o) = t.oit.as_ref().filter(|_| oit) {
             // The see-through faces, behind none of the opaque ones,
@@ -2704,6 +2910,61 @@ impl MeshRenderer {
             pass.draw(0..3, 0..1);
         }
         queue.submit([encoder.finish()]);
+    }
+
+    /// Upload the blocking's segments when it changed: positions
+    /// relative to `origin`, a corner mark as a segment of no length.
+    fn upload_blocks(
+        &mut self,
+        device: &wgpu::Device,
+        blocks: Option<&murmel_engine::blocking::BlockDraw>,
+        origin: [f64; 3],
+    ) {
+        let Some(b) = blocks else {
+            self.blocks = None;
+            self.blocks_revision = None;
+            return;
+        };
+        if self.blocks_revision == Some(b.revision) && self.blocks.is_some() {
+            return;
+        }
+        let rel = |p: [f64; 3]| std::array::from_fn(|k| (p[k] - origin[k]) as f32);
+        let w = b.look.line_px;
+        let mut v: Vec<BlockVertex> = b
+            .lines
+            .iter()
+            .map(|l| BlockVertex {
+                p0: rel(l.a),
+                color: l.color,
+                p1: rel(l.b),
+                extra: [w, if l.selected { 1.0 } else { 0.0 }, 0.0],
+            })
+            .collect();
+        // A corner mark: flags 2, plus 1 selected, 4 x its shape (the
+        // tie), 16 hollow (in no block yet); the hovered one larger.
+        v.extend(b.marks.iter().map(|m| {
+            let flags =
+                2 + u32::from(m.selected) + 4 * m.shape.code() + if m.loose { 16 } else { 0 };
+            BlockVertex {
+                p0: rel(m.at),
+                color: m.color,
+                p1: rel(m.at),
+                extra: [
+                    b.look.corner_px * if m.hover { 1.5 } else { 1.0 },
+                    flags as f32,
+                    0.0,
+                ],
+            }
+        }));
+        self.blocks = vertex_buffer(
+            device,
+            "murmel-blocks",
+            bytemuck::cast_slice(&v),
+            wgpu::BufferUsages::VERTEX,
+            self.piece,
+        )
+        .map(|buf| (buf, v.len() as u32));
+        self.blocks_revision = Some(b.revision);
     }
 
     /// Draw the faces with `pipeline`: the mesh's and the clip drag's
@@ -2969,6 +3230,7 @@ impl Offscreen<'_> {
         let porous = session.porous_drawn();
         let particles = session.particles_drawn();
         let materials = session.material_slots();
+        let blocks = session.block_draw();
         self.renderer.render(
             &self.gpu.device,
             &self.gpu.queue,
@@ -3003,6 +3265,7 @@ impl Offscreen<'_> {
                 tile: shoot.tile,
                 look: session.look,
                 materials: &materials,
+                blocks: blocks.as_ref(),
             },
         );
         let mut rgba = self.renderer.read_rgba(&self.gpu.device, &self.gpu.queue)?;

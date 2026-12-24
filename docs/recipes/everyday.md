@@ -25,6 +25,10 @@ when it was written.
 | [A gyroid joined into a housing](#porous-housing) |
 | [A chrome picture in studio light](#chrome-picture) |
 | [The particles of an SPH run: a picture, a slab, the liquid's surface, a movie](#sph-particles) |
+| [Check a block topology for KoflCraft and see it](#check-blocking) |
+| [Start a blocking on an STL: corners tied to the wall](#blocking-corners) |
+| [Block a duct: a section swept along it, a face extruded](#blocking-build) |
+| [Connect blocks: a corner filled, arms bridged, a face welded](#blocking-connect) |
 
 ---
 
@@ -336,3 +340,115 @@ surroundings in the part's coordinates. A STEP file is read in metres;
 beside a part drawn in millimetres add `"scale": 1000` to its
 `geometry.add` (0.001 for a millimetre STL beside a part in metres). In the window:
 + in the model tree, Scenery….
+
+<a id="check-blocking"></a>
+## Check a block topology for KoflCraft and see it
+
+A `topo.json` of KoflCraft's block mesher with its STL wall beside it:
+the check of the crate both programs share, one block lit, a picture,
+and the file saved for `kofl mesh`.
+
+```json
+[
+  {"tool": "block.open", "input": {"path": "topo.json"}},
+  {"tool": "block.check", "input": {}},
+  {"tool": "block.select", "input": {"items": ["block:1"]}},
+  {"tool": "view.standard", "input": {"view": "iso"}},
+  {"tool": "export.image", "input": {"path": "blocking.png", "scale": 2}},
+  {"tool": "block.save", "input": {"path": "checked.json"}}
+]
+```
+
+Paths are read from the folder `murmel run` starts in. `block.check`
+answers with the panel's list and KoflCraft's own `block.check` answer
+(cells, chains, boundary faces). The picture shows the block edges over
+the see-through wall: those behind it dimmed and dashed. Then grid it:
+`kofl mesh checked.json out`. In the window the same is Prepare ▸ Open
+blocking… ([help](../../assets/help/en/blocking.md)).
+
+<a id="blocking-corners"></a>
+## Start a blocking on an STL: corners tied to the wall
+
+An empty blocking on the open STL, written at once: one corner snapped
+and tied where a click lands on the wall (the point of the view, -1..1
+each way), one free corner typed, a corner moved, then saved as format
+1.3 for `kofl mesh`.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "duct.stl"}},
+  {"tool": "view.standard", "input": {"view": "iso"}},
+  {"tool": "block.new", "input": {"path": "topo.json"}},
+  {"tool": "block.add_vertex", "input": {"ndc": [0.1, 0.2]}},
+  {"tool": "block.add_vertex", "input": {"point": [0.0, 0.0, 0.0]}},
+  {"tool": "block.move_vertex", "input": {"vertex": 1, "by": [0.0, 0.0, 0.1]}},
+  {"tool": "block.info", "input": {}},
+  {"tool": "block.save", "input": {}}
+]
+```
+
+`block.hover` with the same `ndc` tells first what the click would land
+on. `"snap": "wall"` ties to the wall only, `"snap": "none"` places a
+free corner; `block.look` with `inset` puts clicked corners inside the
+wall. `block.undo` takes the last edit back.
+
+<a id="blocking-build"></a>
+## Block a duct: a section swept along it, a face extruded
+
+On the STL of a duct: the squared section at a point of its wall (four
+corners tied to the duct's sharp lines), swept along the duct into a
+block, its first face extruded the other way, the cells across set, then
+checked and saved for `kofl mesh`.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "duct.stl"}},
+  {"tool": "block.new", "input": {"path": "topo.json"}},
+  {"tool": "block.section", "input": {"point": [-0.6, -0.25, 0.0]}},
+  {"tool": "block.grow", "input": {"distance": -0.4}},
+  {"tool": "block.extrude", "input": {"faces": [[0, 1, 2, 3]], "distance": 0.2}},
+  {"tool": "block.set_count", "input": {"edge": [0, 1], "cells": 6}},
+  {"tool": "block.check", "input": {}},
+  {"tool": "block.save", "input": {}}
+]
+```
+
+`block.section` places the four corners (numbered 0 to 3 in a new
+blocking) and makes them the next block's face; `block.grow` without a
+face takes them. The face grows along its normal by the order of its
+corners: a negative distance grows it the other way, and a sweep stops
+where the duct ends or branches (`built.stop`). Each call answers what it
+`built`: the new blocks, corners, the way (`pull`, `sweep`, `straight`)
+and the distance. `block.split_block` `{"edge": [a, b], "at": 0.5}` cuts
+the chain through an edge, `block.remove_block` takes blocks away. New
+faces on the wall get the wall's patch, the rest `open`.
+
+<a id="blocking-connect"></a>
+## Connect blocks: a corner filled, arms bridged, a face welded
+
+On the made-up tee of the blocking fixture (`test-fixtures/blocking/tee`):
+the junction block taken out and built again from the faces around it.
+The left arm's end face and the branch's bottom face share an edge, so
+they get the block in their corner; its two far corners settle on the
+right arm's corners, so the junction is whole again.
+
+```json
+[
+  {"tool": "block.open", "input": {"path": "topo.json"}},
+  {"tool": "block.remove_block", "input": {"blocks": [2]}},
+  {"tool": "block.connect", "input": {"faces": [[1, 3, 5, 7], [7, 5, 13, 15]]}},
+  {"tool": "block.check", "input": {}},
+  {"tool": "block.save", "input": {}}
+]
+```
+
+`block.connect` answers what it did (`connect.action`: `corner`; a
+`bridge` for faces apart, such as `[[1, 3, 5, 7], [9, 11, 13, 15]]`, the
+two arms' end faces; `gap` when the gap between them is closed on all
+sides) and what it `built`. Faces are given by their four corners in any
+order. With no faces it takes the two selected outside faces, or a click
+of the Connect tool (`ndc`). `block.fill_gap` `{"face": [...]}` fills the
+closed gap behind one face. `block.weld_faces` `{"from": [...], "onto":
+[...]}` (or `block.connect` with `"weld": true`) welds one face onto
+another in one step; a weld that would flatten a block is refused
+(BLOCKING007).

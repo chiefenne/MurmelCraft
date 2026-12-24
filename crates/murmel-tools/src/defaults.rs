@@ -130,6 +130,10 @@ pub(crate) fn settings_set_default(input: Value, s: &mut Session) -> Run {
                         .insert("wall_per_part".into(), json!(per_part));
                     Some(v)
                 }),
+                Kind::Blocking => s
+                    .blocking
+                    .as_ref()
+                    .and_then(|b| serde_json::to_value(b.look).ok()),
                 _ => None,
             };
             (kind, current)

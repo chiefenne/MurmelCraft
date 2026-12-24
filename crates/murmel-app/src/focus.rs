@@ -27,6 +27,9 @@ pub enum Region {
     Particles,
     /// The Render settings panel, while docked.
     Render,
+    /// The Blocking panel, right of the viewport while a blocking is
+    /// open.
+    Blocking,
     /// The Help panel (the manual), right of the properties while open.
     Help,
     /// The chat panel (Shift + S), at the right edge while open.
@@ -35,7 +38,7 @@ pub enum Region {
 }
 
 impl Region {
-    pub const ORDER: [Region; 14] = [
+    pub const ORDER: [Region; 15] = [
         Region::Title,
         Region::Toolbar,
         Region::Tree,
@@ -46,6 +49,7 @@ impl Region {
         Region::Porous,
         Region::Particles,
         Region::Render,
+        Region::Blocking,
         Region::Properties,
         Region::Help,
         Region::Chat,
@@ -66,6 +70,7 @@ impl Region {
             Region::Porous => "region-porous",
             Region::Particles => "region-particles",
             Region::Render => "region-render",
+            Region::Blocking => "region-blocking",
             Region::Help => "region-help",
             Region::Chat => "region-chat",
             Region::Status => "region-status",
@@ -276,6 +281,7 @@ mod tests {
                 seen(r, 2),
                 Seen::default(),
                 seen(r, 4),
+                Seen::default(),
                 Seen::default(),
                 Seen::default(),
                 Seen::default(),

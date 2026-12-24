@@ -208,6 +208,22 @@ pub struct MurmelApp {
     pub(crate) openings: crate::openings::OpeningsUi,
     /// The Prepare for meshing panel shows (right of the viewport).
     pub(crate) show_prepare: bool,
+    /// The Blocking panel shows (right of the viewport, while a blocking
+    /// is open).
+    pub(crate) show_blocking: bool,
+    /// The corner the Move tool drags (stage M2).
+    pub(crate) block_drag: Option<usize>,
+    /// The drag that grows a block (stage M3: pull, sweep, extrude).
+    pub(crate) block_grow: Option<crate::blocking_edit::Grow>,
+    /// What `block.hover` was last asked for, so it is asked once per
+    /// pointer place and view.
+    pub(crate) block_hover_key: String,
+    pub(crate) block_hover_revision: u64,
+    /// The coordinates typed for a new corner in the Blocking panel.
+    pub(crate) block_typed: [f64; 3],
+    /// Since when the pointer rests on the viewport (the rock view of the
+    /// Blocking editor starts 2.5 s after).
+    pub(crate) rest_since: Option<f64>,
     /// The step of the panel that shows.
     pub(crate) prepare_step: murmel_engine::prepare::Step,
     /// The panel's status as last read, and for what.
@@ -431,6 +447,13 @@ impl MurmelApp {
             patching: None,
             openings: Default::default(),
             show_prepare: false,
+            show_blocking: false,
+            block_drag: None,
+            block_grow: None,
+            block_hover_key: String::new(),
+            block_hover_revision: 0,
+            block_typed: [0.0; 3],
+            rest_since: None,
             prepare_step: murmel_engine::prepare::Step::Patches,
             prepare_cache: None,
             lines: Default::default(),
@@ -552,6 +575,7 @@ impl MurmelApp {
                 self.resolution = Default::default();
                 self.openings = Default::default();
             }
+            self.after_block_call(id);
             // Undo and Redo of the panel go to the step of the edit.
             if matches!(id, "prepare.undo" | "prepare.redo")
                 && self.show_prepare
@@ -637,7 +661,13 @@ impl MurmelApp {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(WHEEL_PAUSE));
         }
         // A SpaceMouse gesture is one step too, until the cap rests.
-        let want = held || self.now < self.wheel_until || self.now < self.puck.until;
+        // A corner dragged by the Move tool keeps its gesture open for
+        // the frame of the drop, so the weld there is the drag's step.
+        let want = held
+            || self.now < self.wheel_until
+            || self.now < self.puck.until
+            || self.block_drag.is_some()
+            || self.block_grow.is_some();
         if want != self.session.journal.group_open() {
             self.call("journal.group", json!({ "open": want }));
         }
@@ -2037,7 +2067,22 @@ impl eframe::App for MurmelApp {
         } else {
             self.chat_rect = None;
         }
-        if self.show_prepare {
+        if self.show_blocking {
+            egui::Panel::right("blocking")
+                .default_size(300.0)
+                .size_range(240.0..=520.0)
+                .resizable(true)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(color(p.bg_panel))
+                        .inner_margin(egui::Margin::symmetric(12, 0))
+                        .stroke(egui::Stroke::new(1.0, color(p.line))),
+                )
+                .show(ui, |ui| {
+                    self.region(ui, Region::Blocking);
+                    self.blocking_panel(ui)
+                });
+        } else if self.show_prepare {
             egui::Panel::right("prepare")
                 .default_size(300.0)
                 .size_range(240.0..=520.0)

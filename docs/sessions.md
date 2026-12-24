@@ -210,8 +210,7 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   "note", "text": "stopped"}` ([chat.md](chat.md)). No key and no
   picture is ever written. Loading brings the chats back and shows the
   last one.
-- **Render settings** (format 1.34; 1.32 and 1.33 belong to the
-  blocking editor's branch) are `look`: `{"environment": "studio",
+- **Render settings** (format 1.34) are `look`: `{"environment": "studio",
   "exposure": 0.5, "follow_view": true, "material": {"color": "#c4c5c4",
   "metallic": 1.0, "roughness": 0.05, "clearcoat": 0.0,
   "clearcoat_roughness": 0.0, "opacity": 1.0}}`, written only when it
@@ -229,6 +228,17 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   "azimuth": -45.0, "elevation": 35.0, "ground": true, "occlusion":
   0.6}` (the sun's place in degrees, whether it casts shadows, the
   ground's shadow and the strength of the ambient occlusion).
+- **Blocking** (format 1.44) is `blocking`, the block topology open in
+  the Blocking editor ([blocking.md](../assets/help/en/blocking.md)):
+  `{"path": "tee/topo.json", "absolute": "/cases/tee/topo.json",
+  "look": {"hidden": "dimmed", "dim": 0.55, "fade": 0.45, "halos": true,
+  "rock": true, "wall_opacity": 0.35, "line_px": 2.0, "corner_px": 7.0,
+  "inset": 0.0, "cells": 8}, "filter": "any"}`; the look's `inset` (the
+  depth of a clicked wall corner inside the wall) and
+  its `cells` (the cells along each edge of a new block) are part of it.
+  Development builds wrote it as 1.32 to 1.34; those files open too. The path is kept twice as the mesh's is. Loading
+  opens the topology again with its look and pick filter; the wall's look
+  comes back with the display. The selection inside it is not kept.
 - **Time series** (format 1.13) are `series`: `{"path":
   "output/spray_duct", "absolute": "/runs/output/spray_duct", "step":
   150, "rate": 4.0, "loop": true}`, the manifest (`series.json`) or the
