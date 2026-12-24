@@ -349,6 +349,49 @@ fn clip_handles_drag_and_undo() {
     }
 }
 
+/// Invariant: X, Y and Z switch the clip plane on, over to another axis
+/// and off again: the key of the axis it cuts along turns it off, any
+/// other key turns it to that axis, and a key held down does so once.
+/// Breaks if a second press of the same key leaves the clip on (the
+/// maintainer's ask of 2026-12-24) or if the key's repeats switch it on
+/// and off; no other test presses these keys twice.
+#[test]
+fn clip_keys_switch_on_and_off() {
+    let mut h = harness();
+    // The axis the clip plane cuts along, `None` when nothing is cut.
+    let along = |h: &Harness<'_, MurmelApp>| {
+        let c = h.state().session.display.active_clip()?;
+        c.normal.iter().position(|v| v.abs() > 0.999)
+    };
+    use egui::Key::{X, Y, Z};
+    let presses = [
+        (X, Some(0)),
+        (X, None),
+        (X, Some(0)),
+        (Y, Some(1)),
+        (Y, None),
+        (Z, Some(2)),
+        (X, Some(0)),
+    ];
+    for (n, (key, want)) in presses.into_iter().enumerate() {
+        h.key_press(key);
+        h.run_steps(2);
+        assert_eq!(along(&h), want, "press {n}: {key:?}");
+    }
+    assert_eq!(h.state().session.display.clips.len(), 1, "one plane");
+    // Held down: a press each frame without a release.
+    for _ in 0..4 {
+        h.key_down(Y);
+        h.run_steps(1);
+    }
+    assert_eq!(along(&h), Some(1), "Y held down");
+    h.key_up(Y);
+    h.run_steps(1);
+    h.key_press(Y);
+    h.run_steps(2);
+    assert_eq!(along(&h), None, "Y again");
+}
+
 /// Invariant (the maintainer's Mac test, 2026-11-24): the tree's
 /// right-click Colour… opens a colour window whose controls all have
 /// names, and a code typed into its hex field colours the zone through

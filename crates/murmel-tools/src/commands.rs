@@ -240,6 +240,26 @@ fn clip_step(s: &Session, share: f64) -> Option<Value> {
     Some(json!({"offset": (off - share * (hi - lo)).clamp(lo, hi)}))
 }
 
+/// Whether the current clip plane cuts now, normal to world axis `k`
+/// (0 is x), whichever side it cuts away.
+pub fn clips_along(s: &Session, k: usize) -> bool {
+    s.display
+        .active_clip()
+        .is_some_and(|c| c.normal[k].abs() > 0.999)
+}
+
+/// The X, Y and Z of the clip plane: along world axis `k`, or off when it
+/// already cuts along it (the maintainer's ask of 2026-12-24). The
+/// toolbar's buttons use it too.
+pub fn clip_axis(s: &Session, k: usize) -> Value {
+    if clips_along(s, k) {
+        json!({"enabled": false})
+    } else {
+        let axis = ["x", "y", "z"][k];
+        json!({ "axis": axis })
+    }
+}
+
 /// The input of a `Dynamic` command, read from the session.
 type Input = fn(&Session) -> Option<Value>;
 
@@ -1046,13 +1066,18 @@ pub fn commands() -> Vec<Command> {
             s.display.threshold.map(|_| json!({ "value": null }))
         }),
     ));
-    for (axis, key) in [("x", "X"), ("y", "Y"), ("z", "Z")] {
+    let axes: [(&str, &'static str, Input); 3] = [
+        ("x", "X", |s| Some(clip_axis(s, 0))),
+        ("y", "Y", |s| Some(clip_axis(s, 1))),
+        ("z", "Z", |s| Some(clip_axis(s, 2))),
+    ];
+    for (axis, key, input) in axes {
         v.push(cmd(
             format!("clip.set:{axis}"),
             format!("cmd-clip-{axis}"),
             "clip",
             &[key],
-            Tool("clip.set", json!({ "axis": axis })),
+            Dynamic("clip.set", input),
         ));
     }
     v.push(cmd(

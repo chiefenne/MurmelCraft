@@ -49,6 +49,17 @@ pub fn consume(i: &mut egui::InputState, s: &KeyboardShortcut) -> bool {
     hit
 }
 
+/// Whether this frame's presses of `s` only repeat a key held down.
+fn held(i: &egui::InputState, s: &KeyboardShortcut) -> bool {
+    !i.events.iter().any(|e| {
+        matches!(
+            e,
+            egui::Event::Key { key, pressed: true, repeat: false, .. }
+                if *key == s.logical_key
+        )
+    })
+}
+
 /// A key as shown to the user: `Ctrl + K`, `Cmd + K` on macOS.
 pub fn key_text(key: &str) -> String {
     let (ctrl, alt) = crate::i18n::modifier_names();
@@ -445,7 +456,11 @@ impl MurmelApp {
             if self.palette.is_some() && c.id != "window.palette" {
                 continue;
             }
-            if ctx.input_mut(|i| consume(i, &s)) {
+            // The same key turns the clip plane off again, so a key held
+            // down must not switch it on and off as it repeats.
+            let once = matches!(c.id.as_str(), "clip.set:x" | "clip.set:y" | "clip.set:z");
+            let repeats = once && ctx.input(|i| held(i, &s));
+            if ctx.input_mut(|i| consume(i, &s)) && !repeats {
                 if c.id == "window.palette" && self.palette.is_some() {
                     self.palette = None;
                 } else {

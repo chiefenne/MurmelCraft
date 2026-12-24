@@ -1348,9 +1348,8 @@ impl MurmelApp {
         let clip = self.session.display.clip().copied();
         let has_scene = self.session.has_scene();
         ui.add_enabled_ui(has_scene, |ui| {
-            let on = clip.is_some_and(|c| c.enabled);
             for (axis, n) in [("x", 0), ("y", 1), ("z", 2)] {
-                let active = on && clip.is_some_and(|c| c.normal[n].abs() > 0.999);
+                let active = murmel_tools::commands::clips_along(&self.session, n);
                 let name = self.i18n.tr(&format!("cmd-clip-{axis}"));
                 let b = ui.add(
                     egui::Button::new(RichText::new(axis.to_uppercase()).size(13.0))
@@ -1360,11 +1359,8 @@ impl MurmelApp {
                 let b = self.tip(b, &format!("clip.set:{axis}"));
                 b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
                 if b.clicked() {
-                    if active {
-                        self.call("clip.set", json!({"enabled": false}));
-                    } else {
-                        self.call("clip.set", json!({ "axis": axis }));
-                    }
+                    let input = murmel_tools::commands::clip_axis(&self.session, n);
+                    self.call("clip.set", input);
                 }
             }
             let Some(c) = clip else {
