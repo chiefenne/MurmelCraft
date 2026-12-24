@@ -20,13 +20,17 @@
 //!   Differential Equations I", section II.1), a quarter of the cell's
 //!   size per step, forward, backward or both ways (the default) from
 //!   its seed. A point is found by walking from the cell of the last
-//!   one towards it, face by face (the face its plane crosses first on
-//!   the way from the cell's centroid); a seed starts the walk from the
-//!   cell with the nearest centroid, found on a bucket grid. It stops
-//!   when it leaves the mesh (or the regions of interest shown), where
-//!   the speed falls below 0.1 % of the field's largest, at the length
-//!   limit (three mesh diagonals unless the user sets one), or after
-//!   [`MAX_STEPS`] steps.
+//!   one towards it, face by face: the way from the cell's centroid to
+//!   the point leaves the cell through a triangle of one of its
+//!   tetrahedra, whose face leads on (a polyhedron's faces are not flat,
+//!   so their mean planes would mislead). Where a walk goes round in
+//!   circles or meets the boundary, the cells around it are looked
+//!   through before the point counts as outside. A seed starts the walk
+//!   from the cell with the nearest centroid, found on a bucket grid. A
+//!   streamline stops when it leaves the mesh (or the regions of
+//!   interest shown), where the speed falls below 0.1 % of the field's
+//!   largest, at the length limit (three mesh diagonals unless the user
+//!   sets one), or after [`MAX_STEPS`] steps.
 //! - **Look.** Thin lines by default; on request shaded tubes of a radius
 //!   the user sets, their frames carried along the line by the double
 //!   reflection method (W. Wang, B. Jüttler, D. Zheng and Y. Liu,
@@ -42,7 +46,7 @@
 //! limits change (`Session::redraw`) and kept in the display, so moving
 //! a slice or a clip plane only draws them again.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use murmel_mesh::{Bounds, Component, Mesh, NO_CELL, PatchRole};
@@ -78,6 +82,12 @@ pub const SLOW: f64 = 1e-3;
 const STEP: f64 = 0.25;
 /// Most faces one walk crosses before it gives up.
 const MAX_HOPS: usize = 256;
+/// Most cells looked at around the end of a walk that found no cell.
+const AROUND: usize = 256;
+/// How far below zero a weight may round and count as inside the
+/// tetrahedron, and how far where no cell holds the point.
+const INSIDE: f64 = 1e-9;
+const HAIR: f64 = 1e-6;
 /// Sides of a tube and of an arrowhead.
 const SIDES: usize = 8;
 /// Most tube rings of one set; the rings thin out beyond.
@@ -574,6 +584,31 @@ struct Hit<'m> {
     w: [f64; 4],
 }
 
+impl Hit<'_> {
+    /// At the nearest weights inside the tetrahedron.
+    fn clamped(mut self) -> Self {
+        let w = self.w.map(|x| x.max(0.0));
+        let s: f64 = w.iter().sum();
+        self.w = if s > 0.0 {
+            w.map(|x| x / s)
+        } else {
+            [1.0, 0.0, 0.0, 0.0]
+        };
+        self
+    }
+}
+
+/// How a point lies to a cell ([`Tracer::in_cell`]).
+struct Seen<'m> {
+    /// The tetrahedron holding it, or the one it is nearest to.
+    hit: Hit<'m>,
+    /// Its smallest weight there: negative outside.
+    low: f64,
+    /// The face the way from the centroid to the point leaves the cell
+    /// through, for a point outside.
+    exit: Option<u32>,
+}
+
 /// Why a streamline ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum End {
@@ -806,9 +841,9 @@ impl<'a> Tracer<'a> {
         self.region.is_none_or(|r| r.contains(at.cell as usize))
     }
 
-    /// The tetrahedron of cell `at` holding `p`, or the one it is nearest
-    /// to (its weights clamped), and whether `p` lies inside.
-    fn in_cell(&self, at: At, p: [f64; 3]) -> Option<(Hit<'a>, bool)> {
+    /// How `p` lies to cell `at`: the tetrahedron holding it, or else the
+    /// one it is nearest to and the face on its way out of the cell.
+    fn in_cell(&self, at: At, p: [f64; 3]) -> Option<Seen<'a>> {
         let part = self.parts.part(at.part)?;
         let mesh = part.mesh;
         let c = at.cell;
@@ -817,6 +852,7 @@ impl<'a> Tracer<'a> {
         }
         let centre = centroid(mesh, Some(part.fields), c as usize);
         let mut best: Option<(f64, Hit<'a>)> = None;
+        let mut exit: Option<(f64, u32)> = None;
         for f in mesh.cell(c as usize) {
             if f.len() < 3 {
                 continue;
@@ -830,12 +866,13 @@ impl<'a> Tracer<'a> {
                 };
                 let low = w.iter().copied().fold(f64::INFINITY, f64::min);
                 if best.as_ref().is_none_or(|(l, _)| low > *l) {
+                    let (face, nodes) = (f.id, f.nodes);
                     best = Some((
                         low,
                         Hit {
                             at,
-                            face: f.id,
-                            nodes: f.nodes,
+                            face,
+                            nodes,
                             fc,
                             a,
                             b,
@@ -843,21 +880,50 @@ impl<'a> Tracer<'a> {
                         },
                     ));
                 }
-                if low >= -1e-9 {
-                    return best.map(|(_, h)| (h, true));
+                if low >= -INSIDE {
+                    return best.map(|(low, hit)| Seen {
+                        hit,
+                        low,
+                        exit: None,
+                    });
+                }
+                // The way from the centroid to `p` crosses the triangle
+                // of the face when none of its corners' weights is
+                // negative; rounding can leave a hair between two
+                // triangles, so the one that comes nearest to it counts.
+                let ahead = w[1] + w[2] + w[3];
+                if ahead > 0.0 {
+                    let through = w[1].min(w[2]).min(w[3]) / ahead;
+                    if exit.is_none_or(|(t, _)| through > t) {
+                        exit = Some((through, f.id));
+                    }
                 }
             }
         }
-        best.map(|(_, mut h)| {
-            let w = h.w.map(|x| x.max(0.0));
-            let s: f64 = w.iter().sum();
-            h.w = if s > 0.0 {
-                w.map(|x| x / s)
-            } else {
-                [1.0, 0.0, 0.0, 0.0]
-            };
-            (h, false)
+        best.map(|(low, hit)| Seen {
+            hit,
+            low,
+            exit: exit.map(|(_, u)| u),
         })
+    }
+
+    /// `hit`, unless its cell is not among the regions shown.
+    fn shown(&self, hit: Hit<'a>) -> Result<Hit<'a>, End> {
+        if self.allowed(hit.at) {
+            Ok(hit)
+        } else {
+            Err(End::Left)
+        }
+    }
+
+    /// The cell owning `at` when it is a halo cell, else `at`.
+    fn owned(&self, at: At) -> Result<At, End> {
+        let halo = self.part(at.part)?.halo;
+        if halo.is_some_and(|h| h.get(at.cell as usize).copied().unwrap_or(false)) {
+            self.parts.owner(at.part, at.cell).ok_or(End::Unread)
+        } else {
+            Ok(at)
+        }
     }
 
     /// Walk from cell `from` to the cell holding `p`. A walk entering a
@@ -866,75 +932,87 @@ impl<'a> Tracer<'a> {
         if !p.iter().all(|v| v.is_finite()) {
             return Err(End::Lost);
         }
-        let (mut at, mut prev) = (from, NO_CELL);
-        for _ in 0..MAX_HOPS {
-            let part = self.part(at.part)?;
-            if part
-                .halo
-                .is_some_and(|h| h.get(at.cell as usize).copied().unwrap_or(false))
-            {
-                at = self.parts.owner(at.part, at.cell).ok_or(End::Unread)?;
-                prev = NO_CELL;
-                continue;
+        let mut at = from;
+        let mut last = [None; 8];
+        for hop in 0..MAX_HOPS {
+            at = self.owned(at)?;
+            if last.contains(&Some(at)) {
+                // Going round in circles.
+                break;
             }
-            if !self.allowed(at) {
-                return Err(End::Left);
+            last[hop % last.len()] = Some(at);
+            let seen = self.in_cell(at, p).ok_or(End::Lost)?;
+            if seen.low >= -INSIDE {
+                return self.shown(seen.hit);
             }
-            let mesh = part.mesh;
-            let c = at.cell;
-            if c as usize >= mesh.cell_count() {
-                return Err(End::Lost);
-            }
-            let cc = centroid(mesh, Some(part.fields), c as usize);
-            // The face whose plane the way from the centroid to `p`
-            // crosses first.
-            let mut exit: Option<(f64, u32)> = None;
-            for f in mesh.cell(c as usize) {
-                if f.len() < 3 {
-                    continue;
-                }
-                let fc = face_centre(mesh, f.nodes);
-                let mut n = [0.0; 3];
-                for i in 0..f.len() {
-                    let (a, b) = (
-                        mesh.points[f.at(i) as usize],
-                        mesh.points[f.at((i + 1) % f.len()) as usize],
-                    );
-                    n = add(n, cross(a, b));
-                }
-                if dot(n, sub(fc, cc)) < 0.0 {
-                    n = scale(n, -1.0);
-                }
-                let sp = dot(sub(p, fc), n);
-                if sp.is_nan() || sp <= 0.0 {
-                    continue;
-                }
-                let sc = dot(sub(cc, fc), n);
-                let t = if sc < 0.0 { sc / (sc - sp) } else { 0.0 };
-                if exit.is_none_or(|(bt, _)| t < bt) {
-                    exit = Some((t, f.id));
-                }
-            }
-            let Some((_, u)) = exit else {
-                return self.in_cell(at, p).map(|(h, _)| h).ok_or(End::Lost);
+            let Some(u) = seen.exit else {
+                break;
             };
-            let next = mesh.across(u as usize, c);
+            let next = self.part(at.part)?.mesh.across(u as usize, at.cell);
             if next == NO_CELL {
-                // Past a boundary face's plane, which a warped face may
-                // not bound exactly.
-                return match self.in_cell(at, p) {
-                    Some((h, true)) => Ok(h),
-                    _ => Err(End::Left),
-                };
+                return self.search(p, from, at, End::Left);
             }
-            if next == prev {
-                // Between two cells whose faces are not flat: the nearer.
-                return self.in_cell(at, p).map(|(h, _)| h).ok_or(End::Lost);
-            }
-            prev = c;
             at.cell = next;
         }
-        Err(End::Lost)
+        self.search(p, from, at, End::Lost)
+    }
+
+    /// The cell holding `p` among the [`AROUND`] cells nearest over
+    /// shared faces to the two ends of a walk, `from` and `near`, or
+    /// `end` when none does. A walk alone can go round in circles between
+    /// uneven cells, and where the mesh is not convex its way can cross
+    /// the boundary before it reaches `p`.
+    fn search(&self, p: [f64; 3], from: At, near: At, end: End) -> Result<Hit<'a>, End> {
+        let mesh = self.part(near.part)?.mesh;
+        let mut cells = vec![near.cell];
+        if from.part == near.part && from.cell != near.cell {
+            cells.push(from.cell);
+        }
+        let mut met: HashSet<u32> = cells.iter().copied().collect();
+        let mut best: Option<Seen<'a>> = None;
+        let mut k = 0;
+        while let Some(&c) = cells.get(k) {
+            k += 1;
+            let at = At {
+                part: near.part,
+                cell: c,
+            };
+            let mut b = Bounds::empty();
+            for i in mesh.cell_points(c as usize) {
+                if let Some(&q) = mesh.points.get(i as usize) {
+                    b.add(q);
+                }
+            }
+            let hair = 1e-6 * b.radius();
+            if (0..3).all(|d| p[d] >= b.min[d] - hair && p[d] <= b.max[d] + hair)
+                && let Some(seen) = self.in_cell(at, p)
+                && best.as_ref().is_none_or(|b| seen.low > b.low)
+            {
+                let inside = seen.low >= -INSIDE;
+                best = Some(seen);
+                if inside {
+                    break;
+                }
+            }
+            for f in mesh.cell(c as usize) {
+                let n = mesh.across(f.id as usize, c);
+                if n != NO_CELL && cells.len() < AROUND && met.insert(n) {
+                    cells.push(n);
+                }
+            }
+        }
+        // A point on a face can lie a rounding error outside of both
+        // cells' tetrahedra.
+        let Some(seen) = best.filter(|s| s.low >= -HAIR) else {
+            return Err(end);
+        };
+        let at = self.owned(seen.hit.at)?;
+        let hit = if at == seen.hit.at {
+            seen.hit
+        } else {
+            self.in_cell(at, p).ok_or(End::Lost)?.hit
+        };
+        self.shown(hit.clamped())
     }
 
     /// The value of `of` where `h` lies.
@@ -1102,7 +1180,7 @@ fn color_values(
             .map(|(&p, &c)| {
                 tracer
                     .in_cell(c, p)
-                    .map_or(f64::NAN, |(h, _)| tracer.value(Of::Color, &h))
+                    .map_or(f64::NAN, |s| tracer.value(Of::Color, &s.hit.clamped()))
             })
             .collect();
         if own {
@@ -2023,6 +2101,133 @@ mod tests {
         );
     }
 
+    /// The polyhedra of a cube (`openfoam/dual_polyhedra`) bent a quarter
+    /// turn round the z axis: a duct whose cells have faces that are not
+    /// flat and whose inner wall bulges into it. Its flow turns as a solid
+    /// body: every streamline is a circle from the inlet (y = 0) to the
+    /// outlet (x = 0).
+    fn bend() -> (Mesh, FieldSet) {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-fixtures/openfoam/dual_polyhedra/constant/polyMesh");
+        let (mut m, _) = murmel_mesh::read_results(&p).unwrap();
+        let b = m.bounds();
+        for p in &mut m.points {
+            let [r, t, z] = [0, 1, 2].map(|k| (p[k] - b.min[k]) / (b.max[k] - b.min[k]));
+            let (sin, cos) = (t * std::f64::consts::FRAC_PI_2).sin_cos();
+            *p = [(1.0 + r) * cos, (1.0 + r) * sin, z];
+        }
+        let values = (0..m.cell_count())
+            .flat_map(|c| {
+                let x = crate::inspect::cell_centroid(&m, c);
+                [-x[1], x[0], 0.0]
+            })
+            .collect();
+        let velocity = murmel_mesh::field::Field {
+            name: "velocity".into(),
+            unit: None,
+            location: murmel_mesh::field::Location::Cell,
+            components: 3,
+            values,
+        };
+        let f = FieldSet::new(murmel_mesh::field::Results {
+            fields: vec![velocity],
+            ..Default::default()
+        });
+        (m, f)
+    }
+
+    /// Invariant: a point inside a mesh whose faces are not flat is
+    /// found, in a cell whose tetrahedra hold it, from any cell near by.
+    /// A walk that leaves a cell through the mean plane of a face (and not
+    /// its triangles) breaks it, as does one that takes the first boundary
+    /// face on its way for the end of the mesh; the channel's flat faces
+    /// (`walks_find_the_cells`) show neither.
+    #[test]
+    fn walks_find_the_cells_of_warped_polyhedra() {
+        let (m, f) = bend();
+        let v = vector_values(&m, &f, "velocity").unwrap().0;
+        let whole = Whole(Part {
+            mesh: &m,
+            fields: &f,
+            v: [&*v[0], &*v[1], &*v[2]],
+            color: None,
+            halo: None,
+        });
+        let tracer = Tracer {
+            parts: &whole,
+            region: None,
+        };
+        let near = |c: u32| -> Vec<u32> {
+            m.cell(c as usize)
+                .map(|f| m.across(f.id as usize, c))
+                .filter(|&n| n != NO_CELL)
+                .collect()
+        };
+        let (mut points, mut astray) = (0, Vec::new());
+        for c in 0..m.cell_count() as u32 {
+            let cc = f.centroid(&m, c as usize);
+            for face in m.cell(c as usize) {
+                let fc = face_centre(&m, face.nodes);
+                let (a, b) = (m.points[face.at(0) as usize], m.points[face.at(1) as usize]);
+                // Near the face, where its shape counts.
+                let p = [0, 1, 2].map(|k| 0.04 * cc[k] + 0.06 * fc[k] + 0.45 * (a[k] + b[k]));
+                for from in near(c).into_iter().flat_map(near) {
+                    points += 1;
+                    let Ok(h) = tracer.locate_from(p, At::whole(from)) else {
+                        astray.push((c, from));
+                        continue;
+                    };
+                    // Where its weights in the tetrahedron say it is.
+                    let t = [
+                        f.centroid(&m, h.at.cell as usize),
+                        h.fc,
+                        m.points[h.a as usize],
+                        m.points[h.b as usize],
+                    ];
+                    let q = [0, 1, 2].map(|k| (0..4).map(|i| h.w[i] * t[i][k]).sum());
+                    if norm(sub(p, q)) > 1e-6 {
+                        astray.push((c, from));
+                    }
+                }
+            }
+        }
+        assert!(points > 50_000, "{points}");
+        let n = astray.len();
+        assert_eq!(n, 0, "of {points}: {:?}", &astray[..n.min(5)]);
+    }
+
+    /// Invariant: no streamline stops inside a mesh of warped polyhedra:
+    /// in a flow that turns through a bend every line off the walls runs
+    /// from the inlet to the outlet, at its own radius and height.
+    #[test]
+    fn lines_run_through_warped_polyhedra() {
+        let (m, f) = bend();
+        let half = std::f64::consts::FRAC_1_SQRT_2;
+        let at = |r: f64| [r * half, r * half, 0.45];
+        let mut s = Stream::new(
+            "velocity",
+            Seed::Line {
+                from: at(1.15),
+                to: at(1.85),
+            },
+        );
+        s.count = 40;
+        let t = traced(&m, &f, s);
+        assert_eq!((t.seeds, t.lines.len()), (40, 40), "{t:?}");
+        assert_eq!(t.ends.left, 80, "{:?}", t.ends);
+        for (i, l) in t.lines.iter().enumerate() {
+            let r = 1.15 + 0.7 * i as f64 / 39.0;
+            let (a, b) = (l.points[0], l.points[l.points.len() - 1]);
+            assert!(a[1].abs() < 0.02 && b[0].abs() < 0.02, "{i}: {a:?} {b:?}");
+            // The cells are about a quarter of the duct wide, so the field
+            // between them bends a line a little.
+            for p in &l.points {
+                assert!((p[0].hypot(p[1]) - r).abs() < 0.02, "{i}: {p:?}, not {r}");
+                assert!((p[2] - 0.45).abs() < 0.02, "{i}: {p:?}");
+            }
+        }
+    }
+
     /// Invariant: the field inside a cell is the tetrahedra's linear
     /// field: at the centroid the cell's own value, at a node its node
     /// value.
@@ -2043,9 +2248,9 @@ mod tests {
         };
         for c in (0..m.cell_count()).step_by(11) {
             let p = f.centroid(&m, c);
-            let (h, inside) = tracer.in_cell(At::whole(c as u32), p).unwrap();
-            assert!(inside);
-            let u = tracer.vector(&h).unwrap();
+            let seen = tracer.in_cell(At::whole(c as u32), p).unwrap();
+            assert!(seen.low >= -INSIDE);
+            let u = tracer.vector(&seen.hit).unwrap();
             for k in 0..3 {
                 assert!((u[k] - v[k].cell[c]).abs() < 1e-9, "cell {c}");
             }

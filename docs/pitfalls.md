@@ -176,6 +176,11 @@ problem took more than a few minutes to understand.
   reads `CellFace::oriented()` or `CellFace::at(i)`, which give the
   cell's own order; code that only needs the points (bounds, kept cells,
   centroids) reads `nodes` or `Mesh::cell_points`.
+- **A polyhedron's faces are not flat.** A test of a point against a face's
+  mean plane can put it on the wrong side: streamlines walked round in
+  circles or stopped inside KoflCraft's polyhedral meshes, though every
+  test on flat-faced fixtures passed. Work with the face's triangles
+  (`crate::tets`), and test on warped cells (`stream.rs`, `bend`).
 
 ## Large meshes
 
