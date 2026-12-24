@@ -1,1 +1,0 @@
-- **X, Y and Z switch the clip plane on and off.** Press X to clip along X, press X again to turn the clip off; another axis key switches to that axis as before. The Clip entries in the menus and the command palette do the same, as the toolbar's buttons already did.

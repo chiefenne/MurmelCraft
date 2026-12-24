@@ -1,1 +1,0 @@
-- The chat relay's test of a wrong token no longer fails now and then: the listener may hang up before the refused client's second line, which the test took for an error.

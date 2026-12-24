@@ -7,9 +7,8 @@ The full list of what MurmelCraft does on `main` now. The
 [guide](guide.md) says which tool fits which job and which features work
 together (combination matrices, workflows, a command card).
 
-Everything below is in release 0.10.1 (tag `v0.10.1`) or on `main` since
-then: the V0.1 to V0.6 milestones of the UI spec are done and V1.0 is in
-progress. [CHANGELOG.md](../CHANGELOG.md) lists every change, and
+Everything below is in release 1.0.0 (tag `v1.0.0`) or on `main` since
+then: the V1.0 milestone of the UI spec is done. [CHANGELOG.md](../CHANGELOG.md) lists every change, and
 [changelog.d](../changelog.d) the changes since the release. Every action
 below is a tool of the registry ([tools.md](tools.md)), the same for the
 window, `murmel` and the MCP server.
@@ -249,6 +248,23 @@ window, `murmel` and the MCP server.
   fluid (the water side and the air side of a heat exchanger) is a space
   with its own name, every gap between two parts is listed to close or to
   keep, and each part keeps its name, kind and material.
+- The Blocking editor (Prepare, "New blocking…" and "Open blocking…",
+  `block.*`): a block topology of KoflCraft's block mesher built by hand
+  inside its wall. Corners snap and tie to the wall and its sharp lines;
+  blocks are made of eight corners, by sweeping a duct's section, by
+  extruding a face or by connecting two faces, and split along a chain;
+  KoflCraft's own check runs after every edit, and the editor has its own
+  undo ([tutorial](blocking-tutorial.md)).
+- Porous structures (Geometry, "Porous structure", `porous.*`): TPMS
+  lattices (nine types or your own formula) and honeycombs of straight
+  channels, drawn live on the GPU from KoflCraft's own field, put into an
+  STL or STEP housing and joined to its wall, with ports and seals for two
+  fluids; saved for KoflCraft, or as an exact surface.
+- Render settings (View, "Render settings…", `render.set`,
+  `render.material`): materials for every surface (fourteen presets or
+  your own), studio, soft box and outdoor light, a sun with shadows,
+  ambient occlusion, smooth shading, a floor, and scenery from STL or STEP
+  files round the model.
 - STL surfaces (File, Import, "STL surface…"): ASCII and binary, named
   solids as patches, checks for holes, winding and volume as warnings;
   MurmelCraft's surface file of a surface and its patches (`.vtkhdf`,
@@ -293,7 +309,7 @@ window, `murmel` and the MCP server.
 - Headless screenshots with `murmel call view.screenshot`, checked by
   render tests in CI.
 - Picture export for reports and posters (`export.image`, File, "Export
-  image…", Ctrl + Shift + E): any size up to 8192 pixels or a scale of the
+  image…", Ctrl + Shift + E): any size up to 32768 pixels or a scale of the
   viewport, lines and legend scaled to match, colour legend and axis triad
   each optional, transparent background, dpi for print
   ([export.md](export.md)).

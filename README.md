@@ -44,14 +44,15 @@ the pictures are made is in [tools/readme-tour](tools/readme-tour/README.md).</s
 
 ---
 
-> **Status: release 0.12.0 (tag `v0.12.0`).** The V0.1 to V0.6 milestones
-> of the UI spec are done and V1.0 is in progress: meshes of KoflCraft and
-> results of FoehnCraft (also OpenFOAM, Fluent and VTK files by import),
-> slices, iso-surfaces, arrows, streamlines, sprays and time series, large
-> meshes beyond the memory, picture and movie export, an MCP server that
-> drives the window, and a chat (in the window and in Ratsch, its own
-> window) where an assistant drives MurmelCraft, KoflCraft and FoehnCraft.
-> [What works today](docs/features.md) lists what is on `main` now,
+> **Status: release 1.0.0 (tag `v1.0.0`).** The V1.0 milestone of the UI
+> spec is done: meshes of KoflCraft and results of FoehnCraft (also
+> OpenFOAM, Fluent and VTK files by import), STEP models and their flow
+> spaces, a Blocking editor, porous structures, slices, iso-surfaces,
+> arrows, streamlines, sprays and time series, large meshes beyond the
+> memory, picture and movie export, an MCP server that drives the
+> window, and a chat (in the window and in Ratsch, its own window) where
+> an assistant drives MurmelCraft, KoflCraft and FoehnCraft. [What works
+> today](docs/features.md) lists what is on `main` now,
 > [CHANGELOG.md](CHANGELOG.md) what changed and
 > [changelog.d](changelog.d) the changes since the release.
 
@@ -147,11 +148,16 @@ with what (with combination matrices and a command card) is in the
 - **Large meshes.** All threads for reading and building surfaces;
   blocked VTKHDF files beyond the memory budget open as an overview with
   slices, iso-surfaces, probes and streamlines read block by block.
+- **From CAD to mesh.** STEP models with one patch per body, the flow
+  space of a part or an assembly taken out of the metal, a Blocking editor
+  for KoflCraft's block mesher
+  ([tutorial](docs/blocking-tutorial.md)), and porous structures (TPMS
+  lattices, honeycombs) shown live and joined into housings.
 - **Boundary patches.** Naming the patches of an STL before KoflCraft
   meshes it, with five pick tools and the surface file
   ([docs/patches.md](docs/patches.md)).
-- **Pictures and movies.** Images up to 8192 pixels with legend and axes,
-  movies as MP4 (with ffmpeg) or GIF.
+- **Pictures and movies.** Images up to 32768 pixels with legend and
+  axes, materials, sun and shadows, a floor and scenery; movies as MP4 (with ffmpeg) or GIF.
 - **For agents and keyboards.** Every action is a tool shared by the
   window, the `murmel` command and the MCP server (`--live` drives the
   open window); a search that runs every command (S); F6 regions, a focus

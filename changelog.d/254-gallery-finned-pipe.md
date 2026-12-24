@@ -1,1 +1,0 @@
-- **Gallery**: [a pipe with fins](docs/gallery.md#pipe-with-fins), the case the chat sets up from one message: the local fin efficiency on the metal and the temperature around it.
