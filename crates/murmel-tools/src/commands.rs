@@ -2023,6 +2023,25 @@ pub fn commands() -> Vec<Command> {
             s.porous.as_ref()?.file.housing.as_ref().map(|_| json!({}))
         }),
     ));
+    // Walls and cells that change across the part (stage 3).
+    v.push(cmd(
+        "window.porous_grading",
+        "cmd-porous-grading",
+        "geometry",
+        &[],
+        Window(Some("porous.grade")),
+    ));
+    v.push(cmd(
+        "porous.grade:none",
+        "cmd-porous-grade-none",
+        "geometry",
+        &[],
+        Dynamic("porous.grade", |s| {
+            let p = s.porous.as_ref()?;
+            p.zone().filter(|z| !z.is_plain())?;
+            Some(json!({"thickness": null, "cell": null, "blend": null, "around": null}))
+        }),
+    ));
     v.push(cmd(
         "porous.close",
         "cmd-porous-close",
@@ -4313,6 +4332,11 @@ mod tests {
         for c in commands() {
             if c.id == "mesh.close" || c.id.starts_with("display.visibility") {
                 continue;
+            }
+            if c.id == "porous.grade:none" {
+                // Something to take away.
+                let twice = json!({"thickness": {"z": {"kind": "constant", "value": 2}}});
+                assert!(crate::call("porous.grade", twice, &mut s).ok());
             }
             match c.input(&s) {
                 Some((tool, input)) => {

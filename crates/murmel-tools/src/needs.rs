@@ -173,6 +173,12 @@ mod tests {
             call("porous.new", json!({"family": "tpms"}), &mut s);
             s
         }
+        fn graded() -> Session {
+            let mut s = porous();
+            let twice = json!({"thickness": {"z": {"kind": "constant", "value": 2}}});
+            call("porous.grade", twice, &mut s);
+            s
+        }
         fn housed() -> Session {
             use murmel_engine::porous::Porous;
             // Read once: every command starts from this.
@@ -206,6 +212,7 @@ mod tests {
         vec![
             ("a porous structure", porous),
             ("a porous structure, worked on", || worked_on(porous())),
+            ("a graded porous structure", graded),
             ("a porous structure in a housing", housed),
             ("a geometry", geometry),
             ("a geometry, worked on", || worked_on(geometry())),

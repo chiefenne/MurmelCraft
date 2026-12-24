@@ -7984,6 +7984,96 @@ fn porous_tools_go_from_new_to_exact_surface() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Invariant: porous.grade reaches the file and back: what is given
+/// replaces, null takes away, what is left out stays; porous.status says
+/// what came of it with places, and which names a formula may use; a wall
+/// that fills its cell is a problem it names, not a refusal; a name
+/// nobody has is refused; the saved file is version 1.2 and opens as the
+/// same structure; the exact surface has the graded walls in it. The
+/// engine's tests call no tool, so a field the tool drops or a schema
+/// that refuses what the panel sends shows only here.
+#[test]
+fn a_grading_goes_through_the_tools_and_the_file() {
+    let dir = std::env::temp_dir().join(format!("murmel-graded-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    let ok = |tool: &str, input: serde_json::Value, s: &mut Session| {
+        let e = call(tool, input, s);
+        assert!(e.ok(), "{tool}: {:?}", e.diagnostics);
+        e.result
+    };
+    let e = call("porous.grade", json!({}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "PORO002");
+    ok("porous.new", json!({"family": "tpms"}), &mut s);
+    let r = ok(
+        "porous.grade",
+        json!({
+            "thickness": {"z": {"kind": "smooth", "over": [0, 10], "from": 1, "to": 1.6}},
+            "datums": [{"name": "Spot 1", "point": [5, 5, 0]}],
+        }),
+        &mut s,
+    );
+    let p = &r["porous"];
+    assert_eq!(p["grade"]["thickness"]["z"]["to"], 1.6);
+    let names = p["names"].as_array().unwrap();
+    assert!(names.contains(&json!("d_spot_1")), "{names:?}");
+    assert_eq!(p["extent"]["z"], json!([0.0, 10.0]));
+    assert!(p["graded"]["thickness"]["max"]["value"].as_f64().unwrap() > 0.6);
+    assert_eq!(p["graded"]["problems"], json!([]));
+
+    // Another quantity leaves the walls; its formula reads the datum.
+    let r = ok(
+        "porous.grade",
+        json!({"cell": {"x": {"kind": "table", "points": [[0, 1], [10, 0.7]]}}}),
+        &mut s,
+    );
+    assert_eq!(r["porous"]["grade"]["thickness"]["z"]["to"], 1.6);
+    let small = r["porous"]["graded"]["cell_x"]["min"]["value"].as_f64();
+    assert!(small.is_some_and(|v| (3.4..3.8).contains(&v)), "{small:?}");
+    let e = call(
+        "porous.grade",
+        json!({"thickness": {"formula": "1 + d_spot"}}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "PORO001");
+    assert!(e.diagnostics[0].message.contains("d_spot"));
+    let r = ok(
+        "porous.grade",
+        json!({"thickness": {"formula": "1 + 9 * exp(-d_spot_1)"}}),
+        &mut s,
+    );
+    let problems = r["porous"]["graded"]["problems"].as_array().unwrap();
+    assert!(!problems.is_empty(), "a wall of ten times its size");
+    ok(
+        "porous.grade",
+        json!({"thickness": {"formula": "1 + 0.5 * exp(-d_spot_1)"}}),
+        &mut s,
+    );
+
+    let file = dir.join("graded.toml");
+    ok("porous.save", json!({"path": file}), &mut s);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("format_version = \"1.2\""), "{text}");
+    let saved = s.porous.as_ref().unwrap().structure.clone();
+    ok("porous.open", json!({"path": file}), &mut s);
+    assert_eq!(s.porous.as_ref().unwrap().structure, saved);
+    let r = ok(
+        "porous.surface",
+        json!({"path": dir.join("graded.stl"), "resolution": 12}),
+        &mut s,
+    );
+    assert_eq!(r["report"]["closed"], true, "{}", r["report"]);
+
+    let r = ok(
+        "porous.grade",
+        json!({"thickness": null, "cell": null, "datums": []}),
+        &mut s,
+    );
+    assert_eq!(r["porous"]["grade"], serde_json::Value::Null);
+    assert_eq!(r["porous"]["graded"], serde_json::Value::Null);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Invariant: a structure goes into the housing open in the view and
 /// out again. Its two openings are the ports, the housing turns
 /// see-through, and its surface is hidden while the solid, which has it

@@ -373,6 +373,8 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Put into a housing file… | window, then `porous.house` |
 | palette | Structure alone or with its housing | `porous.set` (input from the session) |
 | palette | Take out of the housing | `porous.unhouse` (input from the session) |
+| palette | Walls and cells that change across the part… | window, then `porous.grade` |
+| palette | Even walls and cells again | `porous.grade` (input from the session) |
 | palette | Close the porous structure | `porous.close` (input from the session) |
 | palette | Open injector devices… | window, then `devices.open` |
 | palette | Injector devices: show or hide | `devices.set` (input from the session) |

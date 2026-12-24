@@ -1,7 +1,8 @@
 //! The tools of the porous structure shown ([`murmel_engine::porous`];
-//! plan "Porous structures in a housing", stages 2 and 4): `porous.new`,
-//! `porous.open`, `porous.set`, `porous.house`, `porous.unhouse`,
-//! `porous.status`, `porous.save`, `porous.surface` and `porous.close`.
+//! plan "Porous structures in a housing", stages 2 to 4): `porous.new`,
+//! `porous.open`, `porous.set`, `porous.grade`, `porous.house`,
+//! `porous.unhouse`, `porous.status`, `porous.save`, `porous.surface` and
+//! `porous.close`.
 //! The file and its check are KoflCraft's (`koflcraft.porous`); what they
 //! show is the preview of the field on the GPU, and the exact surface on
 //! demand.
@@ -10,6 +11,9 @@ use std::path::{Path, PathBuf};
 
 use murmel_engine::Session;
 use murmel_engine::extract::MeshLook;
+use murmel_engine::porous::mesh_porous::grade::{
+    GradeChange, MAX_AROUND, MAX_DATUMS, MAX_POINTS, variables,
+};
 use murmel_engine::porous::mesh_porous::wgsl::Shown;
 use murmel_engine::porous::mesh_porous::{
     self,
@@ -78,6 +82,11 @@ pub(crate) fn status_json(s: &Session) -> Value {
         "generator": zone.map(|z| serde_json::to_value(&z.generator).unwrap_or(Value::Null)),
         "frame": zone.map(|z| serde_json::to_value(&z.frame).unwrap_or(Value::Null)),
         "join": zone.map(|z| serde_json::to_value(&z.join).unwrap_or(Value::Null)),
+        "grade": zone.map(|z| serde_json::to_value(&z.grade).unwrap_or(Value::Null)),
+        "datums": p.file.datums,
+        "names": variables(p.structure.housing.as_ref(), &p.file.datums),
+        "extent": p.extent().map(|[x, y, z, r]| json!({"x": x, "y": y, "z": z, "r": r})),
+        "graded": p.graded(),
         "housing": housing_json(p),
         "cells": p.cells,
         "shown": p.shown,
@@ -272,6 +281,19 @@ pub(crate) fn porous_set(input: Value, s: &mut Session) -> Run {
     Ok(json!({ "porous": status_json(s) }))
 }
 
+pub(crate) fn porous_grade(input: Value, s: &mut Session) -> Run {
+    let grade: GradeChange = parse(input)?;
+    need(s)?;
+    if let Some(p) = &mut s.porous {
+        p.apply(&Change {
+            grade: Some(grade),
+            ..Change::default()
+        })
+        .map_err(refused)?;
+    }
+    Ok(json!({ "porous": status_json(s) }))
+}
+
 pub(crate) fn porous_status(input: Value, s: &mut Session) -> Run {
     let _: Empty = parse(input)?;
     Ok(json!({ "porous": status_json(s) }))
@@ -450,6 +472,84 @@ pub(crate) fn set_schema() -> Value {
         }),
         &[],
     )
+}
+
+/// How walls and cells change, as `koflcraft.porous` writes it, each part
+/// `null` to take it away.
+pub(crate) fn grade_schema() -> Value {
+    let number = || json!({"type": "number"});
+    let over = json!({"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2});
+    let ramp = |kinds: Value, more: Value, needs: &[&str]| {
+        let mut fields = json!({"kind": kinds, "over": over, "from": number(), "to": number()});
+        if let (Some(f), Some(m)) = (fields.as_object_mut(), more.as_object()) {
+            f.extend(m.clone());
+        }
+        object(fields, needs)
+    };
+    let profile = json!({"oneOf": [
+        object(json!({"kind": {"const": "constant"}, "value": number()}), &["kind", "value"]),
+        ramp(json!({"enum": ["linear", "smooth"]}), json!({}), &["kind", "over", "from", "to"]),
+        ramp(
+            json!({"const": "power"}),
+            json!({"exponent": {"type": "number", "exclusiveMinimum": 0}}),
+            &["kind", "over", "from", "to", "exponent"],
+        ),
+        object(
+            json!({"kind": {"const": "table"}, "points": {
+                "type": "array", "items": over, "minItems": 1, "maxItems": MAX_POINTS
+            }}),
+            &["kind", "points"],
+        ),
+    ]});
+    let text = json!({"type": "string"});
+    let each = object(json!({"x": text, "y": text, "z": text, "r": text}), &[]);
+    let along = json!({"$ref": "#/$defs/profile"});
+    let curves = object(
+        json!({
+            "combine": {"enum": ["product", "sum"]},
+            "formula": {
+                "oneOf": [text, each],
+                "description": "one for each axis for cell only",
+            },
+            "x": along, "y": along, "z": along, "r": along,
+        }),
+        &[],
+    );
+    let the_curves = json!({"$ref": "#/$defs/curves"});
+    let or_null = |v: Value| json!({"oneOf": [v, {"type": "null"}]});
+    let mut out = object(
+        json!({
+            "thickness": or_null(the_curves.clone()),
+            "cell": or_null(the_curves.clone()),
+            "blend": or_null(object(
+                json!({
+                    "type": {"enum": [
+                        "gyroid", "schwarz_p", "schwarz_d", "iwp", "neovius",
+                        "fischer_koch_s", "frd", "lidinoid", "split_p", "formula"
+                    ]},
+                    "formula": text,
+                    "level": number(),
+                    "weight": the_curves,
+                }),
+                &["type", "weight"],
+            )),
+            "around": or_null(json!({
+                "type": "integer", "minimum": 3, "maximum": MAX_AROUND
+            })),
+            "datums": {"type": "array", "maxItems": MAX_DATUMS, "items": object(
+                json!({
+                    "name": text,
+                    "point": point(),
+                    "axis": object(json!({"through": point(), "along": point()}), &["through", "along"]),
+                    "plane": object(json!({"through": point(), "normal": point()}), &["through", "normal"]),
+                }),
+                &["name"],
+            )},
+        }),
+        &[],
+    );
+    out["$defs"] = json!({"profile": profile, "curves": curves});
+    out
 }
 
 fn point() -> Value {
