@@ -16,7 +16,8 @@ The tool ids are the same in all three: a click in the window, a
 `murmel call` and an MCP call of `slice.set` run the same code. The inputs
 of every tool are in [tools.md](tools.md), every key in [keys.md](keys.md),
 every menu entry in [menus.md](menus.md). Step-by-step post-processing is in
-[post-processing.md](post-processing.md), short command sequences in the
+[post-processing.md](post-processing.md), a first example from an STL to a
+picture of the flow in the [quick start](quickstart.md), short command sequences in the
 [recipes](recipes.md), pictures in the [gallery](gallery.md), and the full
 feature list in [features.md](features.md).
 

@@ -225,8 +225,8 @@ Start MurmelCraft, start the assistant in `~/t-junction` and write:
 > t_junction.vtkhdf."*
 
 These calls came from this chat. They are recorded in
-[tools/agent/chats](../tools/agent/chats) (`5-quickstart-patches.json`, with
-the answers beside it):
+[tools/agent/chats/quickstart](../tools/agent/chats/quickstart) (`patches.json`,
+with the answers beside it):
 
 | # | Call | What came back |
 |---|---|---|
@@ -255,6 +255,8 @@ pages), write:
 
 > *"Open run_coarse/fields.vtkhdf. Show me the way of the hot water, coloured
 > by temperature. Is the water well mixed at the outlet?"*
+
+The calls (`mixing.json` in the same folder):
 
 | # | Call | What came back |
 |---|---|---|
