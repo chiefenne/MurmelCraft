@@ -96,6 +96,7 @@ fn session() -> Result<Session, String> {
         murmel_tools::commands::adopt_new_keys(&mut s.keys, &st.keys_defaults);
         s.help = st.help;
         s.tree = st.tree;
+        s.busy = st.busy;
         s.page = st.page;
         s.memory_budget = st.memory.budget_gib;
         s.convert_large = st.memory.convert_large;

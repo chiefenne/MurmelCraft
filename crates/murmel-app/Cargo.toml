@@ -14,6 +14,7 @@ eframe.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true
 glam.workspace = true
+murmel-busy.workspace = true
 murmel-chat = { workspace = true, features = ["panel"] }
 murmel-engine.workspace = true
 murmel-mesh.workspace = true

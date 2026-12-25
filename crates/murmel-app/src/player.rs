@@ -33,6 +33,14 @@ pub(crate) struct StepsRangeJob {
     failed: Option<(String, String)>,
 }
 
+impl StepsRangeJob {
+    /// The steps read so far and of how many, while the range is read.
+    pub(crate) fn progress(&self) -> Option<(usize, usize)> {
+        let (_, p, _) = self.job.as_ref()?;
+        Some((p.done(), p.total()))
+    }
+}
+
 /// The next step of a playing series being read on a thread of its own
 /// ([`murmel_engine::Session::step_ahead`]): its fields file and the
 /// reading. The player shows it when it is read and its time has come,
@@ -153,6 +161,7 @@ impl MurmelApp {
                     && !d.message.contains("cancelled")
                 {
                     j.failed = Some((key, d.message.clone()));
+                    self.busy.failed(self.now, crate::busy::work::RANGE);
                 }
             }
             ctx.request_repaint();

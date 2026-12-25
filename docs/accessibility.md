@@ -59,6 +59,11 @@ Narrator and NVDA (Windows) and Orca (Linux, AT-SPI).
   property values read with their label ("Cells: 776").
 - The viewport is a canvas named by its view, counts and colouring; the
   status bar is a status node with its message and the mouse hint.
+- The busy indicator says nothing the words do not: the status bar names
+  the work, how far it is and what went wrong, so neither the red beer nor
+  the red ring is the only sign. The large one in the empty view is a
+  progress indicator with a name. Without *Moves* (Settings ▸ Busy
+  indicator) nothing turns, sways or rises.
 
 ## Contrast
 

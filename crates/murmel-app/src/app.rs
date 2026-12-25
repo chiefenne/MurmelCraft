@@ -169,6 +169,14 @@ pub struct MurmelApp {
     pub(crate) foehn_job: Option<murmel_tools::foehn::Running>,
     /// The large mesh being read on its own thread, if one is.
     pub(crate) opening: Option<crate::opening::Opening>,
+    /// The busy indicator: what it shows, whether it is the large one in
+    /// the view, and the pictures of the glass (busy.rs).
+    pub(crate) busy: murmel_busy::Busy,
+    pub(crate) busy_large: bool,
+    /// States of the indicator to draw over the window (busy_pictures.rs).
+    #[cfg(test)]
+    pub(crate) busy_sheet: Option<Vec<murmel_busy::Shown>>,
+    pub(crate) glass: std::cell::RefCell<murmel_busy::Glass>,
     /// Meshes of at least this many bytes are read on their own thread.
     pub(crate) background_bytes: u64,
     /// The next background read waits for a message here (window tests
@@ -329,6 +337,7 @@ impl MurmelApp {
             murmel_tools::commands::adopt_new_keys(&mut session.keys, &st.keys_defaults);
             session.help = st.help;
             session.tree = st.tree;
+            session.busy = st.busy;
             session.page = st.page;
             session.chat.provider = st.chat.provider;
             session.chat.pictures = st.chat.pictures;
@@ -430,6 +439,11 @@ impl MurmelApp {
             runs_ui: Default::default(),
             steps_range: Default::default(),
             opening: None,
+            busy: murmel_busy::Busy::default(),
+            busy_large: false,
+            #[cfg(test)]
+            busy_sheet: None,
+            glass: Default::default(),
             background_bytes: crate::opening::BACKGROUND_BYTES,
             #[cfg(test)]
             opening_gate: None,
@@ -1566,13 +1580,20 @@ impl MurmelApp {
                     || self.preview_status(ui, &mut said)
                     || self.streams_status(ui, &mut said)
                     || self.cuts_status(ui, &mut said)
+                    || self.busy_status(ui, &mut said)
                 {
                 } else if self.error.is_none()
                     && let Some(n) = &self.notice
                 {
                     ui.label(RichText::new(n).small().color(secondary));
                     said.push(n.clone());
-                } else if let Some(e) = &self.error {
+                } else if let Some(e) =
+                    // What went wrong comes after the glass has emptied.
+                    self
+                        .error
+                        .as_ref()
+                        .filter(|_| !self.busy.draining(self.now))
+                {
                     let text = self.i18n.tr_args(
                         "status-error",
                         &[
@@ -1697,6 +1718,8 @@ impl MurmelApp {
                                 }
                             }
                         });
+                        ui.add_space(8.0);
+                        self.busy_settings(ui);
                         ui.add_space(8.0);
                         // The heading and the editor of every key and mouse binding
                         // on one line, so the window grows no taller.
@@ -2211,6 +2234,9 @@ impl eframe::App for MurmelApp {
         self.poll_digest(&ctx);
         self.poll_surface(&ctx);
         self.movie_window(&ctx);
+        self.follow_busy(&ctx);
+        #[cfg(test)]
+        self.paint_busy_sheet(&ctx);
         crate::focus::ring(&ctx, &self.focus, color(p.accent));
         self.focus.end(&ctx);
     }

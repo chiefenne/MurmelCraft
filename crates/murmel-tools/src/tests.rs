@@ -810,6 +810,20 @@ fn engine_has_no_window_or_gpu() {
                 "murmel-tools",
             ][..],
         ),
+        // the busy indicator is made to be shared with Ratsch and Kraxn
+        // (the maintainer's card of 2026-12-25): none of the viewer's
+        // crates
+        (
+            "murmel-busy",
+            &[
+                "eframe",
+                "wgpu",
+                "murmel-mesh",
+                "murmel-engine",
+                "murmel-render",
+                "murmel-tools",
+            ][..],
+        ),
         // Kraxn, the installer, stands apart from the viewer: no window
         // in its core, and none of the viewer's crates (it must build
         // and run where MurmelCraft does not)

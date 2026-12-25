@@ -111,6 +111,9 @@ pub struct Settings {
     /// The model tree (`[tree]`): how tall its rows are.
     #[serde(default, skip_serializing_if = "Tree::is_default")]
     pub tree: Tree,
+    /// The busy indicator (`[busy]`): the beer glass or a plain ring.
+    #[serde(default, skip_serializing_if = "BusySettings::is_default")]
+    pub busy: BusySettings,
     /// The chat (`[chat]`): the assistant chosen and whether pictures go
     /// to it.
     #[serde(default, skip_serializing_if = "ChatSettings::is_default")]
@@ -213,6 +216,56 @@ pub struct Tree {
 }
 
 impl Tree {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// What the window shows while work goes on beside it (the maintainer's
+/// cards of 2026-12-25).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Indicator {
+    /// A German Maß that fills, with a crown of foam when it is done.
+    #[default]
+    Beer,
+    /// A plain ring.
+    Ring,
+}
+
+impl Indicator {
+    pub const ALL: [Indicator; 2] = [Indicator::Beer, Indicator::Ring];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Indicator::Beer => "beer",
+            Indicator::Ring => "ring",
+        }
+    }
+}
+
+/// `[busy]` in settings.toml.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BusySettings {
+    #[serde(default)]
+    pub indicator: Indicator,
+    /// Whether it moves while the progress is not known, bubbles rise and
+    /// the foam sways; known progress moves the level anyway.
+    #[serde(default = "yes")]
+    pub motion: bool,
+}
+
+impl Default for BusySettings {
+    fn default() -> Self {
+        Self {
+            indicator: Indicator::default(),
+            motion: true,
+        }
+    }
+}
+
+impl BusySettings {
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }
@@ -403,6 +456,7 @@ impl Default for Settings {
             page: PageSetup::default(),
             spacemouse: SpaceMouse::default(),
             tree: Tree::default(),
+            busy: BusySettings::default(),
             chat: ChatSettings::default(),
         }
     }

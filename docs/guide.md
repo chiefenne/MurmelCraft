@@ -425,6 +425,18 @@ Your **defaults** are separate: right-click a value (arrow density, slice
 look, colour map, …) and save it as your default (`settings.set_default`);
 they live in `settings.toml`.
 
+**While you wait.** Work that takes longer than half a second beside the
+window (opening, converting, reading blocks, cutting, a movie, a range
+over all steps, `foehn post derive`) shows a **beer glass** beside the
+pointer, and a large one in the empty view while a mesh opens. Where the
+progress is known, it is as full as the work is done; otherwise it fills
+again and again. Done, it gets its crown of foam; failed or cancelled, a
+full glass empties and turns red, and then the message shows. The status
+bar says the same in words, with **Cancel**. Settings ▸ *Busy indicator*
+(or the search, a right-click on the large glass, `settings.set_busy`)
+changes it to a plain ring, or keeps it still. It is never in an exported
+picture or movie.
+
 ### 10. Agents, MCP and `--live` ([agents.md](agents.md), [mcp.md](mcp.md))
 
 | | `murmel mcp --root DIR` | `murmel mcp --live --root DIR` |

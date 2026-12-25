@@ -17,6 +17,7 @@ use murmel_mesh::profile::{self, Progress};
 use murmel_tools::Diagnostic;
 
 use crate::app::MurmelApp;
+use crate::busy::work;
 
 /// Meshes of at least this many bytes are read on a thread of their own;
 /// smaller ones open at once (a few tenths of a second at most).
@@ -143,6 +144,7 @@ impl MurmelApp {
     pub(crate) fn cancel_opening(&mut self) {
         if let Some(o) = &self.opening {
             o.progress.cancel();
+            self.work_failed(work::OPENING);
         }
     }
 
@@ -158,7 +160,7 @@ impl MurmelApp {
         let cancelled = o.progress.cancelled();
         match o.handle.join() {
             // Cancelled: whatever was read is dropped.
-            _ if cancelled => {}
+            _ if cancelled => self.work_failed(work::OPENING),
             Ok(Ok(l)) => {
                 self.session.preloaded = Some(l);
                 self.open_now(o.then);
@@ -166,7 +168,10 @@ impl MurmelApp {
                 // another one now) is not kept.
                 self.session.preloaded = None;
             }
-            Ok(Err(e)) => self.set_error(Some(Diagnostic::new(e.code, e.message))),
+            Ok(Err(e)) => {
+                self.work_failed(work::OPENING);
+                self.set_error(Some(Diagnostic::new(e.code, e.message)));
+            }
             // The reader stopped unexpectedly: open the usual way, which
             // reports what went wrong.
             Err(_) => self.open_now(o.then),
@@ -186,6 +191,7 @@ impl MurmelApp {
         self.session.poll_blocks();
         if let Some((_, Some(e))) = &self.session.blocks_problem {
             self.set_error(Some(Diagnostic::new(e.code, e.message.clone())));
+            self.work_failed(work::BLOCKS);
         }
         ctx.request_repaint();
     }
@@ -222,6 +228,7 @@ impl MurmelApp {
         b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
         if b.clicked() {
             self.session.cancel_blocks();
+            self.work_failed(work::BLOCKS);
         }
         ui.label(RichText::new(&text).small());
         said.push(text);
@@ -241,6 +248,7 @@ impl MurmelApp {
         self.session.poll_preview();
         if let Some((_, Some(e))) = &self.session.preview_problem {
             self.set_error(Some(Diagnostic::new(e.code, e.message.clone())));
+            self.work_failed(work::PREVIEW);
         }
         ctx.request_repaint();
     }
@@ -279,6 +287,7 @@ impl MurmelApp {
         self.session.poll_streams();
         if let Some(e) = &self.session.probe_blocks.stream_problem {
             self.set_error(Some(Diagnostic::new(e.code, e.message.clone())));
+            self.work_failed(work::STREAMS);
         }
         ctx.request_repaint();
     }
@@ -313,6 +322,7 @@ impl MurmelApp {
         b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
         if b.clicked() {
             self.session.cancel_streams();
+            self.work_failed(work::STREAMS);
         }
         ui.label(RichText::new(&text).small());
         said.push(text);
@@ -337,6 +347,7 @@ impl MurmelApp {
         let now = &self.session.probe_blocks.cut_problem;
         if let Some(e) = now.as_ref().filter(|e| had.as_ref() != Some(*e)) {
             self.set_error(Some(Diagnostic::new(e.code, e.message.clone())));
+            self.work_failed(work::CUTS);
         }
         ctx.request_repaint_after(Duration::from_millis(50));
     }
@@ -373,6 +384,7 @@ impl MurmelApp {
         b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
         if b.clicked() {
             self.session.cancel_cuts();
+            self.work_failed(work::CUTS);
         }
         ui.label(RichText::new(&text).small());
         said.push(text);
@@ -409,6 +421,7 @@ impl MurmelApp {
         b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
         if b.clicked() {
             self.session.cancel_preview();
+            self.work_failed(work::PREVIEW);
         }
         ui.label(RichText::new(&text).small());
         said.push(text);

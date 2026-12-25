@@ -620,6 +620,7 @@ impl RatschApp {
                     notices: &notices,
                     theme_switch: true,
                     own: None,
+                    busy: None,
                 };
                 let mut state = std::mem::take(&mut self.panel);
                 let actions = panel::show(ui, &self.conv, &mut state, &view, &|k| tr(k));

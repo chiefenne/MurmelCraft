@@ -94,6 +94,7 @@ impl MurmelApp {
         let cam = self.rock_camera(ui.ctx(), cam, resp.hovered());
         self.draw_mesh(ui, frame, rect, dark, &cam);
         self.overlays(ui, rect, dark, &cam);
+        self.busy_in_view(ui, rect, dark);
         if self.export.open {
             self.frame_guide(ui, rect);
         }

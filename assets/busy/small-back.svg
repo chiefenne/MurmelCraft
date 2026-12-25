@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="212" height="284" viewBox="0 0 212 284">
+<!-- The back of the small glass (at the pointer): handle, inside
+     Our own drawing. $name is a colour of [busy] in tokens.toml. -->
+<path d="M146 92C172 84 198 92 197 128V178C197 212 174 226 146 222" fill="none" stroke="$line" stroke-width="26"/>
+<path d="M146 92C172 84 198 92 197 128V178C197 212 174 226 146 222" fill="none" stroke="$handle" stroke-width="10"/>
+<path d="M22 56Q22 52 27 52H145Q150 52 150 56V256Q150 268 136 268H36Q22 268 22 256Z" fill="$inside" fill-opacity=".85"/>
+</svg>

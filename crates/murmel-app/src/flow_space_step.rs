@@ -112,7 +112,10 @@ impl MurmelApp {
             return;
         }
         match c.handle.join() {
-            Ok(Err(e)) => self.set_error(Some(Diagnostic::new(e.code, e.message))),
+            Ok(Err(e)) => {
+                self.work_failed(crate::busy::work::CUTTING);
+                self.set_error(Some(Diagnostic::new(e.code, e.message)));
+            }
             done => {
                 if let Ok(Ok(mesh)) = done {
                     self.session.recut = Some((c.resolution, c.brep, mesh));

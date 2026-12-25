@@ -190,6 +190,8 @@ pub struct Tokens {
     /// The colours exported pictures start from ([`ExportTokens`]).
     pub export: ExportTokens,
     pub burrow: BurrowTokens,
+    /// The busy indicator, the beer glass and its beer ([`BusyTokens`]).
+    pub busy: BusyTokens,
 }
 
 /// The colours of the marmot's burrow (`murmel-app`, `burrow`).
@@ -210,6 +212,37 @@ pub struct BurrowTokens {
     pub fur_light: Rgb,
     pub nose: Rgb,
     pub tooth: Rgb,
+}
+
+/// The colours of the busy indicator per theme.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BusyTokens {
+    pub dark: BusyColors,
+    pub light: BusyColors,
+}
+
+impl BusyTokens {
+    pub fn colors(&self, dark: bool) -> &BusyColors {
+        if dark { &self.dark } else { &self.light }
+    }
+}
+
+/// The beer glass of one theme.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BusyColors {
+    pub line: Rgb,
+    pub glass: Rgb,
+    pub inside: Rgb,
+    pub handle: Rgb,
+    pub dimple: Rgb,
+    pub shine: Rgb,
+    pub shadow: Rgb,
+    /// The beer's bright middle, its body and its sides.
+    pub beer: [Rgb; 3],
+    /// The same once a full glass has emptied and turned red.
+    pub red: [Rgb; 3],
+    pub foam: Rgb,
+    pub foam_shade: Rgb,
 }
 
 /// The colours an exported picture's background starts from when none

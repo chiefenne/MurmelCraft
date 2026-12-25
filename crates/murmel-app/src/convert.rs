@@ -14,6 +14,7 @@ use murmel_tools::Diagnostic;
 use serde_json::json;
 
 use crate::app::MurmelApp;
+use crate::busy::work;
 use crate::style::color;
 
 /// The file name of `p`, else the whole path.
@@ -139,7 +140,10 @@ impl MurmelApp {
             Some(Ok(out)) => self.open_path_as(out, OpenMode::Fit),
             // Stopped: nothing was written.
             Some(Err(e)) if e.code == "MESH019" => {}
-            Some(Err(e)) => self.set_error(Some(Diagnostic::new(e.code, e.message))),
+            Some(Err(e)) => {
+                self.work_failed(work::CONVERT);
+                self.set_error(Some(Diagnostic::new(e.code, e.message)));
+            }
             None => {}
         }
         ctx.request_repaint();
@@ -177,6 +181,7 @@ impl MurmelApp {
         b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
         if b.clicked() {
             self.session.cancel_convert();
+            self.work_failed(work::CONVERT);
         }
         ui.label(RichText::new(&text).small());
         said.push(text);

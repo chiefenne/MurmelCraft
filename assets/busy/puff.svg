@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+<!-- One bubble of the foam crown.
+     Our own drawing. $name is a colour of [busy] in tokens.toml. -->
+<defs><radialGradient id="p" cx=".35" cy=".3" r=".9"><stop offset="0" stop-color="$shine"/><stop offset=".6" stop-color="$foam"/><stop offset="1" stop-color="$foam_shade"/></radialGradient></defs>
+<circle cx="32" cy="32" r="31" fill="url(#p)"/>
+</svg>
