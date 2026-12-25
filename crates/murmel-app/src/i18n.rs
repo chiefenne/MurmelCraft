@@ -84,6 +84,8 @@ mod tests {
             include_str!("burrow/ships_view.rs"),
             include_str!("burrow/jump_view.rs"),
             include_str!("burrow/visit.rs"),
+            include_str!("burrow/cow.rs"),
+            include_str!("burrow/duck.rs"),
         ];
         for s in src {
             for part in s

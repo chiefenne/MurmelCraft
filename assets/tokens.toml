@@ -288,6 +288,10 @@ snow_shade = "#D3E0EB"
 snow_shadow = "#8FA6BC"
 fir = "#2F5A43"
 concrete = "#A9ABAA"
+cow = "#F4F1EA"
+cow_dark = "#2B2523"
+cow_pink = "#E9A9A2"
+duck = "#F7C93B"
 
 # The busy indicator (thread "Build beer glass busy cursor", the
 # maintainer's cards of 2026-12-25): a German Maß that fills while work
