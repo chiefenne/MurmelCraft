@@ -244,6 +244,47 @@ fn one_key_jumps_from_bergisel() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Invariant: a visit runs over the view as it is, ends by itself or with
+/// Esc, and leaves the session as it was. Breaks if a visit took the
+/// viewport's place or wrote into the session (an undo step, a camera, a
+/// surface built again).
+#[test]
+fn a_visit_passes_and_changes_nothing() {
+    let mut h = window(None, false);
+    let state = |h: &Harness<'static, MurmelApp>| {
+        let s = &h.state().session;
+        format!(
+            "{:?} {} {:?}",
+            s.camera, s.surface_revision, s.display.selection
+        )
+    };
+    let before = state(&h);
+    for (word, stays) in [("marmot", 8.5), ("Föhnsturm", 8.0), ("Schnee", 20.0)] {
+        tell_search(&mut h, word);
+        h.run_steps(3);
+        assert!(h.state().burrow.show.is_none());
+        let visit = h.state_mut().burrow.visit.as_mut().expect(word);
+        visit.skip(4.0);
+        h.run_steps(3);
+        assert!(h.state().burrow.visit.is_some(), "{word}");
+        h.state_mut().burrow.visit.as_mut().unwrap().skip(stays);
+        h.run_steps(3);
+        assert!(h.state().burrow.visit.is_none(), "{word} is over");
+        assert_eq!(state(&h), before, "{word}");
+        tell_search(&mut h, word);
+        h.run_steps(1);
+        h.key_press(Key::Escape);
+        h.run_steps(2);
+        assert!(h.state().burrow.visit.is_none(), "Esc ends {word}");
+    }
+    tell_search(&mut h, "snow");
+    h.run_steps(2);
+    h.state_mut().burrow.visit.as_mut().unwrap().skip(3.0);
+    h.run_steps(10);
+    let lies = h.state().burrow.visit.as_ref().unwrap().lies();
+    assert!(lies > 20, "snow lies on the model: {lies}");
+}
+
 /// Pictures to look at, not a check.
 #[test]
 #[ignore = "pictures: needs MURMEL_BURROW_OUT and a GPU or lavapipe"]
@@ -312,4 +353,23 @@ fn pictures() {
     shot(&mut h, "jump-flight.png");
     step(&mut h, &|j| j.phase == jump::Phase::Down && j.speed() < 9.0);
     shot(&mut h, "jump-down.png");
+    for (word, moments) in [
+        ("marmot", vec![1.6, 4.2]),
+        ("foehnsturm", vec![1.5, 0.6]),
+        ("snow", vec![2.0, 1.0, 10.5]),
+    ] {
+        tell_search(&mut h, word);
+        h.run_steps(2);
+        for (k, m) in moments.into_iter().enumerate() {
+            h.state_mut().burrow.visit.as_mut().unwrap().skip(m);
+            for _ in 0..if word == "snow" && k == 1 { 110 } else { 1 } {
+                // a slower clock: snow gathers frame by frame
+                let visit = h.state_mut().burrow.visit.as_mut().unwrap();
+                visit.skip(-0.17);
+                h.run_steps(1);
+            }
+            shot(&mut h, &format!("{word}-{k}.png"));
+        }
+        h.state_mut().close_egg();
+    }
 }
