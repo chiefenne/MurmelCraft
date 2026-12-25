@@ -1,0 +1,11 @@
+[["mesh.open",{"path":"t_junction.stl"}],
+["patch.select_plane",{"seed":{"point":[-10,-150,0]},"name":"inlet_cold","role":"inlet"}],
+["patch.select_plane",{"seed":{"point":[-6,0,130]},"name":"inlet_hot","role":"inlet"}],
+["patch.select_plane",{"seed":{"point":[-10,450,0]},"name":"outlet","role":"outlet"}],
+["patch.select_plane",{"seed":{"point":[0,100,0]},"name":"symmetry","role":"symmetry"}],
+["patch.rest",{"name":"walls","role":"wall"}],
+["patch.list",{}],
+["display.color_by",{"by":"patch"}],
+["view.standard",{"view":"iso"}],
+["export.image",{"path":"patches.png","scale":2}],
+["patch.save",{"path":"t_junction.vtkhdf"}]]

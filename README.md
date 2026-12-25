@@ -34,6 +34,7 @@ the pictures are made is in [tools/readme-tour](tools/readme-tour/README.md).</s
 
 <p align="center">
   <b><a href="#install">Install</a></b> ·
+  <b><a href="docs/quickstart.md">Quick start</a></b> ·
   <b><a href="docs/features.md">What works today</a></b> ·
   <b><a href="docs/gallery.md">Gallery</a></b> ·
   <b><a href="docs/chats.md">Example chats</a></b> ·
@@ -309,6 +310,7 @@ release paths and what to do when it does not connect:
 
 | Kind | Where |
 |---|---|
+| **Quick start**: from an STL to a picture of the flow, with KoflCraft and FoehnCraft, by hand and with an AI assistant | [docs/quickstart.md](docs/quickstart.md) |
 | Install and update on macOS, Linux and Windows; the Kraxn installer | [docs/install.md](docs/install.md), [docs/kraxn.md](docs/kraxn.md) |
 | Which tool for what, how to call it, what works with what | [docs/guide.md](docs/guide.md), [docs/recipes.md](docs/recipes.md) |
 | Everything on `main` now, and the pictures of the window | [docs/features.md](docs/features.md), [docs/gallery.md](docs/gallery.md) |

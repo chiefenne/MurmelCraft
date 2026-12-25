@@ -1,5 +1,7 @@
 # Recipes
 
+New here? Start with the [quick start](quickstart.md).
+
 Short command sequences for everyday tasks, each a `murmel run --script`
 file you can copy and change. Not sure which tool fits, or whether two of
 them work together? Start with the [guide](guide.md): the "which tool for

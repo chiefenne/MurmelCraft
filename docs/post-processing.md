@@ -1,5 +1,8 @@
 # Post-processing guide
 
+New to MurmelCraft? The [quick start](quickstart.md) goes from an STL to a
+picture of the flow in about half an hour. This page is the full guide.
+
 How to look at the results of a FoehnCraft run in MurmelCraft: colour the
 mesh by a field, cut it with slices, draw iso-surfaces, vector arrows and
 streamlines, derive new quantities, write your own formulas, read values

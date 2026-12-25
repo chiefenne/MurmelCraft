@@ -1,0 +1,10 @@
+[["mesh.open",{"path":"run_coarse/fields.vtkhdf"}],
+["field.list",{}],
+["display.render_mode",{"mode":"shaded"}],
+["display.color_by",{"by":"field","field":"temperature"}],
+["stream.set",{"new":true,"seed":"patch","patch":"inlet_hot","count":40,"look":"tubes","color":"field","color_field":"temperature"}],
+["view.standard",{"view":"iso"}],
+["export.image",{"path":"mixing.png","scale":2}],
+["stream.clear",{}],
+["probe.at",{"at":{"point":[-0.0005,0.449,0.022]}}],
+["probe.at",{"at":{"point":[-0.0005,0.449,-0.022]}}]]

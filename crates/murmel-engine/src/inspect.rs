@@ -1224,6 +1224,58 @@ fn face_rows(m: &Mesh, display: &Display, u: usize) -> Vec<Row> {
     v
 }
 
+/// The value a probe shows at a glance (the maintainer's card of
+/// 2026-11-24, "Shown field on label and tree"): the field colouring the
+/// mesh, with the component shown, at the probe's point.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct ShownValue {
+    /// The legend's title: `pressure`, `|velocity|`, `velocity_x`.
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    pub value: f64,
+}
+
+/// What probe `p` shows of the field colouring the mesh; `None` while no
+/// field colours it, outside the mesh or without a value there.
+pub fn probe_shown(
+    open: &OpenMesh,
+    display: &Display,
+    p: &crate::measure::Probe,
+) -> Option<ShownValue> {
+    if display.color_by != crate::display::ColorBy::Field {
+        return None;
+    }
+    let choice = display.field.as_ref()?;
+    let Some(cell) = p.at.cell else {
+        // On an overview: the value read in the block holding it.
+        let found = display.probe_found(&p.at)?.cell.as_ref()?;
+        let v = found
+            .values
+            .iter()
+            .find(|v| v.name == choice.name && v.location != Location::Boundary)?;
+        let value = crate::field::pick_component(&v.value, choice.component);
+        return value.is_finite().then(|| ShownValue {
+            title: choice.title(v.value.len() > 1),
+            unit: v.unit.clone(),
+            value,
+        });
+    };
+    let f = open.fields.get(&choice.name)?;
+    let value = open.fields.probe_value(
+        &open.mesh,
+        &choice.name,
+        choice.component,
+        cell as usize,
+        p.at.point,
+    )?;
+    Some(ShownValue {
+        title: choice.title(f.is_vector()),
+        unit: f.unit.clone(),
+        value,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1324,56 +1376,4 @@ mod tests {
         let rows = super::rows(&open, &d, Item::Face(f));
         assert!(rows.iter().any(|r| r.key == "owner"));
     }
-}
-
-/// The value a probe shows at a glance (the maintainer's card of
-/// 2026-11-24, "Shown field on label and tree"): the field colouring the
-/// mesh, with the component shown, at the probe's point.
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
-pub struct ShownValue {
-    /// The legend's title: `pressure`, `|velocity|`, `velocity_x`.
-    pub title: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub unit: Option<String>,
-    pub value: f64,
-}
-
-/// What probe `p` shows of the field colouring the mesh; `None` while no
-/// field colours it, outside the mesh or without a value there.
-pub fn probe_shown(
-    open: &OpenMesh,
-    display: &Display,
-    p: &crate::measure::Probe,
-) -> Option<ShownValue> {
-    if display.color_by != crate::display::ColorBy::Field {
-        return None;
-    }
-    let choice = display.field.as_ref()?;
-    let Some(cell) = p.at.cell else {
-        // On an overview: the value read in the block holding it.
-        let found = display.probe_found(&p.at)?.cell.as_ref()?;
-        let v = found
-            .values
-            .iter()
-            .find(|v| v.name == choice.name && v.location != Location::Boundary)?;
-        let value = crate::field::pick_component(&v.value, choice.component);
-        return value.is_finite().then(|| ShownValue {
-            title: choice.title(v.value.len() > 1),
-            unit: v.unit.clone(),
-            value,
-        });
-    };
-    let f = open.fields.get(&choice.name)?;
-    let value = open.fields.probe_value(
-        &open.mesh,
-        &choice.name,
-        choice.component,
-        cell as usize,
-        p.at.point,
-    )?;
-    Some(ShownValue {
-        title: choice.title(f.is_vector()),
-        unit: f.unit.clone(),
-        value,
-    })
 }

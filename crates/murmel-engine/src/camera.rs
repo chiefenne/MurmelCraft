@@ -574,7 +574,7 @@ impl Camera {
         let f = self.frame(origin, radius, aspect);
         let q = DVec4::new(p[0] - origin[0], p[1] - origin[1], p[2] - origin[2], 1.0);
         let c = f.view_proj.as_dmat4() * q;
-        (c.w > 1e-12).then(|| [c.x / c.w, c.y / c.w])
+        (c.w > 1e-12).then_some([c.x / c.w, c.y / c.w])
     }
 
     /// [`Camera::project`] for many points: the frame is built once.
@@ -588,7 +588,7 @@ impl Camera {
         move |p| {
             let q = DVec4::new(p[0] - origin[0], p[1] - origin[1], p[2] - origin[2], 1.0);
             let c = m * q;
-            (c.w > 1e-12).then(|| [c.x / c.w, c.y / c.w])
+            (c.w > 1e-12).then_some([c.x / c.w, c.y / c.w])
         }
     }
 
