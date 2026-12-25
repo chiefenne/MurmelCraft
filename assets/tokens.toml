@@ -278,6 +278,16 @@ fur_dark = "#6E5138"
 fur_light = "#DDBE8C"
 nose = "#2A211C"
 tooth = "#F6EFD9"
+# A clear winter day over Innsbruck, the same in both themes; `ink` is
+# what is written on it.
+ink = "#1C2A36"
+sky = "#5E9BD1"
+sky_low = "#CFE3F2"
+snow = "#FBFDFF"
+snow_shade = "#D3E0EB"
+snow_shadow = "#8FA6BC"
+fir = "#2F5A43"
+concrete = "#A9ABAA"
 
 # The busy indicator (thread "Build beer glass busy cursor", the
 # maintainer's cards of 2026-12-25): a German Maß that fills while work

@@ -212,6 +212,14 @@ pub struct BurrowTokens {
     pub fur_light: Rgb,
     pub nose: Rgb,
     pub tooth: Rgb,
+    pub ink: Rgb,
+    pub sky: Rgb,
+    pub sky_low: Rgb,
+    pub snow: Rgb,
+    pub snow_shade: Rgb,
+    pub snow_shadow: Rgb,
+    pub fir: Rgb,
+    pub concrete: Rgb,
 }
 
 /// The colours of the busy indicator per theme.
