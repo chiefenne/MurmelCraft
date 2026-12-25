@@ -262,6 +262,12 @@ window, `murmel` and the MCP server.
   (`porous.grade`); put into an STL or STEP housing and joined to its
   wall, with ports and seals for two fluids; saved for KoflCraft, or as an
   exact surface.
+- Shows a beer glass while work goes on beside the window: beside the
+  pointer, large in the empty view while a mesh opens, and in the chat;
+  filled to the real progress where that is known, with a crown of foam
+  when done, emptied in red when the work failed or was cancelled. A
+  plain ring instead, or a still one: Settings ▸ Busy indicator
+  (`settings.set_busy`).
 - Render settings (View, "Render settings…", `render.set`,
   `render.material`): materials for every surface (fourteen presets or
   your own), studio, soft box and outdoor light, a sun with shadows,

@@ -15,6 +15,7 @@ murmel-tools = { path = "crates/murmel-tools" }
 murmel-mcp = { path = "crates/murmel-mcp" }
 murmel-input = { path = "crates/murmel-input" }
 murmel-chat = { path = "crates/murmel-chat" }
+murmel-busy = { path = "crates/murmel-busy" }
 # The feature-line crate shared with KoflCraft (requirements PM-07):
 # detection, the keep or relax proposal and the small-feature finder.
 # Pinned by commit, the same for KoflCraft's five crates (each commit asks

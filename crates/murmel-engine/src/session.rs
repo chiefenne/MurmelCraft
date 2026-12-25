@@ -1471,6 +1471,9 @@ pub struct Session {
     pub help: crate::settings::Help,
     /// How tall the model tree's rows are (`settings.set_tree`, `[tree]`).
     pub tree: crate::settings::Tree,
+    /// What the window shows while work goes on (`settings.set_busy`,
+    /// `[busy]`).
+    pub busy: crate::settings::BusySettings,
     /// The page of export.pdf and Print (`[page]`).
     pub page: crate::settings::PageSetup,
     /// The SpaceMouse's settings (`settings.set_spacemouse`,
@@ -1781,6 +1784,7 @@ impl Session {
             keys: crate::keys::KeyMap::new(),
             help: crate::settings::Help::default(),
             tree: crate::settings::Tree::default(),
+            busy: crate::settings::BusySettings::default(),
             page: crate::settings::PageSetup::default(),
             journal: Journal::default(),
             preloaded: None,

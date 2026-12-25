@@ -1,0 +1,13 @@
+[package]
+name = "murmel-busy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The busy indicator of MurmelCraft's window: a beer glass that fills while work goes on, or a plain ring (no viewer)"
+
+[dependencies]
+egui.workspace = true
+resvg.workspace = true
+
+[lints]
+workspace = true

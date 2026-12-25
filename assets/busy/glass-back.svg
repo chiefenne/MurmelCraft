@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="212" height="284" viewBox="0 0 212 284">
+<!-- The back of the large glass: shadow, handle, inside
+     Our own drawing. $name is a colour of [busy] in tokens.toml. -->
+<defs>
+<linearGradient id="h" x1="0" x2="1"><stop offset="0" stop-color="$glass" stop-opacity=".35"/><stop offset=".45" stop-color="$glass" stop-opacity=".16"/><stop offset="1" stop-color="$glass" stop-opacity=".6"/></linearGradient>
+<filter id="w" x="-30%" y="-200%" width="160%" height="500%"><feGaussianBlur stdDeviation="4"/></filter>
+</defs>
+<ellipse cx="94" cy="272" rx="78" ry="6" fill="$shadow" fill-opacity=".35" filter="url(#w)"/>
+<path d="M146 92C172 84 198 92 197 128V178C197 212 174 226 146 222" fill="none" stroke="$line" stroke-opacity=".75" stroke-width="21"/>
+<path d="M146 92C172 84 198 92 197 128V178C197 212 174 226 146 222" fill="none" stroke="$handle" stroke-width="17.5"/>
+<path d="M146 92C172 84 198 92 197 128V178C197 212 174 226 146 222" fill="none" stroke="url(#h)" stroke-width="17.5"/>
+<path d="M154 88C174 84 193 94 192 128V176" fill="none" stroke="$shine" stroke-opacity=".6" stroke-width="2.6" stroke-linecap="round"/>
+<path d="M203 124V180" fill="none" stroke="$shine" stroke-opacity=".28" stroke-width="2" stroke-linecap="round"/>
+<path d="M22 56Q22 52 27 52H145Q150 52 150 56V256Q150 268 136 268H36Q22 268 22 256Z" fill="$inside" fill-opacity=".72"/>
+</svg>

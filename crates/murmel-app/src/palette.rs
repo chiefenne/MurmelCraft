@@ -27,6 +27,7 @@ const RECENT_ROWS: usize = 8;
 pub(crate) const SETTINGS: &[&str] = &[
     "settings-theme",
     "settings-tree",
+    "settings-busy",
     "settings-navigation",
     "settings-view-cube",
     "settings-agents",

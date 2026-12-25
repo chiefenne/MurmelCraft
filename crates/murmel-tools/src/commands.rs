@@ -723,6 +723,17 @@ pub fn commands() -> Vec<Command> {
             Tool("settings.set_bindings", json!({ "orbit": style })),
         ));
     }
+    // What the window shows while work goes on (the maintainer's cards of
+    // 2026-12-25).
+    for i in murmel_engine::settings::Indicator::ALL {
+        v.push(cmd(
+            format!("settings.busy:{}", i.key()),
+            format!("cmd-busy-{}", i.key()),
+            "view",
+            &[],
+            Tool("settings.set_busy", json!({ "indicator": i })),
+        ));
+    }
     // The model tree's row height (the maintainer's card of 2026-12-08).
     for rows in murmel_engine::settings::TreeRows::ALL {
         v.push(cmd(

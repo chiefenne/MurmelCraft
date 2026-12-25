@@ -45,6 +45,14 @@ pub(crate) struct HistoryWindow {
     pub exported: Option<String>,
 }
 
+impl HistoryWindow {
+    /// The steps read so far and of how many, while a history is read.
+    pub(crate) fn progress(&self) -> Option<(usize, usize)> {
+        let p = &self.job.as_ref()?.progress;
+        Some((p.done(), p.total()))
+    }
+}
+
 /// The plot's height, in points.
 const PLOT_HEIGHT: f32 = 260.0;
 
@@ -81,6 +89,7 @@ impl MurmelApp {
         {
             self.history.error = Some(d.message.clone());
             self.history.failed_key = Some(job.key);
+            self.work_failed(crate::busy::work::HISTORY);
         }
         ctx.request_repaint();
     }
@@ -207,6 +216,7 @@ impl MurmelApp {
             // Not read again by itself until something changes.
             self.history.failed_key = Some(j.key.clone());
             self.history.error = Some(self.i18n.tr("history-cancelled"));
+            self.work_failed(crate::busy::work::HISTORY);
         }
         if export {
             self.export_history();

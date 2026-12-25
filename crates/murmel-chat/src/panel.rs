@@ -135,6 +135,10 @@ pub struct View<'a> {
     /// (MurmelCraft's window; the maintainer's card of 2026-12-09):
     /// whether it is in its own window now. None: no such button.
     pub own: Option<bool>,
+    /// Draws the window's own busy indicator into a square while the
+    /// assistant works, given how far its job is when a program says so
+    /// (MurmelCraft's beer glass). None: egui's spinner.
+    pub busy: Option<&'a dyn Fn(&egui::Ui, egui::Rect, Option<f32>)>,
 }
 
 /// What the panel keeps between frames.
