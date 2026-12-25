@@ -285,6 +285,64 @@ fn a_visit_passes_and_changes_nothing() {
     assert!(lies > 20, "snow lies on the model: {lies}");
 }
 
+/// Invariant: the cow gets simpler until it is a point and starts again,
+/// the air comes and goes, and its buttons are told by name. Breaks if a
+/// stage had no words or no way back.
+#[test]
+fn the_cow_can_be_simplified() {
+    let mut h = window(None, false);
+    tell_search(&mut h, "Kugelförmige Kuh");
+    assert!(says(&h, "A spherical cow in a vacuum"));
+    for words in ["Without legs", "Head and tail", "A point mass", "Assume a"] {
+        let press = if words == "Assume a" {
+            "Back to nature"
+        } else {
+            "Simplify"
+        };
+        h.get_by_label(press).click();
+        h.run_steps(2);
+        assert!(says(&h, words), "{words}");
+    }
+    h.get_by_label("Let in the air").click();
+    h.run_steps(2);
+    assert!(says(&h, "about 103 N"));
+    h.key_press(Key::Space);
+    h.run_steps(2);
+    assert!(says(&h, "Muuuuh!"));
+    assert_eq!(h.unnamed_widgets(), Vec::<String>::new());
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().burrow.show.is_none());
+}
+
+/// Invariant: the duck sits beside the model, which stays in place, asks
+/// back, and leaves when thanked. Breaks if it took the viewport or a key
+/// typed to it fired a command.
+#[test]
+fn the_duck_listens_beside_the_model() {
+    let mut h = window(None, false);
+    tell_search(&mut h, "Gummiente");
+    assert!(h.state().burrow.show.is_none());
+    assert!(says(&h, "I know nothing about any of this"));
+    let camera = h.state().session.camera.clone();
+    let field = h.get_by_role(egui::accesskit::Role::MultilineTextInput);
+    field.focus();
+    h.run_steps(1);
+    h.get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .type_text("the residual zzz");
+    h.run_steps(2);
+    h.get_by_label("Go on").click();
+    h.run_steps(2);
+    assert!(says(&h, "or only the residual?"));
+    assert_eq!(h.state().session.camera, camera);
+    assert_eq!(h.unnamed_widgets(), Vec::<String>::new());
+    h.get_by_label("I found it!").click();
+    h.run_steps(2);
+    h.get_by_label("Thank you, duck").click();
+    h.run_steps(2);
+    assert!(h.state().burrow.duck.is_none());
+}
+
 /// Pictures to look at, not a check.
 #[test]
 #[ignore = "pictures: needs MURMEL_BURROW_OUT and a GPU or lavapipe"]
@@ -372,4 +430,15 @@ fn pictures() {
         }
         h.state_mut().close_egg();
     }
+    tell_search(&mut h, "cow");
+    shot(&mut h, "cow-0.png");
+    h.get_by_label("Let in the air").click();
+    h.run_steps(3);
+    h.get_by_label("Simplify").click();
+    h.run_steps(3);
+    shot(&mut h, "cow-1.png");
+    h.state_mut().close_egg();
+    tell_search(&mut h, "duck");
+    h.run_steps(5);
+    shot(&mut h, "duck.png");
 }

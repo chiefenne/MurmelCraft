@@ -2234,6 +2234,7 @@ impl eframe::App for MurmelApp {
         self.history_window(&ctx);
         self.about_window(&ctx);
         self.tricks_window(&ctx);
+        self.duck_window(&ctx);
         self.page_setup_window(&ctx);
         self.bindings_window(&ctx);
         self.palette_window(&ctx);

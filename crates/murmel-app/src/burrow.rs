@@ -8,6 +8,8 @@
 //! file but its own list of finds, or an exported picture; it is no tool,
 //! has no command, and stays out of the docs, the help and the changelog.
 
+pub(crate) mod cow;
+pub(crate) mod duck;
 pub(crate) mod jump;
 pub(crate) mod jump_view;
 pub(crate) mod marmot;
@@ -33,10 +35,20 @@ pub enum Egg {
     Marmot,
     Foehn,
     Snow,
+    Cow,
+    Duck,
 }
 
 impl Egg {
-    pub const ALL: [Egg; 5] = [Egg::Ships, Egg::Jump, Egg::Marmot, Egg::Foehn, Egg::Snow];
+    pub const ALL: [Egg; 7] = [
+        Egg::Ships,
+        Egg::Jump,
+        Egg::Marmot,
+        Egg::Foehn,
+        Egg::Snow,
+        Egg::Cow,
+        Egg::Duck,
+    ];
 
     /// Its name in `burrow.toml` and in the translation keys.
     pub fn key(self) -> &'static str {
@@ -46,6 +58,8 @@ impl Egg {
             Egg::Marmot => "marmot",
             Egg::Foehn => "foehn",
             Egg::Snow => "snow",
+            Egg::Cow => "cow",
+            Egg::Duck => "duck",
         }
     }
 
@@ -72,6 +86,24 @@ impl Egg {
             // types it on the way
             Egg::Foehn => &["foehnsturm", "foehn storm", "suedfoehn", "south foehn"],
             Egg::Snow => &["snow", "schnee", "es schneit", "let it snow"],
+            Egg::Cow => &[
+                "spherical cow",
+                "spherical cow in a vacuum",
+                "cow",
+                "kuh",
+                "kugelkuh",
+                "kugelfoermige kuh",
+                "sphaerische kuh",
+            ],
+            Egg::Duck => &[
+                "rubber duck",
+                "duck",
+                "ente",
+                "gummiente",
+                "badeente",
+                "quietscheente",
+                "quietscheentchen",
+            ],
         }
     }
 
@@ -112,6 +144,7 @@ struct Finds {
 pub enum Show {
     Ships(Box<Table>),
     Jump(Box<jump_view::Hill>),
+    Cow(cow::Cow),
 }
 
 #[derive(Default)]
@@ -119,6 +152,8 @@ pub struct Burrow {
     pub show: Option<Show>,
     /// A short visit over the view as it is.
     pub(crate) visit: Option<visit::Visit>,
+    /// The duck, which stays until it is thanked.
+    pub(crate) duck: Option<duck::Duck>,
     /// The eggs found so far, by key, and the best jump; read when first
     /// needed.
     finds: Option<Finds>,
@@ -181,12 +216,17 @@ impl MurmelApp {
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |d| d.as_nanos() as u64);
+        if egg == Egg::Duck {
+            self.burrow.duck.get_or_insert_default();
+            ctx.request_repaint();
+            return;
+        }
         self.close_egg();
         let short = match egg {
             Egg::Marmot => Some(visit::Kind::Marmot),
             Egg::Foehn => Some(visit::Kind::Foehn),
             Egg::Snow => Some(visit::Kind::Snow),
-            Egg::Ships | Egg::Jump => None,
+            Egg::Ships | Egg::Jump | Egg::Cow | Egg::Duck => None,
         };
         self.burrow.visit = short.map(|kind| visit::Visit::new(kind, seed));
         self.burrow.show = match egg {
@@ -195,7 +235,8 @@ impl MurmelApp {
                 let best = self.finds().best_jump;
                 Some(Show::Jump(Box::new(jump_view::Hill::new(seed, best))))
             }
-            Egg::Marmot | Egg::Foehn | Egg::Snow => None,
+            Egg::Cow => Some(Show::Cow(cow::Cow::new())),
+            Egg::Marmot | Egg::Foehn | Egg::Snow | Egg::Duck => None,
         };
         ctx.request_repaint();
     }
@@ -212,12 +253,16 @@ impl MurmelApp {
     /// keys and Tab go on as ever, and Esc closes the egg.
     pub(crate) fn egg_keys(&mut self, ctx: &egui::Context) {
         self.burrow.pressed.clear();
-        if self.burrow.visit.is_some()
+        if (self.burrow.visit.is_some() || self.burrow.duck.is_some())
+            && self.burrow.show.is_none()
             && self.palette.is_none()
             && !ctx.text_edit_focused()
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
-            self.burrow.visit = None;
+            // the weather first, then the duck
+            if self.burrow.visit.take().is_none() {
+                self.burrow.duck = None;
+            }
         }
         if self.burrow.show.is_none() || self.palette.is_some() || ctx.text_edit_focused() {
             return;
@@ -295,6 +340,10 @@ impl MurmelApp {
                 }
                 r
             }
+            Show::Cow(cow) => {
+                cow.keys(&pressed, self.now);
+                cow.show(ui, rect, &self.session.tokens.burrow, &self.i18n)
+            }
         };
         self.focus.viewport = Some(resp.id);
         self.focus.offer(crate::focus::Region::Viewport, &resp);
@@ -328,6 +377,7 @@ impl MurmelApp {
                     match &mut show {
                         Show::Ships(table) => used = self.ships_card(ui, table),
                         Show::Jump(hill) => used = self.jump_card(ui, hill),
+                        Show::Cow(cow) => used = self.cow_card(ui, cow),
                     }
                     ui.add_space(6.0);
                     close = button(ui, self.i18n.tr("burrow-close"), &p);
@@ -340,7 +390,9 @@ impl MurmelApp {
         }
         // waves are happy with thirty pictures a second, a flight is not
         match &show {
-            Show::Ships(_) => ctx.request_repaint_after(std::time::Duration::from_millis(33)),
+            Show::Ships(_) | Show::Cow(_) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(33))
+            }
             Show::Jump(_) => ctx.request_repaint(),
         }
         if close {
@@ -442,6 +494,56 @@ impl MurmelApp {
             hill.again(self.now.to_bits());
         }
         again
+    }
+
+    /// What the model of the cow says; `true` when a button was used.
+    fn cow_card(&self, ui: &mut Ui, cow: &mut cow::Cow) -> bool {
+        let p = self.palette(ui.ctx()).clone();
+        ui.heading(self.i18n.tr("burrow-cow-title"));
+        ui.label(cow.words(&self.i18n, self.now));
+        ui.add_space(4.0);
+        let size = format!("{:.2}", 2.0 * cow::radius_m());
+        let mut lines = vec![if cow.simple == cow::POINT {
+            self.i18n.tr("burrow-cow-size-point")
+        } else {
+            self.i18n
+                .tr_args("burrow-cow-size", &[("size", size.into())])
+        }];
+        lines.push(if !cow.air {
+            self.i18n.tr("burrow-cow-drag-vacuum")
+        } else if cow.simple == cow::POINT {
+            self.i18n.tr("burrow-cow-drag-point")
+        } else {
+            self.i18n.tr_args(
+                "burrow-cow-drag-air",
+                &[("drag", format!("{:.0}", cow::drag_n()).into())],
+            )
+        });
+        for l in lines {
+            ui.label(RichText::new(l).small().color(color(p.text_secondary)));
+        }
+        let mut used = false;
+        ui.horizontal(|ui| {
+            let simpler = if cow.simple == cow::POINT {
+                "burrow-cow-again"
+            } else {
+                "burrow-cow-simplify"
+            };
+            if button(ui, self.i18n.tr(simpler), &p) {
+                cow.simple = (cow.simple + 1) % (cow::POINT + 1);
+                used = true;
+            }
+            let air = if cow.air {
+                "burrow-cow-pump"
+            } else {
+                "burrow-cow-air"
+            };
+            if button(ui, self.i18n.tr(air), &p) {
+                cow.air = !cow.air;
+                used = true;
+            }
+        });
+        used
     }
 
     /// The marmot in About: a click gives a riddle to an egg not found
