@@ -39,7 +39,7 @@ pub(crate) mod work {
 
 /// `done` of `total` as a progress; unknown until the total is.
 fn part(done: usize, total: usize) -> Option<f32> {
-    (total > 0).then(|| done as f32 / total as f32)
+    (total > 0).then_some(done as f32 / total as f32)
 }
 
 impl MurmelApp {
