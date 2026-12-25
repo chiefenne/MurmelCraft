@@ -8,6 +8,8 @@
 //! file but its own list of finds, or an exported picture; it is no tool,
 //! has no command, and stays out of the docs, the help and the changelog.
 
+pub(crate) mod jump;
+pub(crate) mod jump_view;
 pub(crate) mod marmot;
 pub(crate) mod scene;
 pub(crate) mod ships;
@@ -26,15 +28,17 @@ use ships_view::Table;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Egg {
     Ships,
+    Jump,
 }
 
 impl Egg {
-    pub const ALL: [Egg; 1] = [Egg::Ships];
+    pub const ALL: [Egg; 2] = [Egg::Ships, Egg::Jump];
 
     /// Its name in `burrow.toml` and in the translation keys.
     pub fn key(self) -> &'static str {
         match self {
             Egg::Ships => "ships",
+            Egg::Jump => "jump",
         }
     }
 
@@ -47,6 +51,14 @@ impl Egg {
                 "sinking ships",
                 "sink ships",
                 "sink the ships",
+            ],
+            Egg::Jump => &[
+                "bergisel",
+                "bergiselschanze",
+                "skispringen",
+                "ski jump",
+                "ski jumping",
+                "vierschanzentournee",
             ],
         }
     }
@@ -75,22 +87,27 @@ fn plain(line: &str) -> String {
 /// The list of finds in the settings folder.
 const FILE: &str = "burrow.toml";
 
-#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 struct Finds {
     #[serde(default)]
     found: Vec<String>,
+    /// The longest jump that was stood (m).
+    #[serde(default)]
+    best_jump: f64,
 }
 
 /// What shows instead of the viewport.
 pub enum Show {
     Ships(Box<Table>),
+    Jump(Box<jump_view::Hill>),
 }
 
 #[derive(Default)]
 pub struct Burrow {
     pub show: Option<Show>,
-    /// The eggs found so far, by key; read when first needed.
-    found: Option<Vec<String>>,
+    /// The eggs found so far, by key, and the best jump; read when first
+    /// needed.
+    finds: Option<Finds>,
     /// The riddle showing in About.
     riddle: Option<Egg>,
     /// The canvas of the egg that shows, and the keys pressed for it.
@@ -98,11 +115,10 @@ pub struct Burrow {
     pressed: Vec<Key>,
 }
 
-fn load(dir: Option<&Path>) -> Vec<String> {
+fn load(dir: Option<&Path>) -> Finds {
     dir.and_then(|d| std::fs::read_to_string(d.join(FILE)).ok())
         .and_then(|t| toml::from_str::<Finds>(&t).ok())
         .unwrap_or_default()
-        .found
 }
 
 /// A ground that runs from `top` to `bottom`.
@@ -126,25 +142,25 @@ fn button(ui: &mut Ui, text: String, p: &murmel_engine::theme::Palette) -> bool 
 }
 
 impl MurmelApp {
-    fn finds(&mut self) -> &mut Vec<String> {
+    fn finds(&mut self) -> &mut Finds {
         let dir = self.session.config_dir.as_deref();
-        self.burrow.found.get_or_insert_with(|| load(dir))
+        self.burrow.finds.get_or_insert_with(|| load(dir))
+    }
+
+    /// Write the finds. A list that cannot be written only forgets them.
+    fn keep_finds(&mut self) {
+        let text = toml::to_string_pretty(self.finds());
+        if let (Some(dir), Ok(text)) = (&self.session.config_dir, text) {
+            let _ =
+                std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(FILE), text));
+        }
     }
 
     /// Open an egg and note the find.
     pub(crate) fn open_egg(&mut self, ctx: &egui::Context, egg: Egg) {
-        if !self.finds().iter().any(|f| f == egg.key()) {
-            self.finds().push(egg.key().into());
-            let list = Finds {
-                found: self.finds().clone(),
-            };
-            if let Some(dir) = &self.session.config_dir
-                && let Ok(text) = toml::to_string_pretty(&list)
-            {
-                // a list that cannot be written only forgets the find
-                let _ = std::fs::create_dir_all(dir)
-                    .and_then(|()| std::fs::write(dir.join(FILE), text));
-            }
+        if !self.finds().found.iter().any(|f| f == egg.key()) {
+            self.finds().found.push(egg.key().into());
+            self.keep_finds();
         }
         self.burrow.riddle = None;
         self.about_open = false;
@@ -153,6 +169,10 @@ impl MurmelApp {
             .map_or(1, |d| d.as_nanos() as u64);
         self.burrow.show = Some(match egg {
             Egg::Ships => Show::Ships(Box::new(Table::new(seed))),
+            Egg::Jump => {
+                let best = self.finds().best_jump;
+                Show::Jump(Box::new(jump_view::Hill::new(seed, best)))
+            }
         });
         ctx.request_repaint();
     }
@@ -235,6 +255,15 @@ impl MurmelApp {
                 table.keys(&pressed, self.now);
                 table.show(ui, rect, &self.session.tokens.burrow, &p, &self.i18n)
             }
+            Show::Jump(hill) => {
+                hill.keys(&pressed, self.now);
+                let r = hill.show(ui, rect, &self.session.tokens.burrow, &p, &self.i18n);
+                if hill.best > self.finds().best_jump {
+                    self.finds().best_jump = hill.best;
+                    self.keep_finds();
+                }
+                r
+            }
         };
         self.focus.viewport = Some(resp.id);
         self.focus.offer(crate::focus::Region::Viewport, &resp);
@@ -267,6 +296,7 @@ impl MurmelApp {
                     ui.set_width(ui.available_width());
                     match &mut show {
                         Show::Ships(table) => used = self.ships_card(ui, table),
+                        Show::Jump(hill) => used = self.jump_card(ui, hill),
                     }
                     ui.add_space(6.0);
                     close = button(ui, self.i18n.tr("burrow-close"), &p);
@@ -277,8 +307,11 @@ impl MurmelApp {
             // the button is done with the keys; the game has them back
             ui.memory_mut(|m| m.request_focus(resp.id));
         }
-        // the waves never stand still; thirty pictures a second will do
-        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        // waves are happy with thirty pictures a second, a flight is not
+        match &show {
+            Show::Ships(_) => ctx.request_repaint_after(std::time::Duration::from_millis(33)),
+            Show::Jump(_) => ctx.request_repaint(),
+        }
         if close {
             self.close_egg();
         } else {
@@ -343,6 +376,43 @@ impl MurmelApp {
         used
     }
 
+    /// The words and numbers of the ski jump; `true` when its button was
+    /// used.
+    fn jump_card(&self, ui: &mut Ui, hill: &mut jump_view::Hill) -> bool {
+        let p = self.palette(ui.ctx()).clone();
+        ui.heading(self.i18n.tr("burrow-jump-title"));
+        ui.label(hill.words(&self.i18n));
+        ui.add_space(4.0);
+        let j = &hill.jump;
+        let wind = if j.wind < 0.0 {
+            "burrow-jump-wind-behind"
+        } else {
+            "burrow-jump-wind-ahead"
+        };
+        let mut lines = vec![
+            self.i18n
+                .tr_args(wind, &[("wind", format!("{:.1}", j.wind.abs()).into())]),
+            self.i18n.tr_args(
+                "burrow-jump-speed",
+                &[("speed", format!("{:.0}", j.speed() * 3.6).into())],
+            ),
+        ];
+        if hill.best > 0.0 {
+            lines.push(self.i18n.tr_args(
+                "burrow-jump-best",
+                &[("length", format!("{:.1}", hill.best).into())],
+            ));
+        }
+        for l in lines {
+            ui.label(RichText::new(l).small().color(color(p.text_secondary)));
+        }
+        let again = hill.told(self.now) && button(ui, self.i18n.tr("burrow-jump-again"), &p);
+        if again {
+            hill.again(self.now.to_bits());
+        }
+        again
+    }
+
     /// The marmot in About: a click gives a riddle to an egg not found
     /// yet, the next click the next riddle.
     pub(crate) fn about_marmot(&mut self, ui: &mut Ui) {
@@ -355,7 +425,7 @@ impl MurmelApp {
             let name = self.i18n.tr("burrow-marmot");
             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
             if r.clicked() {
-                let found = self.finds().clone();
+                let found = self.finds().found.clone();
                 let open: Vec<Egg> = Egg::ALL
                     .into_iter()
                     .filter(|e| !found.iter().any(|f| f == e.key()))
@@ -380,6 +450,7 @@ impl MurmelApp {
         };
         let found = self
             .finds()
+            .found
             .iter()
             .filter(|f| Egg::ALL.iter().any(|e| e.key() == f.as_str()))
             .count();

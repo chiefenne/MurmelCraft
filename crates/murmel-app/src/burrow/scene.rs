@@ -43,6 +43,9 @@ pub struct Scene {
     project: Box<dyn Fn([f64; 3]) -> Option<[f64; 2]>>,
     /// What is drawn next lies over every lower layer.
     pub layer: u8,
+    /// How bright a face is that the light does not reach (snow is
+    /// brighter than fur).
+    pub glow: f32,
 }
 
 impl Scene {
@@ -58,6 +61,7 @@ impl Scene {
             light: DVec3::new(-0.45, -0.55, 0.75).normalize(),
             project,
             layer: 0,
+            glow: 0.62,
         }
     }
 
@@ -100,7 +104,10 @@ impl Scene {
         let Some(at) = pts.iter().map(|&p| self.at(p)).collect::<Option<Vec<_>>>() else {
             return;
         };
-        let fill = lit(c, 0.62 + 0.42 * normal.dot(self.light).max(0.0) as f32);
+        let fill = lit(
+            c,
+            self.glow + (1.04 - self.glow) * normal.dot(self.light).max(0.0) as f32,
+        );
         self.faces.push(Face {
             layer: self.layer,
             depth: (self.eye - mid).length(),

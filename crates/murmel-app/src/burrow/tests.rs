@@ -131,7 +131,7 @@ fn a_game_leaves_the_model_alone() {
     h.run_steps(2);
     assert!(h.state().burrow.show.is_none());
     assert_eq!(state(&h), before);
-    assert_eq!(load(Some(&dir)), ["ships"]);
+    assert_eq!(load(Some(&dir)).found, ["ships"]);
     let history = std::fs::read_to_string(dir.join("search-history.toml")).unwrap_or_default();
     assert!(!history.to_lowercase().contains("schiffe"), "{history}");
     let _ = std::fs::remove_dir_all(&dir);
@@ -191,10 +191,57 @@ fn the_marmot_tells_a_riddle() {
     h.get_by_label("The marmot").click();
     h.run_steps(2);
     assert!(says(&h, "Squared paper") && says(&h, &none));
-    h.state_mut().burrow.found = Some(Egg::ALL.iter().map(|e| e.key().into()).collect());
+    h.state_mut().finds().found = Egg::ALL.iter().map(|e| e.key().into()).collect();
     h.get_by_label("The marmot").click();
     h.run_steps(2);
     assert!(says(&h, "every corner of my burrow"));
+}
+
+fn hill<'a>(h: &'a mut Harness<'static, MurmelApp>) -> &'a mut jump_view::Hill {
+    match h.state_mut().burrow.show.as_mut() {
+        Some(Show::Jump(j)) => j,
+        _ => panic!("no hill"),
+    }
+}
+
+/// Invariant: the word opens the hill, Space alone takes the marmot off
+/// the bar, off the table and forward in the air, letting go stands it
+/// up, and a jump that was stood is kept as the best. Breaks if the held
+/// key did not reach the jump (the burrow takes the key events away from
+/// the commands) or a fall counted as a best.
+#[test]
+fn one_key_jumps_from_bergisel() {
+    let dir = std::env::temp_dir().join(format!("murmel-burrow-jump-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut h = window(Some(dir.clone()), false);
+    tell_search(&mut h, "Bergisel");
+    assert!(says(&h, "The Bergisel ski jump"));
+    let phase = |h: &mut Harness<'static, MurmelApp>| hill(h).jump.phase;
+    assert_eq!(phase(&mut h), jump::Phase::Gate);
+    h.key_down(Key::Space);
+    h.run_steps(1);
+    h.key_up(Key::Space);
+    h.run_steps(2);
+    assert_eq!(phase(&mut h), jump::Phase::InRun);
+    h.key_down(Key::Space);
+    for _ in 0..40 {
+        h.run_steps(1);
+        if phase(&mut h) == jump::Phase::Flight {
+            break;
+        }
+    }
+    let before = hill(&mut h).jump.lean;
+    h.run_steps(1);
+    assert!(hill(&mut h).jump.lean > before, "held: it leans forward");
+    h.key_up(Key::Space);
+    for _ in 0..60 {
+        h.run_steps(1);
+    }
+    let r = hill(&mut h).jump.result.expect("it landed");
+    assert_ne!(r.landing, jump::Landing::Fall);
+    assert_eq!(load(Some(&dir)).best_jump, r.length);
+    assert_eq!(h.unnamed_widgets(), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Pictures to look at, not a check.
@@ -234,4 +281,35 @@ fn pictures() {
     }
     h.run_steps(4);
     shot(&mut h, "ships-game.png");
+    h.state_mut().close_egg();
+    tell_search(&mut h, "bergisel");
+    shot(&mut h, "jump-gate.png");
+    // a robot's jump in small steps, stopped for the pictures
+    let j = &mut hill(&mut h).jump;
+    j.wind = 1.0;
+    j.run(0.01, true);
+    let step = |h: &mut Harness<'static, MurmelApp>, until: &dyn Fn(&jump::Jump) -> bool| {
+        let j = &mut hill(h).jump;
+        for _ in 0..4000 {
+            let held = match j.phase {
+                jump::Phase::InRun => j.to_edge_s() < 0.03,
+                jump::Phase::Flight => (j.x < 60.0 || j.height() > 2.3) && j.lean < jump::BEST_LEAN,
+                _ => false,
+            };
+            j.run(0.01, held);
+            if until(j) {
+                break;
+            }
+        }
+        hill(h).pause();
+        h.step();
+    };
+    step(&mut h, &|j| {
+        j.phase == jump::Phase::InRun && j.to_edge_s() < 0.35
+    });
+    shot(&mut h, "jump-inrun.png");
+    step(&mut h, &|j| j.x > 70.0);
+    shot(&mut h, "jump-flight.png");
+    step(&mut h, &|j| j.phase == jump::Phase::Down && j.speed() < 9.0);
+    shot(&mut h, "jump-down.png");
 }
