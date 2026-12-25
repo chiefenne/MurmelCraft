@@ -153,9 +153,7 @@ impl MurmelApp {
     /// phase and the seconds so far.
     pub(crate) fn convert_text(&self) -> Option<String> {
         let j = self.session.convert_job.as_ref()?;
-        let phase = self
-            .i18n
-            .tr(crate::opening::phase_message(j.progress.phase()));
+        let phase = self.phase_text(&j.progress);
         Some(self.i18n.tr_args(
             "status-convert",
             &[

@@ -1022,6 +1022,7 @@ impl H5 {
         for read in crate::par::each(pieces, |(r, piece)| {
             self.data_read
                 .fetch_add(piece.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            crate::profile::advance_bytes(piece.len() as u64);
             read_exact_at(f, piece, (start + r.start) as u64)
         }) {
             read.map_err(cannot_read)?;

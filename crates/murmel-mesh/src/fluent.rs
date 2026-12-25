@@ -77,8 +77,17 @@ pub fn read_fluent(path: &Path) -> Result<Mesh, MeshError> {
     read_fluent_with(path, true)
 }
 
+/// The parts of reading a Fluent mesh ([`crate::profile::plan`]); the
+/// shares of a polyMesh, whose text and layout are alike.
+const PARTS: crate::profile::Parts = &[
+    ("read.file", 350.0),
+    ("read.faces", 1600.0),
+    ("read.cells", 350.0),
+];
+
 /// As [`read_fluent`]; without `hash` no hash is taken.
 pub(crate) fn read_fluent_with(path: &Path, hash: bool) -> Result<Mesh, MeshError> {
+    crate::profile::plan(PARTS);
     let io = crate::profile::span("read.file");
     let bytes = std::fs::read(path)
         .map_err(|e| MeshError::new("MESH001", format!("cannot read {}: {e}", path.display())))?;
@@ -674,14 +683,18 @@ pub fn read_fluent_bytes(t: &[u8]) -> Result<Mesh, MeshError> {
         ));
     }
     let parse = crate::profile::span("read.faces");
+    crate::profile::expect(t.len() as u64);
     let mut g = Gathered {
         faces: Polygons::new(),
         ..Gathered::default()
     };
     let (mut binary, mut double) = (false, false);
     let mut pos = 0usize;
+    let mut counted = 0usize;
     while let Some(off) = t[pos..].iter().position(|c| !c.is_ascii_whitespace()) {
         let at = pos + off;
+        crate::profile::advance((at - counted) as u64);
+        counted = at;
         if t[at] != b'(' {
             return Err(bad(format!(
                 "line {}: expected a section in parentheses (is this a Fluent .msh file?)",
@@ -709,6 +722,7 @@ pub fn read_fluent_bytes(t: &[u8]) -> Result<Mesh, MeshError> {
             }
         }
     }
+    crate::profile::advance((t.len() - counted) as u64);
     drop(parse);
     crate::profile::check()?;
     let _cells = crate::profile::span("read.cells");
