@@ -1760,7 +1760,7 @@ fn wait(h: &mut Harness<'_, MurmelApp>, seconds: f64) {
 /// when the message is lost.
 #[test]
 fn the_glass_follows_an_opening() {
-    let name = "Opening a mesh. Right-click for the beer glass or a plain ring";
+    let name = "Opening a mesh. Right-click for a plain ring or the beer glass";
     let mut h = empty_window();
     let go = hold(&mut h);
     h.state_mut().open_path(channel());
@@ -1808,33 +1808,33 @@ fn the_glass_follows_an_opening() {
     assert!(said(&h) > 0, "then it shows");
 }
 
-/// Invariant (the maintainer's cards of 2026-12-25): the beer glass is
-/// the default and moves; Settings and the search switch to the plain
-/// ring and to a still one through `settings.set_busy`. Breaks when a
-/// switch loses its tool.
+/// Invariant (the maintainer's change of 2026-12-25): the plain ring is
+/// the default and moves; Settings switches to the beer glass, to a still
+/// one and back through `settings.set_busy`. Breaks when a switch loses
+/// its tool.
 #[test]
-fn the_glass_can_be_switched_off() {
+fn the_glass_can_be_switched_on() {
     use murmel_engine::settings::{BusySettings, Indicator};
     let mut h = harness();
     let now = |h: &Harness<'_, MurmelApp>| h.state().session.busy;
     assert_eq!(
         now(&h),
         BusySettings {
-            indicator: Indicator::Beer,
+            indicator: Indicator::Ring,
             motion: true
         }
     );
     h.state_mut().settings_open = true;
     h.run_steps(3);
-    h.get_by_label("Plain ring").click();
-    h.run_steps(2);
-    assert_eq!(now(&h).indicator, Indicator::Ring);
-    h.get_by_label("Moves").click();
-    h.run_steps(2);
-    assert!(!now(&h).motion);
     h.get_by_label("Beer glass").click();
     h.run_steps(2);
     assert_eq!(now(&h).indicator, Indicator::Beer);
+    h.get_by_label("Moves").click();
+    h.run_steps(2);
+    assert!(!now(&h).motion);
+    h.get_by_label("Plain ring").click();
+    h.run_steps(2);
+    assert_eq!(now(&h).indicator, Indicator::Ring);
     assert_eq!(problems(&h), Vec::<String>::new(), "Settings");
 }
 

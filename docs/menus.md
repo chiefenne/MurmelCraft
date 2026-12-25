@@ -393,6 +393,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 ## Help
 
 - Manual `F1`
+- Tips and tricks → `settings.set_help`
 - Keyboard shortcuts `Ctrl + Slash`
 - Tool reference (online)
 - Connect an agent (MCP, online)

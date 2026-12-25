@@ -3557,6 +3557,13 @@ pub fn commands() -> Vec<Command> {
         &["F1"],
         Window(None),
     ));
+    v.push(cmd(
+        "window.tricks",
+        "cmd-tricks",
+        "help",
+        &[],
+        Window(Some("settings.set_help")),
+    ));
     for id in [
         "window.help_tools",
         "window.help_agents",
@@ -3767,10 +3774,6 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
         "the search shows it: arrow up brings the lines back, the choices come first",
     ),
     ("help.get", "the tips show it"),
-    (
-        "settings.set_help",
-        "needs a delay: the Settings window sets when tips appear",
-    ),
     (
         "series.range",
         "the window reads it by itself while range mode steps colours a series",

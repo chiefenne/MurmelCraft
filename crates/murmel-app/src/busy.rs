@@ -1,9 +1,10 @@
 //! The busy indicator in the window (`murmel_busy`, the maintainer's
-//! cards of 2026-12-25): a small beer glass beside the pointer while work
+//! cards of 2026-12-25): a small one beside the pointer while work
 //! runs beside the window, a large one in the empty view while a mesh
-//! opens, or a plain ring for those who switched the glass off
-//! (`settings.set_busy`). The words, the seconds and Cancel stay in the
-//! status bar, which is what a screen reader reads.
+//! opens. A plain ring is the default; the beer glass is there for those
+//! who ask for it (`settings.set_busy`, and Tips and tricks says so). The
+//! words, the seconds and Cancel stay in the status bar, which is what a
+//! screen reader reads.
 
 use std::sync::atomic::Ordering;
 
@@ -166,8 +167,21 @@ impl MurmelApp {
         s: &Shown,
         dark: bool,
     ) {
+        self.paint_indicator(self.session.busy.indicator, painter, at, height, s, dark);
+    }
+
+    /// The same for the `indicator` named, whichever is chosen.
+    pub(crate) fn paint_indicator(
+        &self,
+        indicator: Indicator,
+        painter: &egui::Painter,
+        at: egui::Pos2,
+        height: f32,
+        s: &Shown,
+        dark: bool,
+    ) {
         let look = self.busy_look(dark);
-        match self.session.busy.indicator {
+        match indicator {
             Indicator::Beer => {
                 let rect = Rect::from_center_size(at, Size::of_height(height));
                 self.glass.borrow_mut().paint(

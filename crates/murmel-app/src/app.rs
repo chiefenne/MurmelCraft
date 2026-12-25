@@ -71,6 +71,7 @@ pub struct MurmelApp {
     pub(crate) history_open: bool,
     /// Help ▸ About is open.
     pub(crate) about_open: bool,
+    pub(crate) tricks: crate::tricks::Tricks,
     /// File ▸ Page setup is open.
     pub(crate) page_setup_open: bool,
     /// The Help panel (the manual) while it is open.
@@ -394,6 +395,7 @@ impl MurmelApp {
             spacemouse_open: false,
             history_open: false,
             about_open: false,
+            tricks: Default::default(),
             page_setup_open: false,
             help_view: None,
             flight: None,
@@ -2205,6 +2207,7 @@ impl eframe::App for MurmelApp {
         self.shortcuts_window(&ctx);
         self.history_window(&ctx);
         self.about_window(&ctx);
+        self.tricks_window(&ctx);
         self.page_setup_window(&ctx);
         self.bindings_window(&ctx);
         self.palette_window(&ctx);

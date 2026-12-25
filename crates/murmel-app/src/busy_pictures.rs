@@ -62,6 +62,11 @@ fn busy_pictures() {
         let file = out(&format!("states-{theme}.png"));
         h.render().unwrap().save(file).unwrap();
         h.state_mut().busy_sheet = None;
+        h.state_mut().open_tricks();
+        h.run_steps(3);
+        let file = out(&format!("tricks-{theme}.png"));
+        h.render().unwrap().save(file).unwrap();
+        h.state_mut().tricks = Default::default();
 
         let (_go, rx) = std::sync::mpsc::channel();
         h.state_mut().opening_gate = Some(rx);

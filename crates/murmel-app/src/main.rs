@@ -80,6 +80,7 @@ mod tips;
 #[cfg(test)]
 mod tree_pictures;
 mod tree_ui;
+mod tricks;
 mod viewport;
 mod zones_ui;
 
