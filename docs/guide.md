@@ -427,15 +427,22 @@ they live in `settings.toml`.
 
 **While you wait.** Work that takes longer than half a second beside the
 window (opening, converting, reading blocks, cutting, a movie, a range
-over all steps, `foehn post derive`) shows a **beer glass** beside the
-pointer, and a large one in the empty view while a mesh opens. Where the
-progress is known, it is as full as the work is done; otherwise it fills
-again and again. Done, it gets its crown of foam; failed or cancelled, a
-full glass empties and turns red, and then the message shows. The status
-bar says the same in words, with **Cancel**. Settings ▸ *Busy indicator*
-(or the search, a right-click on the large glass, `settings.set_busy`)
-changes it to a plain ring, or keeps it still. It is never in an exported
-picture or movie.
+over all steps, `foehn post derive`) shows a **ring** beside the pointer,
+and a large one in the empty view while a mesh opens. Where the progress
+is known, it closes as far as the work is done; otherwise it turns. Work
+that failed or was cancelled turns it red, and then the message shows. The
+status bar says the same in words, with **Cancel**. Settings ▸ *Busy
+indicator* (or the search, a right-click on the large ring,
+`settings.set_busy`) changes it to a **beer glass** that fills with the
+work, gets a crown of foam when it is done, and empties and turns red when
+it failed; both can be kept still. Neither is ever in an exported picture
+or movie.
+
+**Tips and tricks.** When the window starts empty, a small window shows
+one trick, a new one each time, with *Try it* where a click can show it;
+it leaves when you open something. Its box, or the one in Settings ▸
+*Tips*, turns that off (`settings.set_help`), and Help ▸ *Tips and tricks*
+brings it back.
 
 ### 10. Agents, MCP and `--live` ([agents.md](agents.md), [mcp.md](mcp.md))
 

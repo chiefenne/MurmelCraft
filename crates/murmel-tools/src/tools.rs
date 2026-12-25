@@ -2034,6 +2034,8 @@ struct SetMemory {
 struct SetHelp {
     tip_ms: Option<u32>,
     rich_ms: Option<u32>,
+    tricks: Option<bool>,
+    next_trick: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -2175,6 +2177,12 @@ fn settings_set_help(input: Value, s: &mut Session) -> Run {
     }
     if let Some(v) = i.rich_ms {
         s.help.rich_ms = v;
+    }
+    if let Some(v) = i.tricks {
+        s.help.tricks = v;
+    }
+    if let Some(v) = i.next_trick {
+        s.help.next_trick = v;
     }
     let path = save_session_settings(s)?;
     Ok(json!({"help": s.help, "files": [path]}))
@@ -5583,14 +5591,16 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-settings-set-help",
-        summary: "When tips appear: tip_ms, how long the pointer rests on a control before its tip shows (250 by default), and rich_ms, how much longer before the tip shows more (1000); 0 to 10000 each. Writes settings.toml in the config folder.",
+        summary: "When tips appear: tip_ms, how long the pointer rests on a control before its tip shows (250 by default), and rich_ms, how much longer before the tip shows more (1000); 0 to 10000 each. tricks: whether Tips and tricks shows a trick when the window starts empty (true by default); next_trick: which one the next start shows, counted from 0. Writes settings.toml in the config folder.",
         outputs: &[],
         reads: &[],
         input_schema: || {
             object(
                 json!({
                     "tip_ms": {"type": "integer", "minimum": 0, "maximum": 10000},
-                    "rich_ms": {"type": "integer", "minimum": 0, "maximum": 10000}
+                    "rich_ms": {"type": "integer", "minimum": 0, "maximum": 10000},
+                    "tricks": {"type": "boolean"},
+                    "next_trick": {"type": "integer", "minimum": 0}
                 }),
                 &[],
             )
@@ -5823,13 +5833,13 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-settings-set-busy",
-        summary: "What the window shows while work goes on beside it: indicator beer (a German Maß that fills, the default) or ring (a plain ring); motion false keeps it still while the progress is not known (true by default). Writes settings.toml in the config folder.",
+        summary: "What the window shows while work goes on beside it: indicator ring (a plain ring, the default) or beer (a German Maß that fills); motion false keeps it still while the progress is not known (true by default). Writes settings.toml in the config folder.",
         outputs: &[],
         reads: &[],
         input_schema: || {
             object(
                 json!({
-                    "indicator": {"enum": ["beer", "ring"]},
+                    "indicator": {"enum": ["ring", "beer"]},
                     "motion": {"type": "boolean"}
                 }),
                 &[],

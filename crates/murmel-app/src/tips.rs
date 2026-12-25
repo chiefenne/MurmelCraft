@@ -160,6 +160,7 @@ impl MurmelApp {
                 }
             }
         });
+        self.tricks_switch(ui);
     }
 
     fn show_tip(&self, resp: Response, t: &Text) -> Response {

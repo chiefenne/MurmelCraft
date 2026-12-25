@@ -225,6 +225,7 @@ impl MurmelApp {
                 "window.copy_image" => self.copy_image(ctx),
                 "window.copy_export_look" => self.copy_export_look(ctx),
                 "window.about" => self.about_open = true,
+                "window.tricks" => self.open_tricks(),
                 "window.export_pdf" => self.export_pdf_dialog(),
                 "window.print" => self.print_page(),
                 "window.page_setup" => self.page_setup_open = true,

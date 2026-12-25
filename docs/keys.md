@@ -166,8 +166,8 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Switch mouse orbit (free / turntable) | `settings.set_bindings` (input from the session) |
 | palette | Mouse orbit: free, past the poles | `settings.set_bindings` `{"orbit":"free"}` |
 | palette | Mouse orbit: turntable, level horizon | `settings.set_bindings` `{"orbit":"turntable"}` |
-| palette | Busy indicator: beer glass | `settings.set_busy` `{"indicator":"beer"}` |
 | palette | Busy indicator: plain ring | `settings.set_busy` `{"indicator":"ring"}` |
+| palette | Busy indicator: beer glass | `settings.set_busy` `{"indicator":"beer"}` |
 | palette | Model tree rows: compact | `settings.set_tree` `{"rows":"compact"}` |
 | palette | Model tree rows: normal | `settings.set_tree` `{"rows":"normal"}` |
 | palette | Model tree rows: roomy | `settings.set_tree` `{"rows":"roomy"}` |
@@ -524,6 +524,7 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Defaults: forget them all | `settings.reset_default` `{}` |
 | palette | Export PDF page… | window, then `export.pdf` |
 | palette | Page setup… | window, then `settings.set_page` |
+| palette | Tips and tricks | window, then `settings.set_help` |
 | palette | Tool reference (online) | window |
 | palette | Connect an agent (MCP, online) | window |
 | palette | Report an issue (online) | window |

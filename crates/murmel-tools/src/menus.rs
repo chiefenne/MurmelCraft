@@ -524,6 +524,7 @@ pub fn menus() -> Vec<Menu> {
             id: "help",
             entries: vec![
                 C("window.manual"),
+                C("window.tricks"),
                 C("window.shortcuts"),
                 S,
                 C("window.help_tools"),

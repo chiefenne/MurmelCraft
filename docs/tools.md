@@ -163,7 +163,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `journal.group` | 1 | read | Open or close a group: the calls inside one group undo as one step (the window groups each mouse gesture and each run of wheel steps). |
 | `journal.list` | 1 | read | The steps to undo and to redo (oldest first, by tool), whether a group is open, and how many steps are kept. |
 | `help.get` | 1 | read | The help of a command, a tool or a topic (`id`, as in system.commands, the keys table, or a page name such as clip): its title, one-line tip, keys, the rich tip shown after a moment, the whole manual text (Markdown), related pages and the manual's chapter. In English. |
-| `settings.set_help` | 1 | write-files | When tips appear: tip_ms, how long the pointer rests on a control before its tip shows (250 by default), and rich_ms, how much longer before the tip shows more (1000); 0 to 10000 each. Writes settings.toml in the config folder. |
+| `settings.set_help` | 1 | write-files | When tips appear: tip_ms, how long the pointer rests on a control before its tip shows (250 by default), and rich_ms, how much longer before the tip shows more (1000); 0 to 10000 each. tricks: whether Tips and tricks shows a trick when the window starts empty (true by default); next_trick: which one the next start shows, counted from 0. Writes settings.toml in the config folder. |
 | `chat.send` | 1 | write-files | Send a line to the chat's assistant (provider: commands, the offline reader of typed commands, unless settings.set_chat chose another). The assistant answers and calls MurmelCraft's tools; what looks and writes new files in the project's exports/, meshes/ or runs/ runs, what overwrites, closes, takes long or reads a path outside the project folder and its readable list asks first, and what would write outside the project is refused (rules in murmel-agents.toml beside the session). Without a window nobody can answer a question, so those calls are refused. Returns the new entries of the chat. |
 | `chat.stop` | 1 | read | Stop the assistant's answer: a call waiting for your answer is refused, a call under way is ended and the assistant is told to end. Jobs in the background run on; with job (its id, from chat.list) only that job is ended. |
 | `chat.new` | 1 | read | Start a new chat (an empty one is reused); the others stay in the session. |
@@ -179,7 +179,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `chat.show` | 1 | read | The entries of a chat (the one shown unless id names another), from entry from on: your lines, the answers, each call with its state and result, the questions and notes. |
 | `settings.set_chat` | 1 | write-files | Choose the chat's assistant (provider: commands, claude-code, local, anthropic, openai, codex), the model of that assistant (model; empty for its default; chat.models lists them), a local server of your own (local_url, its base URL up to /v1; empty: Ollama or LM Studio, found by themselves), whether pictures of the view go to it (pictures, on by default), whether it may search the web with its own search (web, on by default; Claude Code, Codex, the Claude API and the OpenAI API have one), the Python that runs its scripts (python, the full path of the program; empty: the project's .venv, else the first found), the most one chat may cost with an API key (cost_cap_usd, US dollars at list prices; 0: no cap) and how large the conversation's text is in the window (text_size: small, normal, large). Applied live; writes settings.toml in the config folder. |
 | `settings.set_tree` | 1 | write-files | How tall the model tree's rows are: rows compact (22 points), normal (26, the default) or roomy (32). Writes settings.toml in the config folder. |
-| `settings.set_busy` | 1 | write-files | What the window shows while work goes on beside it: indicator beer (a German Maß that fills, the default) or ring (a plain ring); motion false keeps it still while the progress is not known (true by default). Writes settings.toml in the config folder. |
+| `settings.set_busy` | 1 | write-files | What the window shows while work goes on beside it: indicator ring (a plain ring, the default) or beer (a German Maß that fills); motion false keeps it still while the progress is not known (true by default). Writes settings.toml in the config folder. |
 | `settings.set_page` | 1 | write-files | The page of export.pdf and of Print (File > Page setup): paper (a4, a3, letter), orientation (landscape, portrait), margin_mm (0 to 50), header (title and a line above the view), dpi (72 to 600) and theme (light by default: dark backgrounds print badly); reset starts from the built-in page. Writes [page] in settings.toml. |
 | `recent.list` | 2 | read | The files opened lately in the window (File > Open recent), the latest first: path, kind (mesh, session, series, parcels, charts; the tool that opens it again is mesh.open, session.load, series.open, parcels.open or charts.open), for a mesh its origin (koflcraft, foehncraft, murmelcraft, openfoam, vtk) and whether it was imported, and whether it still exists. Empty without a config folder, and over the agent bridge. |
 | `recent.clear` | 1 | write-files | Forget the files opened lately: writes an empty recent.toml in the config folder. |
@@ -7769,6 +7769,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 {
   "additionalProperties": false,
   "properties": {
+    "next_trick": {
+      "minimum": 0,
+      "type": "integer"
+    },
     "rich_ms": {
       "maximum": 10000,
       "minimum": 0,
@@ -7778,6 +7782,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "maximum": 10000,
       "minimum": 0,
       "type": "integer"
+    },
+    "tricks": {
+      "type": "boolean"
     }
   },
   "required": [],
@@ -8089,8 +8096,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   "properties": {
     "indicator": {
       "enum": [
-        "beer",
-        "ring"
+        "ring",
+        "beer"
       ]
     },
     "motion": {

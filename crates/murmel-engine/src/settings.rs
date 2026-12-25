@@ -222,19 +222,20 @@ impl Tree {
 }
 
 /// What the window shows while work goes on beside it (the maintainer's
-/// cards of 2026-12-25).
+/// cards of 2026-12-25; the ring is the default since the same day, the
+/// glass is there for those who ask for it).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Indicator {
-    /// A German Maß that fills, with a crown of foam when it is done.
-    #[default]
-    Beer,
     /// A plain ring.
+    #[default]
     Ring,
+    /// A German Maß that fills, with a crown of foam when it is done.
+    Beer,
 }
 
 impl Indicator {
-    pub const ALL: [Indicator; 2] = [Indicator::Beer, Indicator::Ring];
+    pub const ALL: [Indicator; 2] = [Indicator::Ring, Indicator::Beer];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -282,6 +283,13 @@ pub struct Help {
     pub tip_ms: u32,
     #[serde(default = "rich_ms")]
     pub rich_ms: u32,
+    /// Whether Tips and tricks shows a trick when the window starts empty.
+    #[serde(default = "yes")]
+    pub tricks: bool,
+    /// The trick the next start shows, counted from 0; past the last one
+    /// it begins again.
+    #[serde(default)]
+    pub next_trick: u32,
 }
 
 /// A paper size.
@@ -413,6 +421,8 @@ impl Default for Help {
         Self {
             tip_ms: tip_ms(),
             rich_ms: rich_ms(),
+            tricks: true,
+            next_trick: 0,
         }
     }
 }
