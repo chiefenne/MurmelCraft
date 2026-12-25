@@ -7,6 +7,7 @@ use egui::{Key, KeyboardShortcut, Modifiers, RichText};
 use murmel_tools::commands::{Command, Run};
 
 use crate::app::MurmelApp;
+use crate::busy::work;
 use crate::style::color;
 
 /// A key of the table (`Ctrl+Alt+1`) as an egui shortcut; `Ctrl` is the
@@ -377,6 +378,7 @@ impl MurmelApp {
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             self.session.cancel_blocks();
+            self.work_failed(work::BLOCKS);
         }
         // Then the preview grid being read for an overview's slices.
         if self.session.preview_job.is_some()
@@ -385,6 +387,7 @@ impl MurmelApp {
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             self.session.cancel_preview();
+            self.work_failed(work::PREVIEW);
         }
         // Then a mesh being converted to a blocked file.
         if self.session.convert_job.is_some()
@@ -393,6 +396,7 @@ impl MurmelApp {
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             self.session.cancel_convert();
+            self.work_failed(work::CONVERT);
         }
         // Then the streamlines being traced through an overview's blocks.
         if self.session.probe_blocks.stream_job.is_some()
@@ -401,6 +405,7 @@ impl MurmelApp {
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             self.session.cancel_streams();
+            self.work_failed(work::STREAMS);
         }
         // Then the slices and iso-surfaces being cut through an overview's
         // blocks.
@@ -410,6 +415,7 @@ impl MurmelApp {
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             self.session.cancel_cuts();
+            self.work_failed(work::CUTS);
         }
         // Esc drops an armed zoom to box (or the band being dragged).
         if (self.zoom_armed || self.band.is_some())

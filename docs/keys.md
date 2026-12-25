@@ -166,6 +166,8 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Switch mouse orbit (free / turntable) | `settings.set_bindings` (input from the session) |
 | palette | Mouse orbit: free, past the poles | `settings.set_bindings` `{"orbit":"free"}` |
 | palette | Mouse orbit: turntable, level horizon | `settings.set_bindings` `{"orbit":"turntable"}` |
+| palette | Busy indicator: beer glass | `settings.set_busy` `{"indicator":"beer"}` |
+| palette | Busy indicator: plain ring | `settings.set_busy` `{"indicator":"ring"}` |
 | palette | Model tree rows: compact | `settings.set_tree` `{"rows":"compact"}` |
 | palette | Model tree rows: normal | `settings.set_tree` `{"rows":"normal"}` |
 | palette | Model tree rows: roomy | `settings.set_tree` `{"rows":"roomy"}` |

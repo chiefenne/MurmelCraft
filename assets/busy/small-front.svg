@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="212" height="284" viewBox="0 0 212 284">
+<!-- The front of the small glass: walls and one shine, no dimples
+     Our own drawing. $name is a colour of [busy] in tokens.toml. -->
+<path d="M22 56Q22 52 27 52H145Q150 52 150 56V256Q150 268 136 268H36Q22 268 22 256Z" fill="none" stroke="$line" stroke-width="9"/>
+<path d="M46 92V218" fill="none" stroke="$shine" stroke-opacity=".55" stroke-width="8" stroke-linecap="round"/>
+</svg>

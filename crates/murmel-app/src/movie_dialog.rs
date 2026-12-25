@@ -261,6 +261,9 @@ impl MurmelApp {
                 .map(|d| d.message.clone())
                 .unwrap_or_default()
         });
+        if !e.ok() {
+            self.work_failed(crate::busy::work::MOVIE);
+        }
         if let Some(r) = job.reply {
             r.answer(e.to_json());
         }
@@ -579,6 +582,7 @@ impl MurmelApp {
         self.movie = md;
         if cancel && let Some(j) = &self.movie_job {
             j.progress.cancel();
+            self.work_failed(crate::busy::work::MOVIE);
         }
         if go {
             self.export_movie();

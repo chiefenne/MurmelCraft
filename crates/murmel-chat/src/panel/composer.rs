@@ -4,7 +4,7 @@
 //! 2026-12-09: "the slider should work on the text inside").
 
 use egui::{
-    Align, Frame, Key, Layout, Margin, RichText, Role, ScrollArea, Stroke, TextEdit, Ui,
+    Align, Frame, Key, Layout, Margin, RichText, Role, ScrollArea, Sense, Stroke, TextEdit, Ui,
     WidgetInfo, vec2,
 };
 
@@ -13,6 +13,12 @@ use super::{Action, INPUT_MAX_ROWS, INPUT_ROWS, PanelState, View, input_id, logo
 use crate::conversation::Conversation;
 use crate::model::{Answer, Entry, with_files};
 use crate::policy::Kind;
+
+/// How far the assistant's first job is, where its program says so.
+fn working(conv: &Conversation) -> Option<f32> {
+    let job = conv.jobs().into_iter().next()?;
+    Some(talk::percent(job["progress"].as_str()?)?.0)
+}
 
 pub(super) fn foot(
     ui: &mut Ui,
@@ -460,7 +466,12 @@ fn message_box(
                             .truncate(),
                         );
                     } else if busy {
-                        ui.add(egui::Spinner::new().size(12.0));
+                        if let Some(paint) = view.busy {
+                            let (r, _) = ui.allocate_exact_size(vec2(16.0, 20.0), Sense::hover());
+                            paint(ui, r, working(conv));
+                        } else {
+                            ui.add(egui::Spinner::new().size(12.0));
+                        }
                         ui.add(
                             egui::Label::new(
                                 RichText::new(tr("chat-working")).small().color(look.dim),

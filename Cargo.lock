@@ -2587,6 +2587,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui_kittest",
+ "murmel-busy",
  "murmel-chat",
  "murmel-engine",
  "murmel-input",
@@ -2597,6 +2598,14 @@ dependencies = [
  "rfd",
  "serde_json",
  "wgpu",
+]
+
+[[package]]
+name = "murmel-busy"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "resvg",
 ]
 
 [[package]]

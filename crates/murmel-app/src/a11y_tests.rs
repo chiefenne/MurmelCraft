@@ -1728,6 +1728,116 @@ fn large_meshes_open_in_the_background() {
     assert_eq!(h.state().error.as_ref().map(|e| e.code), Some("MESH001"));
 }
 
+/// The window without a mesh, reading every mesh on a thread.
+fn empty_window() -> Harness<'static, MurmelApp> {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1440.0, 900.0))
+        .build_eframe(|cc| {
+            let mut app = MurmelApp::new(cc, None).unwrap();
+            app.session.config_dir = None;
+            app.bridge_path = None;
+            app.background_bytes = 0;
+            app
+        });
+    h.run_steps(2);
+    h
+}
+
+/// Run the window for about `seconds` of its own time.
+fn wait(h: &mut Harness<'_, MurmelApp>, seconds: f64) {
+    let end = h.state().now + seconds;
+    while h.state().now < end {
+        h.run_steps(1);
+    }
+}
+
+/// Invariant (the maintainer's cards of 2026-12-25): while a mesh opens
+/// into the empty window the large indicator stands in the view with its
+/// name, fills without a claim to know the progress, and is gone after
+/// the mesh came; Cancel empties the glass, and the message of an opening
+/// that failed waits until it is empty. Breaks when the window stops
+/// following its work, when a cancelled mesh gets a crown of foam, or
+/// when the message is lost.
+#[test]
+fn the_glass_follows_an_opening() {
+    let name = "Opening a mesh. Right-click for the beer glass or a plain ring";
+    let mut h = empty_window();
+    let go = hold(&mut h);
+    h.state_mut().open_path(channel());
+    wait(&mut h, 1.5);
+    let s = h
+        .state()
+        .busy
+        .shown(h.state().now)
+        .expect("the glass shows");
+    assert!(!s.known && s.foam < 1.0 && s.red == 0.0, "{s:?}");
+    assert!(named(&h, name), "the large glass has a name");
+    assert_eq!(problems(&h), Vec::<String>::new());
+    go.send(()).unwrap();
+    opened(&mut h);
+    wait(&mut h, 2.0);
+    assert!(h.state().session.mesh.is_some());
+    assert_eq!(h.state().busy.shown(h.state().now), None);
+    assert!(!named(&h, name));
+
+    h.state_mut().call("mesh.close", serde_json::json!({}));
+    let go = hold(&mut h);
+    h.state_mut().open_path(channel());
+    wait(&mut h, 1.5);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(1);
+    assert!(h.state().busy.draining(h.state().now), "Esc empties it");
+    go.send(()).unwrap();
+    opened(&mut h);
+    wait(&mut h, 2.0);
+    assert_eq!(h.state().busy.shown(h.state().now), None);
+
+    let go = hold(&mut h);
+    h.state_mut()
+        .open_path(channel().with_file_name("missing.vtu"));
+    wait(&mut h, 1.5);
+    go.send(()).unwrap();
+    opened(&mut h);
+    assert!(h.state().busy.draining(h.state().now));
+    let said = |h: &Harness<'_, MurmelApp>| {
+        h.query_all_by(|n| n.label().is_some_and(|l| l.contains("MESH001")))
+            .count()
+    };
+    assert_eq!(said(&h), 0, "the message waits for the glass");
+    wait(&mut h, 1.5);
+    assert!(said(&h) > 0, "then it shows");
+}
+
+/// Invariant (the maintainer's cards of 2026-12-25): the beer glass is
+/// the default and moves; Settings and the search switch to the plain
+/// ring and to a still one through `settings.set_busy`. Breaks when a
+/// switch loses its tool.
+#[test]
+fn the_glass_can_be_switched_off() {
+    use murmel_engine::settings::{BusySettings, Indicator};
+    let mut h = harness();
+    let now = |h: &Harness<'_, MurmelApp>| h.state().session.busy;
+    assert_eq!(
+        now(&h),
+        BusySettings {
+            indicator: Indicator::Beer,
+            motion: true
+        }
+    );
+    h.state_mut().settings_open = true;
+    h.run_steps(3);
+    h.get_by_label("Plain ring").click();
+    h.run_steps(2);
+    assert_eq!(now(&h).indicator, Indicator::Ring);
+    h.get_by_label("Moves").click();
+    h.run_steps(2);
+    assert!(!now(&h).motion);
+    h.get_by_label("Beer glass").click();
+    h.run_steps(2);
+    assert_eq!(now(&h).indicator, Indicator::Beer);
+    assert_eq!(problems(&h), Vec::<String>::new(), "Settings");
+}
+
 /// Invariant (large-mesh post-processing, stage 1, the maintainer's cards
 /// of 2026-11-24): the tree's "Add a box region" adds a box region that
 /// shows only the cells it takes, named in the tree with its shape and

@@ -320,6 +320,11 @@ impl MurmelApp {
         look.row = crate::tree_ui::row_height(self.session.tree.rows);
         let home = self.session.chat_roots().home;
         let programs = self.chat_programs.clone();
+        let mut state = std::mem::take(&mut self.chat_state);
+        let app = &*self;
+        let busy = move |ui: &egui::Ui, rect: egui::Rect, progress: Option<f32>| {
+            app.busy_inline(ui, rect, progress);
+        };
         let view = View {
             look,
             project: home.as_deref(),
@@ -330,8 +335,8 @@ impl MurmelApp {
             notices: &[],
             theme_switch: false,
             own: Some(self.chat_own),
+            busy: Some(&busy),
         };
-        let mut state = std::mem::take(&mut self.chat_state);
         let actions = panel::show(ui, &self.session.chat, &mut state, &view, &|k| {
             self.chat_words(k)
         });

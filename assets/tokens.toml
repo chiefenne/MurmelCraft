@@ -257,3 +257,35 @@ series = ["#2D78BD", "#C7852A", "#8160B5", "#39AD79", "#B45244", "#19A9B0"]
 # takes its theme's viewport gradient.
 [export]
 solid = "#FFFFFF"
+
+# The busy indicator (thread "Build beer glass busy cursor", the
+# maintainer's cards of 2026-12-25): a German Maß that fills while work
+# goes on, or a plain ring. The glass takes a cool grey per theme; the
+# beer is amber (its bright middle, its body, its sides) and turns to the
+# reds when a full glass empties; the ring takes the accent, and the
+# theme's error colour when the work failed.
+[busy.dark]
+line = "#D6E2EE"
+glass = "#DEEAF6"
+inside = "#2B3138"
+handle = "#4B545F"
+dimple = "#FFFFFF"
+shine = "#FFFFFF"
+shadow = "#000000"
+beer = ["#FFE278", "#FFC42E", "#C47008"]
+red = ["#FF7860", "#E83428", "#800A12"]
+foam = "#FFF8EA"
+foam_shade = "#D3C195"
+
+[busy.light]
+line = "#5C6C7E"
+glass = "#788CA0"
+inside = "#F4F8FB"
+handle = "#EEF3F8"
+dimple = "#7D92A8"
+shine = "#FFFFFF"
+shadow = "#000000"
+beer = ["#FFE278", "#FFC42E", "#C47008"]
+red = ["#FF7860", "#E83428", "#800A12"]
+foam = "#FFF6E2"
+foam_shade = "#CDB98F"

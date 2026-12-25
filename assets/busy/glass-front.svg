@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="212" height="284" viewBox="0 0 212 284">
+<!-- The front of the large glass: dimples (Augen), walls, base, rim, shine
+     Our own drawing. $name is a colour of [busy] in tokens.toml. -->
+<defs>
+<linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="$glass" stop-opacity=".55"/><stop offset=".07" stop-color="$glass" stop-opacity=".16"/><stop offset=".5" stop-color="$glass" stop-opacity=".07"/><stop offset=".93" stop-color="$glass" stop-opacity=".18"/><stop offset="1" stop-color="$glass" stop-opacity=".6"/></linearGradient>
+<radialGradient id="d" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="$shadow" stop-opacity=".16"/><stop offset=".55" stop-color="$shine" stop-opacity=".05"/><stop offset="1" stop-color="$shine" stop-opacity=".42"/></radialGradient>
+<filter id="s" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2"/></filter>
+</defs>
+<ellipse cx="42.7" cy="92" rx="10.4" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M36.3 84.7Q40.6 77.0 46.4 79.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<ellipse cx="69.8" cy="92" rx="15.3" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M60.2 84.7Q66.7 77.0 75.3 79.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<ellipse cx="102.2" cy="92" rx="15.3" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M92.7 84.7Q99.2 77.0 107.8 79.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<ellipse cx="129.3" cy="92" rx="10.4" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M122.9 84.7Q127.2 77.0 133.0 79.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<ellipse cx="42.7" cy="134" rx="10.4" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M36.3 126.7Q40.6 119.0 46.4 121.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<ellipse cx="69.8" cy="134" rx="15.3" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M60.2 126.7Q66.7 119.0 75.3 121.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<ellipse cx="102.2" cy="134" rx="15.3" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M92.7 126.7Q99.2 119.0 107.8 121.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<ellipse cx="129.3" cy="134" rx="10.4" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M122.9 126.7Q127.2 119.0 133.0 121.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<ellipse cx="42.7" cy="176" rx="10.4" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M36.3 168.7Q40.6 160.9 46.4 163.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<ellipse cx="69.8" cy="176" rx="15.3" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M60.2 168.7Q66.7 160.9 75.3 163.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<ellipse cx="102.2" cy="176" rx="15.3" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M92.7 168.7Q99.2 160.9 107.8 163.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<ellipse cx="129.3" cy="176" rx="10.4" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M122.9 168.7Q127.2 160.9 133.0 163.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<ellipse cx="42.7" cy="218" rx="10.4" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M36.3 210.7Q40.6 202.9 46.4 205.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<ellipse cx="69.8" cy="218" rx="15.3" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M60.2 210.7Q66.7 202.9 75.3 205.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<ellipse cx="102.2" cy="218" rx="15.3" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M92.7 210.7Q99.2 202.9 107.8 205.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<ellipse cx="129.3" cy="218" rx="10.4" ry="17.5" fill="url(#d)" stroke="$dimple" stroke-opacity=".3" stroke-width=".9"/>
+<path d="M122.9 210.7Q127.2 202.9 133.0 205.8" fill="none" stroke="$shine" stroke-opacity=".62" stroke-width="1.7" stroke-linecap="round"/>
+<path d="M22 56Q22 52 27 52H145Q150 52 150 56V256Q150 268 136 268H36Q22 268 22 256Z" fill="url(#g)" stroke="$line" stroke-opacity=".8" stroke-width="1.8"/>
+<path d="M28 252H144V258Q144 265 134 265H38Q28 265 28 258Z" fill="$shine" fill-opacity=".15"/>
+<path d="M42 259H116" fill="none" stroke="$shine" stroke-opacity=".6" stroke-width="2.2" stroke-linecap="round"/>
+<ellipse cx="86" cy="53.5" rx="63" ry="5.5" fill="none" stroke="$line" stroke-opacity=".75" stroke-width="1.6"/>
+<rect x="34" y="70" width="8" height="162" rx="4" fill="$shine" fill-opacity=".5" filter="url(#s)"/>
+<rect x="133" y="78" width="3.4" height="136" rx="1.7" fill="$shine" fill-opacity=".35"/>
+</svg>

@@ -18,6 +18,9 @@ mod agents;
 mod app;
 mod blocking_edit;
 mod blocking_panel;
+mod busy;
+#[cfg(test)]
+mod busy_pictures;
 mod charts;
 mod chat_panel;
 mod clip_handle;

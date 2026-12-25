@@ -157,6 +157,7 @@ impl MurmelApp {
             && let Some(job) = self.foehn_job.take()
         {
             job.stop();
+            self.work_failed(crate::busy::work::FOEHN);
             self.derived.foehn_note = Some(self.i18n.tr("derived-foehn-cancelled"));
         }
         let Some(m) = ask.start else { return };
@@ -190,6 +191,7 @@ impl MurmelApp {
             return;
         };
         if let Err(d) = done {
+            self.work_failed(crate::busy::work::FOEHN);
             self.derived.foehn_note = Some(d.message);
             return;
         }

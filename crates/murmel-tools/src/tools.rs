@@ -1653,6 +1653,7 @@ pub(crate) fn save_session_settings(s: &Session) -> Result<PathBuf, Diagnostic> 
             page: s.page,
             spacemouse: s.spacemouse.clone(),
             tree: s.tree,
+            busy: s.busy,
             chat: murmel_engine::settings::ChatSettings {
                 provider: s.chat.provider.clone(),
                 pictures: s.chat.pictures,
@@ -2134,6 +2135,27 @@ fn settings_set_tree(input: Value, s: &mut Session) -> Run {
     s.tree.rows = i.rows;
     let path = save_session_settings(s)?;
     Ok(json!({"tree": s.tree, "files": [path]}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetBusy {
+    indicator: Option<murmel_engine::settings::Indicator>,
+    motion: Option<bool>,
+}
+
+/// `settings.set_busy`: what the window shows while work goes on.
+fn settings_set_busy(input: Value, s: &mut Session) -> Run {
+    let i: SetBusy = parse(input)?;
+    // Applied live first; see settings.set_bindings.
+    if let Some(v) = i.indicator {
+        s.busy.indicator = v;
+    }
+    if let Some(v) = i.motion {
+        s.busy.motion = v;
+    }
+    let path = save_session_settings(s)?;
+    Ok(json!({"busy": s.busy, "files": [path]}))
 }
 
 fn settings_set_help(input: Value, s: &mut Session) -> Run {
@@ -3275,6 +3297,7 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
     ("help.get", READS_ONLY),
     ("settings.set_help", "settings are files, not undone"),
     ("settings.set_tree", "settings are files, not undone"),
+    ("settings.set_busy", "settings are files, not undone"),
     ("settings.set_chat", "settings are files, not undone"),
     (
         "chat.send",
@@ -5794,6 +5817,25 @@ pub static TOOLS: &[Tool] = &[
             )
         },
         run: settings_set_tree,
+    },
+    Tool {
+        id: "settings.set_busy",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-settings-set-busy",
+        summary: "What the window shows while work goes on beside it: indicator beer (a German Maß that fills, the default) or ring (a plain ring); motion false keeps it still while the progress is not known (true by default). Writes settings.toml in the config folder.",
+        outputs: &[],
+        reads: &[],
+        input_schema: || {
+            object(
+                json!({
+                    "indicator": {"enum": ["beer", "ring"]},
+                    "motion": {"type": "boolean"}
+                }),
+                &[],
+            )
+        },
+        run: settings_set_busy,
     },
     Tool {
         id: "settings.set_page",

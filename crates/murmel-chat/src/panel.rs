@@ -114,6 +114,10 @@ pub struct Program {
     pub tone: Tone,
 }
 
+/// Draws a busy indicator into a rectangle; the number is how far the
+/// work is, where that is known.
+pub type PaintBusy<'a> = dyn Fn(&egui::Ui, egui::Rect, Option<f32>) + 'a;
+
 /// What the window tells the panel each frame.
 pub struct View<'a> {
     pub look: Look,
@@ -135,6 +139,10 @@ pub struct View<'a> {
     /// (MurmelCraft's window; the maintainer's card of 2026-12-09):
     /// whether it is in its own window now. None: no such button.
     pub own: Option<bool>,
+    /// Draws the window's own busy indicator into a square while the
+    /// assistant works, given how far its job is when a program says so
+    /// (MurmelCraft's beer glass). None: egui's spinner.
+    pub busy: Option<&'a PaintBusy<'a>>,
 }
 
 /// What the panel keeps between frames.
