@@ -3579,3 +3579,34 @@ tool-block-weld-faces = Weld a face onto another
 tool-block-remove-block = Remove blocks
 tool-block-delete = Delete the selection
 tool-block-set-count = Cells along a chain
+
+# The marmot's burrow (crates/murmel-app/src/burrow.rs). Reading on spoils
+# the hunt.
+burrow-marmot = The marmot
+burrow-word = The marmot pricks up its ears
+burrow-word-line = Press Enter
+burrow-close = Back to your model
+burrow-found = { $found } of { $all } found
+burrow-all-found = You know every corner of my burrow. Pfiat di, and keep the words to yourself.
+burrow-riddle-ships = Squared paper, two pencils, the last row at school. Ten by ten, and the teacher must not notice. What did we do with the ships? Tell the Search.
+burrow-ships-title = Sinking ships
+burrow-ships-setup = Your fleet lies on the left. Drag a ship to move it, click it to turn it. Then the marmot is waiting.
+burrow-ships-start = Start
+burrow-ships-shuffle = Shuffle my ships
+burrow-ships-again = Another game
+burrow-ships-first = You begin. Click a cell of the right sea, or aim with the arrow keys and press Enter. A hit shoots again.
+burrow-ships-you-water = { $cell }: water. "Lei Wasser", says the marmot, and takes aim.
+burrow-ships-you-hit = { $cell }: hit! Shoot again.
+burrow-ships-you-sunk = { $cell }: sunk! The marmot looks sour. Shoot again.
+burrow-ships-marmot-water = The marmot shot at { $cell }: water. Your turn.
+burrow-ships-marmot-hit = The marmot hit { $cell }. "Derwischt!" It shoots again.
+burrow-ships-marmot-sunk = The marmot sank a ship at { $cell }. "Pfiat di, Schiffl!" It shoots again.
+burrow-ships-won = You win, with { $shots } shots. "Sakra", says the marmot, and wants another game.
+burrow-ships-lost = The marmot wins. You see where its last ships lay.
+burrow-ships-left-marmot = The marmot's ships afloat: { $count } ({ $lengths })
+burrow-ships-left-you = Your ships afloat: { $count } ({ $lengths })
+burrow-ships-cursor = Aiming at { $cell }: { $seen }.
+burrow-cell-unknown = not shot at yet
+burrow-cell-water = water
+burrow-cell-hit = a hit
+burrow-cell-sunk = a sunk ship

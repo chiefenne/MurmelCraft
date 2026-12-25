@@ -249,7 +249,8 @@ impl MurmelApp {
         self.puck.at = self.now;
         let pressed = buttons & !self.puck.buttons;
         self.puck.buttons = buttons;
-        if !focused || pressed == 0 {
+        // (an egg covers the view; its buttons must not turn it)
+        if !focused || pressed == 0 || self.burrow.show.is_some() {
             return;
         }
         let mods = ctx.input(|i| i.modifiers);
@@ -283,6 +284,7 @@ impl MurmelApp {
         }
         let moving = focused
             && self.session.has_scene()
+            && self.burrow.show.is_none()
             && self.session.spacemouse.shape(self.puck.axes) != [0.0; 6];
         if !moving {
             self.puck.last_step = None;

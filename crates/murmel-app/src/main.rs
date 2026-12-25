@@ -18,6 +18,7 @@ mod agents;
 mod app;
 mod blocking_edit;
 mod blocking_panel;
+mod burrow;
 mod charts;
 mod chat_panel;
 mod clip_handle;

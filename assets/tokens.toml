@@ -257,3 +257,24 @@ series = ["#2D78BD", "#C7852A", "#8160B5", "#39AD79", "#B45244", "#19A9B0"]
 # takes its theme's viewport gradient.
 [export]
 solid = "#FFFFFF"
+
+# The marmot's burrow (crates/murmel-app/src/burrow, 2026-12-25): a sea
+# nobody has shot at yet a dark slate, water a clear blue and a hit red
+# (apart also in lightness, and each carries a mark of its own); ships in
+# steel; the marmot in the browns of the Alpine marmot.
+[burrow]
+sea = "#4A6B7C"
+sea_edge = "#22343E"
+water = "#3FA9F0"
+hit = "#E5483A"
+sunk = "#7A2A2A"
+foam = "#F2F8FC"
+flame = "#FFB03A"
+hull = "#8E9AA6"
+deck = "#C9D0D6"
+rock = "#8B8D89"
+fur = "#A9804F"
+fur_dark = "#6E5138"
+fur_light = "#DDBE8C"
+nose = "#2A211C"
+tooth = "#F6EFD9"

@@ -86,6 +86,17 @@ The method is the ArtCraft Craft Anything method of KoflCraft and FoehnCraft:
 - **MUST** take every colour from `assets/tokens.toml`; no colour literal in
   code.
 
+## The marmot's burrow
+
+- `crates/murmel-app/src/burrow.rs` is the one exception to the rules above
+  (the maintainer's cards of 2026-12-25): what is in there is no tool, has
+  no command, key, menu entry or help page, and **MUST** stay out of the
+  docs and the README, with no more than a wink in the changelog. Do not tell people what it holds; the
+  marmot does that.
+- **MUST** open only when a person asks for it, never by itself, and
+  **MUST NOT** change the session, the view, an exported picture or any file
+  but its own `burrow.toml`. Its colours and strings follow the usual rules.
+
 ## Correctness
 
 - **MUST NOT** present a partial or failed result as success in the CLI, the

@@ -80,6 +80,8 @@ mod tests {
             include_str!("print.rs"),
             include_str!("blocking_panel.rs"),
             include_str!("blocking_edit.rs"),
+            include_str!("burrow.rs"),
+            include_str!("burrow/ships_view.rs"),
         ];
         for s in src {
             for part in s
