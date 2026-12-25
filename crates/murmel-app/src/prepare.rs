@@ -78,7 +78,7 @@ impl MurmelApp {
             self.patch_save_dialog();
             return;
         }
-        if let Some(r) = self.call("prepare.save", json!({})) {
+        if let Some(r) = self.call_now("prepare.save", json!({})) {
             let name = r["files"][0]
                 .as_str()
                 .and_then(|p| std::path::Path::new(p).file_name())

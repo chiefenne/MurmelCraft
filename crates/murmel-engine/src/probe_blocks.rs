@@ -348,6 +348,18 @@ impl Cache {
     }
 }
 
+impl Cache {
+    /// Whether nothing is read, traced or cut through the blocks now, nor
+    /// about to be.
+    pub fn idle(&self) -> bool {
+        self.job.is_none()
+            && self.stream_job.is_none()
+            && self.stream_ending.is_none()
+            && self.cut_job.is_none()
+            && self.cut_rest.is_none()
+    }
+}
+
 type Outcome = Result<(Found, Vec<Arc<Kept>>), MeshError>;
 type Slot = Arc<(Mutex<Option<Outcome>>, Condvar)>;
 

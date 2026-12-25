@@ -447,6 +447,15 @@ it leaves when you open something. Its box, or the one in Settings ▸
 *Tips*, turns that off (`settings.set_help`), and Help ▸ *Tips and tricks*
 brings it back.
 
+**Slow actions on a large mesh** (from about 200,000 cells and faces:
+colouring, derived fields, slices, iso-surfaces, arrows, streamlines,
+regions, adding a geometry, the lines and the flow space of a surface, undo
+and redo) run beside the window. The scene stays as it was until the action
+is done, you turn and zoom meanwhile, and **Cancel** (or Esc) leaves
+everything as it was. What you ask for next waits behind it, in the order
+you asked; the status bar says how many wait. An agent and the chat get
+their answer when their action is done (`TOOL003` when you cancelled it).
+
 ### 10. Agents, MCP and `--live` ([agents.md](agents.md), [mcp.md](mcp.md))
 
 | | `murmel mcp --root DIR` | `murmel mcp --live --root DIR` |

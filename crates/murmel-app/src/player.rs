@@ -257,7 +257,7 @@ impl MurmelApp {
         }
         match next {
             Some(k) => {
-                if self.call("series.go", json!({ "index": k })).is_none() {
+                if self.call_now("series.go", json!({ "index": k })).is_none() {
                     self.call("series.play", json!({ "playing": false }));
                 }
                 // Late frames do not pile up: the next step is due one

@@ -418,6 +418,8 @@ impl MurmelApp {
             self.session.cancel_cuts();
             self.work_failed(work::CUTS);
         }
+        // Then the action beside the window.
+        self.escape_action(ctx);
         // Esc drops an armed zoom to box (or the band being dragged).
         if (self.zoom_armed || self.band.is_some())
             && !typing

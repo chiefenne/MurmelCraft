@@ -385,7 +385,7 @@ impl MurmelApp {
         let Some(path) = path else { return };
         let mut input = self.export.input();
         input["path"] = json!(path);
-        self.export.last = self.call("export.image", input.clone()).map(|r| {
+        self.export.last = self.call_now("export.image", input.clone()).map(|r| {
             // The file written: an extension may have been added.
             let mut again = input;
             again["path"] = r["files"][0].clone();
@@ -588,7 +588,7 @@ impl MurmelApp {
                 .and_then(|p| std::path::Path::new(p).file_name())
                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
         };
-        if let Some(r) = self.call("export.image", input.clone()) {
+        if let Some(r) = self.call_now("export.image", input.clone()) {
             input["path"] = r["files"][0].clone();
             self.export.again = Some(input);
             self.export.last = Some(self.i18n.tr_args(
@@ -618,7 +618,7 @@ impl MurmelApp {
                 .pick_file(),
         };
         let Some(path) = path else { return };
-        let Some(r) = self.call("export.restore_view", json!({"path": path})) else {
+        let Some(r) = self.call_now("export.restore_view", json!({"path": path})) else {
             return;
         };
         if !self.export.started {

@@ -251,7 +251,7 @@ impl MurmelApp {
         let Some(v) = self.block_drag else { return };
         let at = ndc(p, rect);
         if self
-            .call(
+            .call_now(
                 "block.move_vertex",
                 json!({"vertex": v, "ndc": at, "lift": alt}),
             )
@@ -292,7 +292,7 @@ impl MurmelApp {
         let at = ndc(p, rect);
         match self.block_tool() {
             Some(Tool::Corners) => {
-                let r = self.call(
+                let r = self.call_now(
                     "block.add_vertex",
                     json!({"ndc": at, "add": shift, "snap": snap}),
                 );
@@ -305,7 +305,7 @@ impl MurmelApp {
                 self.call("block.split_block", json!({"ndc": at}));
             }
             Some(Tool::Connect) => {
-                let r = self.call("block.connect", json!({"ndc": at, "weld": shift}));
+                let r = self.call_now("block.connect", json!({"ndc": at, "weld": shift}));
                 if let Some(n) = r.as_ref().and_then(|r| r["connect"]["welded"].as_u64()) {
                     self.notice = Some(
                         self.i18n

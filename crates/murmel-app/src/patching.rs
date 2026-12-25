@@ -1243,7 +1243,7 @@ impl MurmelApp {
             } else {
                 with_extension(path, "vtkhdf")
             };
-            if let Some(r) = self.call("patch.save", json!({ "path": path })) {
+            if let Some(r) = self.call_now("patch.save", json!({ "path": path })) {
                 self.notice_written(&r);
             }
         }
@@ -1263,7 +1263,7 @@ impl MurmelApp {
             .save_file();
         if let Some(path) = picked {
             let path = with_extension(path, "stl");
-            if let Some(r) = self.call("patch.export_stl", json!({ "path": path })) {
+            if let Some(r) = self.call_now("patch.export_stl", json!({ "path": path })) {
                 self.notice_written(&r);
             }
         }

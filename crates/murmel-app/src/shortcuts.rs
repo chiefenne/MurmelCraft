@@ -245,7 +245,7 @@ impl MurmelApp {
                 }
             }
         }
-        let out = self.call(
+        let out = self.call_now(
             "settings.set_keys",
             json!({"command": id, "keys": list, "replace": replace}),
         );

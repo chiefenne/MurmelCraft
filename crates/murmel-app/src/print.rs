@@ -75,14 +75,17 @@ impl MurmelApp {
             .set_file_name(name)
             .save_file();
         if let Some(path) = picked {
-            self.call("export.pdf", json!({ "path": path }));
+            self.call_now("export.pdf", json!({ "path": path }));
         }
     }
 
     /// File ▸ Print…: the page as Page setup has it, to the system.
     pub(crate) fn print_page(&mut self) {
         let path = print_path();
-        if self.call("export.pdf", json!({ "path": path })).is_some() {
+        if self
+            .call_now("export.pdf", json!({ "path": path }))
+            .is_some()
+        {
             print_file(&path);
         }
     }

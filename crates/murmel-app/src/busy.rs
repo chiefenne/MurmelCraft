@@ -36,6 +36,7 @@ pub(crate) mod work {
     pub const MOVIE: &str = "movie";
     pub const RANGE: &str = "range";
     pub const HISTORY: &str = "history";
+    pub const ACTION: &str = "action";
 }
 
 /// `done` of `total` as a progress; unknown until the total is.
@@ -83,6 +84,9 @@ impl MurmelApp {
         }
         if let Some((done, total)) = self.history.progress() {
             return job(work::HISTORY, part(done, total));
+        }
+        if self.line.runs() {
+            return job(work::ACTION, self.line.fraction());
         }
         None
     }

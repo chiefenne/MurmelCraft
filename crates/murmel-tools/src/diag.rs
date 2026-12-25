@@ -35,6 +35,18 @@ const OWN: &[Code] = &[
         fix: Some("Compare the input with the schema in `murmel commands`."),
     },
     Code {
+        code: "TOOL003",
+        severity: Severity::Error,
+        meaning: "The call was cancelled in the window before it was done; nothing changed.",
+        fix: Some("Call it again, or ask why it was cancelled."),
+    },
+    Code {
+        code: "TOOL004",
+        severity: Severity::Error,
+        meaning: "The call stopped unexpectedly while it ran beside the window; nothing changed.",
+        fix: Some("Report it with the file and the call; the session is as it was before."),
+    },
+    Code {
         code: "VIEW001",
         severity: Severity::Error,
         meaning: "The tool reads the open mesh and none is open, or it needs something to show and nothing is open.",

@@ -170,6 +170,12 @@ pub struct MurmelApp {
     pub(crate) foehn_job: Option<murmel_tools::foehn::Running>,
     /// The large mesh being read on its own thread, if one is.
     pub(crate) opening: Option<crate::opening::Opening>,
+    /// The slow call beside the window and those waiting behind it.
+    pub(crate) line: crate::beside::Line,
+    /// Cells from which on calls go beside the window (tests set 0).
+    pub(crate) slow_cells: usize,
+    /// A mouse button is held.
+    pub(crate) dragging: bool,
     /// The busy indicator: what it shows, whether it is the large one in
     /// the view, and the pictures of the glass (busy.rs).
     pub(crate) busy: murmel_busy::Busy,
@@ -441,6 +447,9 @@ impl MurmelApp {
             runs_ui: Default::default(),
             steps_range: Default::default(),
             opening: None,
+            line: Default::default(),
+            slow_cells: crate::beside::SLOW_CELLS,
+            dragging: false,
             busy: murmel_busy::Busy::default(),
             busy_large: false,
             #[cfg(test)]
@@ -511,15 +520,29 @@ impl MurmelApp {
     }
 
     /// Call a tool on the session; a failure goes to the status bar.
-    pub(crate) fn call(&mut self, id: &str, input: Value) -> Option<Value> {
-        let e = self.call_envelope(id, input);
-        e.ok().then_some(e.result)
-    }
-
     /// The same, with the whole envelope (for the agents' calls).
     pub(crate) fn call_envelope(&mut self, id: &str, input: Value) -> murmel_tools::Envelope {
+        if !crate::beside::moves_the_view(id) {
+            self.wait_for_line();
+        }
+        self.run_envelope(id, input)
+    }
+
+    /// Run a tool here and now (`beside.rs` keeps the order).
+    pub(crate) fn run_envelope(&mut self, id: &str, input: Value) -> murmel_tools::Envelope {
         let before = self.session.camera.clone();
         let e = murmel_tools::call(id, input, &mut self.session);
+        self.after_call(id, &before, e)
+    }
+
+    /// What the window does after a call of `id` that began with the view
+    /// at `before`.
+    pub(crate) fn after_call(
+        &mut self,
+        id: &str,
+        before: &murmel_engine::Camera,
+        e: murmel_tools::Envelope,
+    ) -> murmel_tools::Envelope {
         // Jumps of the view fly there in 250 ms; drags and wheel steps
         // follow the pointer directly.
         if e.ok()
@@ -533,15 +556,15 @@ impl MurmelApp {
                     | "journal.undo"
                     | "journal.redo"
             )
-            && before != self.session.camera
+            && *before != self.session.camera
         {
             let from = match &self.flight {
                 Some((a, t0)) => murmel_engine::Camera::lerp(
                     a,
-                    &before,
+                    before,
                     (self.now - t0) / crate::cube::FLIGHT_SECONDS,
                 ),
-                None => before,
+                None => before.clone(),
             };
             self.flight = Some((from, self.now));
         }
@@ -746,7 +769,9 @@ impl MurmelApp {
             }
         };
         if let Some(p) = path
-            && self.call("session.save", json!({ "path": p })).is_some()
+            && self
+                .call_now("session.save", json!({ "path": p }))
+                .is_some()
         {
             self.session_path = Some(p);
         }
@@ -1583,6 +1608,7 @@ impl MurmelApp {
                     || self.streams_status(ui, &mut said)
                     || self.cuts_status(ui, &mut said)
                     || self.busy_status(ui, &mut said)
+                    || self.action_status(ui, &mut said)
                 {
                 } else if self.error.is_none()
                     && let Some(n) = &self.notice
@@ -2219,23 +2245,28 @@ impl eframe::App for MurmelApp {
         self.render_window(&ctx);
         self.convert_window(&ctx);
         self.poll_movie(&ctx);
-        self.poll_foehn(&ctx);
-        self.poll_probe_history(&ctx);
+        self.poll_line(&ctx);
         self.probe_history_window(&ctx);
-        self.follow_runs(&ctx);
         self.run_monitor_window(&ctx);
-        self.play_series(&ctx);
-        self.read_steps_range(&ctx);
-        self.poll_opening(&ctx);
-        self.poll_cutting(&ctx);
-        self.poll_blocks(&ctx);
-        self.poll_preview(&ctx);
-        self.poll_probes(&ctx);
-        self.poll_streams(&ctx);
-        self.poll_cuts(&ctx);
-        self.poll_convert(&ctx);
-        self.poll_digest(&ctx);
-        self.poll_surface(&ctx);
+        // What these take in would be lost when the call beside the
+        // window brings its session back; they look again after it.
+        if !self.line.runs() {
+            self.poll_foehn(&ctx);
+            self.poll_probe_history(&ctx);
+            self.follow_runs(&ctx);
+            self.play_series(&ctx);
+            self.read_steps_range(&ctx);
+            self.poll_opening(&ctx);
+            self.poll_cutting(&ctx);
+            self.poll_blocks(&ctx);
+            self.poll_preview(&ctx);
+            self.poll_probes(&ctx);
+            self.poll_streams(&ctx);
+            self.poll_cuts(&ctx);
+            self.poll_convert(&ctx);
+            self.poll_digest(&ctx);
+            self.poll_surface(&ctx);
+        }
         self.movie_window(&ctx);
         self.follow_busy(&ctx);
         #[cfg(test)]
