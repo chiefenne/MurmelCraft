@@ -14,6 +14,7 @@ pub(crate) mod marmot;
 pub(crate) mod scene;
 pub(crate) mod ships;
 pub(crate) mod ships_view;
+pub(crate) mod visit;
 
 use std::path::Path;
 
@@ -29,16 +30,22 @@ use ships_view::Table;
 pub enum Egg {
     Ships,
     Jump,
+    Marmot,
+    Foehn,
+    Snow,
 }
 
 impl Egg {
-    pub const ALL: [Egg; 2] = [Egg::Ships, Egg::Jump];
+    pub const ALL: [Egg; 5] = [Egg::Ships, Egg::Jump, Egg::Marmot, Egg::Foehn, Egg::Snow];
 
     /// Its name in `burrow.toml` and in the translation keys.
     pub fn key(self) -> &'static str {
         match self {
             Egg::Ships => "ships",
             Egg::Jump => "jump",
+            Egg::Marmot => "marmot",
+            Egg::Foehn => "foehn",
+            Egg::Snow => "snow",
         }
     }
 
@@ -60,6 +67,11 @@ impl Egg {
                 "ski jumping",
                 "vierschanzentournee",
             ],
+            Egg::Marmot => &["marmot", "murmeltier", "murmele", "mankei"],
+            // not the bare name of the wind: who looks for FoehnCraft
+            // types it on the way
+            Egg::Foehn => &["foehnsturm", "foehn storm", "suedfoehn", "south foehn"],
+            Egg::Snow => &["snow", "schnee", "es schneit", "let it snow"],
         }
     }
 
@@ -105,6 +117,8 @@ pub enum Show {
 #[derive(Default)]
 pub struct Burrow {
     pub show: Option<Show>,
+    /// A short visit over the view as it is.
+    pub(crate) visit: Option<visit::Visit>,
     /// The eggs found so far, by key, and the best jump; read when first
     /// needed.
     finds: Option<Finds>,
@@ -167,18 +181,28 @@ impl MurmelApp {
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |d| d.as_nanos() as u64);
-        self.burrow.show = Some(match egg {
-            Egg::Ships => Show::Ships(Box::new(Table::new(seed))),
+        self.close_egg();
+        let short = match egg {
+            Egg::Marmot => Some(visit::Kind::Marmot),
+            Egg::Foehn => Some(visit::Kind::Foehn),
+            Egg::Snow => Some(visit::Kind::Snow),
+            Egg::Ships | Egg::Jump => None,
+        };
+        self.burrow.visit = short.map(|kind| visit::Visit::new(kind, seed));
+        self.burrow.show = match egg {
+            Egg::Ships => Some(Show::Ships(Box::new(Table::new(seed)))),
             Egg::Jump => {
                 let best = self.finds().best_jump;
-                Show::Jump(Box::new(jump_view::Hill::new(seed, best)))
+                Some(Show::Jump(Box::new(jump_view::Hill::new(seed, best))))
             }
-        });
+            Egg::Marmot | Egg::Foehn | Egg::Snow => None,
+        };
         ctx.request_repaint();
     }
 
     pub(crate) fn close_egg(&mut self) {
         self.burrow.show = None;
+        self.burrow.visit = None;
         self.burrow.canvas = None;
         self.burrow.pressed.clear();
     }
@@ -188,6 +212,13 @@ impl MurmelApp {
     /// keys and Tab go on as ever, and Esc closes the egg.
     pub(crate) fn egg_keys(&mut self, ctx: &egui::Context) {
         self.burrow.pressed.clear();
+        if self.burrow.visit.is_some()
+            && self.palette.is_none()
+            && !ctx.text_edit_focused()
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.burrow.visit = None;
+        }
         if self.burrow.show.is_none() || self.palette.is_some() || ctx.text_edit_focused() {
             return;
         }

@@ -93,6 +93,12 @@ impl MurmelApp {
         let cam = self.shown_camera(ui.ctx());
         let cam = self.rock_camera(ui.ctx(), cam, resp.hovered());
         self.draw_mesh(ui, frame, rect, dark, &cam);
+        self.visit_front(
+            &ui.painter_at(rect),
+            rect,
+            &self.palette(ui.ctx()).clone(),
+            &cam,
+        );
         self.overlays(ui, rect, dark, &cam);
         self.busy_in_view(ui, rect, dark);
         if self.export.open {
@@ -697,6 +703,9 @@ impl MurmelApp {
     ) {
         let p = self.session.tokens.palette(dark).clone();
         let painter = ui.painter_at(rect);
+        // Something may pass behind the model (burrow/visit.rs): it is
+        // painted first and the model then drawn on a clear ground.
+        let clear = self.visit_behind(&painter, rect, &p, cam);
         let (Some(rs), Some(g)) = (frame.wgpu_render_state(), self.gpu.as_mut()) else {
             painter.rect_filled(rect, 0.0, color(p.viewport_bottom));
             return;
@@ -810,7 +819,7 @@ impl MurmelApp {
             .as_ref()
             .map(|b| (b.revision, format!("{:?}", b.look)));
         let key = format!(
-            "{cam:?}|{blocks_key:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{porous_key:?}|{particles_key:?}|{sight_key:?}|{px:?}|{dark}|{:?}|{edges}|{field:?}|{}|{look:?}|{materials:?}",
+            "{cam:?}|{blocks_key:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{porous_key:?}|{particles_key:?}|{sight_key:?}|{px:?}|{dark}|{clear}|{:?}|{edges}|{field:?}|{}|{look:?}|{materials:?}",
             display.render_mode,
             display.geometry_alpha()
         );
@@ -830,7 +839,7 @@ impl MurmelApp {
                     faces: self.session.display.draw_faces(),
                     edges,
                     line_width: 1.0,
-                    transparent: false,
+                    transparent: clear,
                     field: field.as_ref(),
                     scale: ppp,
                     clip_planes: planes,
