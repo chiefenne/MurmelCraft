@@ -430,7 +430,7 @@ pub fn gladstone_dale(name: &str) -> Option<(f64, bool)> {
         r += re * count as f64;
         m += me * count as f64;
     }
-    (m > 0.0).then(|| (1.5 * r / m * 1e-3, false))
+    (m > 0.0).then_some((1.5 * r / m * 1e-3, false))
 }
 
 /// The elements of chemical formula `name` and their counts: `CH4`,

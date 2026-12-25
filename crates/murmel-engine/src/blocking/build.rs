@@ -351,7 +351,7 @@ fn line_param(c: DVec3, n: DVec3, o: DVec3, d: DVec3) -> Option<f64> {
     let w = c - o;
     let (b, cc, dd, e) = (n.dot(d), d.dot(d), n.dot(w), d.dot(w));
     let den = n.dot(n) * cc - b * b;
-    (den > 1e-9 * cc.max(1e-300)).then(|| (b * e - cc * dd) / den)
+    (den > 1e-9 * cc.max(1e-300)).then_some((b * e - cc * dd) / den)
 }
 
 impl crate::Session {

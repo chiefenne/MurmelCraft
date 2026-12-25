@@ -4,3 +4,5 @@
   into cold water. Once by hand in the window and once with an AI assistant
   (the calls are recorded in `tools/agent/chats/quickstart/`), with help for
   the usual setup problems.
+- **Checks with Rust 1.101.** Four files of the engine are adjusted to the
+  new rules of its clippy; nothing changes in the program.
