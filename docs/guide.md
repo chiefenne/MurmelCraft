@@ -430,7 +430,9 @@ window (opening, converting, reading blocks, cutting, a movie, a range
 over all steps, `foehn post derive`) shows a **beer glass** beside the
 pointer, and a large one in the empty view while a mesh opens. Where the
 progress is known, it is as full as the work is done; otherwise it fills
-again and again. Done, it gets its crown of foam; failed or cancelled, a
+again and again. A mesh in our formats, OpenFOAM or Fluent, a conversion
+and a block read have a known progress (the status bar says the
+percentage); a STEP file, an STL, an overview and `foehn` do not. Done, it gets its crown of foam; failed or cancelled, a
 full glass empties and turns red, and then the message shows. The status
 bar says the same in words, with **Cancel**. Settings ▸ *Busy indicator*
 (or the search, a right-click on the large glass, `settings.set_busy`)

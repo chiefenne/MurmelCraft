@@ -74,6 +74,29 @@ pub fn read_vtkhdf(path: &Path) -> Result<(Mesh, Results), MeshError> {
     read_vtkhdf_with(path, true)
 }
 
+/// The parts of reading and linking a VTKHDF file
+/// ([`crate::profile::plan`]).
+const PARTS: crate::profile::Parts = &[
+    ("read.vtkhdf", 1750.0),
+    ("topology.buckets", 185.0),
+    ("topology.twins", 580.0),
+    ("topology.number", 185.0),
+    ("topology.flip", 100.0),
+    ("topology.distinct", 110.0),
+    ("topology.boundary", 30.0),
+];
+
+/// The parts of reading some blocks of a VTKHDF file and linking them.
+const BLOCK_PARTS: crate::profile::Parts = &[
+    ("read.blocks", 1750.0),
+    ("topology.buckets", 185.0),
+    ("topology.twins", 580.0),
+    ("topology.number", 185.0),
+    ("topology.flip", 100.0),
+    ("topology.distinct", 110.0),
+    ("topology.boundary", 30.0),
+];
+
 /// As [`read_vtkhdf`]; without `hash` no BLAKE3 hash is taken
 /// (`Mesh::file_blake3` stays empty).
 pub(crate) fn read_vtkhdf_with(path: &Path, hash: bool) -> Result<(Mesh, Results), MeshError> {
@@ -88,7 +111,9 @@ pub(crate) fn read_vtkhdf_with(path: &Path, hash: bool) -> Result<(Mesh, Results
     let h = H5::open(path)?;
     drop(io);
     crate::profile::check()?;
+    crate::profile::plan(PARTS);
     let t = crate::profile::span("read.vtkhdf");
+    crate::profile::expect_bytes(std::fs::metadata(path).map_or(0, |m| m.len()));
     // Hash the file on another thread while it is read.
     let (read, digest) = std::thread::scope(|s| {
         let digest = hash.then(|| {

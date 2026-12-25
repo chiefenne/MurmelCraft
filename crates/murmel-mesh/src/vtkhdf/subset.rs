@@ -119,6 +119,7 @@ impl BlockFile {
             ));
         }
         let o = self.opened()?;
+        crate::profile::plan(super::BLOCK_PARTS);
         let t = crate::profile::span("read.blocks");
         let read = subset_parts(&o.h, blocks, halo, Some(&o));
         drop(t);
@@ -389,6 +390,14 @@ fn subset_parts(
     let (vtk, (volumes, patches)) = blocks_of(h)?;
     let ix = index_of(h, &volumes)?.ok_or_else(not_blocked)?;
     let nb = ix.owned.len();
+    // The blocks are of about one size, so their share of the file's
+    // cells is their share of its bytes.
+    let rows = |b: usize| ix.rows.get(b).map_or(0, |&r| r as u64);
+    let (all, some): (u64, u64) = (
+        ix.rows.iter().map(|&r| r as u64).sum(),
+        asked.iter().map(|&b| rows(b)).sum(),
+    );
+    crate::profile::expect_bytes((h.len() as u128 * some as u128 / all.max(1) as u128) as u64);
     let mut blocks = asked.to_vec();
     blocks.sort_unstable();
     blocks.dedup();

@@ -147,11 +147,22 @@ pub fn read_polymesh(path: &Path) -> Result<Mesh, MeshError> {
     read_polymesh_with(path, true)
 }
 
+/// The parts of reading a polyMesh ([`crate::profile::plan`]).
+const PARTS: crate::profile::Parts = &[
+    ("read.file", 350.0),
+    ("read.points", 830.0),
+    ("read.faces", 610.0),
+    ("read.owner_neighbour", 185.0),
+    ("read.cells", 350.0),
+];
+
 /// As [`read_polymesh`]; without `hash` no BLAKE3 hash is taken
 /// (`Mesh::file_blake3` stays empty).
 pub(crate) fn read_polymesh_with(path: &Path, hash: bool) -> Result<Mesh, MeshError> {
     let dir = polymesh_dir(path)?;
+    crate::profile::plan(PARTS);
     let io = crate::profile::span("read.file");
+    crate::profile::expect(REQUIRED.len() as u64);
     let mut read: Vec<FileBytes> = Vec::new();
     for name in REQUIRED {
         let Some(f) = read_file(&dir, name)? else {
@@ -161,6 +172,7 @@ pub(crate) fn read_polymesh_with(path: &Path, hash: bool) -> Result<Mesh, MeshEr
             ));
         };
         read.push(f);
+        crate::profile::advance(1);
     }
     let zones = read_file(&dir, "cellZones")?;
     drop(io);

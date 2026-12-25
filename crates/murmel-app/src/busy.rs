@@ -48,21 +48,19 @@ impl MurmelApp {
     pub(crate) fn busy_job(&self) -> Option<Job> {
         let s = &self.session;
         let job = |key, progress| Some(Job { key, progress });
-        if self
-            .opening
-            .as_ref()
-            .is_some_and(|o| !o.progress.cancelled())
+        if let Some(o) = &self.opening
+            && !o.progress.cancelled()
         {
-            return job(work::OPENING, None);
+            return job(work::OPENING, o.progress.fraction());
         }
-        if s.convert_job.is_some() {
-            return job(work::CONVERT, None);
+        if let Some(j) = &s.convert_job {
+            return job(work::CONVERT, j.progress.fraction());
         }
-        if s.block_job.is_some() {
-            return job(work::BLOCKS, None);
+        if let Some(j) = &s.block_job {
+            return job(work::BLOCKS, j.progress.fraction());
         }
-        if s.preview_job.is_some() {
-            return job(work::PREVIEW, None);
+        if let Some(j) = &s.preview_job {
+            return job(work::PREVIEW, j.progress.fraction());
         }
         if s.probe_blocks.stream_job.is_some() {
             return job(work::STREAMS, None);
