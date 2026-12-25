@@ -54,6 +54,7 @@ pub struct MurmelApp {
     /// The shortcut editor, while it is open.
     pub(crate) bindings: Option<crate::shortcuts::Editor>,
     pub(crate) palette: Option<crate::palette::Palette>,
+    pub(crate) burrow: crate::burrow::Burrow,
     /// What the search remembers (search-history.toml), read when it
     /// first opens.
     pub(crate) search_history: murmel_engine::search_history::History,
@@ -384,6 +385,7 @@ impl MurmelApp {
             keys_built: keys,
             bindings: None,
             palette: None,
+            burrow: Default::default(),
             search_history: Default::default(),
             search_history_read: false,
             last_inputs: Default::default(),
@@ -696,6 +698,8 @@ impl MurmelApp {
     /// [`MurmelApp::open_path`], a mesh opening as `mode` asks.
     pub(crate) fn open_path_as(&mut self, path: PathBuf, mode: murmel_engine::OpenMode) {
         use crate::opening::Then;
+        // work comes first: a file opened is a file seen
+        self.close_egg();
         let session = path
             .extension()
             .is_some_and(|e| e == murmel_engine::session_file::EXTENSION);
@@ -1959,6 +1963,7 @@ impl eframe::App for MurmelApp {
         self.serve_agents(&ctx);
         self.pump_chat(&ctx);
         self.rebuild_commands();
+        self.egg_keys(&ctx);
         self.keys(&ctx);
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -2191,7 +2196,9 @@ impl eframe::App for MurmelApp {
             .frame(egui::Frame::NONE.fill(color(p.viewport_bottom)))
             .show(ui, |ui| {
                 self.region(ui, Region::Viewport);
-                self.viewport(ui, frame)
+                if !self.egg_view(ui) {
+                    self.viewport(ui, frame)
+                }
             });
         self.settings_window(&ctx);
         self.spacemouse_window(&ctx);

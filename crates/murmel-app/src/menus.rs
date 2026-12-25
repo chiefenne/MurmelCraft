@@ -345,9 +345,7 @@ impl MurmelApp {
             .default_width(360.0)
             .show(ctx, |ui| {
                 ui.vertical_centered(|ui| {
-                    if let Some(t) = &self.logo {
-                        ui.add(egui::Image::new(t).fit_to_exact_size(egui::vec2(96.0, 96.0)));
-                    }
+                    self.about_marmot(ui);
                     ui.heading(self.i18n.tr("app-name"));
                     ui.label(self.i18n.tr_args(
                         "about-version",
@@ -362,6 +360,7 @@ impl MurmelApp {
                     );
                     ui.add_space(6.0);
                     ui.hyperlink_to(self.i18n.tr("about-repo"), REPO);
+                    self.about_riddle(ui);
                 });
             });
         self.about_open &= open;

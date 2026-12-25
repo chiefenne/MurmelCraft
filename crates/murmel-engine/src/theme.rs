@@ -189,8 +189,29 @@ pub struct Tokens {
     pub chart: ChartTokens,
     /// The colours exported pictures start from ([`ExportTokens`]).
     pub export: ExportTokens,
+    pub burrow: BurrowTokens,
     /// The busy indicator, the beer glass and its beer ([`BusyTokens`]).
     pub busy: BusyTokens,
+}
+
+/// The colours of the marmot's burrow (`murmel-app`, `burrow`).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BurrowTokens {
+    pub sea: Rgb,
+    pub sea_edge: Rgb,
+    pub water: Rgb,
+    pub hit: Rgb,
+    pub sunk: Rgb,
+    pub foam: Rgb,
+    pub flame: Rgb,
+    pub hull: Rgb,
+    pub deck: Rgb,
+    pub rock: Rgb,
+    pub fur: Rgb,
+    pub fur_dark: Rgb,
+    pub fur_light: Rgb,
+    pub nose: Rgb,
+    pub tooth: Rgb,
 }
 
 /// The colours of the busy indicator per theme.

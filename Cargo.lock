@@ -2587,6 +2587,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui_kittest",
+ "glam",
  "murmel-busy",
  "murmel-chat",
  "murmel-engine",
@@ -2596,7 +2597,9 @@ dependencies = [
  "murmel-tools",
  "png",
  "rfd",
+ "serde",
  "serde_json",
+ "toml",
  "wgpu",
 ]
 

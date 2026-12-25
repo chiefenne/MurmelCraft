@@ -82,6 +82,7 @@ enum Target {
     View(String),
     Setting(&'static str),
     Help(&'static str),
+    Egg(crate::burrow::Egg),
 }
 
 /// One row of the list.
@@ -461,6 +462,19 @@ impl MurmelApp {
             out.truncate(MAX_ROWS);
             return (out, None);
         }
+        if let Some(egg) = crate::burrow::Egg::of(q) {
+            let row = Row {
+                key: String::new(),
+                target: Target::Egg(egg),
+                label: self.i18n.tr("burrow-word"),
+                kind: self.i18n.tr("burrow-word-line"),
+                line: String::new(),
+                keys: "Enter".into(),
+                enabled: true,
+                score: f32::MAX,
+            };
+            return (vec![row], None);
+        }
         let (typed, note) = self.typed_row(q);
         let mut scored: Vec<Row> = all
             .into_iter()
@@ -665,6 +679,8 @@ impl MurmelApp {
                 self.remember(&row.key, None);
                 self.open_help(Some(page));
             }
+            // not remembered: the history would give the word away
+            Target::Egg(egg) => self.open_egg(ctx, egg),
         }
         true
     }
@@ -691,6 +707,7 @@ impl MurmelApp {
                 .map(|p| p.name),
             Target::Typed(t) => murmel_engine::help::page_for(t.tool).map(|p| p.name),
             Target::Help(p) => Some(p),
+            Target::Egg(_) => None,
             Target::Item { .. } | Target::Call(..) | Target::View(_) => {
                 murmel_engine::help::page("panels").map(|p| p.name)
             }
