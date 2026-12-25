@@ -336,20 +336,21 @@ impl MurmelApp {
                 "field.calculate" => input["name"].as_str().map(str::to_string),
                 _ => None,
             };
-            let e = self.call_envelope(tool, input);
-            if matches!(tool, "field.calculate" | "settings.keep_formula") {
-                self.derived.error = e
-                    .diagnostics
-                    .first()
-                    .filter(|_| !e.ok())
-                    .map(|d| d.message.clone());
-            }
-            if e.ok()
-                && made
-                && let Some(field) = shown
-            {
-                self.call("display.color_by", json!({"by": "field", "field": field}));
-            }
+            self.call_then(tool, input, move |app, e| {
+                if matches!(tool, "field.calculate" | "settings.keep_formula") {
+                    app.derived.error = e
+                        .diagnostics
+                        .first()
+                        .filter(|_| !e.ok())
+                        .map(|d| d.message.clone());
+                }
+                if e.ok()
+                    && made
+                    && let Some(field) = shown
+                {
+                    app.call("display.color_by", json!({"by": "field", "field": field}));
+                }
+            });
         }
     }
 

@@ -90,7 +90,7 @@ impl MurmelApp {
         if self.session.blocking.is_none() {
             return;
         }
-        if let Some(r) = self.call("block.save", json!({})) {
+        if let Some(r) = self.call_now("block.save", json!({})) {
             let name = r["files"][0]
                 .as_str()
                 .and_then(|p| std::path::Path::new(p).file_name())

@@ -462,7 +462,7 @@ impl MurmelApp {
         match then {
             Then::Mesh(mesh, mode) => {
                 if self
-                    .call(
+                    .call_now(
                         "mesh.open",
                         serde_json::json!({ "path": mesh, "mode": mode }),
                     )
@@ -475,7 +475,7 @@ impl MurmelApp {
             }
             Then::Session(file) => {
                 if self
-                    .call("session.load", serde_json::json!({ "path": file }))
+                    .call_now("session.load", serde_json::json!({ "path": file }))
                     .is_some()
                 {
                     self.session_path = Some(file);

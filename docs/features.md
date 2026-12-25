@@ -269,6 +269,9 @@ window, `murmel` and the MCP server.
   and empties in red: Settings ▸ Busy indicator (`settings.set_busy`).
 - Tips and tricks: one trick when the window starts empty, and in the Help
   menu; `settings.set_help` turns the one at the start off.
+- Runs slow actions on a large mesh (streamlines, iso-surfaces, derived
+  fields, colouring, undo and more) beside the window, one after the other
+  in the order asked, each with Cancel; the view turns meanwhile.
 - Render settings (View, "Render settings…", `render.set`,
   `render.material`): materials for every surface (fourteen presets or
   your own), studio, soft box and outdoor light, a sun with shadows,

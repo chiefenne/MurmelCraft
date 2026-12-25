@@ -16,6 +16,7 @@
 mod a11y_tests;
 mod agents;
 mod app;
+mod beside;
 mod blocking_edit;
 mod blocking_panel;
 mod burrow;

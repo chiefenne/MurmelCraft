@@ -103,7 +103,7 @@ impl MurmelApp {
             .add_filter("CSV", &["csv"])
             .set_file_name("runs.png");
         if let Some(p) = d.save_file()
-            && self.call("runs.export", json!({ "path": p })).is_some()
+            && self.call_now("runs.export", json!({ "path": p })).is_some()
         {
             self.runs_ui.exported = Some(p.display().to_string());
         }

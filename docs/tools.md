@@ -11827,6 +11827,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 |---|---|---|---|
 | `TOOL001` | error | No tool has this id. | Run `murmel commands` for the ids. |
 | `TOOL002` | error | The input does not match the tool's input schema. | Compare the input with the schema in `murmel commands`. |
+| `TOOL003` | error | The call was cancelled in the window before it was done; nothing changed. | Call it again, or ask why it was cancelled. |
+| `TOOL004` | error | The call stopped unexpectedly while it ran beside the window; nothing changed. | Report it with the file and the call; the session is as it was before. |
 | `VIEW001` | error | The tool reads the open mesh and none is open, or it needs something to show and nothing is open. | Call mesh.open first, or pass `mesh` to view.screenshot. Clip planes, cutouts, pictures and the view also work on a porous structure, particles, an added geometry, parcels or devices alone. |
 | `VIEW002` | error | No item of the open mesh has this id. | Use `mesh`, `zone:<name>`, `kind:<cell type>` or `patch:<name>`; mesh.info lists the names. |
 | `VIEW003` | error | No saved view of the open mesh has this name. | views.list names the saved views. |

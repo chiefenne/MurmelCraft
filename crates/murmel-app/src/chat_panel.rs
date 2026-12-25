@@ -35,7 +35,9 @@ impl ToolHost for WindowHost<'_> {
         input: &Value,
         yours: bool,
     ) -> Option<murmel_chat::Deferred> {
-        murmel_tools::chat::call_later(tool, input, yours)
+        self.app
+            .call_for_chat(tool, input)
+            .or_else(|| murmel_tools::chat::call_later(tool, input, yours))
     }
 
     fn roots(&self) -> Roots {

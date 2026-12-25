@@ -46,14 +46,7 @@ impl MurmelApp {
                 continue;
             }
             let input = self.agent_input(&job.tool, job.input.clone());
-            // As over the headless server, the settings tools change this
-            // window only and never write the person's files (SET001).
-            let dir = self.session.config_dir.take();
-            let e = self.call_envelope(&job.tool, input);
-            if self.session.config_dir.is_none() {
-                self.session.config_dir = dir;
-            }
-            job.answer(e.to_json());
+            self.call_for_agent(job, input);
         }
     }
 

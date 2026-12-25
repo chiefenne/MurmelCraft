@@ -512,6 +512,12 @@ settings-busy-beer = Beer glass
 settings-busy-ring = Plain ring
 settings-busy-motion = Moves
 busy-name = Opening a mesh. Right-click for a plain ring or the beer glass
+status-action = { $action } ({ $seconds } s){ $waiting ->
+        [0] {""}
+        [one] , 1 more waits
+       *[other] , { $waiting } more wait
+    }
+status-action-cancel-tip = Stop this action; everything stays as it was before it (Esc)
 status-movie = Making the movie: { $done } of { $n } pictures
 status-steps-range = Reading the colour range over all steps: { $done } of { $n }
 status-history = Reading the history of the probes: { $done } of { $n } steps

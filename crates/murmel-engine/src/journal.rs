@@ -113,6 +113,8 @@ pub struct Journal {
     pub redo: Vec<Step>,
     /// A group is open; `true` once it has recorded its step.
     group: Option<bool>,
+    /// The steps recorded since the journal began, also those gone.
+    recorded: usize,
 }
 
 impl Journal {
@@ -139,10 +141,15 @@ impl Journal {
         if let Some(recorded) = &mut self.group {
             *recorded = true;
         }
-        self.undo.push(Step {
+        self.push(Step {
             tool: tool.into(),
             state: before,
         });
+    }
+
+    fn push(&mut self, step: Step) {
+        self.recorded += 1;
+        self.undo.push(step);
         if self.undo.len() > MAX_STEPS {
             self.undo.remove(0);
         }
@@ -155,7 +162,73 @@ impl Journal {
     }
 }
 
+/// Where a session was when a call began on a copy of it ([`Session::mark`]).
+#[derive(Clone, Debug)]
+pub struct Mark {
+    camera: Camera,
+    recorded: usize,
+}
+
 impl Session {
+    /// Remember where the session is, before a copy of it goes to another
+    /// thread to run a call there.
+    pub fn mark(&self) -> Mark {
+        Mark {
+            camera: self.camera.clone(),
+            recorded: self.journal.recorded,
+        }
+    }
+
+    /// Whether a call may run on a copy of the session: nothing the
+    /// session waits for would be taken by the copy (the digest of a mesh
+    /// just opened is not: it is taken once the call is done).
+    pub fn quiet(&self) -> bool {
+        self.preview.is_none()
+            && self.extras_preview.is_none()
+            && self.block_job.is_none()
+            && self.preview_job.is_none()
+            && self.convert_job.is_none()
+            && self.probe_blocks.idle()
+    }
+
+    /// Go on with `done`, the copy made at `mark` on which one call ran
+    /// meanwhile. Only the view may have moved here since then (every
+    /// other call waits its turn), so the view stays as it is now, its
+    /// steps come after the call's in the journal, and so do the things
+    /// that are the window's own: its size, the chat, the SpaceMouse.
+    pub fn adopt(&mut self, mut done: Session, mark: &Mark) {
+        if self.camera != mark.camera {
+            let made = self.journal.recorded.saturating_sub(mark.recorded);
+            let from = self.journal.undo.len().saturating_sub(made);
+            let now = Snapshot::of(&done);
+            for (k, step) in self.journal.undo.split_off(from).into_iter().enumerate() {
+                // The view the first one started from is the one the call
+                // left, when it moved it.
+                let camera = if k == 0 {
+                    now.camera.clone()
+                } else {
+                    step.state.camera
+                };
+                done.journal.push(Step {
+                    tool: step.tool,
+                    state: Snapshot {
+                        camera,
+                        ..now.clone()
+                    },
+                });
+            }
+            done.camera = self.camera.clone();
+        }
+        done.journal.group = self.journal.group;
+        done.viewport = self.viewport;
+        done.config_dir = self.config_dir.take();
+        std::mem::swap(&mut done.chat, &mut self.chat);
+        done.spacemouse_device = self.spacemouse_device.take();
+        done.spacemouse_reconnect = self.spacemouse_reconnect;
+        done.spacemouse_link = self.spacemouse_link.clone();
+        *self = done;
+    }
+
     /// Go back one step; the tool it undid, or `None` when there is none.
     pub fn undo(&mut self) -> Option<String> {
         self.journal.group(false);
@@ -262,5 +335,53 @@ mod tests {
             orbit(&mut s, 1.0 + i as f64);
         }
         assert_eq!(s.journal.undo.len(), MAX_STEPS);
+    }
+
+    /// Invariant: a call made on a copy of the session comes back as if
+    /// it had run here when it began: the view turned meanwhile stays
+    /// turned, undo takes back the turning first and the call after it,
+    /// and redo brings both again. Breaks when the copy brings its old
+    /// view back, or when the steps made meanwhile are lost or come
+    /// before the call's.
+    #[test]
+    fn a_call_beside_the_window_keeps_the_order() {
+        let mut s = session();
+        orbit(&mut s, 5.0);
+        let start = s.camera.clone();
+        let mark = s.mark();
+        let mut copy = s.clone();
+        let before = Snapshot::of(&copy);
+        copy.display.color_by = ColorBy::Quality;
+        let after = Snapshot::of(&copy);
+        copy.journal.record("display.color_by", before, &after);
+
+        orbit(&mut s, 10.0);
+        orbit(&mut s, 20.0);
+        s.viewport = [640.0, 480.0];
+        let turned = s.camera.clone();
+        s.adopt(copy, &mark);
+        assert_eq!(s.camera, turned);
+        assert_eq!(s.viewport, [640.0, 480.0]);
+        assert_eq!(s.display.color_by, ColorBy::Quality);
+        let tools: Vec<&str> = s.journal.undo.iter().map(|s| s.tool.as_str()).collect();
+        assert_eq!(
+            tools,
+            ["view.orbit", "display.color_by", "view.orbit", "view.orbit"]
+        );
+        s.undo();
+        s.undo();
+        assert_eq!(s.camera, start);
+        assert_eq!(
+            s.display.color_by,
+            ColorBy::Quality,
+            "the call is still there"
+        );
+        s.undo();
+        assert_ne!(s.display.color_by, ColorBy::Quality);
+        for _ in 0..3 {
+            s.redo();
+        }
+        assert_eq!(s.camera, turned);
+        assert_eq!(s.display.color_by, ColorBy::Quality);
     }
 }
