@@ -656,6 +656,7 @@ convert-always = Convert large meshes without asking
 convert-go = Convert and open
 convert-whole = Open whole
 convert-cancel = Cancel
+loading-phase-percent = { $phase }, { $percent } %
 loading-phase-write-blocks = writing the blocked file
 loading-phase-file = reading the file
 loading-phase-numbers = reading points and faces

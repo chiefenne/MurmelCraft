@@ -36,6 +36,13 @@ pub(crate) enum Then {
     Session(PathBuf),
 }
 
+/// What follows the reader: building the surface that is drawn first.
+const SHOWING: profile::Parts = &[
+    ("surface.polygons", 90.0),
+    ("surface.points", 90.0),
+    ("surface.buffers", 400.0),
+];
+
 /// A mesh being read on its own thread.
 pub(crate) struct Opening {
     pub(crate) path: PathBuf,
@@ -89,7 +96,7 @@ impl MurmelApp {
         if let Some(o) = self.opening.take() {
             o.progress.cancel();
         }
-        let progress = Arc::new(Progress::default());
+        let progress = Arc::new(Progress::before(SHOWING));
         let watched = progress.clone();
         // The surface is built for the display and tokens of now; the
         // open builds it again if they change meanwhile.
@@ -200,7 +207,7 @@ impl MurmelApp {
     /// many, their cells, the phase and the seconds so far.
     pub(crate) fn blocks_text(&self) -> Option<String> {
         let j = self.session.block_job.as_ref()?;
-        let phase = self.i18n.tr(phase_message(j.progress.phase()));
+        let phase = self.phase_text(&j.progress);
         Some(self.i18n.tr_args(
             "status-blocks",
             &[
@@ -395,7 +402,7 @@ impl MurmelApp {
     /// read: the phase and the seconds so far.
     pub(crate) fn preview_text(&self) -> Option<String> {
         let j = self.session.preview_job.as_ref()?;
-        let phase = self.i18n.tr(phase_message(j.progress.phase()));
+        let phase = self.phase_text(&j.progress);
         Some(self.i18n.tr_args(
             "status-preview",
             &[
@@ -498,11 +505,25 @@ impl MurmelApp {
         self.notice_since = None;
     }
 
+    /// The phase of a job, and how far the whole job is where its reader
+    /// says so ("matching the faces, 62 %").
+    pub(crate) fn phase_text(&self, progress: &Progress) -> String {
+        let phase = self.i18n.tr(phase_message(progress.phase()));
+        let Some(f) = progress.fraction() else {
+            return phase;
+        };
+        let percent = (100.0 * f).floor() as i64;
+        self.i18n.tr_args(
+            "loading-phase-percent",
+            &[("phase", phase.into()), ("percent", percent.into())],
+        )
+    }
+
     /// What the window says while a mesh is read: its name, the phase and
     /// the seconds so far.
     pub(crate) fn opening_text(&self) -> Option<String> {
         let o = self.opening.as_ref()?;
-        let phase = self.i18n.tr(phase_message(o.progress.phase()));
+        let phase = self.phase_text(&o.progress);
         let file = o
             .path
             .file_name()
@@ -562,7 +583,72 @@ pub(crate) fn phase_message(phase: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::phase_message;
+    use super::{SHOWING, phase_message};
+    use murmel_engine::Fit;
+    use murmel_mesh::profile::{self, Progress};
+    use std::sync::Arc;
+
+    /// Read and prepare the mesh at `path` as the window's thread does.
+    fn open(path: &std::path::Path, p: &Arc<Progress>) {
+        profile::watch(p.clone(), || {
+            let mut l =
+                murmel_engine::load_checked(path, false, None, Fit::Whole, Default::default())
+                    .unwrap();
+            l.prepare(
+                &Default::default(),
+                &murmel_engine::Tokens::builtin().unwrap(),
+                &Default::default(),
+            );
+        });
+    }
+
+    /// Invariant: every reader names its parts by the names of its own
+    /// spans, so an opening passes through all of them and the glass
+    /// comes to the last one, whatever the format. Breaks when a span is
+    /// renamed or a reader stops naming its parts: the level would then
+    /// stand still, or never be known.
+    #[test]
+    fn an_opening_passes_through_all_its_parts() {
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures");
+        for file in [
+            "channel/foehncraft.vtu",
+            "vtkhdf/channel_fields.vtkhdf",
+            "openfoam/channel_ascii",
+            "fluent/channel_hex.msh",
+        ] {
+            let p = Arc::new(Progress::before(SHOWING));
+            open(&fixtures.join(file), &p);
+            assert_eq!(p.to_come(), Vec::<&str>::new(), "{file}");
+            assert!(p.fraction() > Some(0.8), "{file}: {:?}", p.fraction());
+        }
+    }
+
+    /// How the level grows with the time, for a mesh of your own (not a
+    /// check): the shares of the parts are right where the two agree.
+    #[test]
+    #[ignore = "timing: needs MURMEL_PROGRESS_MESH, a mesh file"]
+    fn the_level_over_the_time() {
+        let path = std::path::PathBuf::from(std::env::var("MURMEL_PROGRESS_MESH").unwrap());
+        let p = Arc::new(Progress::before(SHOWING));
+        let q = p.clone();
+        let start = std::time::Instant::now();
+        let job = std::thread::spawn(move || open(&path, &q));
+        let mut seen = Vec::new();
+        while !job.is_finished() {
+            let t = start.elapsed().as_secs_f64();
+            seen.push((t, p.fraction().unwrap_or(-1.0), p.phase()));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        job.join().unwrap();
+        let all = start.elapsed().as_secs_f64();
+        for (t, f, phase) in seen.iter().step_by((seen.len() / 25).max(1)) {
+            println!(
+                "{:5.1} % of the time: {:5.1} %  {phase}",
+                100.0 * t / all,
+                100.0 * f
+            );
+        }
+    }
 
     /// Invariant: while the cell faces are linked, the window says
     /// "matching the faces" through every step of the linking

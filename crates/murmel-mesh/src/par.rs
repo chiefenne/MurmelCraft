@@ -6,6 +6,8 @@
 use std::cell::Cell;
 use std::ops::Range;
 
+use crate::profile::{watch, watched};
+
 thread_local! {
     static THREADS: Cell<Option<usize>> = const { Cell::new(None) };
 }
@@ -51,6 +53,16 @@ pub fn ranges(n: usize, min: usize) -> Vec<Range<usize>> {
         .collect()
 }
 
+/// `f` for the threads that help this one: they follow the progress it
+/// follows, so what they do counts and a cancel reaches them.
+fn watching<T, R>(f: impl Fn(T) -> R + Sync) -> impl Fn(T) -> R + Sync {
+    let progress = watched();
+    move |x| match &progress {
+        Some(p) => watch(p.clone(), || f(x)),
+        None => f(x),
+    }
+}
+
 /// `f` over the ranges of `0..n` (see [`ranges`]), each on its own
 /// thread, results in range order.
 pub fn map<R: Send>(n: usize, min: usize, f: impl Fn(Range<usize>) -> R + Sync) -> Vec<R> {
@@ -58,7 +70,7 @@ pub fn map<R: Send>(n: usize, min: usize, f: impl Fn(Range<usize>) -> R + Sync) 
     if rs.len() <= 1 {
         return rs.into_iter().map(&f).collect();
     }
-    let f = &f;
+    let f = &watching(f);
     std::thread::scope(|s| {
         let handles: Vec<_> = rs.into_iter().map(|r| s.spawn(move || f(r))).collect();
         handles
@@ -79,7 +91,7 @@ pub fn chunks_mut<T: Send>(data: &mut [T], min: usize, f: impl Fn(usize, &mut [T
         f(0, data);
         return;
     }
-    let f = &f;
+    let f = &watching(|(at, part): (usize, &mut [T])| f(at, part));
     std::thread::scope(|s| {
         let mut rest = data;
         let mut start = 0;
@@ -89,7 +101,7 @@ pub fn chunks_mut<T: Send>(data: &mut [T], min: usize, f: impl Fn(usize, &mut [T
             rest = tail;
             let at = start;
             start += r.len();
-            handles.push(s.spawn(move || f(at, head)));
+            handles.push(s.spawn(move || f((at, head))));
         }
         for h in handles {
             if let Err(p) = h.join() {
@@ -105,7 +117,7 @@ pub fn each<T: Send, R: Send>(items: Vec<T>, f: impl Fn(T) -> R + Sync) -> Vec<R
     if items.len() <= 1 {
         return items.into_iter().map(f).collect();
     }
-    let f = &f;
+    let f = &watching(f);
     std::thread::scope(|s| {
         let handles: Vec<_> = items
             .into_iter()

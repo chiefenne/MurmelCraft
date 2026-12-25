@@ -435,6 +435,7 @@ fn per_block<T: Element>(
         rows(b, &mut buf);
         count += buf.len() as u64;
         w.put(&buf)?;
+        crate::profile::advance(1);
     }
     let dims: Vec<u64> = if width > 1 {
         vec![count / width, width]
@@ -526,6 +527,13 @@ fn write(
     let poly = POLYHEDRON as u8;
     let any_poly = cells.ty.contains(&poly);
     let mut w = H5Writer::create(path)?;
+    // One unit is one block of one dataset (`per_block`): 10 of every
+    // mesh, 4 of polyhedra, one of each field.
+    let fields = (results.fields.iter())
+        .filter(|f| f.location != Location::Boundary && !RESERVED.contains(&f.name.as_str()))
+        .count();
+    let sets = 10 + if any_poly { 4 } else { 0 } + fields;
+    crate::profile::expect((sets * nb) as u64);
     let mut internal: Vec<Member> = Vec::new();
 
     // counts per block

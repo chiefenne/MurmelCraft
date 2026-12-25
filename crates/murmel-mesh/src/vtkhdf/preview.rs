@@ -42,6 +42,13 @@ const MOST_CELLS: usize = 256;
 /// Blocks read between two checks for Cancel: a few for each thread.
 const BATCH: usize = 64;
 
+/// The parts of sampling the grid ([`crate::profile::plan`]).
+const PARTS: crate::profile::Parts = &[
+    ("read.preview.cells", 2000.0),
+    ("read.preview.fields", 600.0),
+    ("read.preview.mesh", 350.0),
+];
+
 /// The version of how the grid is sampled: a grid kept from an older one
 /// (the engine's preview cache) is sampled again. 1: the cell whose
 /// centroid is nearest the grid cell's centre among those whose box
@@ -191,6 +198,7 @@ pub fn read_preview(
             format!("{} is not a readable file", path.display()),
         ));
     }
+    crate::profile::plan(PARTS);
     let io = crate::profile::span("read.file");
     let h = H5::open(path)?;
     drop(io);
@@ -264,6 +272,7 @@ fn preview_parts(h: &H5, longest: usize) -> Result<(Mesh, Results, PreviewGrid),
     let best: Vec<AtomicU64> = (0..grid_cells).map(|_| AtomicU64::new(NONE)).collect();
     let t = crate::profile::span("read.preview.cells");
     let jobs: Vec<usize> = (0..nb).filter(|&b| ix.owned[b] > 0).collect();
+    crate::profile::expect(jobs.len() as u64);
     for batch in jobs.chunks(BATCH) {
         cells::in_runs(batch.to_vec(), |b| {
             let (part, own) = (parts[b], ix.owned[b]);
@@ -339,6 +348,7 @@ fn preview_parts(h: &H5, longest: usize) -> Result<(Mesh, Results, PreviewGrid),
                     }
                 }
             }
+            crate::profile::advance(1);
             Ok(())
         })
         .into_iter()

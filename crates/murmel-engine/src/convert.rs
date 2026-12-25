@@ -150,6 +150,13 @@ pub fn convert(path: &Path, out: &Path) -> Result<Written, MeshError> {
     Ok(w)
 }
 
+/// What follows reading the mesh ([`Progress::fraction`]).
+const WRITING: profile::Parts = &[
+    ("blocks.cells", 300.0),
+    ("blocks.plan", 2200.0),
+    ("blocks.write", 6000.0),
+];
+
 type Slot = Arc<(Mutex<Option<Result<Written, MeshError>>>, Condvar)>;
 
 /// A mesh converted on a thread of its own.
@@ -166,7 +173,7 @@ impl ConvertJob {
     /// Start converting the mesh at `path` to `out`.
     pub fn start(path: PathBuf, out: PathBuf) -> ConvertJob {
         let done: Slot = Arc::new((Mutex::new(None), Condvar::new()));
-        let progress = Arc::new(Progress::default());
+        let progress = Arc::new(Progress::before(WRITING));
         let (slot, watched, from, to) = (done.clone(), progress.clone(), path.clone(), out.clone());
         std::thread::spawn(move || {
             let r = profile::watch(watched, || convert(&from, &to));
@@ -238,8 +245,12 @@ mod tests {
         assert!(o.cells >= 776 && o.needs > 1 && !o.fresh);
         assert_eq!(o.disk, o.cells * DISK_BYTES_PER_CELL);
 
-        let w = convert(&vtu, &o.out).unwrap();
+        // Watched as the window does: every part comes, and the blocks of
+        // every dataset are counted to the last.
+        let p = Arc::new(Progress::before(WRITING));
+        let w = profile::watch(p.clone(), || convert(&vtu, &o.out)).unwrap();
         assert_eq!(w.cells, 776);
+        assert_eq!((p.to_come(), p.fraction()), (vec![], Some(1.0)));
         assert!(!part_of(&o.out).exists());
         assert_eq!(offer(&o.out, 1), None, "a blocked file is not offered");
         assert!(offer(&vtu, 1).unwrap().fresh);

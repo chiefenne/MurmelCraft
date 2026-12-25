@@ -99,6 +99,7 @@ pub(crate) fn read_vtu_file(path: &Path, hash: bool) -> Result<(Mesh, Results), 
     let file = File::open(path).map_err(cannot)?;
     let len = file.metadata().map_err(cannot)?.len();
     crate::profile::check()?;
+    crate::profile::plan(PARTS);
     let (parsed, digest) = std::thread::scope(|s| {
         let (to_parse, chunks) = sync_channel(2);
         let (to_hash, hashed) = if hash {
@@ -121,6 +122,18 @@ pub(crate) fn read_vtu_file(path: &Path, hash: bool) -> Result<(Mesh, Results), 
     mesh.file_blake3 = digest.into_iter().collect();
     Ok((mesh, results))
 }
+
+/// The parts of reading and linking a `.vtu` ([`crate::profile::plan`]).
+const PARTS: crate::profile::Parts = &[
+    ("read.stream", 2100.0),
+    ("read.cells", 180.0),
+    ("topology.buckets", 120.0),
+    ("topology.twins", 180.0),
+    ("topology.number", 90.0),
+    ("topology.flip", 70.0),
+    ("topology.distinct", 100.0),
+    ("topology.boundary", 25.0),
+];
 
 /// Read `file` in chunks of [`CHUNK`] bytes, each to the hasher (if any)
 /// and then to the parser, until the end of the file or until the parser
@@ -190,6 +203,8 @@ impl Read for Chunks {
 impl BufRead for Chunks {
     fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
         if self.pos >= self.cur.len() {
+            // The chunk before is parsed.
+            crate::profile::advance_bytes(self.cur.len() as u64);
             self.pos = 0;
             self.cur = match self.rx.recv() {
                 Ok(chunk) => chunk?,
@@ -325,6 +340,7 @@ fn io_error(e: &std::io::Error) -> MeshError {
 /// each array is parsed as it streams past (see [`values`]).
 fn parse<R: BufRead>(src: R, len: u64) -> Result<(Mesh, CellFaces, Results), MeshError> {
     let stream = crate::profile::span("read.stream");
+    crate::profile::expect_bytes(len);
     let len = usize::try_from(len).unwrap_or(usize::MAX);
     let mut reader = Reader::from_reader(src);
     let mut buf = Vec::new();

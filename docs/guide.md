@@ -429,9 +429,12 @@ they live in `settings.toml`.
 window (opening, converting, reading blocks, cutting, a movie, a range
 over all steps, `foehn post derive`) shows a **ring** beside the pointer,
 and a large one in the empty view while a mesh opens. Where the progress
-is known, it closes as far as the work is done; otherwise it turns. Work
-that failed or was cancelled turns it red, and then the message shows. The
-status bar says the same in words, with **Cancel**. Settings ▸ *Busy
+is known, it closes as far as the work is done; otherwise it turns. A mesh
+in our formats, OpenFOAM or Fluent, a conversion and a block read have a
+known progress (the status bar says the percentage); a STEP file, an STL,
+an overview and `foehn` do not. Work that failed or was cancelled turns it
+red, and then the message shows. The status bar says the same in words,
+with **Cancel**. Settings ▸ *Busy
 indicator* (or the search, a right-click on the large ring,
 `settings.set_busy`) changes it to a **beer glass** that fills with the
 work, gets a crown of foam when it is done, and empties and turns red when
