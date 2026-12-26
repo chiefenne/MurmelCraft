@@ -107,6 +107,7 @@ pub(crate) fn devices_clear(input: Value, s: &mut Session) -> Run {
     let ClearInput {} = parse(input)?;
     s.display.devices = None;
     s.display.opacity.remove(&Item::Devices);
+    s.display.materials.remove(&Item::Devices);
     s.display.device_data = None;
     s.display.selection.retain(|&i| i != Item::Devices);
     s.display.colors.remove(&Item::Devices);

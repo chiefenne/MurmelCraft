@@ -325,8 +325,11 @@ pub(crate) fn slice_clear(input: Value, s: &mut Session) -> Run {
                 "give either all or slice, not both",
             ));
         }
-        s.display.slices.clear();
-        s.display.selection.retain(|i| !matches!(i, Item::Slice(_)));
+        // One by one: each takes its opacity and material with it, or the
+        // next slice added would start with them.
+        while !s.display.slices.is_empty() {
+            s.display.remove_slice(s.display.slices.len() - 1);
+        }
     } else if let Some(k) = slice_index(s, i.slice)? {
         s.display.remove_slice(k);
     }
@@ -709,6 +712,7 @@ pub(crate) fn arrows_clear(input: Value, s: &mut Session) -> Run {
     let ArrowsClear {} = parse(input)?;
     s.display.arrows = None;
     s.display.opacity.remove(&Item::Arrows);
+    s.display.materials.remove(&Item::Arrows);
     s.display.selection.retain(|&i| i != Item::Arrows);
     s.display.colors.remove(&Item::Arrows);
     done(s)

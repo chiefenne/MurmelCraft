@@ -6102,6 +6102,84 @@ fn removed_surface_values_leave_no_field_on_the_geometry() {
     assert_eq!(s.display.color_by, ColorBy::Patch);
 }
 
+/// Invariant: whatever removes a result (one by one or all at once) takes
+/// its opacity and material with it, so the next one added starts afresh.
+/// Breaks if a clear tool empties its list and leaves the settings kept
+/// by item id, as slice.clear all did until 2026-12-26; the tests of the
+/// clear tools look at the lists only.
+#[test]
+fn a_removed_result_leaves_no_opacity_or_material() {
+    let mut s = session();
+    let run = |s: &mut murmel_engine::Session, tool: &str, input: serde_json::Value| {
+        let e = call(tool, input.clone(), s);
+        assert!(e.ok(), "{tool} {input}: {:?}", e.diagnostics);
+    };
+    let path = root().join("test-fixtures/vtkhdf/channel_fields.vtkhdf");
+    run(&mut s, "mesh.open", json!({ "path": path }));
+    let all = json!({"all": true});
+    for (add, input, item, clear, how) in [
+        (
+            "slice.set",
+            json!({"new": true}),
+            "slice:1",
+            "slice.clear",
+            &all,
+        ),
+        ("iso.set", json!({"new": true}), "iso:1", "iso.clear", &all),
+        (
+            "surface.set",
+            json!({"new": true}),
+            "surface:1",
+            "surface.clear",
+            &all,
+        ),
+        (
+            "datum.set",
+            json!({"new": true}),
+            "datum:1",
+            "datum.clear",
+            &all,
+        ),
+        (
+            "stream.set",
+            json!({"new": true}),
+            "stream:1",
+            "stream.clear",
+            &all,
+        ),
+        (
+            "arrows.set",
+            json!({"surface": true}),
+            "arrows",
+            "arrows.clear",
+            &json!({}),
+        ),
+    ] {
+        run(&mut s, add, input);
+        run(
+            &mut s,
+            "display.opacity",
+            json!({"item": item, "opacity": 0.3}),
+        );
+        run(
+            &mut s,
+            "render.material",
+            json!({"item": item, "preset": "chrome"}),
+        );
+        run(&mut s, clear, how.clone());
+        assert!(
+            s.display.opacity.is_empty(),
+            "{clear}: {:?}",
+            s.display.opacity
+        );
+        assert!(
+            s.display.materials.is_empty(),
+            "{clear}: {:?}",
+            s.display.materials
+        );
+    }
+}
+
 /// Invariant (plan stage 4): geometry.add draws another mesh beside the
 /// case as geometry:1, listed by geometry.list after the case's; its
 /// eye, look and opacity are its own (geometry.set, display.opacity); a
