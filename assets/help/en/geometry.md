@@ -41,4 +41,4 @@ Geometry, **Add scenery…** (or **+** in the model tree, **Scenery…**) adds s
 
 ## STEP files and size
 
-Geometry and scenery can be read from STEP files (.step, .stp): MurmelCraft reads and tessellates them with the same code as KoflCraft, in metres. CAD faces it cannot triangulate are not drawn, and the status bar says how many. An STL carries no unit. When a file and the model differ in unit, right-click its row, **Size**, and pick × 0.001 or × 1000.
+Geometry and scenery can be read from STEP files (.step, .stp): MurmelCraft reads and tessellates them with the same code as KoflCraft, in metres. CAD faces it cannot triangulate are not drawn, and the status bar says how many. An STL carries no unit and is taken as millimetres. Each file comes in at its true size beside the model; only when its numbers fit the model as they are, and would not at the true size, they stay as they are. When the size is wrong, right-click its row, **Size**, and pick another factor.

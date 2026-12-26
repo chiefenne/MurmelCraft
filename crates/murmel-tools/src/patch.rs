@@ -14,6 +14,7 @@ use murmel_engine::patches::{
 use murmel_engine::{Item, Rgb, Session};
 use murmel_mesh::flow_space::PART_KEY;
 use murmel_mesh::step::Resolution;
+use murmel_mesh::units::Units;
 use murmel_mesh::{FileHash, Mesh, MeshError, PatchRole};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -1056,8 +1057,16 @@ pub(crate) fn patch_save(input: Value, s: &mut Session) -> Run {
         Some(e) => e.table.features.clone(),
         None => m.mesh.features.clone().map(std::sync::Arc::new),
     };
-    murmel_mesh::surface_file::write_full(&i.path, &m.mesh, None, Some(&colors), lines.as_deref())
-        .map_err(diag)?;
+    let unit = m.unit();
+    murmel_mesh::surface_file::write_full(
+        &i.path,
+        &m.mesh,
+        None,
+        Some(&colors),
+        lines.as_deref(),
+        unit,
+    )
+    .map_err(diag)?;
     let format = if lines.is_some() {
         murmel_mesh::surface_file::VERSION_LINES
     } else {
@@ -1071,6 +1080,7 @@ pub(crate) fn patch_save(input: Value, s: &mut Session) -> Run {
         "facets": facets,
         "patches": count,
         "format": format,
+        "unit": unit.name(),
     }))
 }
 
@@ -1115,7 +1125,10 @@ pub(crate) fn patch_export_stl(input: Value, s: &mut Session) -> Run {
             "the STL and the patch map must be two files",
         ));
     }
-    let (stl, order) = patches::named_solids_stl(&m.mesh, &facets, &table);
+    // An STL says no unit and is taken as millimetres everywhere.
+    let unit = m.unit();
+    let factor = unit.metres() / Units::Millimetres.metres();
+    let (stl, order) = patches::named_solids_stl(&m.mesh, &facets, &table, factor);
     let sha = FileHash::Sha256.of_bytes(stl.as_bytes());
     let map = PatchMap::of(&table, &sha, &order, None);
     let map_text = serde_json::to_string_pretty(&map)
@@ -1131,6 +1144,8 @@ pub(crate) fn patch_export_stl(input: Value, s: &mut Session) -> Run {
         "stl_sha256": sha,
         "facets": order.len(),
         "solids": table.patches.iter().map(|p| &p.name).collect::<Vec<_>>(),
-        "note": "the STL holds one solid per patch, its facets grouped by patch (so in another order than the model's); the patch map belongs to this STL and gives the roles, for kofl generate-stl --patches and generate-duct",
+        "unit": "mm",
+        "scaled": factor,
+        "note": "the STL is in millimetres (scaled: the factor on the model's numbers) and holds one solid per patch, its facets grouped by patch (so in another order than the model's); the patch map belongs to this STL and gives the roles, for kofl mesh --patches",
     }))
 }

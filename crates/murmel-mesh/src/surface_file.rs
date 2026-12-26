@@ -10,7 +10,8 @@
 //!                            murmelcraft_surface = "1.0",
 //!                            stl_sha256, stl_name, stl_format (the source),
 //!                            of a CAD model step_sha256, step_name, step_unit
-//!                            and step_resolution
+//!                            and step_resolution; length_unit, the unit of
+//!                            the points (mm, cm, m or in)
 //!   NumberOfPoints [1]       Points [n, 3] (f64)
 //!   Vertices, Lines, Strips  empty
 //!   Polygons                 NumberOfCells [1], NumberOfConnectivityIds [1],
@@ -55,6 +56,7 @@
 use std::path::Path;
 
 use crate::h5write::{AttrValue, H5Writer, Link};
+use crate::units::{UNIT_KEY, Units, unit_of};
 use crate::{Mesh, MeshError, PatchRole};
 
 /// The format version this module writes for a surface without feature
@@ -177,17 +179,26 @@ pub fn write_with_colors(
     source_sha256: Option<&str>,
     colors: Option<&str>,
 ) -> Result<(), MeshError> {
-    write_full(path, mesh, source_sha256, colors, mesh.features.as_ref())
+    write_full(
+        path,
+        mesh,
+        source_sha256,
+        colors,
+        mesh.features.as_ref(),
+        unit_of(mesh),
+    )
 }
 
 /// [`write_with_colors`] with the feature lines `features` in place of
-/// `mesh.features`: format 1.1 with them, 1.0 without.
+/// `mesh.features` (format 1.1 with them, 1.0 without) and `unit` as the
+/// unit of the points.
 pub fn write_full(
     path: &Path,
     mesh: &Mesh,
     source_sha256: Option<&str>,
     colors: Option<&str>,
     features: Option<&FeatureLines>,
+    unit: Units,
 ) -> Result<(), MeshError> {
     if mesh.cell_count() > 0 {
         return Err(failed(
@@ -218,7 +229,7 @@ pub fn write_full(
     part.push(".part");
     let part = std::path::PathBuf::from(part);
     let colors = colors.or_else(|| mesh.metadata.get(COLORS_KEY).map(String::as_str));
-    let wrote = write_to(&part, mesh, source_sha256, colors, features);
+    let wrote = write_to(&part, mesh, source_sha256, colors, features, unit);
     if let Err(e) = wrote.and_then(|_| std::fs::rename(&part, path)) {
         let _ = std::fs::remove_file(&part);
         return Err(failed(path, e));
@@ -232,6 +243,7 @@ fn write_to(
     source_sha256: Option<&str>,
     colors: Option<&str>,
     features: Option<&FeatureLines>,
+    unit: Units,
 ) -> std::io::Result<()> {
     let mut w = H5Writer::create(path)?;
     let (n, m) = (mesh.points.len(), mesh.boundary.len());
@@ -389,6 +401,7 @@ fn write_to(
             AttrValue::Text(env!("CARGO_PKG_VERSION").into()),
         ),
     ];
+    attrs.push((UNIT_KEY, AttrValue::Text(unit.name().into())));
     for key in SOURCE_KEYS {
         let value = match (key, source_sha256) {
             ("stl_sha256", Some(d)) => Some(d.to_string()),
@@ -452,6 +465,61 @@ mod tests {
         assert!(r.warnings.is_empty());
         assert_eq!(r.files, [path]);
         assert_eq!(r.file_blake3.len(), 1);
+    }
+
+    /// Invariant (PM-23): the file says the unit of its points. An STL
+    /// that says nothing is written as millimetres, a surface cut from a
+    /// STEP file as metres, also once it was healed and no longer names
+    /// the STEP file; the unit given to [`write_full`] wins and comes
+    /// back; a unit nobody knows is refused by its name. A file of before
+    /// that says none is taken as the STL it came from. Breaks if KoflCraft
+    /// would take a STEP part for millimetres, or a part in metres for one.
+    #[test]
+    fn the_file_says_its_unit() {
+        let m = read_stl_bytes(box_ascii(["a"; 6]).as_bytes()).unwrap();
+        assert_eq!(unit_of(&m), Units::Millimetres);
+        let back = |m: &Mesh, unit: Units| {
+            let path = scratch(unit.name());
+            write_full(&path, m, None, None, None, unit).unwrap();
+            let r = crate::read_results(&path).map(|r| r.0);
+            std::fs::remove_file(&path).ok();
+            r.unwrap()
+        };
+        let r = back(&m, unit_of(&m));
+        assert_eq!(r.metadata[UNIT_KEY], "mm");
+        assert_eq!(unit_of(&back(&m, Units::Inches)), Units::Inches);
+        assert_eq!(r.points, m.points);
+
+        let mut old = r.clone();
+        old.metadata.remove(UNIT_KEY);
+        assert_eq!(unit_of(&old), Units::Millimetres);
+        let mut cad = old.clone();
+        cad.metadata.insert("step_sha256".into(), "0".repeat(64));
+        assert_eq!(unit_of(&cad), Units::Metres);
+        let healed = crate::stl::healed(
+            &cad,
+            cad.points.clone(),
+            &[[0, 1, 2]],
+            cad.patches.clone(),
+            vec![0],
+            "{}".into(),
+        );
+        assert!(!healed.metadata.contains_key("step_sha256"));
+        assert_eq!(unit_of(&healed), Units::Metres);
+
+        let path = scratch("unknown");
+        write_full(&path, &m, None, None, None, Units::Inches).unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        let at = bytes
+            .windows(UNIT_KEY.len())
+            .position(|w| w == UNIT_KEY.as_bytes())
+            .unwrap();
+        let value = at + bytes[at..].windows(2).position(|w| w == b"in").unwrap();
+        bytes[value..value + 2].copy_from_slice(b"ft");
+        std::fs::write(&path, bytes).unwrap();
+        let e = crate::read_results(&path).unwrap_err();
+        std::fs::remove_file(&path).ok();
+        assert!(e.message.contains("\"ft\""), "{}", e.message);
     }
 
     /// Invariant: a surface with feature lines is written as format 1.1

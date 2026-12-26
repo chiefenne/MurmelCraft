@@ -788,6 +788,9 @@ pub struct Editor {
     next_state: u64,
     /// The state last written to the surface file.
     saved_state: u64,
+    /// The unit of the model's numbers was set since the last save
+    /// ([`crate::Session::set_unit`]).
+    pub(crate) unit_changed: bool,
     /// The surface file the patches were last written to, or the one
     /// the model was opened from.
     pub saved_to: Option<std::path::PathBuf>,
@@ -889,6 +892,7 @@ impl Editor {
             state: 0,
             next_state: 0,
             saved_state: 0,
+            unit_changed: false,
             saved_to: None,
             flow_saved: None,
             lines_surface: None,
@@ -915,12 +919,13 @@ impl Editor {
     /// Whether the patches changed since they were last written to the
     /// surface file (or since the model opened).
     pub fn unsaved(&self) -> bool {
-        self.state != self.saved_state
+        self.unit_changed || self.state != self.saved_state
     }
 
     /// The patches as they are now were written to `path`.
     pub fn mark_saved(&mut self, path: &std::path::Path) {
         self.saved_state = self.state;
+        self.unit_changed = false;
         self.saved_to = Some(path.to_path_buf());
     }
 
@@ -1949,7 +1954,12 @@ impl PatchMap {
 /// the file's order, and the order the facets were written in: what
 /// KoflCraft's `patch.init` and any STL reader take. A polygon of more
 /// than three corners is written as the fan of its triangles.
-pub fn named_solids_stl(mesh: &Mesh, facets: &Facets, table: &Table) -> (String, Vec<usize>) {
+pub fn named_solids_stl(
+    mesh: &Mesh,
+    facets: &Facets,
+    table: &Table,
+    factor: f64,
+) -> (String, Vec<usize>) {
     use std::fmt::Write as _;
     let mut out = String::new();
     let mut order = Vec::with_capacity(table.facet_patch.len());
@@ -1970,7 +1980,11 @@ pub fn named_solids_stl(mesh: &Mesh, facets: &Facets, table: &Table) -> (String,
                 let _ = writeln!(out, "  facet normal {}", fmt(n));
                 let _ = writeln!(out, "    outer loop");
                 for i in [nodes[0], nodes[t], nodes[t + 1]] {
-                    let _ = writeln!(out, "      vertex {}", fmt(mesh.points[i as usize]));
+                    let _ = writeln!(
+                        out,
+                        "      vertex {}",
+                        fmt(mesh.points[i as usize].map(|x| x * factor))
+                    );
                 }
                 let _ = writeln!(out, "    endloop");
                 let _ = writeln!(out, "  endfacet");
@@ -2424,7 +2438,7 @@ mod tests {
         let m = unit_box();
         let mut e = Editor::new(&m);
         e.select("t", &[4, 5], "inlet", None).unwrap();
-        let (text, order) = named_solids_stl(&m, &e.facets, &e.table);
+        let (text, order) = named_solids_stl(&m, &e.facets, &e.table, 1.0);
         let solids: Vec<&str> = text.lines().filter(|l| l.starts_with("solid ")).collect();
         assert_eq!(solids, ["solid surface", "solid inlet"]);
         assert_eq!(text.matches("endsolid").count(), 2);

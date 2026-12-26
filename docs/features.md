@@ -277,7 +277,8 @@ window, `murmel` and the MCP server.
   your own), studio, soft box and outdoor light, a sun with shadows,
   ambient occlusion, smooth shading, a floor, and scenery from STL or STEP
   files round the model.
-- STL surfaces (File, Import, "STL surface…"): ASCII and binary, named
+- STL surfaces (File, Import, "STL surface…"): ASCII and binary, in
+  millimetres unless you say another unit (`prepare.set_unit`), named
   solids as patches, checks for holes, winding and volume as warnings;
   MurmelCraft's surface file of a surface and its patches (`.vtkhdf`,
   [surface-file.md](surface-file.md)) opens with Open.

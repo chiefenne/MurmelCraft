@@ -229,13 +229,17 @@ pub(crate) fn geometry_add(input: Value, s: &mut Session) -> Run {
     }
     let missing = shape.missing.clone();
     let mut g = Added::new(i.path, shape);
+    let Some(shape) = g.shape.as_ref().map(|x| x.0.clone()) else {
+        return Err(Diagnostic::new("GEOM003", "nothing to draw"));
+    };
     g.scenery = i.scenery;
     if murmel_engine::geometry::is_step(&g.path) {
         g.resolution = resolution;
     }
-    if let Some(x) = scale {
-        g.set_scale(x);
-    }
+    // Left out, the factor follows from the units: an STL in millimetres
+    // beside a mesh in metres gets 0.001.
+    let own = s.own_scale(&shape);
+    g.set_scale(scale.unwrap_or(own.scale));
     if let Some(look) = i.look {
         g.look = look;
     }

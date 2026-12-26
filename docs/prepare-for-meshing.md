@@ -130,7 +130,8 @@ file. **Save** in the foot row (and Ctrl + S while the panel is open)
 writes the surface file; the first save asks for the path, beside the
 STL. A dot marks unsaved changes, closing the panel or the model with
 unsaved changes asks. Save writes format 1.1 when the surface has
-feature lines, else 1.0. The 1.1 reading and writing is MurmelCraft's
+feature lines, else 1.0. The file says the unit of its numbers
+(`length_unit`, PM-23). The 1.1 reading and writing is MurmelCraft's
 own HDF5 code (the maintainer, 2026-12-10: it is not in the crate), with
 a contract test against KoflCraft-written files.
 
@@ -149,6 +150,7 @@ surface model; `prepare.save` writes the file.
 | `prepare.auto` `{step}` | Auto of patches, edges, small_features or all |
 | `prepare.undo`, `prepare.redo` | the panel's one history; names the step of the edit |
 | `prepare.save` `{path?}` | writes the surface file (1.1 with lines) |
+| `prepare.set_unit` `{unit}` | says the unit of the model's numbers: mm (an STL's until said otherwise), cm, m or in |
 | `patch.*` | the patch editor |
 | `edge.detect` `{strong_deg?}` | finds the feature lines, no proposal |
 | `edge.propose` `{cell_size?, min_size?, strong_deg?, weak_deg?}` | keep or relax by the rule, finds the small features; marks set by hand stay |

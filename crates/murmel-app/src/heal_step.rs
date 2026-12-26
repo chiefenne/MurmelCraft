@@ -20,7 +20,7 @@ const DRAWN: usize = 20;
 pub type HealList = ((u64, u64), Vec<Value>);
 
 /// A length in three digits.
-fn short(x: f64) -> String {
+pub(crate) fn short(x: f64) -> String {
     if x == 0.0 || (1e-3..1e5).contains(&x.abs()) {
         let digits = (2 - x.abs().max(1e-3).log10().floor() as i32).max(0) as usize;
         let text = format!("{x:.digits$}");

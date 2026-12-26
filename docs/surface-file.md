@@ -25,6 +25,7 @@ surface MurmelCraft shows:
 | Patches | Every ASCII `solid <name>` is a patch, in the order first met; solids of the same name are one patch. A binary file, or a solid without a name, is the patch `surface`. |
 | Names | Made FoehnCraft boundary names: ASCII letters, digits, `_` and `-`, any other character `_`, at most 64 characters, made unique with `_2`, `_3`, … The solid's own name is kept as `source_name` when it differs. |
 | Roles | Guessed from the solid's name: it holds `inlet`, `outlet`, `wall`, `symmetry` or `interface` (in any case), else `unspecified`. |
+| Unit | An STL says none, so its numbers are millimetres until you say otherwise (`prepare.set_unit`, or *Numbers are* in Prepare for meshing). They are kept as they are in the file. |
 | Digest | `stl_sha256`, the SHA-256 of the file's bytes, which KoflCraft's patch map (`koflcraft.patch-map` 1.0) names the STL by; `stl_format` (`ascii`, `binary`) and `stl_name` (the file name) beside it in the metadata. The window still checks the file with BLAKE3 as every other. |
 
 ## 2. Checks: warnings, never a refusal
@@ -62,7 +63,9 @@ ParaView and VTK (checked with VTK 9.7.2) open it and colour it by
                             stl_sha256, stl_name, stl_format (the source STL)
                             step_sha256, step_name, step_unit, step_system,
                             step_resolution (the source STEP file and how
-                            finely its faces were cut, as JSON)
+                            finely its faces were cut, as JSON),
+                            length_unit = "mm", "cm", "m" or "in" (since
+                            2026-12-26; also in format 1.1)
   NumberOfPoints [1]        the point count
   Points [n, 3]             f64
   Vertices, Lines, Strips   empty (NumberOfCells 0)
@@ -80,6 +83,12 @@ ParaView and VTK (checked with VTK 9.7.2) open it and colour it by
                                    {"source", "entries": [...]}, KoflCraft's
                                    HealLog (optional; also in format 1.1)
 ```
+
+`length_unit` says what the points are measured in; the numbers are those
+of the source. A file without it, written before 2026-12-26, is in metres
+when it has `step_sha256`, else in millimetres. Another word there is
+refused (`MESH018`), never guessed. KoflCraft and FoehnCraft read the same
+attribute.
 
 A healed surface has no `stl_sha256`: its triangles are no longer those of
 the STL, so a patch map of the STL does not fit it.

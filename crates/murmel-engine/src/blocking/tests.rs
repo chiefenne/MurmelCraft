@@ -63,6 +63,7 @@ pub(crate) fn two_boxes() -> TopologyFile {
     let shared = model::face_key([1, 2, 8, 7]);
     faces.retain(|q| model::face_key(*q) != shared);
     TopologyFile {
+        units: None,
         format: TOPOLOGY_FORMAT.into(),
         format_version: "1.0".into(),
         vertices,
@@ -327,7 +328,13 @@ fn corners_are_steps_and_a_gesture_is_one() {
     let dir = std::env::temp_dir().join(format!("murmel-blocking-steps-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
     let path = dir.join("new.json");
-    let mut b = Blocking::empty(&path, Look::default(), None).expect("empty");
+    let mut b = Blocking::empty(
+        &path,
+        Look::default(),
+        None,
+        murmel_mesh::units::Units::Metres,
+    )
+    .expect("empty");
     assert!(!b.check.passed, "an empty blocking has no blocks: listed");
     b.save(&path).expect("saved");
     assert!(!b.unsaved);
@@ -757,7 +764,13 @@ fn patch_faces(b: &Blocking) -> Vec<(String, usize)> {
 fn eight_clicked_corners_make_a_block() {
     let dir = std::env::temp_dir().join(format!("murmel-build-ring-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
-    let mut b = Blocking::empty(&dir.join("cube.json"), Look::default(), None).expect("empty");
+    let mut b = Blocking::empty(
+        &dir.join("cube.json"),
+        Look::default(),
+        None,
+        murmel_mesh::units::Units::Metres,
+    )
+    .expect("empty");
     let clicks = [
         [1.0, 1.0, 0.0],
         [0.0, 0.0, 0.0],

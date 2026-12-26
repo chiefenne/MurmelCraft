@@ -15,6 +15,7 @@ use murmel_engine::{
 };
 use murmel_mesh::PatchRole;
 use murmel_mesh::step::Preset;
+use murmel_mesh::units::Units;
 use serde_json::{Value, json};
 
 /// What a command does.
@@ -248,6 +249,13 @@ fn geometry_look(l: murmel_engine::MeshLook) -> fn(&Session) -> Option<Value> {
 /// The input that cuts the open STEP file at `preset`.
 fn resolution(s: &Session, preset: Preset) -> Option<Value> {
     s.step_model().map(|_| json!({"preset": preset}))
+}
+
+/// The input that says the open surface model is in `unit`.
+fn model_unit(s: &Session, unit: Units) -> Option<Value> {
+    let m = s.mesh.as_ref()?;
+    (surface_open(s) && !m.mesh.metadata.contains_key("step_sha256"))
+        .then(|| json!({ "unit": unit }))
 }
 
 /// Whether gaps between the parts of the open STEP file are listed.
@@ -2795,6 +2803,24 @@ pub fn commands() -> Vec<Command> {
             "patch",
             &[],
             Window(Some("prepare.status")),
+        ));
+    }
+    // The unit of the numbers of a surface model, which an STL does not say.
+    for (name, input) in [
+        (
+            "mm",
+            (|s| model_unit(s, Units::Millimetres)) as fn(&Session) -> _,
+        ),
+        ("cm", |s| model_unit(s, Units::Centimetres)),
+        ("m", |s| model_unit(s, Units::Metres)),
+        ("in", |s| model_unit(s, Units::Inches)),
+    ] {
+        v.push(cmd(
+            format!("prepare.set_unit:{name}"),
+            format!("cmd-prepare-unit-{name}"),
+            "patch",
+            &[],
+            Dynamic("prepare.set_unit", input),
         ));
     }
     // How finely the faces of the open STEP file are cut (FS-05); own

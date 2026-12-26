@@ -42,8 +42,8 @@
 //! it and whether its flow space is shown (since 1.42), the parts of an
 //! assembly, their gaps and the names of its spaces (since 1.43), the open
 //! blocking of the Blocking editor with its look and pick filter (since
-//! 1.44), the user's mesh colours and the view cube
-//! placement. Loading puts all of it back; the colours and the
+//! 1.44), the unit said of a surface model's numbers (since 1.45), the
+//! user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
 //!
@@ -56,6 +56,7 @@ use std::path::{Component, Path, PathBuf};
 
 use murmel_mesh::Mesh;
 use murmel_mesh::step::Resolution;
+use murmel_mesh::units::Units;
 use serde::{Deserialize, Serialize};
 
 use crate::camera::Camera;
@@ -76,7 +77,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.44";
+pub const SESSION_VERSION: &str = "1.45";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -124,6 +125,9 @@ pub struct MeshRef {
     /// that is not the normal one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<Resolution>,
+    /// The unit you said the numbers of a surface model are in (1.45).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<Units>,
     /// The openings marked on a part of a STEP file (1.42).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flow_space: Option<FlowRef>,
@@ -389,6 +393,7 @@ impl SessionFile {
                 blake3,
                 sha256,
                 resolution: m.mesh.step.as_ref().and_then(|x| x.resolution.unusual()),
+                unit: m.unit_set,
                 flow_space: s.flow_kept(),
             }
         });

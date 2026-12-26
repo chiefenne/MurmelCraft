@@ -15,7 +15,7 @@ so a requirement both tools share reads the same in both.
 The column *Waits for* names what has to exist first. **crate** is the
 shared feature-edge crate `mesh-features` in the KoflCraft repository:
 MurmelCraft takes it as a git dependency (pinned to KoflCraft commit
-cef7746 since 2026-12-26, first c5fd430; a tag once KoflCraft releases it) and does
+52d8968 since 2026-12-26, first c5fd430; a tag once KoflCraft releases it) and does
 not write its own version of what the crate computes (PM-07). Where the
 crate is the only thing a row waited for, the column is now empty.
 The block crate `mesh-blocking` of the Blocking editor (section 3) is
@@ -77,6 +77,7 @@ each heal check (its section 12).
 | PM-20 | D | **Run results come back.** A failed or poor `kofl mesh` run comes back into the zone view: each small feature with what the mesher did and the worst cells near it, and an error that names the feature it failed at, so the zone turns red with the run's words and a jump-to. | KC (its FE-10 and FE-11) |
 | PM-21 | D | **STEP meshed on the exact CAD faces.** Decided by the maintainer on a card of 2026-12-11 (*exact faces behind a start mesh*, route 2 of [step-without-tessellation.md](step-without-tessellation.md)): the exact faces are the geometry; the shared crate's triangles are only MurmelCraft's picture and the start mesh of KoflCraft's wall remesher, each triangle with its CAD face number and each corner with its (u, v), every CAD edge cut once; the surface file stores the decisions by face and edge number with the STEP file's digest, and `kofl mesh` reads the STEP again and projects every wall node onto the exact faces. | KC (the shared STEP crate, its STP-05, STP-07) |
 | PM-22 | D | **See what the solver takes as solid.** A plane through the open surface model, broken or not, shows solid, open and doubtful places, or the signed distance to the surface with contour lines; after a repair it is made again on the same plane. Inside and distance are the shared crate `mesh-query` (KoflCraft), the same numbers FoehnCraft cuts its bodies with (the maintainer's card of 2026-12-26). Built 2026-12-26 (heal-and-problem-zones.md section 3). | |
+| PM-23 | D | **The unit of a surface model.** An STL says no unit, so its numbers are millimetres, in MurmelCraft as in KoflCraft (its GEO-07) and FoehnCraft, until a person says cm, m or inches; a STEP model is in metres. The unit is shown with the size of the model, lengths, areas and volumes are named in it, it is saved in the surface file and the session, and the numbers never change with it. A geometry added beside a model comes in at its true size. A session from before keeps the size of its geometries (the maintainer's card of 2026-12-26). | |
 
 ## 3. STEP files and the flow space
 

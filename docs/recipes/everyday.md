@@ -402,9 +402,10 @@ cutouts and Fit leave it alone. Put your own file names in.
 ```
 
 The files are used where they stand: nothing is moved, so draw the
-surroundings in the part's coordinates. A STEP file is read in metres;
-beside a part drawn in millimetres add `"scale": 1000` to its
-`geometry.add` (0.001 for a millimetre STL beside a part in metres). In the window:
+surroundings in the part's coordinates. Each comes in at its true size: a
+STEP file is in metres and an STL in millimetres, whatever the part is in.
+For an STL in metres add `"scale": 1000` to its `geometry.add` beside a
+part in millimetres (1 beside a part in metres). In the window:
 + in the model tree, Scenery….
 
 <a id="check-blocking"></a>

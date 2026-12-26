@@ -431,6 +431,7 @@ pub fn menus() -> Vec<Menu> {
             entries: vec![
                 C("window.prepare"),
                 Each("window.prepare_step:"),
+                Sub("menu-unit", vec![Each("prepare.set_unit:")]),
                 Sub("menu-resolution", vec![Each("step.set_resolution:")]),
                 Sub(
                     "menu-flow-space",

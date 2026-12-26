@@ -4221,6 +4221,30 @@ fn heal_step_shows_what_is_solid() {
     assert!(!shows(&h, clean));
 }
 
+/// Invariant (PM-23): the panel says what an STL's numbers are,
+/// millimetres until another unit is chosen there; choosing metres changes
+/// the name of the unit, not the size's numbers, and every
+/// control of the row has a name. Breaks if the choice does not reach the model, or
+/// the numbers are scaled by it.
+#[test]
+fn prepare_panel_says_the_unit() {
+    use murmel_mesh::units::Units;
+    let mut h = stl_harness_of("box-open.stl");
+    let unit = |h: &Harness<'_, MurmelApp>| h.state().session.unit();
+    let size = |h: &Harness<'_, MurmelApp>| h.state().session.mesh.as_ref().unwrap().mesh.bounds();
+    let before = size(&h);
+    assert_eq!(unit(&h), Units::Millimetres);
+    h.get_by_role_and_label(Role::ComboBox, "Numbers are")
+        .click();
+    h.run_steps(3);
+    assert_eq!(problems(&h), Vec::<String>::new(), "the open list");
+    h.get_by_label("metres").click();
+    h.run_steps(3);
+    assert_eq!(unit(&h), Units::Metres);
+    assert_eq!(size(&h), before, "the numbers stay");
+    assert_eq!(problems(&h), Vec::<String>::new());
+}
+
 /// Invariant (Prepare for meshing, the maintainer's cards of
 /// 2026-12-10 and 2026-12-11): the panel opens by itself at Patches when
 /// a clean STL opens (Heal, step 1, is done then and lists its checks);

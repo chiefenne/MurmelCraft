@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use murmel_engine::Session;
 use murmel_engine::heal::Repairs;
 use murmel_engine::prepare::{self, Step};
+use murmel_mesh::units::Units;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -56,6 +57,30 @@ fn auto_edges(s: &mut Session, step: Step) -> Result<Value, Diagnostic> {
 
 pub(crate) fn prepare_status(_: Value, s: &mut Session) -> Run {
     Ok(status_json(s))
+}
+
+// ---- prepare.set_unit --------------------------------------------------------
+
+pub(crate) fn unit_schema() -> Value {
+    let names = Units::ALL.map(Units::name);
+    object(
+        json!({"unit": {"type": "string", "enum": names, "description": "millimetres, centimetres, metres or inches"}}),
+        &["unit"],
+    )
+}
+
+pub(crate) fn prepare_set_unit(input: Value, s: &mut Session) -> Run {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct In {
+        unit: Units,
+    }
+    let i: In = parse(input)?;
+    surface(s)?;
+    let changed = s.set_unit(i.unit).map_err(diag)?;
+    let bounds = s.mesh.as_ref().map(|m| m.mesh.bounds());
+    let size = bounds.map(|b| [0, 1, 2].map(|k| (b.max[k] - b.min[k]) * i.unit.metres()));
+    Ok(json!({"unit": i.unit, "changed": changed, "size": size}))
 }
 
 // ---- prepare.auto ----------------------------------------------------------------
@@ -269,6 +294,7 @@ pub(crate) fn prepare_save(input: Value, s: &mut Session) -> Run {
     Ok(json!({
         "files": files,
         "format": r["format"],
+        "unit": r["unit"],
         "status": status_json(s),
     }))
 }

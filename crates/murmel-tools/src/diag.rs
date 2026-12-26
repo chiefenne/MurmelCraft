@@ -1107,6 +1107,14 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "PREP013",
+        severity: Severity::Error,
+        meaning: "The model was cut from a STEP file, which says its unit itself; the model is in metres.",
+        fix: Some(
+            "Leave the unit as it is. To change the size of a part, change it in the CAD program.",
+        ),
+    },
+    Code {
         code: "LOOK001",
         severity: Severity::Error,
         meaning: "A render setting or a material is refused: an environment, preset or colour that does not exist, a value outside its limits, or an item that takes no material of its own.",

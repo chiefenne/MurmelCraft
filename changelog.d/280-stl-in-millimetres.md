@@ -1,0 +1,4 @@
+- **An STL is in millimetres.** An STL says no unit, so MurmelCraft takes its numbers as millimetres, as KoflCraft and FoehnCraft do now. *Numbers are* at the top of Prepare for meshing shows the unit and the size of the model; choose centimetres, metres or inches when it is wrong (`prepare.set_unit`, Prepare ▸ Unit of the model). The numbers never change with it. Measurements, areas and volumes are named in the unit, and the surface file and the session keep it, so KoflCraft makes its mesh in metres.
+- **An added geometry comes in at its true size.** A millimetre STL beside a mesh in metres is scaled by itself; before it was a thousand times too large. Saved sessions keep the size they had.
+- *Export STL with named solids* writes millimetres, whatever unit the model is in.
+- All KoflCraft crates are pinned to KoflCraft `52d8968`.

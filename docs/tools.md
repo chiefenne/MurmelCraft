@@ -230,6 +230,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `prepare.auto` | 1 | read | The Auto button of a Prepare for meshing step: flow_space marks the likely openings of the part in a STEP file (flow.propose; check and all leave them alone); heal does the safe repairs (heal.repair); patches puts every facet without a role into the patch walls (patch.rest; nothing to do when every facet has a role); check and all run Auto of every step not done, in order. Edges and small_features propose again with the stored cell size (PREP001 before one was given); what needs a choice is listed in waiting. Each an undo step of prepare.undo. |
 | `prepare.undo` | 1 | read | Step back the last edit of Prepare for meshing, whatever step made it: one history for the whole panel (today the patch edits, as patch.undo). Gives the edit undone, its step and the status. |
 | `prepare.redo` | 1 | read | Take the last undone edit of Prepare for meshing again (PATCH009 when there is none; a new edit drops the undone ones). Gives the edit redone, its step and the status. |
+| `prepare.set_unit` | 1 | read | Say the unit of the numbers of the open surface model: mm, cm, m or in. An STL says none, so it counts as millimetres until this is called; a surface file says its own (length_unit). The numbers stay as they are: lengths are named in the unit, prepare.save and patch.save write it into the surface file, from which KoflCraft makes its mesh in metres, and patch.export_stl writes millimetres. An open blocking in the old unit takes the new one. Returns unit, changed and size (of the model, metres). Refused with PREP013 for a model cut from a STEP file, which is in metres. |
 | `prepare.save` | 1 | write-files | Write the work of Prepare for meshing to the surface file (VTKHDF PolyData, docs/surface-file.md): path, else the file written last or opened (PREP002 when there is none). Format 1.1 with the feature lines and small features when the surface has them, else 1.0 (the patches, as patch.save). When places are marked to be closed in the CAD (zone.set cad), also writes the CAD to-do list <stem>.cad-todo.toml beside it (number, kind, size, cell, place; TOML), and removes an old one when none is marked. Clears the unsaved-changes mark. |
 | `edge.detect` | 1 | read | Prepare for meshing, Edges step 1 (KoflCraft's tool of the same name, on the open surface model): find the feature lines, chains of sharp edges open or closed, with the crate shared with KoflCraft, and keep them unmarked; borders between patches are lines. strong_deg (default 40) and weak_deg (default 20, or half a strong angle given alone) replace the stored angles. Marks set by hand stay; an earlier proposal is dropped (run edge.propose). An undo step of prepare.undo; prepare.save writes the surface file 1.1. |
 | `edge.propose` | 1 | read | Prepare for meshing, Edges step 2 (KoflCraft's tool): propose keep or relax for every feature line for the cell size of the mesh (kept: sharp, long and connected; borders always) and find the small features, as KoflCraft does; detects first with strong_deg and weak_deg when given (the slider), else with the stored angles. cell_size is stored; min_size defaults to a sixth of it. Marks and small-feature actions set by hand stay. An undo step of prepare.undo. |
@@ -10330,6 +10331,30 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `prepare.set_unit`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "unit": {
+      "description": "millimetres, centimetres, metres or inches",
+      "enum": [
+        "mm",
+        "cm",
+        "m",
+        "in"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "unit"
+  ],
+  "type": "object"
+}
+```
+
 ### `prepare.save`
 
 ```json
@@ -12115,6 +12140,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `PREP010` | error | There is no small feature with that number, so no problem zone either. | zone.list gives the zones by number; numbers change after a proposal. |
 | `PREP011` | error | The Heal step cannot do this: the check has no item of that number, the repair does not mend the item or would leave no triangle, points must be joined first, or the model is a STEP file, whose triangles are cut from the CAD faces. | heal.check gives the items by number with their repairs; numbers change after a repair. Mend a STEP file in the CAD program, or save it as a surface file (prepare.save) and heal that. |
 | `PREP012` | error | The slice of solid and distance cannot be made: a facet is no triangle, or its place is not a number. | Open an STL, a STEP or a surface file and give the place in the units of the model. |
+| `PREP013` | error | The model was cut from a STEP file, which says its unit itself; the model is in metres. | Leave the unit as it is. To change the size of a part, change it in the CAD program. |
 | `LOOK001` | error | A render setting or a material is refused: an environment, preset or colour that does not exist, a value outside its limits, or an item that takes no material of its own. | render.status lists the environments and presets; values are 0 to 1, the opacity 0.05 to 1, the exposure -3 to 3 stops. |
 | `LOOK002` | error | Fifteen items have materials of their own already, the most one picture draws. | Reset one (render.material with reset true), or give several items the look of every surface. |
 | `SPH001` | error | No SPH particles are open. | Open a particle file (FoehnCraft's sph/particles_<step>.vtkhdf) with particles.open. |

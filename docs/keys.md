@@ -442,6 +442,10 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Prepare: Edges | window, then `prepare.status` |
 | palette | Prepare: Small features | window, then `prepare.status` |
 | palette | Prepare: Check | window, then `prepare.status` |
+| palette | Model is in millimetres | `prepare.set_unit` (input from the session) |
+| palette | Model is in centimetres | `prepare.set_unit` (input from the session) |
+| palette | Model is in metres | `prepare.set_unit` (input from the session) |
+| palette | Model is in inches | `prepare.set_unit` (input from the session) |
 | palette | Coarse resolution | `step.set_resolution` (input from the session) |
 | palette | Normal resolution | `step.set_resolution` (input from the session) |
 | palette | Fine resolution | `step.set_resolution` (input from the session) |

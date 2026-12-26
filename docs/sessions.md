@@ -276,6 +276,10 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   metres, as `step.set_resolution` takes it; left out for the normal one.
   A STEP geometry beside the mesh keeps its own as `resolution`. The
   faces are cut again on loading, never stored.
+- **The unit of a surface model** (format 1.45) is `mesh.unit` (`"mm"`,
+  `"cm"`, `"m"` or `"in"`), the unit a person chose; left out while it is
+  the file's own, or millimetres for an STL. The factor of an added
+  geometry is always in the file, so older sessions look as they did.
 - **The flow space of a CAD part** (format 1.42) is `mesh.flow_space`,
   `{"choices": "…", "used": true}`: the openings, ducts and named walls
   as the text of the file `flow.save` writes (`koflcraft.flow-space`),

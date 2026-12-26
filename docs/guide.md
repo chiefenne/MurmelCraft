@@ -116,7 +116,7 @@ reference pages linked in each heading have the rest.
 | MurmelCraft session (`.murmel`), blocked mesh, surface file (`.vtkhdf`) | File ▸ Open | as saved |
 | STEP `.step` / `.stp` (AP203, AP214, AP242) | File ▸ Import ▸ STEP model… | a surface model in metres: bodies become patches with their CAD names and colours, at the resolution you choose |
 | flow space file `.flow.toml` (the openings of CAD parts, kept beside their STEP file) | File ▸ Open | the spaces the fluids fill in those parts: openings, ducts and walls as patches |
-| STL (ASCII or binary) | File ▸ Import ▸ STL surface… | a surface model: named solids become patches |
+| STL (ASCII or binary) | File ▸ Import ▸ STL surface… | a surface model in millimetres (say another unit in Prepare for meshing): named solids become patches |
 | VTK `.vtu` / `.vtkhdf` of ParaView, VTK or others | File ▸ Import ▸ VTK file… | the mesh with its cell and point data |
 | Fluent `.msh` (ASCII or binary, 3D, polyhedra too) | File ▸ Import ▸ Fluent mesh… | the mesh, face zones as patches, cell zones; no fields |
 | OpenFOAM case, `constant` or `polyMesh` folder, `.foam` file | File ▸ Import ▸ OpenFOAM polyMesh… | the mesh with cell zones; no fields (time folders are not read) |
@@ -169,7 +169,7 @@ values), smooth (the default) or banded, contour lines, nine colour maps
 | schlieren, shadowgraph | Alt + K; Alt + Shift + K | `schlieren.set` | on planes, or along the line of sight (3-D) |
 | see-through geometry, cutouts, added geometries | Alt + T, Alt + O, Shift + G | `geometry.set`, `cutout.set`, `geometry.add` | |
 | scenery round the model (a room, a table, a duct) | + in the tree, Scenery… | `geometry.add` `scenery: true` | drawn and shadowed; not picked, not cut, not part of Fit |
-| a STEP file beside the mesh | Shift + G or Scenery… | `geometry.add` `path` (.step), `scale` | read in metres; right-click, Size for millimetre models |
+| a STEP file beside the mesh | Shift + G or Scenery… | `geometry.add` `path` (.step), `scale` | comes in at its true size: a STEP file is in metres, an STL in millimetres; right-click, Size for another factor |
 
 A derived or calculated field joins the file's fields: you colour by it,
 slice it, draw iso-surfaces, arrows and streamlines of it, and a session
@@ -236,11 +236,15 @@ plus its gradient times the offset, as a finite-volume solver does.
 3. Auto in the Patches step: all the rest becomes walls (`prepare.auto`
    with step patches, which runs `patch.rest`). Undo and Redo in the foot
    row walk the panel's edits (`prepare.undo`, `prepare.redo`).
-4. Save in the foot row, or Ctrl + S while the panel is open
+4. Look at *Numbers are* at the top of the panel: an STL says no unit and
+   counts as millimetres. Choose centimetres, metres or inches when the
+   size beside it is wrong (`prepare.set_unit`); KoflCraft makes the mesh
+   in metres from it.
+5. Save in the foot row, or Ctrl + S while the panel is open
    (`prepare.save`, the surface file `.vtkhdf`), and Export STL with named
    solids… (`patch.export_stl`, also writes KoflCraft's patch map
    `<name>.patches.json`). The Check step shows what is left.
-5. Edges ([feature lines](../assets/help/en/feature-lines.md)): type the
+6. Edges ([feature lines](../assets/help/en/feature-lines.md)): type the
    cell size the mesh will have and press Propose (or Auto): every line
    turning more than the slider's angle (40° unless saved otherwise) is
    kept (thick amber) or relaxed (dashed grey) with a reason. Click a
@@ -864,7 +868,7 @@ that list alone, and a test holds every command against it.
 ## Coming next
 
 **Still to come in Prepare for meshing** ([requirements](requirements.md)
-PM-01 to PM-21, design in [prepare-for-meshing.md](prepare-for-meshing.md)
+PM-01 to PM-23, design in [prepare-for-meshing.md](prepare-for-meshing.md)
 and [heal-and-problem-zones.md](heal-and-problem-zones.md)): the
 gap-width map, the mesh run report, and the flow space of STL housings and around a
 body, with the metal as a region (FS-17, FS-19, FS-21, FS-22).

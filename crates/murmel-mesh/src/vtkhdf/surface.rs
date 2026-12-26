@@ -263,6 +263,13 @@ pub(crate) fn read(h: &H5) -> Result<Mesh, MeshError> {
             mesh.metadata.insert(k, t);
         }
     }
+    if let Some(u) = mesh.metadata.get(crate::units::UNIT_KEY)
+        && crate::units::Units::of(u).is_none()
+    {
+        return Err(bad(format!(
+            "the file says its lengths are in {u:?}; MurmelCraft knows mm, cm, m and in"
+        )));
+    }
     if let Some(c) = colors.filter(|c| c.iter().any(|c| !c.is_empty())) {
         mesh.metadata
             .insert(crate::surface_file::COLORS_KEY.into(), c.join(","));

@@ -9,6 +9,7 @@
 
 use egui::{Align2, Color32, FontId, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo, vec2};
 use murmel_engine::prepare::{self, State, Status, Step};
+use murmel_mesh::units::Units;
 use serde_json::json;
 
 use crate::app::MurmelApp;
@@ -149,6 +150,7 @@ impl MurmelApp {
             );
             return;
         }
+        self.unit_row(ui);
         let body = (ui.available_height() - FOOT).max(120.0);
         let width = ui.available_width();
         ui.allocate_ui(vec2(width, body), |ui| {
@@ -183,6 +185,42 @@ impl MurmelApp {
         });
         ui.separator();
         self.prepare_foot(ui, &st);
+    }
+
+    /// The unit of the model's numbers and how large the model is: an STL
+    /// says no unit, so it is chosen here. A STEP file is in metres.
+    fn unit_row(&mut self, ui: &mut Ui) {
+        let secondary = color(self.palette(ui.ctx()).text_secondary);
+        let Some(m) = &self.session.mesh else {
+            return;
+        };
+        let (unit, b) = (m.unit(), m.mesh.bounds());
+        let fixed = m.mesh.metadata.contains_key("step_sha256");
+        let size = [0, 1, 2].map(|k| crate::heal_step::short(b.max[k] - b.min[k]));
+        let name = |s: &Self, u: Units| s.i18n.tr(&format!("unit-{}", u.name()));
+        ui.horizontal(|ui| {
+            let label = self.i18n.tr("prepare-unit");
+            ui.label(RichText::new(&label).small().color(secondary));
+            if fixed {
+                ui.label(RichText::new(name(self, unit)).small().color(secondary));
+            } else {
+                let mut choice = unit;
+                let r = egui::ComboBox::from_id_salt("model-unit")
+                    .selected_text(name(self, unit))
+                    .show_ui(ui, |ui| {
+                        for u in Units::ALL {
+                            ui.selectable_value(&mut choice, u, name(self, u));
+                        }
+                    });
+                let r = self.tip_as(r.response, "prepare.set_unit", Some(label.clone()), None);
+                r.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, label.clone()));
+                if choice != unit {
+                    self.call("prepare.set_unit", json!({ "unit": choice }));
+                }
+            }
+            let text = format!("{} × {} × {} {}", size[0], size[1], size[2], unit.name());
+            ui.label(RichText::new(text).small().color(secondary));
+        });
     }
 
     /// The model's steps side by side (six for a STEP file, else five), each with its state: a number (not
