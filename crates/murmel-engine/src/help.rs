@@ -103,6 +103,7 @@ pages!(
     "flow-space",
     "blocking",
     "feature-lines",
+    "heal",
     "problem-zones",
     "patches",
     "undo",

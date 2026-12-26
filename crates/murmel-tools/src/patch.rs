@@ -880,6 +880,15 @@ fn source_sha256(path: &Path, mesh: &Mesh) -> Result<String, Diagnostic> {
     if let Some(d) = source_mark(mesh) {
         return Ok(d.clone());
     }
+    if mesh
+        .metadata
+        .contains_key(murmel_mesh::surface_file::HEAL_LOG_KEY)
+    {
+        return Err(Diagnostic::new(
+            "PATCH001",
+            "the surface was healed, so its triangles are no longer those of the file a patch map would number: save it as a surface file (.vtkhdf), which kofl mesh reads",
+        ));
+    }
     let stl = path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("stl"));

@@ -227,7 +227,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `patch.save` | 1 | write-files | Write the open surface model with its patches to path as a MurmelCraft surface file (VTKHDF PolyData, .vtkhdf, docs/surface-file.md): points, triangles, a patch per facet, the patch names and roles and the SHA-256 of the STL or STEP file; mesh.open reads it back as it was. A path ending in .json gets the KoflCraft patch map of the open STL or STEP file instead (kofl mesh --patches): what to give KoflCraft with the STEP file, so it meshes on the exact CAD faces. |
 | `patch.export_stl` | 1 | write-files | Write the open surface model to path as an ASCII STL with one named solid per patch (its facets grouped by patch), and beside it (map_path, default <name>.patches.json) the KoflCraft patch map 1.0 of that STL: its SHA-256, the facet count, the patches with their roles and the patch of each facet; what kofl generate-stl --patches and generate-duct read. |
 | `prepare.status` | 1 | read | The state of Prepare for meshing on the open surface model (docs/prepare-for-meshing.md): each step (flow_space, of a STEP file only, heal, patches, edges, small_features, check) done, look, stop, waits (for the feature-edge crate shared with KoflCraft) or none; the patches (count, facets, facets without a role); the surface file (path, format, unsaved changes); the undo and redo steps left. |
-| `prepare.auto` | 1 | read | The Auto button of a Prepare for meshing step: flow_space marks the likely openings of the part in a STEP file (flow.propose; check and all leave them alone); patches puts every facet without a role into the patch walls (patch.rest; nothing to do when every facet has a role); check and all run Auto of every step not done, in order. Edges and small_features arrive with the feature-edge crate shared with KoflCraft and are refused until then (PREP001). An undo step of prepare.undo. |
+| `prepare.auto` | 1 | read | The Auto button of a Prepare for meshing step: flow_space marks the likely openings of the part in a STEP file (flow.propose; check and all leave them alone); heal does the safe repairs (heal.repair); patches puts every facet without a role into the patch walls (patch.rest; nothing to do when every facet has a role); check and all run Auto of every step not done, in order. Edges and small_features propose again with the stored cell size (PREP001 before one was given); what needs a choice is listed in waiting. Each an undo step of prepare.undo. |
 | `prepare.undo` | 1 | read | Step back the last edit of Prepare for meshing, whatever step made it: one history for the whole panel (today the patch edits, as patch.undo). Gives the edit undone, its step and the status. |
 | `prepare.redo` | 1 | read | Take the last undone edit of Prepare for meshing again (PATCH009 when there is none; a new edit drops the undone ones). Gives the edit redone, its step and the status. |
 | `prepare.save` | 1 | write-files | Write the work of Prepare for meshing to the surface file (VTKHDF PolyData, docs/surface-file.md): path, else the file written last or opened (PREP002 when there is none). Format 1.1 with the feature lines and small features when the surface has them, else 1.0 (the patches, as patch.save). When places are marked to be closed in the CAD (zone.set cad), also writes the CAD to-do list <stem>.cad-todo.toml beside it (number, kind, size, cell, place; TOML), and removes an old one when none is marked. Clears the unsaved-changes mark. |
@@ -258,7 +258,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `flow.use` | 1 | read | Show the flow space the openings make and work on it from now on (on true), or the part again (on false). The flow space is a surface model on the CAD faces the fluid touches, one patch per opening, per duct (NAME_duct) and per wall patch, the rest the patch wall, or PART_wall for each part with wall_per_part; every later step of Prepare for meshing works on it, and names and roles given there go into the flow space file. FLOW004 while the openings make no closed space. An undo step of prepare.undo. |
 | `flow.save` | 1 | write-files | Write the flow space file (NAME.flow.toml, readable TOML) beside the STEP file: the openings with names, roles, ducts and CAD edges, the wall patches as lists of CAD faces, the parts with their kinds and materials, the gaps with what was decided, the resolution and the BLAKE3 of the STEP file. kofl mesh NAME.flow.toml OUT meshes the flow space from it on the exact CAD faces (with several spaces one of them, --space NAME), and mesh.open opens it. FLOW005 when it cannot be written, the STEP file changed, or a file is there that was not read or written here (overwrite true replaces it). |
 | `flow.load` | 1 | read | Read the openings, wall patches and resolution of a flow space file (.flow.toml) for the open STEP file and show the flow space it makes. FLOW005 for a file that cannot be read or belongs to another STEP file. An undo step of prepare.undo. |
-| `heal.check` | 1 | read | The Heal step of the open surface model (Prepare for meshing, step 1): its checks (near-equal points, duplicate and sliver triangles, winding, holes, non-manifold edges, loose pieces, self-intersections, almost planar openings), each with the count MurmelCraft's STL import found (import_count, from its warning import_code; null where the import does not look), the options per item with the pre-selected first, and active false: the checks and repairs arrive with the heal module of KoflCraft's shared crate. Also the weld tolerance (a millionth of the model's size) and refused: KoflCraft would refuse the surface as it is (open or not manifold). Changes nothing. |
+| `heal.check` | 2 | read | What keeps KoflCraft from meshing the open surface model (Prepare for meshing, the Heal step), found by the code kofl heal runs: near-equal points, duplicate, zero-area and needle triangles, winding and inward shells, holes and open borders, non-manifold edges and fins, loose pieces, crossing triangles, patches that are almost flat. heal has a count per check, how many items stop the mesh, how many are safe to repair, the weld tolerance and the repairs done so far (log); items lists the first 200, each with number, code, what (in words), place (at, bounds), size, triangles, stops_mesh and repairs, the ones to choose from with the default first (none for the triangles of a STEP file: mend the CAD model). A surface up to 100,000 facets is checked by itself, a larger one by this tool. Changes nothing. |
+| `heal.go` | 1 | read | Frame an item of the Heal step (by number, heal.check) and outline it in the selection colour; one on the far side is seen from the standard view that faces it. A camera step of journal.undo. |
+| `heal.repair` | 1 | read | Repair the open surface model with KoflCraft's code (the input of kofl's heal.repair without the files): repairs safe (what cannot change the shape: near points joined, duplicate and zero-area triangles taken out, every shell wound outward) or all (also fins and small loose pieces removed, holes filled, crossings cut, as the checks propose), or items (numbers of one kind) with one repair, default each item's own. Every facet keeps its patch; a hole filled flat becomes a patch of its own without a role (opening, opening_2, ...), one filled smooth joins the wall around it. The STL is not touched: prepare.save writes the healed surface with the list of repairs. Gives what was done (healed: changed, repairs in words, facets, openings, removed patches) and the check of the new surface; item numbers are new after it. An undo step of prepare.undo. PREP011 for an unknown number, a repair that does not mend the item or a STEP file. |
 | `zone.list` | 1 | read | The problem zones of the open surface model (Prepare for meshing): the small features where KoflCraft stops the mesh (level stop, red), where poor cells are likely (poor, yellow: resolved rings whose wall layers thin out, gaps narrower than a cell) and those a decision changed (decided: caps, features let go by hand), red first. Each zone has its small feature's number, kind, size, cell, place, a line of why, its options (cap, resolve, relax, smaller_cells, cad, auto: available or not, with a note) and for a cap the crate's preview (cap and removed area) or why the crate could not cap it. Changes nothing. |
 | `zone.set` | 1 | read | Take an option for a problem zone (by number, zone.list): cap (a dead-end gap narrower than a cell is closed at its mouth; the crate decides whether it can, and the file keeps only the action, kofl mesh caps again), relax (the mesh goes over it, as feature.small), smaller_cells (the min size of the whole surface becomes what resolves a gap that stops the mesh, and the proposal runs again; set the same min size for kofl mesh), cad (a place that stops the mesh is marked to be closed in the CAD: the run still stops there, and prepare.save lists it in the CAD to-do list beside the surface file), auto (back to the rule, the CAD mark too). resolve with a size of your own is refused with PREP009 until kofl mesh reads one. An undo step of prepare.undo; numbers can change after it. |
 | `zone.show` | 1 | read | The switch Problem zones: on colours the surface red where KoflCraft stops the mesh and yellow where poor cells are likely, and draws the caps' preview (the cap in teal, an outline where the cap removes the gap); off draws the surface as it is. |
@@ -10284,7 +10286,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   "additionalProperties": false,
   "properties": {
     "step": {
-      "description": "the step whose Auto runs; flow_space marks the likely openings of a STEP file's part (flow.propose); check and all run every step that is not done, in order (Heal's Auto, the safe repairs, arrives with KoflCraft's heal module)",
+      "description": "the step whose Auto runs; flow_space marks the likely openings of a STEP file's part (flow.propose); check and all run every step that is not done, in order ; heal does the safe repairs (heal.repair)",
       "enum": [
         "flow_space",
         "heal",
@@ -11508,6 +11510,91 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `heal.go`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "number": {
+      "description": "the item's number (heal.check)",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "number"
+  ],
+  "type": "object"
+}
+```
+
+### `heal.repair`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "description": "in place of repairs: the numbers of items of one kind (heal.check)",
+      "items": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "repair": {
+      "additionalProperties": false,
+      "description": "with items: one of the item's repairs as heal.check gives them; default the first",
+      "properties": {
+        "fill": {
+          "description": "fill_hole: flat closes the hole as a patch of its own (opening), smooth continues the wall around it",
+          "enum": [
+            "flat",
+            "smooth"
+          ],
+          "type": "string"
+        },
+        "repair": {
+          "enum": [
+            "weld",
+            "remove",
+            "flip",
+            "orient_outward",
+            "fill_hole",
+            "remove_fin",
+            "remove_pieces",
+            "flatten",
+            "repair_intersections"
+          ],
+          "type": "string"
+        },
+        "tol": {
+          "description": "weld: join points closer than this",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "repair"
+      ],
+      "type": "object"
+    },
+    "repairs": {
+      "description": "safe: what cannot change the shape (near points joined, duplicate and zero-area triangles out, wound outward); all: also fins and small loose pieces out, holes filled, crossings cut, as heal.check proposes",
+      "enum": [
+        "safe",
+        "all"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
 ### `zone.list`
 
 ```json
@@ -11980,7 +12067,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `PREP008` | error | The feature settings or the small features stored in the surface file cannot be read (their JSON is broken). | Find the lines again (edge.detect) and propose again (edge.propose). |
 | `PREP009` | error | The option cannot be taken for this problem zone now: the crate does not cap the gap (it caps only dead-end gaps narrower than one cell), smaller cells are offered only for a gap that stops the mesh, or the option (resolve with a size of your own, close it in the CAD) has not arrived yet. | zone.list gives each zone's options with a note on why one is not available. |
 | `PREP010` | error | There is no small feature with that number, so no problem zone either. | zone.list gives the zones by number; numbers change after a proposal. |
-| `PREP011` | error | The Heal step's checks and repairs (and its Auto: weld, remove duplicate and zero-area triangles, flip outward) arrive with the heal module of KoflCraft's shared crate; MurmelCraft writes no repair of its own (PM-18). | heal.check shows what the STL import found meanwhile; repair the STL in the CAD tool, or wait for the heal module. |
+| `PREP011` | error | The Heal step cannot do this: the check has no item of that number, the repair does not mend the item or would leave no triangle, points must be joined first, or the model is a STEP file, whose triangles are cut from the CAD faces. | heal.check gives the items by number with their repairs; numbers change after a repair. Mend a STEP file in the CAD program, or save it as a surface file (prepare.save) and heal that. |
 | `LOOK001` | error | A render setting or a material is refused: an environment, preset or colour that does not exist, a value outside its limits, or an item that takes no material of its own. | render.status lists the environments and presets; values are 0 to 1, the opacity 0.05 to 1, the exposure -3 to 3 stops. |
 | `LOOK002` | error | Fifteen items have materials of their own already, the most one picture draws. | Reset one (render.material with reset true), or give several items the look of every surface. |
 | `SPH001` | error | No SPH particles are open. | Open a particle file (FoehnCraft's sph/particles_<step>.vtkhdf) with particles.open. |

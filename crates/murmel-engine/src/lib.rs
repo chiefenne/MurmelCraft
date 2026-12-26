@@ -33,6 +33,7 @@ pub mod foehn;
 pub mod geometry;
 pub mod glyph;
 mod gradient;
+pub mod heal;
 pub mod help;
 pub mod history;
 pub mod i18n;

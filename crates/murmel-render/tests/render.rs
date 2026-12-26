@@ -1817,6 +1817,22 @@ fn surface_problem_zones_with_a_cap_preview() {
     check_session("surface-problem-zones", &s);
 }
 
+/// The outline of an item of the Heal step (PM-17): the rim of the box
+/// without its top, thick in the selection colour, framed by `heal_go`. An outline that is not drawn after the
+/// jump, that keeps the model's triangles in place of the rim, or a frame
+/// that misses the item moves pixels here; the engine's test counts the
+/// lines, not the picture.
+#[test]
+fn surface_heal_item_outlined() {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    s.open(&root().join("test-fixtures/stl/box-open.stl"))
+        .unwrap();
+    s.camera.set_standard(StandardView::ISO);
+    s.heal_go(1).unwrap();
+    check_session("surface-heal-item", &s);
+}
+
 /// A porous structure's starter shown alone (no mesh), framed in the
 /// iso view, changed by `change` (porous.set's fields).
 fn porous_session(family: &str, change: serde_json::Value) -> Session {

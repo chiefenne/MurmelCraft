@@ -140,6 +140,45 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<Mesh, MeshError> {
     Ok(mesh)
 }
 
+/// `old`, a surface model of triangles, healed: the `points` and
+/// `triangles` that KoflCraft's heal module made of it, facet `f` in patch
+/// `facet_patch[f]` of `patches`, with `heal_log`, the list of the repairs
+/// (JSON). It is no longer the file it was read from, so the digest of
+/// that file and the resolution of a STEP file go, and with them the
+/// patch maps that number its triangles; the feature lines go too.
+pub fn healed(
+    old: &Mesh,
+    points: Vec<[f64; 3]>,
+    triangles: &[[u32; 3]],
+    patches: Vec<Patch>,
+    facet_patch: Vec<u32>,
+    heal_log: String,
+) -> Mesh {
+    let mut boundary = Polygons::new();
+    for t in triangles {
+        boundary.push(*t);
+    }
+    let mut metadata = old.metadata.clone();
+    for key in ["stl_sha256", "step_sha256", "step_resolution"] {
+        metadata.remove(key);
+    }
+    metadata.insert(crate::surface_file::HEAL_LOG_KEY.into(), heal_log);
+    let mut mesh = Mesh {
+        points,
+        boundary,
+        boundary_patch: facet_patch,
+        patches,
+        cell_faces: vec![0],
+        files: old.files.clone(),
+        file_blake3: old.file_blake3.clone(),
+        metadata,
+        ..Mesh::default()
+    };
+    boundary::link(&mut mesh, Polygons::new(), None);
+    mesh.warnings = check_surface(&mesh);
+    mesh
+}
+
 /// The facet count of a binary STL: when the file is exactly as long as
 /// the count in its header says (84 + 50 bytes per facet). Checked
 /// before anything is allocated from the count (KoflCraft SW-17).

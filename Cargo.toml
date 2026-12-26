@@ -20,26 +20,26 @@ murmel-busy = { path = "crates/murmel-busy" }
 # detection, the keep or relax proposal and the small-feature finder.
 # Pinned by commit, the same for KoflCraft's five crates (each commit asks
 # for one exact serde); MIT, no unsafe, depends only on serde.
-mesh-features = { git = "https://github.com/chiefenne/KoflCraft", rev = "3d1fb57ede373982463896d741b30cc2543ee789" }
+mesh-features = { git = "https://github.com/chiefenne/KoflCraft", rev = "1ff5a4f7e5f09140dfbfdf05f9aa0aa5717788b7" }
 # Porous structures shared with KoflCraft (its PS-53): TPMS lattices and
 # honeycombs as solid fields, the koflcraft.porous file, housings, unit
 # cells, joined solids and the WGSL of the GPU preview. Pinned by commit;
 # MIT, no unsafe, serde + toml.
-mesh-porous = { git = "https://github.com/chiefenne/KoflCraft", rev = "3d1fb57ede373982463896d741b30cc2543ee789" }
+mesh-porous = { git = "https://github.com/chiefenne/KoflCraft", rev = "1ff5a4f7e5f09140dfbfdf05f9aa0aa5717788b7" }
 # STEP reading and watertight tessellation, the same crate as KoflCraft's
 # (the shared-crate rule of 2026-12-11), for STEP geometry and scenery.
 # Pinned by commit; MIT, no unsafe, depends only on step-io (MIT or
 # Apache-2.0).
-mesh-step = { git = "https://github.com/chiefenne/KoflCraft", rev = "3d1fb57ede373982463896d741b30cc2543ee789", features = ["serde"] }
+mesh-step = { git = "https://github.com/chiefenne/KoflCraft", rev = "1ff5a4f7e5f09140dfbfdf05f9aa0aa5717788b7", features = ["serde"] }
 # The flow space of a CAD part: its openings, caps, ducts and the file
 # KoflCraft meshes from (the shared-crate rule, FS-01). Pinned with the
 # others; MIT, no unsafe, depends on mesh-step, blake3, serde and toml.
-mesh-flow = { git = "https://github.com/chiefenne/KoflCraft", rev = "3d1fb57ede373982463896d741b30cc2543ee789" }
+mesh-flow = { git = "https://github.com/chiefenne/KoflCraft", rev = "1ff5a4f7e5f09140dfbfdf05f9aa0aa5717788b7" }
 # The block crate shared with KoflCraft (Blocking editor, BE-02, SW-21):
 # the topology file koflcraft.block-topology, its check, the templates and
 # the edits. Pinned with the others; MIT, no unsafe, no file access; reaches
 # mesh-core and mesh-algorithms, serde and serde_json.
-mesh-blocking = { git = "https://github.com/chiefenne/KoflCraft", rev = "3d1fb57ede373982463896d741b30cc2543ee789" }
+mesh-blocking = { git = "https://github.com/chiefenne/KoflCraft", rev = "1ff5a4f7e5f09140dfbfdf05f9aa0aa5717788b7" }
 bytemuck = { version = "1.25", features = ["derive"] }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "links", "wgpu", "wayland", "x11", "persistence"] }
 egui = "0.37"

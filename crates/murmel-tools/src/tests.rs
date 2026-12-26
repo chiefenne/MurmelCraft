@@ -8985,3 +8985,74 @@ fn a_step_file_is_the_model_to_work_on() {
     assert_eq!(st["steps"].as_array().unwrap().len(), 5);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Invariant (PM-17, PM-18): the Heal commands of the palette repair an
+/// open box as the panel does: safe leaves the hole for a person and is no
+/// error, all closes it as an opening, Auto of the whole panel names what is
+/// left to choose, prepare.undo brings the hole back at the Heal step, and
+/// the healed box cannot write a patch map of its STL. Inputs that name
+/// nothing or two things are refused, and so are the triangles of a STEP
+/// file. Breaks if a command sends another input than the tool takes, if
+/// Auto fills a hole by itself, or if a patch map numbers triangles the STL
+/// does not have.
+#[test]
+fn heal_tools_repair_an_open_box() {
+    let mut s = session();
+    let stl = root().join("test-fixtures/stl/box-open.stl");
+    assert!(call("mesh.open", json!({"path": stl}), &mut s).ok());
+    let press = |id: &str, s: &mut Session| {
+        let c = crate::commands::commands()
+            .into_iter()
+            .find(|c| c.id == id)
+            .unwrap();
+        let (tool, input) = c.input(s).unwrap();
+        let e = call(tool, input, s);
+        assert!(e.ok(), "{id}: {:?}", e.diagnostics);
+        e.result
+    };
+    let r = press("heal.repair:safe", &mut s);
+    assert_eq!(r["healed"]["changed"], false);
+    assert_eq!(
+        (&r["state"], &r["items"][0]["code"]),
+        (&json!("stop"), &json!("HEAL07"))
+    );
+    let r = call("prepare.auto", json!({"step": "all"}), &mut s).result;
+    assert_eq!(r["auto"]["waiting"][0]["step"], "heal", "{r}");
+    let r = press("heal.repair:all", &mut s);
+    assert_eq!(r["healed"]["openings"], json!(["opening"]));
+    assert_eq!((&r["state"], &r["items"]), (&json!("done"), &json!([])));
+    let map = scratch("heal-map").join("box.json");
+    let e = call("patch.save", json!({"path": map}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "PATCH001");
+    let r = call("prepare.undo", json!({}), &mut s).result;
+    assert_eq!(
+        (&r["undone"], &r["step"]),
+        (&json!("heal.repair"), &json!("heal"))
+    );
+    assert_eq!(
+        call("heal.go", json!({"number": 1}), &mut s).result["item"]["number"],
+        1
+    );
+    for (input, code) in [
+        (json!({}), "TOOL002"),
+        (json!({"repairs": "some"}), "TOOL002"),
+        (json!({"repairs": "safe", "items": [1]}), "TOOL002"),
+        (
+            json!({"items": [1], "repair": {"repair": "glue"}}),
+            "TOOL002",
+        ),
+        (json!({"items": [7]}), "PREP011"),
+    ] {
+        let e = call("heal.repair", input.clone(), &mut s);
+        assert_eq!(e.diagnostics[0].code, code, "{input}");
+    }
+    let step = root().join("test-fixtures/step/elbow.step");
+    assert!(call("mesh.open", json!({"path": step}), &mut s).ok());
+    let r = call("heal.check", json!({}), &mut s).result;
+    assert_eq!(
+        (&r["state"], &r["heal"]["repairable"]),
+        (&json!("done"), &json!(false))
+    );
+    let e = call("heal.repair", json!({"repairs": "all"}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "PREP011");
+}

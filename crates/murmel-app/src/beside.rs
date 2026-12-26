@@ -67,6 +67,8 @@ const SLOW: &[&str] = &[
     "step.set_resolution",
     "edge.detect",
     "edge.propose",
+    "heal.check",
+    "heal.repair",
     "journal.undo",
     "journal.redo",
 ];

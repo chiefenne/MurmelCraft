@@ -262,6 +262,12 @@ fn surface_open(s: &Session) -> bool {
         .is_some_and(murmel_engine::patches::editable)
 }
 
+/// A surface whose triangles the Heal step can repair: not a STEP file's,
+/// which are cut from its CAD faces.
+fn healable(s: &Session) -> bool {
+    surface_open(s) && s.step_model().is_none()
+}
+
 /// The value of the current quality metric at or above which `share` of
 /// the cells lie (the worst ones); `None` without a mesh.
 fn worst_share(s: &Session, share: f64) -> Option<f64> {
@@ -3238,6 +3244,25 @@ pub fn commands() -> Vec<Command> {
             (tied.len() == 1).then(|| json!({"vertex": tied[0]}))
         }),
     ));
+    // The Heal step: the safe repairs, and all the checks propose.
+    v.push(cmd(
+        "heal.repair:safe",
+        "cmd-heal-safe",
+        "patch",
+        &[],
+        Dynamic("heal.repair", |s| {
+            healable(s).then(|| json!({"repairs": "safe"}))
+        }),
+    ));
+    v.push(cmd(
+        "heal.repair:all",
+        "cmd-heal-all",
+        "patch",
+        &[],
+        Dynamic("heal.repair", |s| {
+            healable(s).then(|| json!({"repairs": "all"}))
+        }),
+    ));
     // The Edges and Small features steps (the feature lines, on the
     // crate shared with KoflCraft): find the lines, propose for the cell
     // size given once, mark the lines selected (K, R, U while lines are
@@ -3685,6 +3710,7 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
         "heal.check",
         "the Heal step shows its checks; agents read them with this tool",
     ),
+    ("heal.go", "a click on an item of the Heal step frames it"),
     (
         "zone.list",
         "the Check step lists the problem zones; agents read them with this tool",
@@ -4373,7 +4399,7 @@ mod tests {
                     assert!(e.ok(), "{}: {:?}", c.id, e.diagnostics);
                 }
                 // Undo and redo apply only with a step to walk; the
-                // journal tests run them. The patch, line, zone, flow
+                // journal tests run them. The patch, line, zone, heal, flow
                 // space and prepare commands need a surface model, the
                 // block commands an open blocking; their tools' tests run
                 // them.
@@ -4382,6 +4408,7 @@ mod tests {
                         || c.id == "select.clear"
                         || c.id.starts_with("journal.")
                         || c.id.starts_with("patch.")
+                        || c.id.starts_with("heal.")
                         || c.id.starts_with("edge.")
                         || c.id.starts_with("zone.")
                         || c.id.starts_with("step.")

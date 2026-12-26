@@ -1306,6 +1306,7 @@ pub(crate) fn append(
     display: &crate::Display,
 ) {
     crate::zones::append_ghost(s, tokens, display);
+    crate::heal::append(s, tokens, display);
     let draw = &display.edge_lines;
     let o = s.origin;
     let at = |p: u32| -> Option<[f32; 3]> {

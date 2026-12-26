@@ -5,9 +5,9 @@
 //! what the file holds and how finely its faces are cut ([`crate::step`]);
 //! which holes are the openings of its flow space, the space they make
 //! ([`crate::flow_space`]);
-//! an STL has no such step. Heal comes first otherwise (the maintainer's card of 2026-12-11); its checks
-//! wait for KoflCraft's heal module and show the import checks' counts
-//! meanwhile. The Patches step is the patch editor
+//! an STL has no such step. Heal comes first otherwise (the maintainer's card
+//! of 2026-12-11): KoflCraft's checks and repairs ([`crate::heal`]). The
+//! Patches step is the patch editor
 //! ([`crate::patches`]); Edges and Small features are the feature lines
 //! of [`crate::features`], computed by the feature-edge crate shared with
 //! KoflCraft (PM-07). MurmelCraft does no feature-line detection of its
@@ -141,115 +141,6 @@ pub struct SmallStatus {
     pub by_hand: usize,
 }
 
-/// One check of the Heal step (`docs/heal-and-problem-zones.md`
-/// section 3).
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct HealCheck {
-    /// The check's key (`near_equal_points`, `duplicates_and_slivers`,
-    /// `winding`, `holes`, `non_manifold`, `loose_pieces`,
-    /// `self_intersections`, `almost_planar_openings`).
-    pub check: &'static str,
-    /// What MurmelCraft's own STL import found for it (the warning's
-    /// count), until the crate's heal module counts it; `None` where the
-    /// import does not look.
-    pub import_count: Option<usize>,
-    /// The import warning the count comes from.
-    pub import_code: Option<&'static str>,
-    /// The options per item, the pre-selected first (the maintainer's
-    /// cards of 2026-12-11).
-    pub options: &'static [&'static str],
-    /// Whether the check works now; false until KoflCraft's heal module.
-    pub active: bool,
-}
-
-/// The Heal step: its checks, visible but inactive until KoflCraft's
-/// heal module (PM-17, PM-18).
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct HealStatus {
-    pub checks: Vec<HealCheck>,
-    /// What the checks wait for.
-    pub waits_for: &'static str,
-    /// The weld tolerance a check would use: a millionth of the model's
-    /// size (its bounding box diagonal; card of 2026-12-11).
-    pub weld_tolerance: f64,
-    /// Whether KoflCraft would refuse the surface as it is (open or not
-    /// manifold, by the import checks).
-    pub refused: bool,
-}
-
-/// The checks of the Heal step, in order, with the import warning each
-/// takes its count from.
-pub const HEAL_CHECKS: [(&str, Option<&str>, &[&str]); 8] = [
-    ("near_equal_points", None, &["weld", "keep_apart"]),
-    (
-        "duplicates_and_slivers",
-        Some("MESH027"),
-        &["remove", "keep"],
-    ),
-    ("winding", Some("MESH024"), &["flip"]),
-    (
-        "holes",
-        Some("MESH022"),
-        &[
-            "opening_if_planar_else_smooth",
-            "fill_flat",
-            "fill_smooth",
-            "opening",
-        ],
-    ),
-    ("non_manifold", Some("MESH023"), &["split", "remove_fin"]),
-    (
-        "loose_pieces",
-        Some("MESH026"),
-        &["keep_if_closed_else_remove", "remove", "keep_as_body"],
-    ),
-    ("self_intersections", None, &["show_only", "repair"]),
-    ("almost_planar_openings", None, &["flatten", "keep"]),
-];
-
-/// The first whole number of a warning's message (its count).
-fn count_in(message: &str) -> Option<usize> {
-    message
-        .split(|c: char| !c.is_ascii_digit())
-        .find(|w| !w.is_empty())
-        .and_then(|w| w.parse().ok())
-}
-
-/// The Heal step of a surface model `mesh`.
-pub fn heal_status(mesh: &murmel_mesh::Mesh) -> HealStatus {
-    let found = |code: &str| mesh.warnings.iter().find(|w| w.code == code);
-    let checks = HEAL_CHECKS
-        .iter()
-        .map(|&(check, code, options)| {
-            // inward shells (MESH025) count with the winding
-            let mut count = code
-                .and_then(found)
-                .map(|w| count_in(&w.message).unwrap_or(1));
-            if check == "winding" && found("MESH025").is_some() {
-                count = Some(count.unwrap_or(0) + 1);
-            }
-            HealCheck {
-                check,
-                import_count: code.map(|_| count.unwrap_or(0)),
-                import_code: code,
-                options,
-                active: false,
-            }
-        })
-        .collect();
-    let b = mesh.bounds();
-    HealStatus {
-        checks,
-        waits_for: "the heal module of KoflCraft's shared crate mesh-features",
-        weld_tolerance: if b.is_empty() {
-            0.0
-        } else {
-            2.0 * b.radius() * 1e-6
-        },
-        refused: found("MESH022").is_some() || found("MESH023").is_some(),
-    }
-}
-
 /// The surface file the work is saved in.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct FileStatus {
@@ -272,7 +163,7 @@ pub struct Status {
     pub step_file: Option<murmel_mesh::step::StepFacts>,
     /// The openings marked in it and the flow space they make.
     pub flow: Option<crate::flow_space::FlowFacts>,
-    pub heal: Option<HealStatus>,
+    pub heal: Option<crate::heal::HealStatus>,
     pub patches: Option<PatchesStatus>,
     pub edges: Option<EdgesStatus>,
     pub small: Option<SmallStatus>,
@@ -361,15 +252,12 @@ pub fn status(s: &Session) -> Status {
         }
         Some(_) => State::Done,
     };
-    let heal = s
-        .mesh
-        .as_ref()
-        .filter(|_| surface)
-        .map(|m| heal_status(&m.mesh));
+    let heal = s.heal_status().filter(|_| surface);
     let heal_state = match &heal {
         None => State::None,
         Some(h) if h.refused => State::Stop,
-        Some(h) if h.checks.iter().any(|c| c.import_count.unwrap_or(0) > 0) => State::Look,
+        Some(h) if !h.checked => State::Open,
+        Some(h) if h.items > 0 => State::Look,
         Some(_) => State::Done,
     };
     let patch_state = match &patches {

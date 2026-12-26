@@ -1777,6 +1777,7 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
         block_boxes: new.block_boxes.clone(),
         block_cuts: new.block_cuts.clone(),
         edge_lines: new.edge_lines.clone(),
+        heal: new.heal.clone(),
         selection: new.selection.clone(),
         opacity: new.opacity.clone(),
         ..old.clone()

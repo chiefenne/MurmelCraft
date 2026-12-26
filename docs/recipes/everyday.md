@@ -86,6 +86,30 @@ window's Smooth tool) with a seed on the wall. Then mesh it:
 window the same is Boundaries ▸ Define patches (Shift + B)
 ([patches.md](../patches.md)).
 
+<a id="heal"></a>
+## Heal a broken STL
+
+An STL with a hole, crossing pieces or triangles wound the wrong way.
+`heal.check` lists what keeps KoflCraft from meshing it, with each item's
+repairs; `safe` does what cannot change the shape, `all` the rest as
+proposed. The healed surface goes into a surface file, the STL stays.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "part.stl"}},
+  {"tool": "heal.check", "input": {}},
+  {"tool": "heal.repair", "input": {"repairs": "safe"}},
+  {"tool": "heal.repair", "input": {"repairs": "all"}},
+  {"tool": "prepare.save", "input": {"path": "part.vtkhdf"}}
+]
+```
+
+To choose for one item, give its number: `{"items": [3], "repair":
+{"repair": "fill_hole", "fill": "smooth"}}`; `heal.go` frames it first. A
+flat hole became the patch `opening`: give it a role (`patch.set_role`).
+Then mesh it: `kofl mesh part.vtkhdf out`. In the window the same is the
+Heal step of Prepare for meshing.
+
 <a id="flow-space"></a>
 ## Take the flow space out of a part drawn as metal
 

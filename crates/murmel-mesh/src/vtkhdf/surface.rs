@@ -267,6 +267,13 @@ pub(crate) fn read(h: &H5) -> Result<Mesh, MeshError> {
         mesh.metadata
             .insert(crate::surface_file::COLORS_KEY.into(), c.join(","));
     }
+    if let Some(log) = field_strings(h, &vtk, crate::surface_file::HEAL_LOG_KEY)?
+        .and_then(|v| v.into_iter().next())
+        .filter(|l| !l.is_empty())
+    {
+        mesh.metadata
+            .insert(crate::surface_file::HEAL_LOG_KEY.into(), log);
+    }
     mesh.features = feature_lines(h, &vtk, &mesh, &lines, &verts, rows)?;
     mesh.metadata.insert("vtkhdf".into(), "2".into());
     boundary::link(&mut mesh, Polygons::new(), None);

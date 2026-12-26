@@ -249,6 +249,7 @@ pub struct MurmelApp {
     /// The Flow space step's own state: the boxes and the running cut.
     pub(crate) resolution: crate::flow_space_step::ResolutionUi,
     /// `zone.list` as last read, and for which state ([`crate::zones_ui`]).
+    pub(crate) heal_list: Option<crate::heal_step::HealList>,
     pub(crate) zone_list: Option<(u64, serde_json::Value)>,
     /// The chat panel is open (Shift + S).
     pub(crate) show_chat: bool,
@@ -485,6 +486,7 @@ impl MurmelApp {
             prepare_cache: None,
             lines: Default::default(),
             resolution: Default::default(),
+            heal_list: None,
             zone_list: None,
             show_chat: false,
             chat_own: false,
@@ -553,6 +555,7 @@ impl MurmelApp {
                     | "view.fit"
                     | "views.go"
                     | "feature.go"
+                    | "heal.go"
                     | "journal.undo"
                     | "journal.redo"
             )
@@ -596,19 +599,21 @@ impl MurmelApp {
             if matches!(id, "mesh.open" | "mesh.close" | "session.load") {
                 self.show_prepare = id != "mesh.close" && self.patch_surface();
                 // a CAD model starts at its flow space (the maintainer's
-                // card of 2026-12-23), an STL at Heal while the import
-                // found something to heal, else straight at Patches (his
+                // card of 2026-12-23), an STL at Heal while there is
+                // something to heal, else straight at Patches (his
                 // card of 2026-12-11)
                 let st = murmel_engine::prepare::status(&self.session);
                 self.prepare_step = if st.step_file.is_some() {
                     murmel_engine::prepare::Step::FlowSpace
-                } else if st.state(murmel_engine::prepare::Step::Heal)
-                    == murmel_engine::prepare::State::Done
-                    || !st.surface
+                } else if st.surface
+                    && matches!(
+                        st.state(murmel_engine::prepare::Step::Heal),
+                        murmel_engine::prepare::State::Look | murmel_engine::prepare::State::Stop
+                    )
                 {
-                    murmel_engine::prepare::Step::Patches
-                } else {
                     murmel_engine::prepare::Step::Heal
+                } else {
+                    murmel_engine::prepare::Step::Patches
                 };
             }
             if matches!(id, "mesh.open" | "mesh.close" | "session.load") {

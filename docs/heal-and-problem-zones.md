@@ -80,10 +80,24 @@ between faces, sliver faces, tiny edges and open shells, each item with
 `cad_face` or `cad_edge` beside its triangles, so a jump-to can outline
 the CAD face. How a STEP model gets into MurmelCraft: section 8.
 
-Until the crate's heal module exists every row is visible but inactive,
-with the line "Arrives with KoflCraft's heal module" (as Edges was before
-the crate). MurmelCraft's own STL import warnings (MESH022 to MESH027)
-show their counts in those rows meanwhile, read-only.
+**Built on 2026-12-26** (stage 1 of the plan to share the geometry code of
+the three programs), on the crate's `Healing`, which `kofl heal` and
+`kofl mesh` run too. As built, against the table above:
+
+- A repair runs when its button is pressed, one item or one check's
+  proposal at a time; **Repair all as proposed** does the rest. There is no
+  separate Apply and no *keep* button: what is not pressed stays.
+- A surface up to 100,000 facets is checked by itself (about 0.4 s); a
+  larger one with **Check**, beside the window.
+- An edge of more than two triangles has no repair unless a fin explains
+  it: points taken apart come together again in every file that joins
+  equal points. It says to mend it in the CAD program.
+- The step also says stop for several closed pieces, because KoflCraft
+  meshes one closed shell.
+- The triangles of a STEP file are checked, not repaired (PREP011). Its
+  items with CAD faces and edges (`mesh_step::check`) are not shown yet.
+- Feature lines are found again after a repair, with the marks set by hand
+  that still have a line at their place.
 
 ## 4. The problem-zone view
 
