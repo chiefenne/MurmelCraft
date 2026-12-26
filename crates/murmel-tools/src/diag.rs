@@ -1099,6 +1099,14 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "PREP012",
+        severity: Severity::Error,
+        meaning: "The slice of solid and distance cannot be made: a facet is no triangle, or its place is not a number.",
+        fix: Some(
+            "Open an STL, a STEP or a surface file and give the place in the units of the model.",
+        ),
+    },
+    Code {
         code: "LOOK001",
         severity: Severity::Error,
         meaning: "A render setting or a material is refused: an environment, preset or colour that does not exist, a value outside its limits, or an item that takes no material of its own.",

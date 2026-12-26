@@ -261,6 +261,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `heal.check` | 2 | read | What keeps KoflCraft from meshing the open surface model (Prepare for meshing, the Heal step), found by the code kofl heal runs: near-equal points, duplicate, zero-area and needle triangles, winding and inward shells, holes and open borders, non-manifold edges and fins, loose pieces, crossing triangles, patches that are almost flat. heal has a count per check, how many items stop the mesh, how many are safe to repair, the weld tolerance and the repairs done so far (log); items lists the first 200, each with number, code, what (in words), place (at, bounds), size, triangles, stops_mesh and repairs, the ones to choose from with the default first (none for the triangles of a STEP file: mend the CAD model). A surface up to 100,000 facets is checked by itself, a larger one by this tool. Changes nothing. |
 | `heal.go` | 1 | read | Frame an item of the Heal step (by number, heal.check) and outline it in the selection colour; one on the far side is seen from the standard view that faces it. A camera step of journal.undo. |
 | `heal.repair` | 1 | read | Repair the open surface model with KoflCraft's code (the input of kofl's heal.repair without the files): repairs safe (what cannot change the shape: near points joined, duplicate and zero-area triangles taken out, every shell wound outward) or all (also fins and small loose pieces removed, holes filled, crossings cut, as the checks propose), or items (numbers of one kind) with one repair, default each item's own. Every facet keeps its patch; a hole filled flat becomes a patch of its own without a role (opening, opening_2, ...), one filled smooth joins the wall around it. The STL is not touched: prepare.save writes the healed surface with the list of repairs. Gives what was done (healed: changed, repairs in words, facets, openings, removed patches) and the check of the new surface; item numbers are new after it. An undo step of prepare.undo. PREP011 for an unknown number, a repair that does not mend the item or a STEP file. |
+| `solid.set` | 1 | read | Show on a plane through the open surface model what FoehnCraft takes as solid, sound or broken, computed with the code it cuts its meshes with (Prepare for meshing, the Heal step). show inside: solid where the winding number is above one half, open elsewhere, and doubtful where it is more than 0.2 away from 1 or 0, as beside a hole, in overlapping shells or in a cavity wound the wrong way; show distance: the signed distance to the surface, negative inside, with contour lines. The wall is a thick line and the model is see-through meanwhile. Gives the solid area of the plane, the doubtful share of its points, the deepest place inside, the colour range and the contour step, in the units of the model. A repair makes it again. One plane at a time; it is not saved with a session. A display step of journal.undo. PREP012 when it cannot be made. |
+| `solid.clear` | 1 | read | Take the slice of solid.set away. A display step of journal.undo. |
 | `zone.list` | 1 | read | The problem zones of the open surface model (Prepare for meshing): the small features where KoflCraft stops the mesh (level stop, red), where poor cells are likely (poor, yellow: resolved rings whose wall layers thin out, gaps narrower than a cell) and those a decision changed (decided: caps, features let go by hand), red first. Each zone has its small feature's number, kind, size, cell, place, a line of why, its options (cap, resolve, relax, smaller_cells, cad, auto: available or not, with a note) and for a cap the crate's preview (cap and removed area) or why the crate could not cap it. Changes nothing. |
 | `zone.set` | 1 | read | Take an option for a problem zone (by number, zone.list): cap (a dead-end gap narrower than a cell is closed at its mouth; the crate decides whether it can, and the file keeps only the action, kofl mesh caps again), relax (the mesh goes over it, as feature.small), smaller_cells (the min size of the whole surface becomes what resolves a gap that stops the mesh, and the proposal runs again; set the same min size for kofl mesh), cad (a place that stops the mesh is marked to be closed in the CAD: the run still stops there, and prepare.save lists it in the CAD to-do list beside the surface file), auto (back to the rule, the CAD mark too). resolve with a size of your own is refused with PREP009 until kofl mesh reads one. An undo step of prepare.undo; numbers can change after it. |
 | `zone.show` | 1 | read | The switch Problem zones: on colours the surface red where KoflCraft stops the mesh and yellow where poor cells are likely, and draws the caps' preview (the cap in teal, an outline where the cap removes the gap); off draws the surface as it is. |
@@ -11595,6 +11597,50 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `solid.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "at": {
+      "description": "its coordinate along the axis, in the units of the model; left out, as it is, at first and for another axis the middle of the model",
+      "type": "number"
+    },
+    "axis": {
+      "description": "the plane is square to this axis; left out, as it is, at first z",
+      "enum": [
+        "x",
+        "y",
+        "z"
+      ],
+      "type": "string"
+    },
+    "show": {
+      "description": "inside: solid, open and doubtful places; distance: the signed distance to the surface, negative inside, with contour lines; left out, as it is, at first inside",
+      "enum": [
+        "inside",
+        "distance"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `solid.clear`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
 ### `zone.list`
 
 ```json
@@ -12068,6 +12114,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `PREP009` | error | The option cannot be taken for this problem zone now: the crate does not cap the gap (it caps only dead-end gaps narrower than one cell), smaller cells are offered only for a gap that stops the mesh, or the option (resolve with a size of your own, close it in the CAD) has not arrived yet. | zone.list gives each zone's options with a note on why one is not available. |
 | `PREP010` | error | There is no small feature with that number, so no problem zone either. | zone.list gives the zones by number; numbers change after a proposal. |
 | `PREP011` | error | The Heal step cannot do this: the check has no item of that number, the repair does not mend the item or would leave no triangle, points must be joined first, or the model is a STEP file, whose triangles are cut from the CAD faces. | heal.check gives the items by number with their repairs; numbers change after a repair. Mend a STEP file in the CAD program, or save it as a surface file (prepare.save) and heal that. |
+| `PREP012` | error | The slice of solid and distance cannot be made: a facet is no triangle, or its place is not a number. | Open an STL, a STEP or a surface file and give the place in the units of the model. |
 | `LOOK001` | error | A render setting or a material is refused: an environment, preset or colour that does not exist, a value outside its limits, or an item that takes no material of its own. | render.status lists the environments and presets; values are 0 to 1, the opacity 0.05 to 1, the exposure -3 to 3 stops. |
 | `LOOK002` | error | Fifteen items have materials of their own already, the most one picture draws. | Reset one (render.material with reset true), or give several items the look of every surface. |
 | `SPH001` | error | No SPH particles are open. | Open a particle file (FoehnCraft's sph/particles_<step>.vtkhdf) with particles.open. |

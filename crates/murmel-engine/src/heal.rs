@@ -159,7 +159,7 @@ fn mark(words: impl Iterator<Item = u64>) -> u64 {
     })
 }
 
-fn surface_mark(mesh: &Mesh) -> u64 {
+pub(crate) fn surface_mark(mesh: &Mesh) -> u64 {
     let points = mesh.points.iter().flatten().map(|c| c.to_bits());
     let nodes = mesh.boundary.nodes.iter().map(|&n| u64::from(n));
     mark(points.chain(nodes))
@@ -341,7 +341,7 @@ impl Session {
     /// the same, else a new one. `again` also asks for one when patches
     /// changed since, which the check for almost flat openings looks at.
     pub fn heal_checked(&self, again: bool) -> Result<Arc<Checked>, MeshError> {
-        let mesh = self.heal_mesh()?;
+        let mesh = self.surface_model()?;
         if let Some(c) = self.heal_known(mesh)
             && (!again || c.patches == patch_mark(mesh))
         {
@@ -367,7 +367,7 @@ impl Session {
             .0
     }
 
-    fn heal_mesh(&self) -> Result<&Arc<Mesh>, MeshError> {
+    pub(crate) fn surface_model(&self) -> Result<&Arc<Mesh>, MeshError> {
         match &self.mesh {
             Some(m) if crate::patches::editable(m) => Ok(&m.mesh),
             _ => Err(MeshError::new(
@@ -389,7 +389,7 @@ impl Session {
 
     /// The Heal step of the open surface; a small one is checked now.
     pub fn heal_status(&self) -> Option<HealStatus> {
-        let mesh = self.heal_mesh().ok()?;
+        let mesh = self.surface_model().ok()?;
         let c = if mesh.boundary.len() <= CHECK_AT_ONCE {
             self.heal_checked(false).ok()
         } else {
@@ -402,7 +402,7 @@ impl Session {
     /// [`LISTED`], and how many there are.
     pub fn heal_items(&self, again: bool) -> Result<(Vec<Value>, usize), MeshError> {
         let c = self.heal_checked(again)?;
-        let repairable = self.heal_mesh()?.step.is_none();
+        let repairable = self.surface_model()?.step.is_none();
         let items = c.report.items().take(LISTED).map(|i| {
             let mut v = item_value(i);
             if !repairable {
@@ -443,7 +443,7 @@ impl Session {
         }
         self.display.heal = Some(Arc::new(HealDraw { number, segments }));
         // an item on the far side of the model comes to the front
-        let model = self.heal_mesh()?.bounds();
+        let model = self.surface_model()?.bounds();
         let out = DVec3::from(middle) - DVec3::from(model.center());
         if out.length() > 0.1 * model.radius() && self.camera.to_eye().dot(out) < 0.0 {
             let view = StandardView::cube()
@@ -464,7 +464,7 @@ impl Session {
     /// came from; a hole closed flat is a patch of its own without a role.
     /// The file it was read from stays as it is.
     pub fn heal_repair(&mut self, repairs: &Repairs) -> Result<Healed, MeshError> {
-        let mesh = self.heal_mesh()?.clone();
+        let mesh = self.surface_model()?.clone();
         if mesh.step.is_some() {
             return Err(err(
                 "the triangles of a CAD model are cut from its faces: mend the model in the CAD program, or save it as a surface file and heal that",

@@ -487,6 +487,9 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Blocking: free the selected corner of its tie | `block.set_tie` (input from the session) |
 | palette | Heal: do the safe repairs | `heal.repair` (input from the session) |
 | palette | Heal: repair all as proposed | `heal.repair` (input from the session) |
+| palette | Heal: slice of what counts as solid | `solid.set` (input from the session) |
+| palette | Heal: slice of the distance to the surface | `solid.set` (input from the session) |
+| palette | Heal: take the slice away | `solid.clear` (input from the session) |
 | palette | Find feature lines | `edge.detect` (input from the session) |
 | palette | Propose keep or relax for the cell size | `edge.propose` (input from the session) |
 | palette | Prepare: Small features | window, then `feature.small` |

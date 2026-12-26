@@ -15,6 +15,7 @@ mesh-porous.workspace = true
 mesh-flow.workspace = true
 mesh-step.workspace = true
 mesh-blocking.workspace = true
+mesh-query.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true

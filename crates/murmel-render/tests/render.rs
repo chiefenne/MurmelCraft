@@ -1833,6 +1833,29 @@ fn surface_heal_item_outlined() {
     check_session("surface-heal-item", &s);
 }
 
+/// The slice that shows what the solver takes as solid (PM-22), through
+/// the box without its top: once as solid and open with the mouth of the
+/// hole in the colour of doubt, once as the distance with its contour
+/// lines, the box see-through around it. A slice hidden by the model, a
+/// wall that is not drawn across the hole, or contours in the wrong place
+/// move pixels here; the engine's tests check the areas, not the picture.
+#[test]
+fn surface_solid_slice() {
+    use murmel_engine::solid::Show;
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    s.open(&root().join("test-fixtures/stl/box-open.stl"))
+        .unwrap();
+    s.camera.set_standard(StandardView::FRONT);
+    s.solid_set(1, None, Show::Inside).unwrap();
+    s.fit();
+    check_session("surface-solid-inside", &s);
+    s.solid_set(1, None, Show::Distance).unwrap();
+    s.camera.set_standard(StandardView::ISO);
+    s.fit();
+    check_session("surface-solid-distance", &s);
+}
+
 /// A porous structure's starter shown alone (no mesh), framed in the
 /// iso view, changed by `change` (porous.set's fields).
 fn porous_session(family: &str, change: serde_json::Value) -> Session {

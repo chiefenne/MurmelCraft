@@ -261,6 +261,23 @@ fn flow_space_pictures() {
     }
 }
 
+/// The Heal step on a broken STL with the slice of what the solver takes
+/// as solid, then the same plane after *Repair all as proposed*.
+#[test]
+#[ignore = "picture: needs MURMEL_README_STL and MURMEL_README_OUT and a GPU or lavapipe"]
+fn solid_slice_pictures() {
+    let mut h = window(false, SIZE[1]);
+    h.state_mut().show_props = false;
+    call(&mut h, "solid.set", json!({"axis": "y", "show": "inside"}));
+    call(&mut h, "view.standard", json!({"view": "front"}));
+    call(&mut h, "view.fit", json!({}));
+    save(&mut h, "solid_broken.png");
+    call(&mut h, "heal.repair", json!({"repairs": "all"}));
+    save(&mut h, "solid_healed.png");
+    call(&mut h, "solid.set", json!({"show": "distance"}));
+    save(&mut h, "solid_distance.png");
+}
+
 /// Drag with the primary button from `from` to `to` (a window's title bar
 /// or its resize corner).
 fn drag(h: &mut Harness<'static, MurmelApp>, from: egui::Pos2, to: egui::Pos2) {

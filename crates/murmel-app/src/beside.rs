@@ -69,6 +69,7 @@ const SLOW: &[&str] = &[
     "edge.propose",
     "heal.check",
     "heal.repair",
+    "solid.set",
     "journal.undo",
     "journal.redo",
 ];

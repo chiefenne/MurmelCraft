@@ -71,6 +71,7 @@ pub mod session_file;
 pub mod settings;
 pub mod sight;
 pub mod slice_preview;
+pub mod solid;
 pub mod spacemouse;
 pub mod step;
 pub mod steps_range;

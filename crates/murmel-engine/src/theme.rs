@@ -153,6 +153,11 @@ pub struct FieldTokens {
     pub zone_poor: Rgb,
     pub zone_cap: Rgb,
     pub zone_ghost: Rgb,
+    /// The slice of what the solver takes as solid: solid, open, and where
+    /// a hole or a wrong winding makes it doubtful.
+    pub solid_inside: Rgb,
+    pub solid_open: Rgb,
+    pub solid_doubt: Rgb,
     /// The Blocking editor's block edges and corner marks.
     pub block_edge: Rgb,
     pub block_corner: Rgb,
@@ -449,7 +454,8 @@ pub struct MeshColors {
     /// (`none`, `edge`, `line`, `outline`, `arrow`, `stream`, `parcel`,
     /// `particle`, `device`, `device_line`, `block`, `block_read`, `geometry`, `datum`,
     /// `porous`, `edge_keep`, `edge_relax`, `edge_unmarked`, `edge_loose`,
-    /// `zone_stop`, `zone_poor`, `zone_cap`, `zone_ghost`) to a colour.
+    /// `zone_stop`, `zone_poor`, `zone_cap`, `zone_ghost`, `solid_inside`,
+    /// `solid_open`, `solid_doubt`) to a colour.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub field: BTreeMap<String, Rgb>,
 }
@@ -595,6 +601,9 @@ impl Tokens {
                 "zone_poor" => &mut f.zone_poor,
                 "zone_cap" => &mut f.zone_cap,
                 "zone_ghost" => &mut f.zone_ghost,
+                "solid_inside" => &mut f.solid_inside,
+                "solid_open" => &mut f.solid_open,
+                "solid_doubt" => &mut f.solid_doubt,
                 _ => return Err(format!("unknown field colour {name}")),
             } = rgb;
         }

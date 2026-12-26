@@ -878,6 +878,7 @@ fn display_for_new_mesh(
     d.edge_lines.selected.clear();
     d.edge_lines.hover = None;
     d.heal = None;
+    d.solid = None;
     d.color_off.clear();
     d.clips.clear();
     d.threshold = None;
@@ -1547,6 +1548,8 @@ pub struct Session {
     pub(crate) sight: crate::sight::SightSlot,
     /// The last check of the Heal step ([`crate::heal`]).
     pub(crate) heal_slot: crate::heal::Slot,
+    /// The search tree of the slice through a surface ([`crate::solid`]).
+    pub(crate) solid_slot: crate::solid::Slot,
     /// The grid of the last iso-surface previewed, kept for the next.
     iso_grid: Option<GridSlot<IsoGrid>>,
     /// Build the preview grids before a change returns (benches and
@@ -1808,6 +1811,7 @@ impl Session {
             slice_grid: None,
             sight: crate::sight::SightSlot::default(),
             heal_slot: crate::heal::Slot::default(),
+            solid_slot: crate::solid::Slot::default(),
             preview_grids_wait: false,
             iso_grid: None,
             series: None,
@@ -2439,6 +2443,7 @@ impl Session {
         self.sync_probes();
         self.sync_streams();
         self.sync_cuts();
+        self.solid_follow();
         let Some(m) = &mut self.mesh else {
             self.preview = None;
             self.extras_preview = None;

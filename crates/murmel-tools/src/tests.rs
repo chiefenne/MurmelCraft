@@ -9056,3 +9056,66 @@ fn heal_tools_repair_an_open_box() {
     let e = call("heal.repair", json!({"repairs": "all"}), &mut s);
     assert_eq!(e.diagnostics[0].code, "PREP011");
 }
+
+/// Invariant (PM-22): the commands of the slice through a surface show
+/// what the solver takes as solid, on the open box with the mouth of the
+/// hole doubtful and after its repair without a doubt; what is left out of
+/// `solid.set` stays as it is, a coordinate goes back to the middle with
+/// another axis, and `solid.clear` takes the slice away once. A volume mesh
+/// and a word that is no axis are refused. Breaks if the slice does not
+/// follow a repair, or a left-out value falls back to the first one.
+#[test]
+fn solid_tools_follow_a_repair() {
+    let mut s = session();
+    let stl = root().join("test-fixtures/stl/box-open.stl");
+    assert!(call("mesh.open", json!({"path": stl}), &mut s).ok());
+    let command = |id: &str, s: &Session| {
+        (crate::commands::commands().into_iter())
+            .find(|c| c.id == id)
+            .unwrap()
+            .input(s)
+    };
+    assert!(command("solid.clear", &s).is_none(), "nothing to clear");
+    let (tool, input) = command("solid.set:inside", &s).unwrap();
+    assert!(call(tool, input, &mut s).ok());
+    let r = call("solid.set", json!({"axis": "y", "at": 0.25}), &mut s).result;
+    assert_eq!(
+        (&r["axis"], &r["at"], &r["show"]),
+        (&json!("y"), &json!(0.25), &json!("inside"))
+    );
+    assert!(r["doubtful"].as_f64().unwrap() > 0.05, "{r}");
+    let (tool, input) = command("solid.set:distance", &s).unwrap();
+    let r = call(tool, input, &mut s).result;
+    assert_eq!(
+        (&r["axis"], &r["at"], &r["show"]),
+        (&json!("y"), &json!(0.25), &json!("distance"))
+    );
+    assert!(
+        call("heal.repair", json!({"repairs": "all"}), &mut s).ok(),
+        "the hole closes"
+    );
+    let r = call("solid.set", json!({}), &mut s).result;
+    assert_eq!(r["doubtful"], 0.0, "{r}");
+    // The unit box: solid all over its section, the deepest place in the
+    // middle of it, 0.25 from the side at y = 0.
+    assert!(
+        (r["solid_area"].as_f64().unwrap() - 1.0).abs() < 1e-4,
+        "{r}"
+    );
+    assert!((r["deepest"].as_f64().unwrap() - 0.25).abs() < 1e-3, "{r}");
+    let r = call("solid.set", json!({"axis": "x"}), &mut s).result;
+    assert_eq!(r["at"], 0.5);
+    let e = call("solid.set", json!({"axis": "w"}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "TOOL002");
+    for cleared in [true, false] {
+        let r = call("solid.clear", json!({}), &mut s).result;
+        assert_eq!(r["cleared"], cleared);
+    }
+    let channel = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": channel}), &mut s).ok());
+    assert!(command("solid.set:inside", &s).is_none());
+    assert_eq!(
+        call("solid.set", json!({}), &mut s).diagnostics[0].code,
+        "PATCH005"
+    );
+}

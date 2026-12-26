@@ -71,6 +71,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | name the patches of an STL for KoflCraft | Prepare for meshing panel, Patches step (Shift + B) | `patch.*`, `prepare.*` |
 | decide which feature lines the mesh keeps, and the small features | Prepare for meshing panel, Edges and Small features steps | `edge.*`, `feature.small` |
 | find and repair what keeps KoflCraft from meshing an STL (holes, crossings, winding, loose pieces) | Prepare for meshing panel, Heal step (step 1): Auto, a repair per item, J to walk them | `heal.check`, `heal.go`, `heal.repair` |
+| see what FoehnCraft takes as solid in an STL, also while it is broken, and how far each place is from the wall | Prepare for meshing panel, Heal step: *What the solver takes as solid*, inside or distance | `solid.set`, `solid.clear` |
 | see where KoflCraft will stop or make poor cells, and decide each place | Prepare for meshing panel, Check step, Problem zones | `zone.list`, `zone.set`, `zone.show`, `zone.go` |
 | show a TPMS lattice or a honeycomb (KoflCraft's porous file) and change it live | Geometry ▸ Porous structure ▸ … | `porous.new`, `porous.open`, `porous.set`, `porous.save`, `porous.surface` |
 | let the walls or cells of a TPMS lattice or a honeycomb change in size across the part, or one type turn into another | the Porous structure panel, Grading (Geometry ▸ Porous structure ▸ Walls and cells that change across the part…) | `porous.grade` |
@@ -224,7 +225,11 @@ plus its gradient times the offset, as a finite-volume solver does.
    or **Repair all as proposed**: a flat hole closes as a patch of its own,
    `opening`, which then needs a role; a curved one is filled smooth.
    Every repair is one step of Undo, and the STL is not touched: Save
-   writes the healed surface. Define patches (or Shift + B) starts picking. Pick tools: **Flat** (one flat
+   writes the healed surface. *What the solver takes as solid* draws a
+   plane through the surface: blue is solid, light grey open, orange in
+   doubt (a hole, shells over each other or a wrong winding is near);
+   *distance* colours it by the distance to the wall. It is made again
+   after every repair. Define patches (or Shift + B) starts picking. Pick tools: **Flat** (one flat
    face), **Smooth** (grows over edges flatter than 30°: a whole pipe wall
    in one click), **Normal**, **Box**, **Brush**. A name like `inlet`,
    `outlet_2`, `wall_x`, `symmetry` sets the role.
@@ -259,7 +264,8 @@ Line tools: `edge.detect`, `edge.propose` (`cell_size`), `edge.set`
 (`relax`, `auto`). Zone tools: `zone.list`, `zone.set` (`number`,
 `option` cap / relax / smaller_cells / cad / auto), `zone.show`,
 `zone.go`. Heal tools: `heal.check`, `heal.go` (`number`),
-`heal.repair` (`repairs` safe / all, or `items` and `repair`); `kofl heal`
+`heal.repair` (`repairs` safe / all, or `items` and `repair`),
+`solid.set` (`axis`, `at`, `show` inside / distance), `solid.clear`; `kofl heal`
 runs the same code.
 
 Tools: `patch.select_plane`, `patch.grow`, `patch.select_normal`,
