@@ -268,7 +268,10 @@ wall shear stress and heat flux there), each face shows that value;
 elsewhere its wall cell's, with the nodes' values between, in the
 field's style and on its colour bar. Up to 8, each with its patches;
 flat clip planes and regions cut them as they cut slices. On a mesh
-open as an overview they draw from the boundary it holds.
+open as an overview they draw from the boundary it holds. If another
+colour mode showed when you added them, it comes back once you remove
+them, or once the last slice, datum surface or iso-surface that still
+shows the field is gone too.
 
 ## 6. Vector arrows
 

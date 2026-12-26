@@ -161,7 +161,9 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   `[{"patches": ["wall"], "enabled": true}]`, `patches` left out for
   every patch; their opacity is in `display.opacity` as `surface:1`. A
   patch the mesh does not have is skipped as `patch:<name>`, and surface
-  values left with none as `surface:<n>`.
+  values left with none as `surface:<n>`. When they switched the field
+  on, `display.color_before` (format 1.46) is the colour mode that comes
+  back once they are removed.
 - **Added geometries** (format 1.25) are `display.added`: `[{"path":
   "car.stl", "look": "see_through", "opacity": 0.4}]`, each path relative
   to the session file's folder as the mesh's is, with the absolute paths

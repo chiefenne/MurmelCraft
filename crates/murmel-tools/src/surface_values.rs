@@ -104,7 +104,10 @@ pub(crate) fn surface_set(input: Value, s: &mut Session) -> Run {
         let choice = field_choice(s, name.as_deref(), i.component)?;
         crate::defaults::adopt_style(s, &choice.name);
         s.display.field = Some(choice);
-        s.display.color_by = ColorBy::Field;
+        if s.display.color_by != ColorBy::Field {
+            s.display.color_before = Some(s.display.color_by);
+            s.display.color_by = ColorBy::Field;
+        }
     }
     let mut sv = at
         .map(|k| s.display.surfaces[k].clone())
