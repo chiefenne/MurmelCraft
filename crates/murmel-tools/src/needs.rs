@@ -49,6 +49,7 @@ pub const MESH: &[(&str, &str)] = &[
     ("window.patch_*", PATCHES),
     ("edge.*", PATCHES),
     ("zone.*", PATCHES),
+    ("heal.*", PATCHES),
     ("prepare.*", PATCHES),
     ("step.*", CAD),
     ("flow.*", CAD),

@@ -117,8 +117,8 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | `K` | Keep the selected lines | `edge.set` (input from the session) |
 | `Shift + K` | Relax the selected lines | `edge.set` (input from the session) |
 | `U` | Selected lines back to automatic | `edge.set` (input from the session) |
-| `J` | Go to the next small feature | window, then `feature.go` |
-| `Shift + J` | Go to the previous small feature | window, then `feature.go` |
+| `J` | Go to the next small feature or heal item | window, then `feature.go` |
+| `Shift + J` | Go to the previous small feature or heal item | window, then `feature.go` |
 | `Ctrl + Shift + C` | Copy the view as an image | window |
 | `Ctrl + Alt + C` | Copy the view with the export look | window, then `export.preview` |
 | `Ctrl + P` | Print… | window |
@@ -485,6 +485,8 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Blocking: one cell fewer along the selected edge's chain | `block.set_count` (input from the session) |
 | palette | Blocking: weld the first selected corner onto the second | `block.weld_vertices` (input from the session) |
 | palette | Blocking: free the selected corner of its tie | `block.set_tie` (input from the session) |
+| palette | Heal: do the safe repairs | `heal.repair` (input from the session) |
+| palette | Heal: repair all as proposed | `heal.repair` (input from the session) |
 | palette | Find feature lines | `edge.detect` (input from the session) |
 | palette | Propose keep or relax for the cell size | `edge.propose` (input from the session) |
 | palette | Prepare: Small features | window, then `feature.small` |

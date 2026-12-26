@@ -505,6 +505,9 @@ pub struct Display {
     /// draws them ([`crate::zones::ZoneDraw`], synced with the lines by
     /// `Session::redraw`); not part of a journal step.
     pub zones: crate::zones::ZoneDraw,
+    /// The item of the Heal step the view outlines
+    /// ([`crate::heal::HealDraw`]).
+    pub heal: Option<Arc<crate::heal::HealDraw>>,
     /// Where the probes the cells shown do not hold were found in the
     /// blocks of the open overview's file ([`crate::probe_blocks`],
     /// `Session::sync_probes`); `None` unless the open mesh is an

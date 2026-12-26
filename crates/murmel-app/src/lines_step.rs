@@ -536,6 +536,11 @@ impl MurmelApp {
     /// J and Shift + J: the next or the previous small feature of the
     /// list, framed.
     pub(crate) fn feature_step(&mut self, forward: bool) {
+        // in the Heal step they walk its items
+        if self.show_prepare && self.prepare_step == Step::Heal {
+            self.heal_item_step(forward);
+            return;
+        }
         let rows = self.small_rows();
         if rows.is_empty() {
             return;

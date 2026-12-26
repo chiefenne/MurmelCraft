@@ -1093,9 +1093,9 @@ const OWN: &[Code] = &[
     Code {
         code: "PREP011",
         severity: Severity::Error,
-        meaning: "The Heal step's checks and repairs (and its Auto: weld, remove duplicate and zero-area triangles, flip outward) arrive with the heal module of KoflCraft's shared crate; MurmelCraft writes no repair of its own (PM-18).",
+        meaning: "The Heal step cannot do this: the check has no item of that number, the repair does not mend the item or would leave no triangle, points must be joined first, or the model is a STEP file, whose triangles are cut from the CAD faces.",
         fix: Some(
-            "heal.check shows what the STL import found meanwhile; repair the STL in the CAD tool, or wait for the heal module.",
+            "heal.check gives the items by number with their repairs; numbers change after a repair. Mend a STEP file in the CAD program, or save it as a surface file (prepare.save) and heal that.",
         ),
     },
     Code {

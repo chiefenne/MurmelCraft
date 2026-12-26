@@ -233,27 +233,41 @@ impl crate::Session {
 
     /// Put `mesh`, another cut of the open STEP file than `old`, in place
     /// of the model, with the patches `table`, as one undo step of the
-    /// panel. The feature lines are found again, and a mark set by hand goes
-    /// to the line at its place: how many found none.
+    /// panel ([`Self::place_facets`]): how many marks set by hand found no
+    /// line.
     pub(crate) fn swap_facets(
         &mut self,
         tool: &str,
         mesh: Mesh,
-        mut table: Table,
+        table: Table,
         old: &StepModel,
     ) -> Result<usize, MeshError> {
-        let Some(new) = mesh.step.clone() else {
+        let Some(new) = &mesh.step else {
             return Err(MeshError::new("MESH034", "the STEP file gave no model"));
         };
+        let near = 2.0 * old.options.chord.max(new.options.chord);
+        self.place_facets(tool, mesh, table, near)
+    }
+
+    /// Put `mesh`, other triangles of the open surface, in place of the
+    /// model, with the patches `table`, as one undo step of the panel. The
+    /// feature lines are found again, and a mark set by hand goes to the
+    /// line at its place (within `near`): how many found none.
+    pub(crate) fn place_facets(
+        &mut self,
+        tool: &str,
+        mesh: Mesh,
+        mut table: Table,
+        near: f64,
+    ) -> Result<usize, MeshError> {
         let old_points = match &self.mesh {
             Some(m) => m.mesh.clone(),
-            None => return Err(MeshError::new("MESH034", "no model is open")),
+            None => return Err(MeshError::new("PATCH005", "no model is open")),
         };
         let editor = self.patch_editor()?;
         let before = editor.table.clone();
         let mut lost_marks = 0;
         if let Some(f) = &before.features {
-            let near = 2.0 * old.options.chord.max(new.options.chord);
             let by_hand = f.origin.iter().filter(|&&o| o == 1).count();
             let found = crate::features::surface_of(&mesh).and_then(|s| {
                 crate::features::on_other_facets(
@@ -264,7 +278,7 @@ impl crate::Session {
                     near,
                 )
             });
-            // a model that can carry no lines at this resolution has none
+            // a model that can carry no lines has none
             (table.features, lost_marks) = match found {
                 Ok((lines, lost)) => (Some(Arc::new(lines)), lost),
                 Err(_) => (None, by_hand),

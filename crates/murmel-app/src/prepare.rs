@@ -15,7 +15,10 @@ use crate::app::MurmelApp;
 use crate::style::color;
 
 /// The status as the panel read it, and for which model state.
-pub type StatusCache = ((u64, u64, bool, Option<std::path::PathBuf>, bool), Status);
+pub type StatusCache = (
+    (u64, u64, bool, Option<std::path::PathBuf>, bool, u64),
+    Status,
+);
 
 /// The height of the foot row.
 const FOOT: f32 = 40.0;
@@ -101,6 +104,7 @@ impl MurmelApp {
             e.and_then(|e| e.saved_to.clone())
                 .or_else(|| self.session.mesh.as_ref().map(|m| m.path.clone())),
             self.session.flow_measured(),
+            self.session.heal_count(),
         );
         if let Some((k, st)) = &self.prepare_cache
             && *k == key
@@ -108,6 +112,8 @@ impl MurmelApp {
             return st.clone();
         }
         let st = prepare::status(&self.session);
+        // the status may have checked the surface just now
+        let key = (key.0, key.1, key.2, key.3, key.4, self.session.heal_count());
         self.prepare_cache = Some((key, st.clone()));
         st
     }
@@ -156,7 +162,12 @@ impl MurmelApp {
                         .auto_shrink(false)
                         .show(ui, |ui| self.flow_space_step(ui, &st));
                 }
-                Step::Heal => self.heal_step(ui, &st),
+                Step::Heal => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("heal-step")
+                        .auto_shrink(false)
+                        .show(ui, |ui| self.heal_step(ui, &st));
+                }
                 Step::Patches => {
                     ui.label(
                         RichText::new(self.i18n.tr("prepare-patches-lead"))
@@ -290,10 +301,11 @@ impl MurmelApp {
                 // the likely openings are those of one solid part (FS-09)
                 let flow = step == Step::FlowSpace;
                 let solid = st.flow.as_ref().is_some_and(|f| !f.parts.is_empty());
-                // Heal's Auto (the safe repairs) arrives with KoflCraft's
-                // heal module
+                // Heal's Auto: the safe repairs, while there are some
+                let heal = st.heal.as_ref();
+                let safe = heal.is_some_and(|h| h.repairable && (h.safe > 0 || !h.checked));
                 let ready = st.surface
-                    && step != Step::Heal
+                    && (step != Step::Heal || safe)
                     && (!lines_step || typed.or(stored).is_some())
                     && (!flow || solid);
                 let b = ui.add_enabled(
@@ -302,7 +314,11 @@ impl MurmelApp {
                         .fill(color(p.accent)),
                 );
                 let line = if step == Step::Heal {
-                    Some(self.i18n.tr("heal-auto-waits"))
+                    Some(self.i18n.tr(match heal {
+                        Some(h) if !h.repairable => "heal-step-file",
+                        _ if safe => "heal-auto-tip",
+                        _ => "heal-auto-nothing",
+                    }))
                 } else if flow {
                     Some(self.i18n.tr(if solid {
                         "flow-auto-tip"
@@ -315,7 +331,9 @@ impl MurmelApp {
                 };
                 let b = self.tip_as(b, "prepare.auto", Some(label), line);
                 if b.clicked() {
-                    if flow {
+                    if step == Step::Heal {
+                        self.call("heal.repair", json!({"repairs": "safe"}));
+                    } else if flow {
                         self.flow_auto();
                     } else if lines_step && typed.is_some() {
                         let min = self
@@ -378,9 +396,11 @@ impl MurmelApp {
         let [edges, small] = self.check_rows(st);
         let heal_line = match &st.heal {
             Some(h) if h.refused => self.i18n.tr("heal-check-row-refused"),
-            Some(h) if h.checks.iter().any(|c| c.import_count.unwrap_or(0) > 0) => {
-                self.i18n.tr("heal-check-row-look")
-            }
+            Some(h) if !h.checked => self.i18n.tr("heal-check-row-open"),
+            Some(h) if h.items > 0 => self.i18n.tr_args(
+                "heal-check-row-look",
+                &[("n", crate::i18n::count(h.items).into())],
+            ),
             _ => self.i18n.tr("heal-check-row-done"),
         };
         let rows = [

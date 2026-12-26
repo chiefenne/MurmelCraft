@@ -76,7 +76,13 @@ ParaView and VTK (checked with VTK 9.7.2) open it and colour it by
   FieldData/patch_source_names [k] "" when the name is the source's
   FieldData/patch_colors [k]       "#RRGGBB" per patch (since MurmelCraft
                                    0.8; optional, "" for none)
+  FieldData/heal_log [1]           the repairs done to the surface, JSON:
+                                   {"source", "entries": [...]}, KoflCraft's
+                                   HealLog (optional; also in format 1.1)
 ```
+
+A healed surface has no `stl_sha256`: its triangles are no longer those of
+the STL, so a patch map of the STL does not fit it.
 
 The strings are variable-length (in a global heap), as VTK writes them:
 VTK's reader crashes on fixed-length strings in field data.

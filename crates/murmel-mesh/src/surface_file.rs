@@ -21,6 +21,8 @@
 //!                            (variable-length strings, as VTK writes them)
 //!   FieldData/patch_colors [k]  each patch's colour, #RRGGBB (since
 //!                            MurmelCraft 0.8; files without it open too)
+//!   FieldData/heal_log [1]   the repairs done to the surface (JSON,
+//!                            KoflCraft's `HealLog`), once one was done
 //! ```
 //!
 //! Format 1.1 (the contract with KoflCraft, its `docs/feature-lines.md`)
@@ -143,6 +145,10 @@ const SOURCE_KEYS: [&str; 8] = [
     "step_resolution",
     crate::flow_space::PART_KEY,
 ];
+
+/// The metadata key of the list of the repairs done to the surface (JSON,
+/// `FieldData/heal_log`).
+pub const HEAL_LOG_KEY: &str = "heal_log";
 
 fn failed(path: &Path, e: impl std::fmt::Display) -> MeshError {
     MeshError::new(
@@ -346,6 +352,12 @@ fn write_to(
         colors.resize(mesh.patches.len(), String::new());
         fd.push(Link::Hard("patch_colors".into(), w.var_strings(&colors)?));
     }
+    if let Some(log) = mesh.metadata.get(HEAL_LOG_KEY).filter(|l| !l.is_empty()) {
+        fd.push(Link::Hard(
+            HEAL_LOG_KEY.into(),
+            w.var_strings(std::slice::from_ref(log))?,
+        ));
+    }
     if let Some(f) = features {
         for (name, text) in [
             ("feature_settings", &f.settings),
@@ -420,6 +432,8 @@ mod tests {
         m.boundary_patch[0] = 4;
         let colors = vec!["#112233"; m.patches.len()].join(",");
         m.metadata.insert(COLORS_KEY.into(), colors.clone());
+        let log = r#"{"entries":[]}"#;
+        m.metadata.insert(HEAL_LOG_KEY.into(), log.into());
         let path = scratch("round");
         write(&path, &m, None).unwrap();
         let (r, _) = crate::read_results(&path).unwrap();
@@ -434,6 +448,7 @@ mod tests {
         }
         assert_eq!(r.metadata["murmelcraft_surface"], VERSION);
         assert_eq!(r.metadata[COLORS_KEY], colors);
+        assert_eq!(r.metadata[HEAL_LOG_KEY], log);
         assert!(r.warnings.is_empty());
         assert_eq!(r.files, [path]);
         assert_eq!(r.file_blake3.len(), 1);

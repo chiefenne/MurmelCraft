@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use murmel_engine::Session;
+use murmel_engine::heal::Repairs;
 use murmel_engine::prepare::{self, Step};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -57,24 +58,6 @@ pub(crate) fn prepare_status(_: Value, s: &mut Session) -> Run {
     Ok(status_json(s))
 }
 
-/// What the Heal step's repairs wait for.
-const HEAL_MODULE: &str = "the heal module of KoflCraft's shared crate mesh-features";
-
-// ---- heal.check -----------------------------------------------------------------
-
-pub(crate) fn heal_check(input: Value, s: &mut Session) -> Run {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct In {}
-    let _: In = parse(input)?;
-    surface(s)?;
-    let st = prepare::status(s);
-    Ok(json!({
-        "heal": st.heal,
-        "state": st.state(Step::Heal),
-    }))
-}
-
 // ---- prepare.auto ----------------------------------------------------------------
 
 #[derive(Deserialize)]
@@ -88,7 +71,7 @@ pub(crate) fn auto_schema() -> Value {
         json!({"step": {
             "type": "string",
             "enum": ["flow_space", "heal", "patches", "edges", "small_features", "check", "all"],
-            "description": "the step whose Auto runs; flow_space marks the likely openings of a STEP file's part (flow.propose); check and all run every step that is not done, in order (Heal's Auto, the safe repairs, arrives with KoflCraft's heal module)",
+            "description": "the step whose Auto runs; flow_space marks the likely openings of a STEP file's part (flow.propose); check and all run every step that is not done, in order ; heal does the safe repairs (heal.repair)",
         }}),
         &["step"],
     )
@@ -107,16 +90,28 @@ fn auto_patches(s: &mut Session) -> Result<Value, Diagnostic> {
     Ok(json!({"step": "patches", "changed": true, "facets": without, "edit": r["change"]}))
 }
 
+/// Auto of the Heal step: the repairs that cannot change the shape (the
+/// maintainer's card 2 of 2026-12-11). What is left is a person's choice.
+fn auto_heal(s: &mut Session) -> Result<Value, Diagnostic> {
+    let done = s.heal_repair(&Repairs::Safe).map_err(diag)?;
+    Ok(json!({"step": Step::Heal.key(), "changed": done.changed, "repairs": done.repairs}))
+}
+
 pub(crate) fn prepare_auto(input: Value, s: &mut Session) -> Run {
     let i: AutoIn = parse(input)?;
     surface(s)?;
     let done = match i.step.as_str() {
         "check" | "all" => {
             let mut waiting = Vec::new();
-            if prepare::status(s).state(Step::Heal) != prepare::State::Done {
-                waiting.push(json!({"step": Step::Heal.key(), "needs": HEAL_MODULE}));
+            let mut ran = Vec::new();
+            let heal = |s: &Session| prepare::status(s).state(Step::Heal);
+            if heal(s) != prepare::State::Done && s.step_model().is_none() {
+                ran.push(auto_heal(s)?);
             }
-            let mut ran = vec![auto_patches(s)?];
+            if heal(s) != prepare::State::Done {
+                waiting.push(json!({"step": Step::Heal.key(), "needs": "a choice for the items left (heal.check)"}));
+            }
+            ran.push(auto_patches(s)?);
             let st = prepare::status(s);
             let has_cell = st.edges.as_ref().is_some_and(|e| e.cell_size.is_some());
             if has_cell {
@@ -131,14 +126,7 @@ pub(crate) fn prepare_auto(input: Value, s: &mut Session) -> Run {
             json!({"ran": ran, "waiting": waiting})
         }
         k => match Step::from_key(k) {
-            Some(Step::Heal) => {
-                return Err(Diagnostic::new(
-                    "PREP011",
-                    format!(
-                        "Heal's Auto (weld, remove duplicate and zero-area triangles, flip outward) arrives with {HEAL_MODULE}; the Heal step shows the import checks' counts meanwhile"
-                    ),
-                ));
-            }
+            Some(Step::Heal) => json!({"ran": [auto_heal(s)?], "waiting": []}),
             Some(Step::Patches) => json!({"ran": [auto_patches(s)?], "waiting": []}),
             Some(step @ (Step::Edges | Step::SmallFeatures)) => {
                 json!({"ran": [auto_edges(s, step)?], "waiting": []})

@@ -20,6 +20,7 @@ workflows. Pictures are in the [gallery](gallery.md), every tool input in
 |---|---|
 | [A picture of a result, the same every run](recipes/everyday.md#result-picture) | [Everyday work](recipes/everyday.md) |
 | [Name the patches of an STL for KoflCraft](recipes/everyday.md#name-stl-patches) | [Everyday work](recipes/everyday.md) |
+| [Heal a broken STL](recipes/everyday.md#heal) | [Everyday work](recipes/everyday.md) |
 | [Take the flow space out of a part drawn as metal](recipes/everyday.md#flow-space) | [Everyday work](recipes/everyday.md) |
 | [Take the water and the air side out of an assembly](recipes/everyday.md#assembly) | [Everyday work](recipes/everyday.md) |
 | [Look into a large result through a region](recipes/everyday.md#large-result) | [Everyday work](recipes/everyday.md) |

@@ -330,6 +330,8 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Use the flow space, or show the part → `flow.use`
   - Save flow space file → `flow.save`
   - Load flow space file… → `flow.load`
+- Heal: do the safe repairs → `heal.repair`
+- Heal: repair all as proposed → `heal.repair`
 - Define patches → `patch.select_plane`
 - **Pick tool** ▸
   - Pick a flat face → `patch.select_plane`
@@ -346,7 +348,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Relax the selected lines `Shift + K` → `edge.set`
 - Selected lines back to automatic `U` → `edge.set`
 - Prepare: Small features → `feature.small`
-- Go to the next small feature `J` → `feature.go`
+- Go to the next small feature or heal item `J` → `feature.go`
 - Undo the last preparing edit → `prepare.undo`
 - Redo the last preparing edit → `prepare.redo`
 - Save surface file → `prepare.save`

@@ -32,6 +32,7 @@ mod extract;
 mod flow;
 pub mod foehn;
 mod geometry;
+mod heal;
 pub mod live;
 mod logo;
 mod look;

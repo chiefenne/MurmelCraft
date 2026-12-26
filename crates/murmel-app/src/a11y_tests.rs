@@ -4149,6 +4149,44 @@ fn patch_pick_mode_names_a_face() {
     assert!(h.state().patching.is_none(), "Esc stops the pick mode");
 }
 
+/// Invariant (PM-17): an STL with something to heal opens at the Heal
+/// step, which lists the item with its repairs; J outlines it, Auto has
+/// nothing safe to do for a hole, and a click on its proposed repair
+/// closes it as an opening, after which nothing is left; Ctrl + Z brings
+/// the hole back and stays at the step. Every control has a name. Breaks
+/// if the list is not read again after a repair, a button sends another
+/// item, or J walks the small features here.
+#[test]
+fn heal_step_closes_a_hole() {
+    use murmel_engine::prepare::Step;
+    let mut h = stl_harness_of("box-open.stl");
+    assert_eq!(h.state().prepare_step, Step::Heal);
+    assert!(named(&h, "Step 1 of 5: Heal, stops the mesh"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "a hole listed");
+    h.key_press(egui::Key::J);
+    h.run_steps(3);
+    let shown =
+        |h: &Harness<'_, MurmelApp>| (h.state().session.display.heal.as_ref()).map(|d| d.number);
+    assert_eq!(shown(&h), Some(1));
+    h.get_by_role_and_label(Role::Button, "close as an opening")
+        .click();
+    h.run_steps(3);
+    assert!(named(&h, "Step 1 of 5: Heal, done"));
+    assert!(shows(
+        &h,
+        "Nothing to heal: one closed shell, wound outwards."
+    ));
+    assert_eq!(shown(&h), None);
+    let patches =
+        |h: &Harness<'_, MurmelApp>| h.state().session.mesh.as_ref().unwrap().mesh.patches.len();
+    let healed = patches(&h);
+    assert_eq!(problems(&h), Vec::<String>::new(), "healed");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(3);
+    assert_eq!(patches(&h), healed - 1, "Ctrl + Z");
+    assert_eq!(h.state().prepare_step, Step::Heal);
+}
+
 /// Invariant (Prepare for meshing, the maintainer's cards of
 /// 2026-12-10 and 2026-12-11): the panel opens by itself at Patches when
 /// a clean STL opens (Heal, step 1, is done then and lists its checks);
@@ -4169,15 +4207,15 @@ fn prepare_panel_walks_its_steps() {
     assert!(shows(&h, "PREPARE FOR MESHING"));
     assert!(named(&h, "Step 2 of 5: Patches, needs a look"));
     assert_eq!(problems(&h), Vec::<String>::new(), "Patches step");
-    // Heal is step 1: on a clean box it is done, its checks are listed
-    // and say they wait for KoflCraft's heal module.
+    // Heal is step 1: on a clean box it is done, and its checks are
+    // listed with nothing found.
     h.get_by_label("Step 1 of 5: Heal, done").click();
     h.run_steps(2);
     assert_eq!(h.state().prepare_step, Step::Heal);
     assert!(shows(&h, "Self-intersections"));
     assert!(shows(
         &h,
-        "The checks and repairs arrive with KoflCraft's heal module. Until then each row shows what the STL import found."
+        "Nothing to heal: one closed shell, wound outwards."
     ));
     assert_eq!(problems(&h), Vec::<String>::new(), "Heal step");
     let edges = "Step 3 of 5: Edges, not run yet";

@@ -70,7 +70,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | follow and compare solver runs | File ▸ Open run…; Shift + L | `runs.open`, `runs.plot`, `runs.export` |
 | name the patches of an STL for KoflCraft | Prepare for meshing panel, Patches step (Shift + B) | `patch.*`, `prepare.*` |
 | decide which feature lines the mesh keeps, and the small features | Prepare for meshing panel, Edges and Small features steps | `edge.*`, `feature.small` |
-| see what an STL needs healing before KoflCraft can mesh it | Prepare for meshing panel, Heal step (step 1) | `heal.check` |
+| find and repair what keeps KoflCraft from meshing an STL (holes, crossings, winding, loose pieces) | Prepare for meshing panel, Heal step (step 1): Auto, a repair per item, J to walk them | `heal.check`, `heal.go`, `heal.repair` |
 | see where KoflCraft will stop or make poor cells, and decide each place | Prepare for meshing panel, Check step, Problem zones | `zone.list`, `zone.set`, `zone.show`, `zone.go` |
 | show a TPMS lattice or a honeycomb (KoflCraft's porous file) and change it live | Geometry ▸ Porous structure ▸ … | `porous.new`, `porous.open`, `porous.set`, `porous.save`, `porous.surface` |
 | let the walls or cells of a TPMS lattice or a honeycomb change in size across the part, or one type turn into another | the Porous structure panel, Grading (Geometry ▸ Porous structure ▸ Walls and cells that change across the part…) | `porous.grade` |
@@ -213,13 +213,18 @@ plus its gradient times the offset, as a finite-volume solver does.
 
 1. File ▸ Import ▸ STL surface… (`mesh.open`); holes, winding and volume
    are reported as warnings.
-2. The Prepare for meshing panel opens at its Heal step when the import
+2. The Prepare for meshing panel opens at its Heal step when the checks
    found something to heal, else at Patches
    ([prepare-for-meshing.md](prepare-for-meshing.md),
-   [heal-and-problem-zones.md](heal-and-problem-zones.md)). Heal lists its
-   checks with what the import found; the checks and repairs arrive with
-   KoflCraft's heal module (`heal.check` reads them). Define patches (or
-   Shift + B) starts picking. Pick tools: **Flat** (one flat
+   [heal-and-problem-zones.md](heal-and-problem-zones.md)). Heal lists
+   what keeps KoflCraft from meshing, each item with **Go to** (J and
+   Shift + J walk through them) and its repairs. **Auto** does only what
+   cannot change the shape: near points joined, duplicate and zero-area
+   triangles out, wound outwards. For the rest press the repair you want,
+   or **Repair all as proposed**: a flat hole closes as a patch of its own,
+   `opening`, which then needs a role; a curved one is filled smooth.
+   Every repair is one step of Undo, and the STL is not touched: Save
+   writes the healed surface. Define patches (or Shift + B) starts picking. Pick tools: **Flat** (one flat
    face), **Smooth** (grows over edges flatter than 30°: a whole pipe wall
    in one click), **Normal**, **Box**, **Brush**. A name like `inlet`,
    `outlet_2`, `wall_x`, `symmetry` sets the role.
@@ -253,7 +258,9 @@ Line tools: `edge.detect`, `edge.propose` (`cell_size`), `edge.set`
 (`lines`, `class` keep / relax / auto), `edge.list`, `feature.small`
 (`relax`, `auto`). Zone tools: `zone.list`, `zone.set` (`number`,
 `option` cap / relax / smaller_cells / cad / auto), `zone.show`,
-`zone.go`; `heal.check`.
+`zone.go`. Heal tools: `heal.check`, `heal.go` (`number`),
+`heal.repair` (`repairs` safe / all, or `items` and `repair`); `kofl heal`
+runs the same code.
 
 Tools: `patch.select_plane`, `patch.grow`, `patch.select_normal`,
 `patch.select_box`, `patch.brush`, `patch.rename`, `patch.set_role`,
@@ -811,7 +818,8 @@ that list alone, and a test holds every command against it.
 | STL patch names in a session file | not kept | save the surface file (`prepare.save`) and open that |
 | feature lines on a surface with a non-manifold edge or a facet that is not a triangle | refused (PREP004) | repair the STL first; KoflCraft refuses such a surface too |
 | a double-click selecting a chain of lines; filter chips by kind in Small features | not built | select with Shift + click or a box; the "only those that stop the mesh" switch |
-| Heal checks and repairs (weld, remove, flip, fill holes, split non-manifold edges, self-intersections) | shown, not active (PREP011): wait for KoflCraft's heal module | the Heal step shows what the STL import found; repair in the CAD tool |
+| Heal repairs on the triangles of a STEP file | refused (PREP011): they are cut from the CAD faces | mend the CAD model, or save it as a surface file and heal that |
+| an edge of more than two triangles that no fin explains, several closed pieces | listed, no repair | mend it in the CAD tool; KoflCraft meshes one closed shell |
 | a problem zone resolved with a cell size of your own | greyed: `kofl mesh` does not read it from the file yet | Allow smaller cells (the min size), and the same `advanced.thickness.min_size` for `kofl mesh` |
 | a click on a zone in the view | not built | the zone list in the Check step, Go to |
 | the flow space of an STL housing, or around a body; the metal as a region | not built: stages 4 to 6 of the [plan](requirements.md) | the spaces inside the solid parts of a STEP file, one mesh per fluid |
@@ -851,9 +859,8 @@ that list alone, and a test holds every command against it.
 
 **Still to come in Prepare for meshing** ([requirements](requirements.md)
 PM-01 to PM-21, design in [prepare-for-meshing.md](prepare-for-meshing.md)
-and [heal-and-problem-zones.md](heal-and-problem-zones.md)): the Heal
-checks and repairs (they wait for KoflCraft's heal module), the gap-width
-map, the mesh run report, and the flow space of STL housings and around a
+and [heal-and-problem-zones.md](heal-and-problem-zones.md)): the
+gap-width map, the mesh run report, and the flow space of STL housings and around a
 body, with the metal as a region (FS-17, FS-19, FS-21, FS-22).
 
 ## Command card

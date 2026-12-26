@@ -809,6 +809,7 @@ pub(crate) fn forget_cells(d: &mut Display, mesh: &Mesh, halo: Option<&[bool]>) 
     d.field_values = None;
     d.stream_traces = None;
     d.region_cells = None;
+    d.heal = None;
     anchor_to(d, mesh, halo);
 }
 
@@ -876,6 +877,7 @@ fn display_for_new_mesh(
     d.edge_lines.preview = None;
     d.edge_lines.selected.clear();
     d.edge_lines.hover = None;
+    d.heal = None;
     d.color_off.clear();
     d.clips.clear();
     d.threshold = None;
@@ -1543,6 +1545,8 @@ pub struct Session {
     /// The line-of-sight schlieren image's work between frames
     /// ([`crate::sight`]).
     pub(crate) sight: crate::sight::SightSlot,
+    /// The last check of the Heal step ([`crate::heal`]).
+    pub(crate) heal_slot: crate::heal::Slot,
     /// The grid of the last iso-surface previewed, kept for the next.
     iso_grid: Option<GridSlot<IsoGrid>>,
     /// Build the preview grids before a change returns (benches and
@@ -1803,6 +1807,7 @@ impl Session {
             extras_preview: None,
             slice_grid: None,
             sight: crate::sight::SightSlot::default(),
+            heal_slot: crate::heal::Slot::default(),
             preview_grids_wait: false,
             iso_grid: None,
             series: None,
