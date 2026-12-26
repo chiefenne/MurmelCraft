@@ -517,7 +517,7 @@ dependencies = [
 [[package]]
 name = "block-smoother"
 version = "0.1.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=f7a69b55fe05265204e57bd05b90aa51de8bd72e#f7a69b55fe05265204e57bd05b90aa51de8bd72e"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
 
 [[package]]
 name = "block2"
@@ -2476,7 +2476,7 @@ dependencies = [
 [[package]]
 name = "mesh-algorithms"
 version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=f7a69b55fe05265204e57bd05b90aa51de8bd72e#f7a69b55fe05265204e57bd05b90aa51de8bd72e"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
 dependencies = [
  "block-smoother",
  "mesh-core",
@@ -2487,7 +2487,7 @@ dependencies = [
 [[package]]
 name = "mesh-blocking"
 version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=f7a69b55fe05265204e57bd05b90aa51de8bd72e#f7a69b55fe05265204e57bd05b90aa51de8bd72e"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
 dependencies = [
  "mesh-algorithms",
  "mesh-core",
@@ -2498,7 +2498,7 @@ dependencies = [
 [[package]]
 name = "mesh-core"
 version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=f7a69b55fe05265204e57bd05b90aa51de8bd72e#f7a69b55fe05265204e57bd05b90aa51de8bd72e"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
 dependencies = [
  "serde",
 ]
@@ -2506,7 +2506,7 @@ dependencies = [
 [[package]]
 name = "mesh-features"
 version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=f7a69b55fe05265204e57bd05b90aa51de8bd72e#f7a69b55fe05265204e57bd05b90aa51de8bd72e"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
 dependencies = [
  "mesh-query",
  "serde",
@@ -2515,7 +2515,7 @@ dependencies = [
 [[package]]
 name = "mesh-flow"
 version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=f7a69b55fe05265204e57bd05b90aa51de8bd72e#f7a69b55fe05265204e57bd05b90aa51de8bd72e"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
 dependencies = [
  "blake3",
  "mesh-step",
@@ -2526,7 +2526,7 @@ dependencies = [
 [[package]]
 name = "mesh-geometry"
 version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=f7a69b55fe05265204e57bd05b90aa51de8bd72e#f7a69b55fe05265204e57bd05b90aa51de8bd72e"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
 dependencies = [
  "mesh-core",
  "mesh-query",
@@ -2536,7 +2536,7 @@ dependencies = [
 [[package]]
 name = "mesh-porous"
 version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=f7a69b55fe05265204e57bd05b90aa51de8bd72e#f7a69b55fe05265204e57bd05b90aa51de8bd72e"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
 dependencies = [
  "serde",
  "toml",
@@ -2545,12 +2545,12 @@ dependencies = [
 [[package]]
 name = "mesh-query"
 version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=f7a69b55fe05265204e57bd05b90aa51de8bd72e#f7a69b55fe05265204e57bd05b90aa51de8bd72e"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
 
 [[package]]
 name = "mesh-step"
 version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=f7a69b55fe05265204e57bd05b90aa51de8bd72e#f7a69b55fe05265204e57bd05b90aa51de8bd72e"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
 dependencies = [
  "serde",
  "step-io",
