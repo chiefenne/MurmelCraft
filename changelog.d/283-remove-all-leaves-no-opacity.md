@@ -1,0 +1,1 @@
+- **A new slice starts afresh after "Remove all slices".** It took over the opacity and the material of the removed one. Arrows, parcels and injector devices left their material behind in the same way.

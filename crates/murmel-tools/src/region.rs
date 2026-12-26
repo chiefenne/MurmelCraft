@@ -404,10 +404,9 @@ pub(crate) fn region_clear(input: Value, s: &mut Session) -> Run {
                 "give either all or region, not both",
             ));
         }
-        s.display.regions.clear();
-        s.display
-            .selection
-            .retain(|i| !matches!(i, Item::Region(_)));
+        while !s.display.regions.is_empty() {
+            s.display.remove_region(s.display.regions.len() - 1);
+        }
     } else if let Some(k) = region_index(s, i.region)? {
         s.display.remove_region(k);
     }
