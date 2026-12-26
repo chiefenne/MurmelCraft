@@ -9,7 +9,7 @@ Surface values paint the field shown on the domain's surface: every boundary pat
 
 ## Add surface values
 
-**Alt + U**, Results, Surface values, or Add surface values under the results in the model tree. The field shown goes on every patch; while another colour mode shows, the field shown last (or the file's first) comes back.
+**Alt + U**, Results, Surface values, or Add surface values under the results in the model tree. The field shown goes on every patch; while another colour mode shows, the field shown last (or the file's first) comes back. Remove them, and the geometry has its earlier colours again.
 
 ## Which patches
 

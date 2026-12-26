@@ -6030,6 +6030,78 @@ fn surface_values_tools() {
     assert!(s.display.surfaces.is_empty());
 }
 
+/// Invariant (the maintainer's report of 2026-12-26, "the data are still
+/// displayed even when the surface cut is deleted"): surface values that
+/// switched the field on give the colour mode back when they go, so
+/// neither the field nor its colour bar stays on the geometry; a slice
+/// left keeps the field until it goes too, undo and a session file bring
+/// the same, and a colour mode the user chose is never changed. Breaks if
+/// surface.clear only drops the list; no other test looks at the colours
+/// after a removal.
+#[test]
+fn removed_surface_values_leave_no_field_on_the_geometry() {
+    use murmel_engine::{ColorBy, Legend};
+    let path = root().join("test-fixtures/vtkhdf/channel_fields.vtkhdf");
+    let open = || {
+        let mut s = session();
+        assert!(call("mesh.open", json!({ "path": path }), &mut s).ok());
+        s
+    };
+    let run = |s: &mut murmel_engine::Session, tool: &str, input: serde_json::Value| {
+        let e = call(tool, input, s);
+        assert!(e.ok(), "{tool}: {:?}", e.diagnostics);
+    };
+    let mut s = open();
+    let (mode, bar) = (s.display.color_by, Legend::of(&s));
+    let colors = s.mesh.as_ref().unwrap().surface.colors.clone();
+    assert_ne!(mode, ColorBy::Field);
+    run(&mut s, "surface.set", json!({"new": true}));
+    assert_eq!(s.display.color_by, ColorBy::Field);
+    run(&mut s, "surface.clear", json!({}));
+    assert_eq!(s.display.color_by, mode);
+    assert_eq!(Legend::of(&s), bar);
+    assert_eq!(s.mesh.as_ref().unwrap().surface.colors, colors);
+    // Undo brings both back, and redo takes both away.
+    run(&mut s, "journal.undo", json!({}));
+    assert_eq!(s.display.surfaces.len(), 1);
+    assert_eq!(s.display.color_by, ColorBy::Field);
+    run(&mut s, "journal.redo", json!({}));
+    assert_eq!(s.display.color_by, mode);
+
+    // Another field chosen for them goes too; a slice keeps it while it
+    // is there, also through a session file.
+    run(&mut s, "surface.set", json!({"new": true}));
+    run(
+        &mut s,
+        "display.color_by",
+        json!({"by": "field", "field": "pressure"}),
+    );
+    run(&mut s, "slice.set", json!({"new": true, "axis": "x"}));
+    run(&mut s, "surface.clear", json!({"all": true}));
+    assert_eq!(s.display.color_by, ColorBy::Field);
+    let file = scratch("surface-values-colours").join("s.murmel");
+    run(&mut s, "session.save", json!({ "path": file }));
+    let mut t = session();
+    run(&mut t, "session.load", json!({ "path": file }));
+    for s in [&mut s, &mut t] {
+        assert_eq!(s.display.color_by, ColorBy::Field);
+        run(s, "slice.clear", json!({}));
+        assert_eq!(s.display.color_by, mode);
+    }
+
+    // The field the user chose stays: before them, or after another mode.
+    let mut s = open();
+    run(&mut s, "display.color_by", json!({"by": "field"}));
+    run(&mut s, "surface.set", json!({"new": true}));
+    run(&mut s, "surface.clear", json!({}));
+    assert_eq!(s.display.color_by, ColorBy::Field);
+    let mut s = open();
+    run(&mut s, "surface.set", json!({"new": true}));
+    run(&mut s, "display.color_by", json!({"by": "patch"}));
+    run(&mut s, "surface.clear", json!({}));
+    assert_eq!(s.display.color_by, ColorBy::Patch);
+}
+
 /// Invariant (plan stage 4): geometry.add draws another mesh beside the
 /// case as geometry:1, listed by geometry.list after the case's; its
 /// eye, look and opacity are its own (geometry.set, display.opacity); a
@@ -8394,7 +8466,7 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.45\""), "the session format of today");
+    assert!(text.contains("\"1.46\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);

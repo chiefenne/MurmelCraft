@@ -905,6 +905,7 @@ fn display_for_new_mesh(
     d.added.clear();
     d.cutouts.clear();
     d.datums.clear();
+    d.color_before = None;
     d.schlieren = None;
     d.parcels = None;
     d.parcel_data = None;
@@ -2403,6 +2404,7 @@ impl Session {
         self.display.cutouts.clear();
         self.display.datums.clear();
         self.display.surfaces.clear();
+        self.display.color_before = None;
         self.display.schlieren = None;
         self.display.materials.retain(|&i, _| i == Item::Mesh);
         self.display.opacity.retain(|&i, _| i == Item::Mesh);
@@ -2428,6 +2430,7 @@ impl Session {
     pub fn redraw(&mut self) {
         // The line-of-sight image's view is orthographic while it shows.
         self.settle_sight();
+        self.display.settle_colouring();
         // The first results shown set the geometry's look, once
         // ([`crate::geometry`]).
         let results = self.display.extracts_shown();

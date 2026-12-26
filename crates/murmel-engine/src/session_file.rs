@@ -43,6 +43,7 @@
 //! assembly, their gaps and the names of its spaces (since 1.43), the open
 //! blocking of the Blocking editor with its look and pick filter (since
 //! 1.44), the unit said of a surface model's numbers (since 1.45), the
+//! colour mode surface values took the place of (since 1.46), the
 //! user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
@@ -77,7 +78,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.45";
+pub const SESSION_VERSION: &str = "1.46";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -161,6 +162,9 @@ impl MeshRef {
 #[serde(default, deny_unknown_fields)]
 pub struct DisplayState {
     pub color_by: ColorBy,
+    /// The colour mode surface values took the place of (1.46).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_before: Option<ColorBy>,
     pub render_mode: RenderMode,
     pub metric: Metric,
     pub threshold: Option<f64>,
@@ -415,6 +419,7 @@ impl SessionFile {
             camera: s.camera.clone(),
             display: DisplayState {
                 color_by: d.color_by,
+                color_before: d.color_before,
                 render_mode: d.render_mode,
                 metric: d.metric,
                 threshold: d.threshold,
@@ -943,6 +948,7 @@ impl Session {
         let d = &mut self.display;
         let s = f.display;
         d.color_by = s.color_by;
+        d.color_before = s.color_before;
         d.render_mode = s.render_mode;
         d.metric = s.metric;
         d.threshold = s.threshold;

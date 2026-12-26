@@ -4467,7 +4467,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-surface-clear",
-        summary: "Remove surface values (surface: its number; left out: the current one), or all of them (all); those after it move up one.",
+        summary: "Remove surface values (surface: its number; left out: the current one), or all of them (all); those after it move up one. The colour mode they took the place of comes back once nothing else shows the field.",
         outputs: &[],
         reads: &[],
         input_schema: crate::surface_values::surface_clear_schema,

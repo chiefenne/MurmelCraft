@@ -420,6 +420,10 @@ pub struct Display {
     /// Probes of the open mesh (`probe.add`), in the order they were
     /// made.
     pub probes: Vec<Probe>,
+    /// The colour mode surface values took the place of when they
+    /// switched the field on (`surface.set`): it comes back once nothing
+    /// that wears the field is left ([`Display::settle_colouring`]).
+    pub color_before: Option<ColorBy>,
     /// The field colour mode field shows (`display.color_by`), kept when
     /// another mode is chosen.
     pub field: Option<FieldChoice>,
@@ -1347,6 +1351,31 @@ impl Display {
             || self.blocks_shown()
             || self.surfaces_shown()
             || self.datums_shown()
+    }
+
+    /// Put the colour mode back that surface values took the place of
+    /// (`color_before`) once the last result drawn in the field shown is
+    /// removed, whichever goes last: else its data would stay on the
+    /// geometry. Hidden results count as there, and a colour mode chosen
+    /// since then stays.
+    pub fn settle_colouring(&mut self) {
+        let Some(before) = self.color_before else {
+            return;
+        };
+        if self.color_by != ColorBy::Field {
+            self.color_before = None;
+            return;
+        }
+        // The schlieren image gives the field back first when it goes.
+        let worn = self.schlieren_shown()
+            || !self.surfaces.is_empty()
+            || !self.slices.is_empty()
+            || !self.datums.is_empty()
+            || self.isos.iter().any(|i| i.color == crate::IsoColor::Field);
+        if !worn {
+            self.color_by = before;
+            self.color_before = None;
+        }
     }
 
     /// Whether the schlieren image shows: the colouring is its field.

@@ -1,0 +1,1 @@
+- **Removed surface values take their colours with them.** Adding surface values switches the geometry to the field shown; removing them left the field and its colour bar on the geometry. The colour mode from before now comes back, once no slice, datum surface or iso-surface shows the field either. A colour mode you chose yourself stays. Session files keep it (format 1.46).
