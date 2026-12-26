@@ -18,7 +18,7 @@ surface MurmelCraft shows:
 
 | Rule | What MurmelCraft does |
 |---|---|
-| ASCII or binary | Binary when the file is exactly 84 + 50 bytes per facet of the count in its header (a binary header may start with `solid`); otherwise ASCII. Keywords are read in any case. |
+| ASCII or binary | Binary when the file is exactly 84 + 50 bytes per facet of the count in its header (a binary header may start with `solid`); otherwise ASCII, read by its words, whatever the lines and the case. The reader is the crate `mesh-query` that KoflCraft and FoehnCraft read with, so all three take and refuse the same files. |
 | Facet order | Facet *i* of the file is facet *i* of the surface: none is dropped or moved, degenerate ones too. |
 | Welding | Corners with the same coordinates are one point (their `f64` bits compared, `-0` taken as `0`; binary coordinates are `f32` widened to `f64`). |
 | Orientation | The order of the corners gives the side a facet faces; the normal in the file is checked to be three numbers, not used. |
@@ -30,7 +30,7 @@ surface MurmelCraft shows:
 
 ## 2. Checks: warnings, never a refusal
 
-A broken file (an ASCII line out of the `solid`, `facet normal`,
+A broken file (an ASCII word out of the `solid`, `facet normal`,
 `outer loop`, `vertex` ×3, `endloop`, `endfacet`, `endsolid` order, a
 coordinate that is not a finite number, a binary size that does not fit
 its count) does not open (`MESH021`, with the line; `MESH010` for no

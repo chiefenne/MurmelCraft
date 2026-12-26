@@ -1,7 +1,6 @@
-//! Reader for STL surfaces (`.stl`), ASCII and binary, written from the
-//! format's description (3D Systems, "StereoLithography Interface
-//! Specification", 1989; the binary layout of an 80-byte header, a
-//! 32-bit little-endian facet count and 50 bytes per facet).
+//! STL surfaces (`.stl`), ASCII and binary, read by `mesh-query`, the
+//! crate shared with KoflCraft and FoehnCraft, so all three programs take
+//! the same files and refuse the same ones.
 //!
 //! An STL opens as a surface model: a [`Mesh`] without cells whose
 //! boundary is the facets, **in file order** (facet `i` of the file is
@@ -52,6 +51,10 @@ fn broken(line: Option<usize>, reason: impl std::fmt::Display) -> MeshError {
     }
 }
 
+fn no_facets() -> MeshError {
+    MeshError::new("MESH010", "the STL file has no facets")
+}
+
 /// Whether `path` names an STL file, by its extension.
 pub fn is_stl(path: &Path) -> bool {
     path.extension()
@@ -84,42 +87,33 @@ pub fn read_stl_with(path: &Path, hash: bool) -> Result<Mesh, MeshError> {
 
 /// Read an STL file's bytes as a surface model.
 pub fn read_stl_bytes(bytes: &[u8]) -> Result<Mesh, MeshError> {
-    let mut s = Indexed::default();
-    let binary = binary_count(bytes).is_some();
-    if let Some(n) = binary_count(bytes) {
-        for k in 0..n {
-            let r = &bytes[84 + 50 * k..84 + 50 * (k + 1)];
-            let corner = |v: usize| {
-                [0, 1, 2].map(|a| {
-                    let o = 12 + 12 * v + 4 * a;
-                    let mut b = [0u8; 4];
-                    b.copy_from_slice(&r[o..o + 4]);
-                    f64::from(f32::from_le_bytes(b))
-                })
-            };
-            s.add([corner(0), corner(1), corner(2)], SURFACE);
-        }
-    } else {
-        let text = std::str::from_utf8(bytes).map_err(|_| {
-            let declared = bytes
-                .get(80..84)
-                .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
-            match declared {
-                Some(n) => broken(
-                    None,
-                    format!(
-                        "not ASCII text, and not a binary STL either: its header declares {n} facets, {} bytes, but the file has {}",
-                        84 + 50 * u64::from(n),
-                        bytes.len()
-                    ),
+    let read = mesh_query::stl::read(bytes).map_err(|e| {
+        let declared = bytes.get(80..84).filter(|_| e.line.is_none());
+        match declared.map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])) {
+            Some(n) if std::str::from_utf8(bytes).is_err() => broken(
+                None,
+                format!(
+                    "not ASCII text, and not a binary STL either: its header declares {n} facets, {} bytes, but the file has {}",
+                    84 + 50 * u64::from(n),
+                    bytes.len()
                 ),
-                None => broken(None, "not ASCII text and too short for a binary STL"),
-            }
-        })?;
-        parse_ascii(text.trim_start_matches('\u{feff}'), &mut s)?;
+            ),
+            _ if bytes.trim_ascii().is_empty() => no_facets(),
+            _ => broken(e.line, e.reason),
+        }
+    })?;
+    if read.triangles.is_empty() {
+        return Err(no_facets());
     }
-    if s.patch_of.is_empty() {
-        return Err(MeshError::new("MESH010", "the STL file has no facets"));
+    // only an ASCII file has solids
+    let binary = read.solids.is_empty();
+    let mut s = Indexed::default();
+    for (t, &tag) in read.triangles.iter().zip(&read.tags) {
+        let name = match read.solids.get(tag as usize) {
+            Some(n) if !binary && !n.is_empty() => n,
+            _ => SURFACE,
+        };
+        s.add(*t, name);
     }
     let mut mesh = Mesh {
         patches: patches_from_names(&s.names),
@@ -182,15 +176,6 @@ pub fn healed(
     mesh
 }
 
-/// The facet count of a binary STL: when the file is exactly as long as
-/// the count in its header says (84 + 50 bytes per facet). Checked
-/// before anything is allocated from the count (KoflCraft SW-17).
-fn binary_count(bytes: &[u8]) -> Option<usize> {
-    let c = bytes.get(80..84)?;
-    let n = u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as usize;
-    (n.checked_mul(50)?.checked_add(84)? == bytes.len()).then_some(n)
-}
-
 /// Points, facets and solid names as they are read.
 #[derive(Default)]
 struct Indexed {
@@ -230,106 +215,6 @@ impl Indexed {
         self.facets.push(ids);
         self.patch_of.push(patch);
     }
-}
-
-/// The lines of an ASCII file that hold something, with their numbers.
-struct Lines<'a> {
-    inner: std::iter::Enumerate<std::str::Lines<'a>>,
-}
-
-impl<'a> Lines<'a> {
-    fn next(&mut self) -> Option<(usize, &'a str)> {
-        for (i, l) in self.inner.by_ref() {
-            let l = l.trim();
-            if !l.is_empty() {
-                return Some((i + 1, l));
-            }
-        }
-        None
-    }
-
-    fn expect(&mut self, what: &str) -> Result<(usize, &'a str), MeshError> {
-        self.next()
-            .ok_or_else(|| broken(None, format!("the file ends where {what} was expected")))
-    }
-
-    /// The next line, which must be the words of `words`.
-    fn words(&mut self, words: &str) -> Result<(), MeshError> {
-        let (n, l) = self.expect(words)?;
-        let same = l
-            .split_whitespace()
-            .map(str::to_ascii_lowercase)
-            .eq(words.split_whitespace().map(str::to_string));
-        if same {
-            Ok(())
-        } else {
-            Err(broken(Some(n), format!("expected `{words}`, found `{l}`")))
-        }
-    }
-}
-
-/// `line` without the keyword `word` it starts with (in any case), or
-/// `None` when it does not start with it.
-fn keyword<'a>(line: &'a str, word: &str) -> Option<&'a str> {
-    let head = line.get(..word.len())?;
-    let rest = &line[word.len()..];
-    (head.eq_ignore_ascii_case(word) && (rest.is_empty() || rest.starts_with(char::is_whitespace)))
-        .then(|| rest.trim())
-}
-
-fn xyz(n: usize, text: &str) -> Result<[f64; 3], MeshError> {
-    let mut it = text.split_whitespace();
-    let mut next = || {
-        it.next()
-            .and_then(|v| v.parse::<f64>().ok())
-            .filter(|v| v.is_finite())
-            .ok_or_else(|| broken(Some(n), "expected three finite coordinates"))
-    };
-    let p = [next()?, next()?, next()?];
-    if it.next().is_some() {
-        return Err(broken(Some(n), "more than three coordinates"));
-    }
-    Ok(p)
-}
-
-fn parse_ascii(text: &str, s: &mut Indexed) -> Result<(), MeshError> {
-    let mut lines = Lines {
-        inner: text.lines().enumerate(),
-    };
-    while let Some((n, l)) = lines.next() {
-        let name = keyword(l, "solid")
-            .ok_or_else(|| broken(Some(n), format!("expected `solid`, found `{l}`")))?;
-        let patch = if name.is_empty() { SURFACE } else { name };
-        loop {
-            let (n, l) = lines.expect("`facet normal` or `endsolid`")?;
-            if keyword(l, "endsolid").is_some() {
-                break;
-            }
-            let normal = keyword(l, "facet")
-                .and_then(|r| keyword(r, "normal"))
-                .ok_or_else(|| {
-                    broken(
-                        Some(n),
-                        format!("expected `facet normal` or `endsolid`, found `{l}`"),
-                    )
-                })?;
-            // the normal is checked, not used: the corners' order says
-            // which side the facet faces
-            xyz(n, normal)?;
-            lines.words("outer loop")?;
-            let mut corners = [[0.0; 3]; 3];
-            for c in &mut corners {
-                let (n, l) = lines.expect("`vertex`")?;
-                let v = keyword(l, "vertex")
-                    .ok_or_else(|| broken(Some(n), format!("expected `vertex`, found `{l}`")))?;
-                *c = xyz(n, v)?;
-            }
-            lines.words("endloop")?;
-            lines.words("endfacet")?;
-            s.add(corners, patch);
-        }
-    }
-    Ok(())
 }
 
 /// `name` as a hand-off name: ASCII letters, digits, `_` and `-` kept,
@@ -789,9 +674,9 @@ pub(crate) mod tests {
             ("solid a\nendsolid a\n", "MESH010", ""),
             ("hello\n", "MESH021", "line 1"),
             (
-                "solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0\n",
+                "solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0\nvertex 1 0 0\n",
                 "MESH021",
-                "line 4",
+                "line 5",
             ),
             (
                 "solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 nan\n",
@@ -803,11 +688,7 @@ pub(crate) mod tests {
                 "MESH021",
                 "ends",
             ),
-            (
-                "solid a\nfacet normal 0 0 1\nloop\n",
-                "MESH021",
-                "outer loop",
-            ),
+            ("solid a\nfacet normal 0 0 1\nloop\n", "MESH021", "`outer`"),
         ] {
             let e = read_stl_bytes(text.as_bytes()).unwrap_err();
             assert_eq!(e.code, code, "{text:?}: {e}");
