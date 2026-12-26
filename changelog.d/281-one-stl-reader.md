@@ -1,0 +1,2 @@
+- **One STL reader for all three programs.** MurmelCraft reads STL files with the crate it shares with KoflCraft and FoehnCraft, so the three take the same files: words of the format may now share a line, `end solid` ends a solid too, and a binary file with a coordinate that is not a finite number is refused (MESH021).
+- The wall distance of a result uses the shared search tree: the same values, about three times as fast on a part of 91,000 wall triangles.

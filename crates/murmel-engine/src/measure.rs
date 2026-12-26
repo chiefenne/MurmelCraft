@@ -449,20 +449,11 @@ pub fn winding_number(mesh: &Mesh, c: usize, p: [f64; 3]) -> f64 {
         }
         let m = q.iter().copied().sum::<DVec3>() / q.len() as f64;
         for i in 0..q.len() {
-            sum += solid_angle(m, q[i], q[(i + 1) % q.len()]);
+            let t = [m, q[i], q[(i + 1) % q.len()]].map(Into::into);
+            sum += mesh_query::solid_angle(&t, [0.0; 3]);
         }
     }
     sum / (4.0 * std::f64::consts::PI)
-}
-
-/// The signed solid angle of triangle `a b c` seen from the origin (Van
-/// Oosterom and Strackee 1983); positive when it turns counter-clockwise
-/// seen from the origin's side its normal points away from.
-fn solid_angle(a: DVec3, b: DVec3, c: DVec3) -> f64 {
-    let (la, lb, lc) = (a.length(), b.length(), c.length());
-    let num = a.dot(b.cross(c));
-    let den = la * lb * lc + a.dot(b) * lc + a.dot(c) * lb + b.dot(c) * la;
-    2.0 * num.atan2(den)
 }
 
 /// The cell of `mesh` holding `p`, if any: among the cells whose box

@@ -604,42 +604,9 @@ pub fn nearest(mesh: &Mesh, point: DVec3) -> Option<usize> {
     best.map(|(_, f)| f)
 }
 
-/// The closest point to `p` on the triangle `[a, b, c]`, by the Voronoi
-/// regions of its vertices, edges and face (Ericson 2005, 5.1.5).
-pub fn closest_on_triangle(p: DVec3, [a, b, c]: [DVec3; 3]) -> DVec3 {
-    let (ab, ac, ap) = (b - a, c - a, p - a);
-    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
-    if d1 <= 0.0 && d2 <= 0.0 {
-        return a;
-    }
-    let bp = p - b;
-    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
-    if d3 >= 0.0 && d4 <= d3 {
-        return b;
-    }
-    let vc = d1 * d4 - d3 * d2;
-    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
-        let v = d1 / (d1 - d3);
-        return a + ab * v;
-    }
-    let cp = p - c;
-    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
-    if d6 >= 0.0 && d5 <= d6 {
-        return c;
-    }
-    let vb = d5 * d2 - d1 * d6;
-    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
-        let w = d2 / (d2 - d6);
-        return a + ac * w;
-    }
-    let va = d3 * d6 - d5 * d4;
-    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
-        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-        return b + (c - b) * w;
-    }
-    let denom = 1.0 / (va + vb + vc);
-    let (v, w) = (vb * denom, vc * denom);
-    a + ab * v + ac * w
+/// The closest point to `p` on the triangle `[a, b, c]`.
+pub fn closest_on_triangle(p: DVec3, corners: [DVec3; 3]) -> DVec3 {
+    mesh_query::closest_on_triangle(p.into(), &corners.map(Into::into)).into()
 }
 
 // ---- the table and its edits ---------------------------------------------

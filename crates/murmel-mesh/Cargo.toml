@@ -11,6 +11,7 @@ blake3.workspace = true
 flate2.workspace = true
 memchr.workspace = true
 mesh-core.workspace = true
+mesh-query.workspace = true
 mesh-flow.workspace = true
 mesh-step.workspace = true
 quick-xml.workspace = true

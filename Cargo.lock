@@ -2692,6 +2692,7 @@ dependencies = [
  "memchr",
  "mesh-core",
  "mesh-flow",
+ "mesh-query",
  "mesh-step",
  "quick-xml 0.42.0",
  "serde",
