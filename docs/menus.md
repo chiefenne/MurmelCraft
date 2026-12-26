@@ -332,6 +332,9 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Load flow space file… → `flow.load`
 - Heal: do the safe repairs → `heal.repair`
 - Heal: repair all as proposed → `heal.repair`
+- Heal: slice of what counts as solid → `solid.set`
+- Heal: slice of the distance to the surface → `solid.set`
+- Heal: take the slice away → `solid.clear`
 - Define patches → `patch.select_plane`
 - **Pick tool** ▸
   - Pick a flat face → `patch.select_plane`

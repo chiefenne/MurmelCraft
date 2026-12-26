@@ -3263,6 +3263,34 @@ pub fn commands() -> Vec<Command> {
             healable(s).then(|| json!({"repairs": "all"}))
         }),
     ));
+    // What the solver takes as solid, on a plane through the surface.
+    v.push(cmd(
+        "solid.set:inside",
+        "cmd-solid-inside",
+        "patch",
+        &[],
+        Dynamic("solid.set", |s| {
+            surface_open(s).then(|| json!({"show": "inside"}))
+        }),
+    ));
+    v.push(cmd(
+        "solid.set:distance",
+        "cmd-solid-distance",
+        "patch",
+        &[],
+        Dynamic("solid.set", |s| {
+            surface_open(s).then(|| json!({"show": "distance"}))
+        }),
+    ));
+    v.push(cmd(
+        "solid.clear",
+        "cmd-solid-clear",
+        "patch",
+        &[],
+        Dynamic("solid.clear", |s| {
+            s.display.solid.is_some().then(|| json!({}))
+        }),
+    ));
     // The Edges and Small features steps (the feature lines, on the
     // crate shared with KoflCraft): find the lines, propose for the cell
     // size given once, mark the lines selected (K, R, U while lines are
@@ -4399,8 +4427,8 @@ mod tests {
                     assert!(e.ok(), "{}: {:?}", c.id, e.diagnostics);
                 }
                 // Undo and redo apply only with a step to walk; the
-                // journal tests run them. The patch, line, zone, heal, flow
-                // space and prepare commands need a surface model, the
+                // journal tests run them. The patch, line, zone, heal,
+                // solid, flow space and prepare commands need a surface model, the
                 // block commands an open blocking; their tools' tests run
                 // them.
                 None => assert!(
@@ -4409,6 +4437,7 @@ mod tests {
                         || c.id.starts_with("journal.")
                         || c.id.starts_with("patch.")
                         || c.id.starts_with("heal.")
+                        || c.id.starts_with("solid.")
                         || c.id.starts_with("edge.")
                         || c.id.starts_with("zone.")
                         || c.id.starts_with("step.")

@@ -297,6 +297,10 @@ window, `murmel` and the MCP server.
 
   [Picture in the gallery](gallery.md#patch-picking)
 
+- What the solver takes as solid (`solid.set`, in the Heal step of Prepare
+  for meshing): a plane through an STL, also a broken one, with solid, open
+  and doubtful places, or the signed distance to the wall with contour
+  lines, by the code FoehnCraft uses; made again after every repair.
 - Mouse presets (three-button, Apple, Fusion, ParaView). Every mouse
   binding and every keyboard shortcut can be changed in the Shortcuts
   window (record a key by pressing it; a key that is taken warns with

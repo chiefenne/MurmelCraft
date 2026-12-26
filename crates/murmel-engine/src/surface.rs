@@ -1428,6 +1428,7 @@ impl Surface {
         crate::extract::append_added(self, tokens, display);
         self.item_faces.retain(|(_, r)| !r.is_empty());
         crate::block_boxes::append(self, tokens, display);
+        crate::solid::append(self, tokens, display);
         self.alpha = self.extras_alpha(base, display);
     }
 
@@ -1778,6 +1779,7 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
         block_cuts: new.block_cuts.clone(),
         edge_lines: new.edge_lines.clone(),
         heal: new.heal.clone(),
+        solid: new.solid.clone(),
         selection: new.selection.clone(),
         opacity: new.opacity.clone(),
         ..old.clone()

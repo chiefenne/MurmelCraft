@@ -56,6 +56,7 @@ mod schlieren;
 pub mod search;
 pub mod series;
 pub mod shots;
+mod solid;
 mod spacemouse;
 mod step;
 mod stream;

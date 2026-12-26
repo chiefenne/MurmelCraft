@@ -99,6 +99,27 @@ the three programs), on the crate's `Healing`, which `kofl heal` and
 - Feature lines are found again after a repair, with the marks set by hand
   that still have a line at their place.
 
+### What the solver takes as solid (PM-22)
+
+A plane through the surface, square to x, y or z, with a slider. FoehnCraft
+flows around a surface as it is, open or crossing itself, so the picture is
+made on the surface as it is too, by the crate FoehnCraft uses
+(`mesh-query`):
+
+- **inside**: blue is solid, light grey is open, orange is in doubt. Solid is
+  where the winding number is above one half (Jacobson, Kavan and
+  Sorkine-Hornung 2013; the fast sum of Barill and others 2018). A sound
+  surface gives 1 inside and 0 outside; orange is a place more than 0.2 away
+  from both: the mouth of a hole, two shells over each other (2), a patch
+  wound the wrong way.
+- **distance**: the signed distance to the nearest triangle, negative inside,
+  with contour lines and the wall as a thick line.
+
+The plane is a grid of 200 squares across; a detail thinner than a square is
+not in the picture. After a repair, an undo or a redo the plane is made again
+at the same place. The slice changes nothing: it is no part of the surface
+file, and KoflCraft and FoehnCraft do not read it.
+
 ## 4. The problem-zone view
 
 A switch in the panel's title row, **Problem zones**, on by default in
@@ -223,6 +244,8 @@ the same day): [step-without-tessellation.md](step-without-tessellation.md).
 | `heal.list` `{check?}` | the items of a check with place, size, option, face or edge id |
 | `heal.fix` `{items \| check, option}` | applies options, one undo step (arrives with the crate) |
 | `heal.go` `{check, number}` | flies to an item |
+| `solid.set` `{axis?, at?, show?}` | the slice of what the solver takes as solid, or of the distance |
+| `solid.clear` | takes the slice away |
 | `zone.list` | the problem zones, red first, with text and options |
 | `zone.go` `{number}` | flies to a zone |
 | `zone.set` `{number, option, size?}` | an option of section 4 |

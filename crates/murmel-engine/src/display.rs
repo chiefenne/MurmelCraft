@@ -508,6 +508,9 @@ pub struct Display {
     /// The item of the Heal step the view outlines
     /// ([`crate::heal::HealDraw`]).
     pub heal: Option<Arc<crate::heal::HealDraw>>,
+    /// The plane that shows what the solver takes as solid
+    /// ([`crate::solid::SolidDraw`]); not part of a session file.
+    pub solid: Option<Arc<crate::solid::SolidDraw>>,
     /// Where the probes the cells shown do not hold were found in the
     /// blocks of the open overview's file ([`crate::probe_blocks`],
     /// `Session::sync_probes`); `None` unless the open mesh is an
@@ -1536,7 +1539,7 @@ impl Display {
     /// Whether the surface has extras to draw: results, arrows or added
     /// geometries.
     pub fn extras_shown(&self) -> bool {
-        self.extracts_shown() || self.arrows_shown() || self.added_shown()
+        self.extracts_shown() || self.arrows_shown() || self.added_shown() || self.solid.is_some()
     }
 
     /// The surface values tools act on: the one selected last, else the
@@ -1580,8 +1583,14 @@ impl Display {
     /// The look of the case's geometry now: its own, or until results
     /// first set it, the look results ask for while they show.
     pub fn geometry_look(&self) -> MeshLook {
-        self.geometry
-            .look_now(self.extracts_shown(), self.mesh_look)
+        let look = self
+            .geometry
+            .look_now(self.extracts_shown(), self.mesh_look);
+        // a surface around its own slice would hide it
+        match look {
+            MeshLook::Faces if self.solid.is_some() => MeshLook::SeeThrough,
+            look => look,
+        }
     }
 
     /// Whether the case's geometry is drawn at all (its eye).
@@ -1609,7 +1618,12 @@ impl Display {
     /// when see-through, else 1.
     pub fn geometry_alpha(&self) -> f32 {
         if self.see_through() {
-            crate::geometry::opacity(self.geometry.opacity)
+            let own = crate::geometry::opacity(self.geometry.opacity);
+            match self.solid {
+                // a hint of the model that leaves the slice its colours
+                Some(_) => own.min(crate::solid::AROUND),
+                None => own,
+            }
         } else {
             1.0
         }

@@ -98,11 +98,17 @@ proposed. The healed surface goes into a surface file, the STL stays.
 [
   {"tool": "mesh.open", "input": {"path": "part.stl"}},
   {"tool": "heal.check", "input": {}},
+  {"tool": "solid.set", "input": {"axis": "y", "show": "inside"}},
   {"tool": "heal.repair", "input": {"repairs": "safe"}},
   {"tool": "heal.repair", "input": {"repairs": "all"}},
   {"tool": "prepare.save", "input": {"path": "part.vtkhdf"}}
 ]
 ```
+
+`solid.set` draws a plane through the surface with what FoehnCraft takes as
+solid; what is in doubt is orange, and gone once the repairs are done
+(`doubtful` in its answer is the share of the plane). `"show": "distance"`
+colours it by the distance to the wall.
 
 To choose for one item, give its number: `{"items": [3], "repair":
 {"repair": "fill_hole", "fill": "smooth"}}`; `heal.go` frames it first. A

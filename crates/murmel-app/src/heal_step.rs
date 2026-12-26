@@ -7,6 +7,7 @@
 
 use egui::{RichText, Sense, Stroke, Ui, vec2};
 use murmel_engine::prepare::{State, Status};
+use murmel_engine::solid::Show;
 use serde_json::{Value, json};
 
 use crate::app::MurmelApp;
@@ -17,6 +18,20 @@ const DRAWN: usize = 20;
 
 /// The items as last read, and for which model and check.
 pub type HealList = ((u64, u64), Vec<Value>);
+
+/// A length in three digits.
+fn short(x: f64) -> String {
+    if x == 0.0 || (1e-3..1e5).contains(&x.abs()) {
+        let digits = (2 - x.abs().max(1e-3).log10().floor() as i32).max(0) as usize;
+        let text = format!("{x:.digits$}");
+        match text.contains('.') {
+            true => text.trim_end_matches('0').trim_end_matches('.').to_string(),
+            false => text,
+        }
+    } else {
+        format!("{x:.2e}")
+    }
+}
 
 impl MurmelApp {
     /// The items of the last check (none before one was made).
@@ -97,7 +112,8 @@ impl MurmelApp {
                 }
             }
         });
-        ui.add_space(4.0);
+        self.solid_rows(ui, &p);
+        ui.add_space(8.0);
         let items = self.heal_listing();
         for c in &heal.checks {
             // KoflCraft meshes one closed shell
@@ -139,7 +155,6 @@ impl MurmelApp {
             }
             ui.add_space(2.0);
         }
-        ui.add_space(4.0);
         if !heal.log.is_empty() {
             let head = self.i18n.tr_args(
                 "heal-log",
@@ -160,6 +175,90 @@ impl MurmelApp {
             ),
             secondary,
         ));
+    }
+
+    /// What the solver takes as solid, on a plane through the surface
+    /// ([`murmel_engine::solid`]): what it shows, its axis and place, and
+    /// what was found on it.
+    fn solid_rows(&mut self, ui: &mut Ui, p: &murmel_engine::theme::Palette) {
+        let small = |text: String, ink: egui::Color32| RichText::new(text).small().color(ink);
+        let secondary = color(p.text_secondary);
+        ui.add_space(6.0);
+        ui.label(RichText::new(self.i18n.tr("solid-head")).color(color(p.text_primary)));
+        ui.label(small(self.i18n.tr("solid-lead"), secondary));
+        let draw = self.session.display.solid.clone();
+        let show = draw.as_ref().map(|d| d.plane.show);
+        ui.horizontal(|ui| {
+            let b = ui.selectable_label(show.is_none(), self.i18n.tr("solid-off"));
+            if self.tip(b, "solid.clear").clicked() && show.is_some() {
+                self.call("solid.clear", json!({}));
+            }
+            for (want, key) in [(Show::Inside, "inside"), (Show::Distance, "distance")] {
+                let text = self.i18n.tr(&format!("solid-{key}"));
+                let b = ui.selectable_label(show == Some(want), text);
+                if self.tip(b, "solid.set").clicked() && show != Some(want) {
+                    self.call("solid.set", json!({ "show": key }));
+                }
+            }
+        });
+        let Some(draw) = draw else {
+            return;
+        };
+        let (plane, f) = (draw.plane, draw.figures);
+        ui.horizontal(|ui| {
+            ui.label(small(self.i18n.tr("solid-axis"), secondary));
+            for (k, axis) in ["x", "y", "z"].into_iter().enumerate() {
+                if ui.selectable_label(plane.axis == k, axis).clicked() && plane.axis != k {
+                    self.call("solid.set", json!({ "axis": axis }));
+                }
+            }
+            let Some(b) = self.session.mesh.as_ref().map(|m| m.mesh.bounds()) else {
+                return;
+            };
+            let mut at = plane.at;
+            let name = self.i18n.tr("solid-at");
+            let r = ui.add(egui::Slider::new(
+                &mut at,
+                b.min[plane.axis]..=b.max[plane.axis],
+            ));
+            let r = self.tip_as(r, "solid.set", Some(name.clone()), None);
+            r.widget_info(|| egui::WidgetInfo::slider(true, at, name.clone()));
+            if r.changed() && at != plane.at {
+                self.call("solid.set", json!({ "at": at }));
+            }
+        });
+        let field = &self.session.tokens.mesh.field;
+        let (inside, open, doubt) = (field.solid_inside, field.solid_open, field.solid_doubt);
+        match plane.show {
+            Show::Inside => {
+                ui.horizontal(|ui| {
+                    for (ink, key) in [(inside, "solid"), (open, "open"), (doubt, "doubt")] {
+                        let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+                        ui.painter().rect_filled(r, 2.0, color(ink));
+                        let text = self.i18n.tr(&format!("solid-key-{key}"));
+                        ui.label(small(text, secondary));
+                    }
+                });
+            }
+            Show::Distance => {
+                let text = self.i18n.tr_args(
+                    "solid-range",
+                    &[
+                        ("range", short(f.range).into()),
+                        ("step", short(f.step).into()),
+                    ],
+                );
+                ui.label(small(text, secondary));
+            }
+        }
+        let (text, ink) = if f.doubtful > 0.0 {
+            let share = format!("{:.1} %", (100.0 * f.doubtful).max(0.1));
+            let text = self.i18n.tr_args("solid-doubt", &[("share", share.into())]);
+            (text, p.status_warn)
+        } else {
+            (self.i18n.tr("solid-doubt-none"), p.status_ok)
+        };
+        ui.label(small(text, color(ink)));
     }
 
     /// One item: what it is, its place and its repairs, the proposed one

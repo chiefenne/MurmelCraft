@@ -4187,6 +4187,40 @@ fn heal_step_closes_a_hole() {
     assert_eq!(h.state().prepare_step, Step::Heal);
 }
 
+/// Invariant (PM-22): the Heal step's slice through a surface: *inside*
+/// draws it and says that the open mouth is in doubt, the axis and
+/// *distance* change only what they name, closing the hole takes the doubt
+/// away on the same plane, and *off* takes the slice away. Every control
+/// has a name. Breaks if a button resets the plane, or the text stays that
+/// of the broken surface.
+#[test]
+fn heal_step_shows_what_is_solid() {
+    use murmel_engine::solid::Show;
+    let mut h = stl_harness_of("box-open.stl");
+    let press = |h: &mut Harness<'_, MurmelApp>, name: &str| {
+        h.get_by_role_and_label(Role::Button, name).scroll_to_me();
+        h.run_steps(3);
+        h.get_by_role_and_label(Role::Button, name).click();
+        h.run_steps(3);
+        (h.state().session.display.solid.as_ref()).map(|d| (d.plane.axis, d.plane.show))
+    };
+    let clean = "Nothing on this plane is in doubt.";
+    assert!(shows(&h, "What the solver takes as solid"));
+    assert_eq!(press(&mut h, "inside"), Some((2, Show::Inside)));
+    assert_eq!(press(&mut h, "y"), Some((1, Show::Inside)));
+    assert!(!shows(&h, clean), "the open mouth is in doubt");
+    assert_eq!(problems(&h), Vec::<String>::new(), "the slice's rows");
+    assert_eq!(press(&mut h, "distance"), Some((1, Show::Distance)));
+    assert_eq!(problems(&h), Vec::<String>::new(), "the distance's rows");
+    assert_eq!(
+        press(&mut h, "close as an opening"),
+        Some((1, Show::Distance))
+    );
+    assert!(shows(&h, clean), "closed");
+    assert_eq!(press(&mut h, "off"), None);
+    assert!(!shows(&h, clean));
+}
+
 /// Invariant (Prepare for meshing, the maintainer's cards of
 /// 2026-12-10 and 2026-12-11): the panel opens by itself at Patches when
 /// a clean STL opens (Heal, step 1, is done then and lists its checks);
