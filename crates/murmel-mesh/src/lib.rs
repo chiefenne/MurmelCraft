@@ -35,6 +35,7 @@ pub mod step;
 pub mod stl;
 pub mod surface_file;
 pub mod synth;
+pub mod units;
 pub mod vtkhdf;
 mod vtu;
 

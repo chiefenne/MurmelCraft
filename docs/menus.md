@@ -317,6 +317,11 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Prepare: Edges → `prepare.status`
 - Prepare: Small features → `prepare.status`
 - Prepare: Check → `prepare.status`
+- **Unit of the model** ▸
+  - Model is in millimetres → `prepare.set_unit`
+  - Model is in centimetres → `prepare.set_unit`
+  - Model is in metres → `prepare.set_unit`
+  - Model is in inches → `prepare.set_unit`
 - **CAD face resolution** ▸
   - Coarse resolution → `step.set_resolution`
   - Normal resolution → `step.set_resolution`

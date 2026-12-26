@@ -3475,6 +3475,7 @@ mod tests {
         let mut bounds = murmel_mesh::Bounds::empty();
         inside.iter().chain(&outside).for_each(|&p| bounds.add(p));
         let shape = crate::geometry::Shape {
+            unit: murmel_mesh::units::Units::Metres,
             name: "two.stl".into(),
             triangles: vec![inside, outside],
             normals: vec![[0.0, 0.0, 1.0]; 2],

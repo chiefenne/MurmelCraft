@@ -7,6 +7,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use murmel_mesh::step::Resolution;
+use murmel_mesh::units::Units;
 use murmel_mesh::vtkhdf::Overview;
 use murmel_mesh::{Bounds, Evidence, FileHash, Mesh, MeshError};
 
@@ -64,6 +65,9 @@ pub struct OpenMesh {
     /// The blocks of an overview read for its regions: `mesh` and
     /// `fields` are theirs while they show ([`crate::blocks`]).
     pub blocks: Option<crate::blocks::Blocks>,
+    /// The unit you said the numbers of a surface model are in; `None`
+    /// takes what its file says ([`OpenMesh::unit`]).
+    pub unit_set: Option<Units>,
 }
 
 impl OpenMesh {
@@ -91,6 +95,12 @@ impl OpenMesh {
     /// of it show for the regions, else `mesh`.
     pub fn domain(&self) -> &Mesh {
         self.blocks.as_ref().map_or(&self.mesh, |b| &b.overview.0)
+    }
+
+    /// The unit of its coordinates ([`murmel_mesh::units`]).
+    pub fn unit(&self) -> Units {
+        self.unit_set
+            .unwrap_or_else(|| murmel_mesh::units::unit_of(&self.mesh))
     }
 
     /// The cell of the mesh shown holding `p` ([`crate::measure::locate`]),
@@ -1716,11 +1726,79 @@ impl Session {
             .as_ref()
             .map(|m| m.path.clone())
             .filter(|p| murmel_mesh::stl::is_stl(p));
-        let mut b = crate::blocking::Blocking::empty(path, look, wall.as_deref())?;
+        let unit = self.mesh.as_ref().map_or(Units::Metres, OpenMesh::unit);
+        let mut b = crate::blocking::Blocking::empty(path, look, wall.as_deref(), unit)?;
         b.save(path)?;
         self.blocking = Some(b);
         self.blocking_wall_look();
         Ok(())
+    }
+
+    /// The unit of the open mesh's coordinates, metres without one.
+    pub fn unit(&self) -> Units {
+        self.mesh.as_ref().map_or(Units::Metres, OpenMesh::unit)
+    }
+
+    /// How long one unit of the scene is, in metres: of the open mesh,
+    /// else of the first added geometry as it is drawn, else what a file
+    /// that opens the scene brings along.
+    fn scene_metres(&self) -> Option<f64> {
+        let first = |g: &crate::geometry::Added| {
+            let unit = g.shape.as_ref()?.0.unit;
+            Some(unit.metres() / g.scale)
+        };
+        match &self.mesh {
+            Some(m) => Some(m.unit().metres()),
+            None => self.display.added.iter().find_map(first),
+        }
+    }
+
+    /// The factor a geometry of `shape` gets when it is added
+    /// ([`crate::geometry::own_scale`]).
+    pub fn own_scale(&self, shape: &crate::geometry::Shape) -> crate::geometry::OwnScale {
+        let metres = self.scene_metres().unwrap_or(shape.unit.metres());
+        let around = match &self.mesh {
+            Some(m) => m.mesh.bounds(),
+            None => self.scene_bounds(),
+        };
+        crate::geometry::own_scale(shape, metres, &around)
+    }
+
+    /// Say that the numbers of the open surface model are in `unit`: the
+    /// coordinates stay as they are, the lengths are named in it and the
+    /// surface file says it to KoflCraft and FoehnCraft. An open blocking
+    /// that was in the old unit takes the new one, as one of its steps. Gives whether the unit changed; PREP013
+    /// for a model whose file says its unit itself.
+    pub fn set_unit(&mut self, unit: Units) -> Result<bool, MeshError> {
+        let Some(m) = self.mesh.as_mut().filter(|m| crate::patches::editable(m)) else {
+            return Err(MeshError::new(
+                "PATCH005",
+                "a unit is said of an open surface model (an STL or a surface file)",
+            ));
+        };
+        if m.mesh.metadata.contains_key("step_sha256") {
+            return if unit == Units::Metres {
+                Ok(false)
+            } else {
+                Err(MeshError::new(
+                    "PREP013",
+                    "the model was cut from a STEP file, which says its unit itself: it is read in metres",
+                ))
+            };
+        }
+        let before = m.unit();
+        if before == unit {
+            return Ok(false);
+        }
+        m.unit_set = Some(unit);
+        self.patch_editor()?.unit_changed = true;
+        if let Some(b) = &mut self.blocking
+            && b.unit() == before
+        {
+            b.set_unit(unit);
+        }
+        self.redraw();
+        Ok(true)
     }
 
     /// The wall see-through at the blocking's opacity, so the blocks
@@ -2111,6 +2189,7 @@ impl Session {
             block_file,
             overview: l.overview.map(Arc::new),
             blocks: None,
+            unit_set: None,
         });
         // An overview's regions read the blocks of this step's file.
         if self.mesh.as_ref().is_some_and(|m| m.overview.is_some()) {
@@ -2224,6 +2303,7 @@ impl Session {
             block_file,
             overview: l.overview.map(Arc::new),
             blocks: None,
+            unit_set: None,
         };
         // The spaces a flow space file makes are walked and measured once,
         // not each time somebody asks for them.

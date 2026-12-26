@@ -163,6 +163,9 @@ pub fn healed(
         metadata.remove(key);
     }
     metadata.insert(crate::surface_file::HEAL_LOG_KEY.into(), heal_log);
+    // the digest of a STEP file no longer says that it is in metres
+    let unit = crate::units::unit_of(old).name();
+    metadata.insert(crate::units::UNIT_KEY.into(), unit.into());
     let mut mesh = Mesh {
         points,
         boundary,

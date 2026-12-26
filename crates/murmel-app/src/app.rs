@@ -1570,7 +1570,7 @@ impl MurmelApp {
             ui.label(RichText::new(&hint).small().color(secondary));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
-                    RichText::new(self.i18n.tr("status-units"))
+                    RichText::new(self.session.unit().name())
                         .small()
                         .color(secondary),
                 );

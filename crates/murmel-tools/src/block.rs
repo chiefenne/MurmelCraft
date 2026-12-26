@@ -1779,10 +1779,10 @@ mod tests {
 
     /// Invariant (BE-20, BE-30, BE-31, BE-62): block.new refuses without
     /// a mesh and starts an empty blocking on the open STL (surface
-    /// `wall`, written at once as 1.0); a typed point and an Alt click
+    /// `wall`, written at once, in millimetres as the STL, so as 1.4); a typed point and an Alt click
     /// (snap none) place free corners, a weld of the two keeps the wall
     /// the crate would drop with its last use, a plain click places a
-    /// corner tied to what it snapped to; the save is 1.3 and opens again
+    /// corner tied to what it snapped to; the save keeps the unit and opens again
     /// with the wall read and no tie off its target. Breaks when a new
     /// blocking forgets its wall (nothing to snap to once reopened), a
     /// snapped corner is left free, or a weld loses the surface. The
@@ -1796,7 +1796,10 @@ mod tests {
         let e = call("block.new", json!({"path": path}), &mut s);
         assert!(e.ok(), "{:?}", e.diagnostics);
         let text = std::fs::read_to_string(&path).expect("written at once");
-        assert!(text.contains("\"format_version\": \"1.0\""), "{text}");
+        assert!(
+            text.contains("\"format_version\": \"1.4\"") && text.contains("\"units\": \"mm\""),
+            "{text}"
+        );
         assert!(text.contains("\"file\": \"tee.stl\""), "{text}");
         let n = on_wall(&mut s, "none");
         let e = call(
@@ -1837,7 +1840,7 @@ mod tests {
         );
         assert!(call("block.save", json!({}), &mut s).ok());
         let text = std::fs::read_to_string(&path).expect("saved");
-        assert!(text.contains("\"format_version\": \"1.3\""), "{text}");
+        assert!(text.contains("\"format_version\": \"1.4\""), "{text}");
         assert!(call("block.close", json!({}), &mut s).ok());
         assert!(call("block.open", json!({"path": path}), &mut s).ok());
         let b = s.blocking.as_ref().expect("opens again");

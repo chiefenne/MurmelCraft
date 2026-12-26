@@ -8394,7 +8394,7 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.44\""), "the session format of today");
+    assert!(text.contains("\"1.45\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);
@@ -9118,4 +9118,145 @@ fn solid_tools_follow_a_repair() {
         call("solid.set", json!({}), &mut s).diagnostics[0].code,
         "PATCH005"
     );
+}
+
+/// The result of `tool`, which has to work.
+fn done(s: &mut Session, tool: &str, input: serde_json::Value) -> serde_json::Value {
+    let e = call(tool, input, s);
+    assert!(e.ok(), "{tool}: {:?}", e.diagnostics);
+    e.result
+}
+
+/// Invariant (PM-23): the numbers of an opened STL are millimetres until
+/// `prepare.set_unit` says another unit. The coordinates never change; the
+/// lengths, areas and measurements are named in the unit, the surface file
+/// and a saved session keep it, a new blocking on the STL says it, and an
+/// exported STL is in millimetres again. A STEP file is in metres, refuses
+/// another unit and is exported a thousand times larger. Breaks if a length
+/// is shown in the wrong unit, or a program behind gets a part of the
+/// wrong size.
+#[test]
+fn an_stl_is_in_millimetres_until_you_say_otherwise() {
+    use murmel_engine::Item;
+    let dir = std::env::temp_dir().join(format!("murmel-unit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let stl = dir.join("box.stl");
+    std::fs::copy(root().join("test-fixtures/stl/box-open.stl"), &stl).unwrap();
+    let mut s = session();
+    let r = done(&mut s, "mesh.open", json!({"path": stl}));
+    assert_eq!(r["unit"], "mm");
+    let bounds = s.mesh.as_ref().unwrap().mesh.bounds();
+    let units = |s: &Session, item| -> Vec<String> {
+        let m = s.mesh.as_ref().unwrap();
+        (murmel_engine::inspect::rows(m, &s.display, item).iter())
+            .filter_map(|r| r.unit.as_ref().map(|u| u.to_string()))
+            .collect()
+    };
+    assert_eq!(units(&s, Item::Mesh), ["mm"], "the size");
+    assert!(units(&s, Item::Patch(0)).contains(&"mm²".to_string()));
+
+    let blocks = dir.join("blocks.json");
+    done(&mut s, "block.new", json!({"path": blocks}));
+    let text = std::fs::read_to_string(&blocks).unwrap();
+    let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        (&file["units"], &file["format_version"]),
+        (&json!("mm"), &json!("1.4"))
+    );
+
+    let r = done(&mut s, "prepare.set_unit", json!({"unit": "in"}));
+    let wide = bounds.max[0] - bounds.min[0];
+    assert_eq!(r["changed"], true);
+    assert!((r["size"][0].as_f64().unwrap() - 0.0254 * wide).abs() < 1e-12);
+    assert_eq!(s.mesh.as_ref().unwrap().mesh.bounds(), bounds);
+    assert_eq!(units(&s, Item::Mesh), ["in"]);
+    assert!(units(&s, Item::Patch(0)).contains(&"in²".to_string()));
+    assert_eq!(s.blocking.as_ref().unwrap().unit().name(), "in");
+    assert!(s.patch_editor().unwrap().unsaved());
+    let again = done(&mut s, "prepare.set_unit", json!({"unit": "in"}));
+    assert_eq!(again["changed"], false);
+
+    // the files behind it
+    let surface = dir.join("box.vtkhdf");
+    assert_eq!(
+        done(&mut s, "prepare.save", json!({"path": surface}))["unit"],
+        "in"
+    );
+    assert!(!s.patch_editor().unwrap().unsaved());
+    let kept = dir.join("box.murmel");
+    done(&mut s, "session.save", json!({"path": kept}));
+    let out = dir.join("export.stl");
+    let r = done(&mut s, "patch.export_stl", json!({"path": out}));
+    assert_eq!(r["unit"], "mm");
+    let mut t = session();
+    done(&mut t, "mesh.open", json!({"path": out}));
+    let b = t.mesh.as_ref().unwrap().mesh.bounds();
+    assert!((b.max[0] - b.min[0] - 25.4 * wide).abs() < 1e-9 * wide);
+    assert_eq!(
+        done(&mut t, "mesh.open", json!({"path": surface}))["unit"],
+        "in"
+    );
+    done(&mut t, "session.load", json!({"path": kept}));
+    assert_eq!(t.unit().name(), "in");
+
+    // a STEP file is in metres
+    let step = root().join("test-fixtures/step/elbow.step");
+    assert_eq!(
+        done(&mut t, "mesh.open", json!({"path": step}))["unit"],
+        "m"
+    );
+    let e = call("prepare.set_unit", json!({"unit": "mm"}), &mut t);
+    assert_eq!(e.diagnostics[0].code, "PREP013");
+    let r = done(&mut t, "patch.export_stl", json!({"path": out}));
+    assert!((r["scaled"].as_f64().unwrap() - 1000.0).abs() < 1e-9);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Invariant (PM-23): a geometry added beside a model comes in at its
+/// size: an STL beside a mesh in metres is scaled by 0.001, a STEP file
+/// beside an STL by 1000, and one that has the size of the model already
+/// keeps its numbers (the STL a mesh was made of when meshes had the
+/// numbers of their STL). A factor given wins. Breaks if an STL lies a
+/// thousand times too large around the model, or an old mesh loses the
+/// STL beside it.
+#[test]
+fn an_added_geometry_comes_in_at_its_size() {
+    let dir = std::env::temp_dir().join(format!("murmel-added-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = session();
+    let mesh = root().join("test-fixtures/channel/foehncraft.vtu");
+    done(&mut s, "mesh.open", json!({"path": mesh}));
+    let b = s.mesh.as_ref().unwrap().mesh.bounds();
+    let long = (0..3).map(|k| b.max[k] - b.min[k]).fold(0.0, f64::max);
+    let write = |name: &str, size: f64| {
+        let path = dir.join(name);
+        let p = |v: [f64; 3]| format!("vertex {} {} {}\n", size * v[0], size * v[1], size * v[2]);
+        let (a, b, c) = ([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let text = format!(
+            "solid t\nfacet normal 0 0 1\nouter loop\n{}{}{}endloop\nendfacet\nendsolid t\n",
+            p(a),
+            p(b),
+            p(c)
+        );
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    let scale = |r: serde_json::Value| r["added"]["scale"].as_f64().unwrap();
+    let mm = write("mm.stl", 1000.0 * long);
+    let same = write("same.stl", long);
+    assert_eq!(
+        scale(done(&mut s, "geometry.add", json!({"path": mm}))),
+        0.001
+    );
+    assert_eq!(
+        scale(done(&mut s, "geometry.add", json!({"path": same}))),
+        1.0
+    );
+    let r = done(&mut s, "geometry.add", json!({"path": same, "scale": 0.5}));
+    assert_eq!(scale(r), 0.5);
+    let step = root().join("test-fixtures/step/elbow.step");
+    done(&mut s, "mesh.open", json!({"path": mm}));
+    let r = done(&mut s, "geometry.add", json!({"path": step}));
+    assert_eq!(scale(r), 1000.0);
+    std::fs::remove_dir_all(&dir).ok();
 }

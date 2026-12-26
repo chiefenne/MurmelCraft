@@ -7,6 +7,7 @@ use murmel_engine::display::{SavedView, VIEW_NAME_MAX, all_items, view_name};
 use murmel_engine::field::{
     self, Component, FieldChoice, FieldMode, FieldSet, FieldStyle, RangeMode,
 };
+use murmel_engine::inspect::{in_unit, probe_rows};
 use murmel_engine::measure::{self, SNAP_RADIUS_PX};
 use murmel_engine::navigation::{Binding, Navigation, OrbitStyle, PRESETS};
 use murmel_engine::session_file::{SessionFile, absolute};
@@ -187,6 +188,7 @@ fn mesh_summary(s: &Session) -> Value {
         "files": m.files.iter().map(|(n, d)| json!({"name": n, m.hash.key(): d})).collect::<Vec<_>>(),
         "summary": m.mesh.summary(),
         "metadata": m.mesh.metadata,
+        "unit": m.unit().name(),
         "evidence": m.evidence,
         "validity": m.validity.key(),
         "digest": m.digest,
@@ -2293,6 +2295,7 @@ fn session_load(input: Value, s: &mut Session) -> Run {
             // the normal one.
             let resolution = saved.resolution.unwrap_or_default();
             let flow_space = saved.flow_space.as_ref();
+            let unit = saved.unit;
             // The open mesh is recognised by its digest, taken with the
             // hash the session saved it with (SHA-256 before 1.15).
             let saved = saved.digest();
@@ -2309,6 +2312,9 @@ fn session_load(input: Value, s: &mut Session) -> Run {
                 s.open_at(&p, fit, Some(resolution)).map_err(|e| {
                     Diagnostic::new(e.code, format!("the session's mesh: {}", e.message))
                 })?;
+            }
+            if let Some(m) = &mut s.mesh {
+                m.unit_set = unit;
             }
             let unchanged = same(s);
             // The openings marked name CAD edges of the file as it was.
@@ -2546,14 +2552,14 @@ fn anchor(s: &Session, i: AnchorInput, locate: bool) -> Result<Anchor, Diagnosti
     Anchor::cell_centre(mesh, c).ok_or_else(|| none("cell", c.to_string()))
 }
 
-fn measure_json(m: &Measurement) -> Value {
+fn measure_json(m: &Measurement, unit: &str) -> Value {
     json!({
         "id": format!("measure:{}", m.n),
         "kind": m.kind,
         "name": m.name,
         "value": m.value(),
         "unit": match m.kind {
-            MeasureKind::Distance => "m",
+            MeasureKind::Distance => unit,
             MeasureKind::Angle => "°",
         },
         "delta": m.delta(),
@@ -2568,7 +2574,7 @@ fn probe_json(s: &Session, p: &Probe) -> Value {
         "name": p.name,
         "at": p.at,
         "visible": p.visible,
-        "rows": s.mesh.as_ref().map(|m| murmel_engine::inspect::probe_rows(&m.mesh, &s.display, &p.at)),
+        "rows": s.mesh.as_ref().map(|m| in_unit(probe_rows(&m.mesh, &s.display, &p.at), m.unit())),
         "fields": probe_fields(s, &p.at),
         "shown": s.mesh.as_ref().and_then(|m| murmel_engine::inspect::probe_shown(m, &s.display, p)),
     })
@@ -2584,8 +2590,9 @@ fn probe_fields(s: &Session, at: &Anchor) -> Vec<field::FieldValue> {
 }
 
 fn measures_json(s: &Session) -> Value {
+    let unit = s.unit().name();
     json!({
-        "measurements": s.display.measurements.iter().map(measure_json).collect::<Vec<_>>(),
+        "measurements": s.display.measurements.iter().map(|m| measure_json(m, unit)).collect::<Vec<_>>(),
         "probes": s.display.probes.iter().map(|p| probe_json(s, p)).collect::<Vec<_>>(),
     })
 }
@@ -2666,7 +2673,7 @@ fn measure_add(input: Value, s: &mut Session) -> Run {
         points,
         visible: true,
     };
-    let out = measure_json(&m);
+    let out = measure_json(&m, s.unit().name());
     s.display.measurements.push(m);
     Ok(out)
 }
@@ -2720,7 +2727,7 @@ fn probe_at(input: Value, s: &mut Session) -> Run {
     let rows = s
         .mesh
         .as_ref()
-        .map(|m| murmel_engine::inspect::probe_rows(&m.mesh, &s.display, &at));
+        .map(|m| in_unit(probe_rows(&m.mesh, &s.display, &at), m.unit()));
     let fields = probe_fields(s, &at);
     s.display.probe_findings = findings;
     Ok(json!({"at": at, "rows": rows, "fields": fields}))
@@ -3422,6 +3429,10 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
         "walks the Prepare for meshing panel's own history",
     ),
     ("prepare.save", "writes a file; the view stays as it is"),
+    (
+        "prepare.set_unit",
+        "names the unit of the numbers; the model stays as it is",
+    ),
     ("step.status", READS_ONLY),
     (
         "step.set_resolution",
@@ -6541,6 +6552,17 @@ pub static TOOLS: &[Tool] = &[
         reads: &[],
         input_schema: no_input,
         run: crate::prepare::prepare_redo,
+    },
+    Tool {
+        id: "prepare.set_unit",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-prepare-set-unit",
+        summary: "Say the unit of the numbers of the open surface model: mm, cm, m or in. An STL says none, so it counts as millimetres until this is called; a surface file says its own (length_unit). The numbers stay as they are: lengths are named in the unit, prepare.save and patch.save write it into the surface file, from which KoflCraft makes its mesh in metres, and patch.export_stl writes millimetres. An open blocking in the old unit takes the new one. Returns unit, changed and size (of the model, metres). Refused with PREP013 for a model cut from a STEP file, which is in metres.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::prepare::unit_schema,
+        run: crate::prepare::prepare_set_unit,
     },
     Tool {
         id: "prepare.save",

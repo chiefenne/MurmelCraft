@@ -27,6 +27,7 @@ use std::sync::Arc;
 
 use murmel_mesh::step::Resolution;
 pub use murmel_mesh::step::is_step;
+use murmel_mesh::units::Units;
 use murmel_mesh::{Bounds, Mesh, MeshError};
 use serde::{Deserialize, Serialize};
 
@@ -267,6 +268,8 @@ pub struct Shape {
     /// What of the file is missing from the triangles (CAD faces that
     /// could not be read or triangulated).
     pub missing: Option<String>,
+    /// The unit of its file's numbers ([`murmel_mesh::units`]).
+    pub unit: Units,
 }
 
 impl Shape {
@@ -288,7 +291,45 @@ impl Shape {
             faces: self.faces,
             patches: self.patches.clone(),
             missing: self.missing.clone(),
+            unit: self.unit,
         }
+    }
+}
+
+/// The factor a file added beside a model gets by itself, and why it is
+/// not the one its unit asks for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OwnScale {
+    pub scale: f64,
+    /// The numbers of the file fit the model as they are, though the units
+    /// differ: a mesh made in the numbers of its STL, as before 2026-12-26.
+    pub as_they_are: bool,
+}
+
+/// The factor that brings `shape` into a scene whose unit is `metres` long
+/// (`around` is what the scene holds). The numbers stay as they are where
+/// they are of the scene's size (a third to three times) and the factor
+/// would make them another size.
+pub fn own_scale(shape: &Shape, metres: f64, around: &Bounds) -> OwnScale {
+    let scale = shape.unit.metres() / metres;
+    let size = |b: &Bounds| {
+        (0..3)
+            .map(|k| (b.max[k] - b.min[k]).powi(2))
+            .sum::<f64>()
+            .sqrt()
+    };
+    if around.is_empty() || shape.bounds.is_empty() {
+        return OwnScale {
+            scale,
+            as_they_are: false,
+        };
+    }
+    let fits = |x: f64| (1.0 / 3.0..=3.0).contains(&x);
+    let ratio = size(&shape.bounds) / size(around);
+    let as_they_are = scale != 1.0 && fits(ratio) && !fits(ratio * scale);
+    OwnScale {
+        scale: if as_they_are { 1.0 } else { scale },
+        as_they_are,
     }
 }
 
@@ -343,6 +384,7 @@ pub fn read_shape_at(path: &Path, resolution: Resolution) -> Result<Shape, MeshE
 /// between faces turned more than [`FEATURE_DEG`] or open.
 pub fn shape_of(mesh: &Mesh, path: &Path) -> Shape {
     let mut shape = shape_from(path, &mesh.points, mesh.boundary.iter());
+    shape.unit = murmel_mesh::units::unit_of(mesh);
     shape.cells = mesh.cell_count();
     shape.faces = mesh.boundary.len();
     shape.patches = mesh.patches.iter().map(|p| p.name.clone()).collect();
@@ -415,6 +457,7 @@ fn shape_from<'a>(
     // In a fixed order, so the same file draws the same lines.
     features.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
     Shape {
+        unit: Units::Metres,
         name,
         triangles,
         normals,
@@ -442,6 +485,7 @@ mod tests {
             faces: 0,
             patches: Vec::new(),
             missing: None,
+            unit: Units::Metres,
         }
     }
 

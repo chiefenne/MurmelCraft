@@ -33,6 +33,7 @@ use glam::DVec3;
 use mesh_blocking::edit::{Change, Edit, Gate};
 use mesh_blocking::{FixedPoint, Snap, SurfaceFile, SurfaceShape, Tie, TieKind, TopologyFile};
 use murmel_mesh::MeshError;
+use murmel_mesh::units::Units;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -237,12 +238,24 @@ impl History {
     }
 }
 
+/// The unit as a topology file says it: metres are left out, so older
+/// builds still read the file.
+fn said(unit: Units) -> Option<Units> {
+    (unit != Units::Metres).then_some(unit)
+}
+
 impl Blocking {
     /// A new, empty blocking to be saved at `path` (BE-20: start empty)
     /// on the STL `wall` when given (surface `wall`, named by its file
     /// name when it lies in the blocking's folder, else by its whole
     /// path); its first corner is placed with the Corners tool or typed.
-    pub fn empty(path: &Path, look: Look, wall: Option<&Path>) -> Result<Blocking, MeshError> {
+    /// Its lengths are in `unit`.
+    pub fn empty(
+        path: &Path,
+        look: Look,
+        wall: Option<&Path>,
+        unit: Units,
+    ) -> Result<Blocking, MeshError> {
         let mut file: TopologyFile = serde_json::from_value(json!({
             "format": mesh_blocking::TOPOLOGY_FORMAT,
             "format_version": "1.0",
@@ -251,6 +264,7 @@ impl Blocking {
             "patches": [],
         }))
         .map_err(|e| err("BLOCKING005", e.to_string()))?;
+        file.units = said(unit);
         if let Some(w) = wall {
             let abs = |p: &Path| crate::session_file::absolute(p);
             let w = abs(w);
@@ -312,6 +326,18 @@ impl Blocking {
         self.file.exact = exact;
         self.commit(tool, old);
         Ok(changes)
+    }
+
+    /// The unit of its lengths: metres unless the file says another one.
+    pub fn unit(&self) -> Units {
+        self.file.units.unwrap_or(Units::Metres)
+    }
+
+    /// Say that its numbers are in `unit`: one step, the numbers stay.
+    pub fn set_unit(&mut self, unit: Units) {
+        let mut file = self.light();
+        file.units = said(unit);
+        self.take("prepare.set_unit", file);
     }
 
     /// The crate drops a surface no face and no tie uses any more; the

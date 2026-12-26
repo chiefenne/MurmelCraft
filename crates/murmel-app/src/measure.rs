@@ -118,7 +118,7 @@ impl MurmelApp {
     pub(crate) fn measure_value(&self, m: &Measurement) -> String {
         match m.kind {
             MeasureKind::Distance => {
-                format!("{} {}", number(m.value()), self.i18n.tr("status-units"))
+                format!("{} {}", number(m.value()), self.session.unit().name())
             }
             MeasureKind::Angle => format!("{}°", number(round(m.value(), 2))),
         }

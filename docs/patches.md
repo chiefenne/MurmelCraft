@@ -203,7 +203,8 @@ the volume mesh KoflCraft makes of it.
   points, the triangles, a patch per facet, the patch names, roles and
   colours and the source STL's SHA-256. `mesh.open` reads it back as it was, and
   `patch.load` takes its patches onto the open STL.
-- **KoflCraft hand-off** (`patch.export_stl`): an ASCII STL with one
+- **KoflCraft hand-off** (`patch.export_stl`): an ASCII STL in millimetres
+  (a model in another unit is scaled, `scaled` in the result) with one
   `solid <name>` per patch, its facets grouped by patch, and beside it
   (`map_path`, default `<name>.patches.json`) the `koflcraft.patch-map`
   1.0 of that STL: its SHA-256, the facet count, the patches with their

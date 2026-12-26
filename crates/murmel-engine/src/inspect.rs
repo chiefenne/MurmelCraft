@@ -4,6 +4,7 @@
 //! strings or arrays; units name the SI unit of a number.
 
 use murmel_mesh::field::Location;
+use murmel_mesh::units::Units;
 use murmel_mesh::{Bounds, Mesh, NO_CELL};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -492,8 +493,30 @@ fn cut_rows(open: &OpenMesh, display: &Display, item: Item) -> Vec<Row> {
     }
 }
 
+/// `rows` of a model in `unit`: the lengths, areas and volumes are the
+/// numbers of its file, so they are named in that unit.
+pub fn in_unit(mut rows: Vec<Row>, unit: Units) -> Vec<Row> {
+    if unit != Units::Metres {
+        for r in &mut rows {
+            let power = match r.unit.as_deref() {
+                Some("m") => "",
+                Some("m²") => "²",
+                Some("m³") => "³",
+                _ => continue,
+            };
+            r.unit = Some(format!("{}{power}", unit.name()).into());
+        }
+    }
+    rows
+}
+
 /// The rows of `item` in the open mesh.
 pub fn rows(open: &OpenMesh, display: &Display, item: Item) -> Vec<Row> {
+    in_unit(rows_in_metres(open, display, item), open.unit())
+}
+
+/// The rows of `item`, with the units of a mesh in metres.
+fn rows_in_metres(open: &OpenMesh, display: &Display, item: Item) -> Vec<Row> {
     let m = &open.mesh;
     let ev = open.evidence.as_ref();
     match item {
@@ -535,6 +558,11 @@ pub fn rows(open: &OpenMesh, display: &Display, item: Item) -> Vec<Row> {
             }
             v.push(row("faces_boundary", m.boundary.len()));
             v.push(row("vertices", m.points.len()));
+            if crate::patches::editable(open) {
+                let b = m.bounds();
+                let size = [0, 1, 2].map(|k| b.max[k] - b.min[k]);
+                v.push(unit("size", vec3(size, 6), "m"));
+            }
             if m.cell_count() > 0 {
                 let cells: f64 = (0..m.cell_count()).map(|c| cell_volume(m, c)).sum();
                 v.push(unit("volume", round(cells, 9), "m³"));
@@ -1367,6 +1395,7 @@ mod tests {
             overview: None,
             block_file: None,
             blocks: None,
+            unit_set: None,
         };
         let d = Display::default();
         let rows = rows(&open, &d, Item::Cell(0));
