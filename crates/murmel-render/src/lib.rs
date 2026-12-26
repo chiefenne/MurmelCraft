@@ -551,6 +551,9 @@ pub struct MeshRenderer {
     lut: wgpu::Texture,
     lut_key: Option<(&'static str, bool)>,
     bind_group: wgpu::BindGroup,
+    /// The opaque faces: the mesh's, and the extras' in front of them
+    /// where both lie in one plane ([`MESH_BIAS`]).
+    mesh_pipeline: wgpu::RenderPipeline,
     face_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
     outline_pipeline: wgpu::RenderPipeline,
@@ -566,6 +569,7 @@ pub struct MeshRenderer {
     /// See-through faces into the targets of order-independent
     /// transparency, and their composite onto the picture
     /// ([`OitTargets`]).
+    mesh_oit_pipeline: wgpu::RenderPipeline,
     oit_pipeline: wgpu::RenderPipeline,
     composite_pipeline: wgpu::RenderPipeline,
     composite_layout: wgpu::BindGroupLayout,
@@ -986,6 +990,23 @@ fn line_pieces(
     }
     pieces
 }
+
+/// Faces are pushed back so their edges win the depth test.
+const FACE_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
+    constant: 2,
+    slope_scale: 1.5,
+    clamp: 0.0,
+};
+
+/// The mesh's own faces go back further than the results', so a slice in
+/// the plane of a flat clip plane that cuts only the geometry shows
+/// whole: the section that closes the geometry lies at the same depth
+/// and would break it up. Less than the blocking wall's.
+const MESH_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
+    constant: 4,
+    slope_scale: 2.0,
+    clamp: 0.0,
+};
 
 /// Bytes per face vertex: position, normal, colour, field values and
 /// the material's slot.
@@ -1510,29 +1531,28 @@ impl MeshRenderer {
             })
         };
         let line_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
-        let face_pipeline = pipeline(
-            "murmel-faces",
-            "vs_face",
-            "fs_face",
-            &[Some(wgpu::VertexBufferLayout {
-                array_stride: FACE_STRIDE,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &face_attrs,
-            })],
-            wgpu::PrimitiveTopology::TriangleList,
-            wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                // Push faces back so their edges win the depth test.
-                bias: wgpu::DepthBiasState {
-                    constant: 2,
-                    slope_scale: 1.5,
-                    clamp: 0.0,
+        let faces = |label: &str, bias: wgpu::DepthBiasState| {
+            pipeline(
+                label,
+                "vs_face",
+                "fs_face",
+                &[Some(wgpu::VertexBufferLayout {
+                    array_stride: FACE_STRIDE,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &face_attrs,
+                })],
+                wgpu::PrimitiveTopology::TriangleList,
+                wgpu::DepthStencilState {
+                    format: DEPTH,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias,
                 },
-            },
-        );
+            )
+        };
+        let mesh_pipeline = faces("murmel-mesh-faces", MESH_BIAS);
+        let face_pipeline = faces("murmel-faces", FACE_BIAS);
         let line_pipeline = pipeline(
             "murmel-edges",
             "vs_line",
@@ -1842,11 +1862,7 @@ impl MeshRenderer {
                 depth_write_enabled: Some(true),
                 depth_compare: Some(wgpu::CompareFunction::Less),
                 stencil: Default::default(),
-                bias: wgpu::DepthBiasState {
-                    constant: 2,
-                    slope_scale: 1.5,
-                    clamp: 0.0,
-                },
+                bias: FACE_BIAS,
             },
         );
         // The iso preview draws the back faces of its grid's box (so the
@@ -1895,82 +1911,82 @@ impl MeshRenderer {
             multiview_mask: None,
             cache: None,
         });
-        let oit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("murmel-faces-oit"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_face"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: FACE_STRIDE,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &face_attrs,
-                })],
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                ..Default::default()
-            },
-            // Tested against the opaque faces, never written: every
-            // see-through face behind none adds in.
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: wgpu::DepthBiasState {
-                    constant: 2,
-                    slope_scale: 1.5,
-                    clamp: 0.0,
+        let see_through = |label: &str, bias: wgpu::DepthBiasState| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_face"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: FACE_STRIDE,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &face_attrs,
+                    })],
                 },
-            }),
-            multisample: wgpu::MultisampleState {
-                count: SAMPLES,
-                ..Default::default()
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_face_oit"),
-                compilation_options: Default::default(),
-                targets: &[
-                    Some(wgpu::ColorTargetState {
-                        format: ACCUM,
-                        blend: Some(wgpu::BlendState {
-                            color: wgpu::BlendComponent {
-                                src_factor: wgpu::BlendFactor::One,
-                                dst_factor: wgpu::BlendFactor::One,
-                                operation: wgpu::BlendOperation::Add,
-                            },
-                            alpha: wgpu::BlendComponent {
-                                src_factor: wgpu::BlendFactor::One,
-                                dst_factor: wgpu::BlendFactor::One,
-                                operation: wgpu::BlendOperation::Add,
-                            },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    ..Default::default()
+                },
+                // Tested against the opaque faces, never written: every
+                // see-through face behind none adds in.
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias,
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: SAMPLES,
+                    ..Default::default()
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_face_oit"),
+                    compilation_options: Default::default(),
+                    targets: &[
+                        Some(wgpu::ColorTargetState {
+                            format: ACCUM,
+                            blend: Some(wgpu::BlendState {
+                                color: wgpu::BlendComponent {
+                                    src_factor: wgpu::BlendFactor::One,
+                                    dst_factor: wgpu::BlendFactor::One,
+                                    operation: wgpu::BlendOperation::Add,
+                                },
+                                alpha: wgpu::BlendComponent {
+                                    src_factor: wgpu::BlendFactor::One,
+                                    dst_factor: wgpu::BlendFactor::One,
+                                    operation: wgpu::BlendOperation::Add,
+                                },
+                            }),
+                            write_mask: wgpu::ColorWrites::ALL,
                         }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    }),
-                    Some(wgpu::ColorTargetState {
-                        format: REVEAL,
-                        blend: Some(wgpu::BlendState {
-                            color: wgpu::BlendComponent {
-                                src_factor: wgpu::BlendFactor::Zero,
-                                dst_factor: wgpu::BlendFactor::OneMinusSrc,
-                                operation: wgpu::BlendOperation::Add,
-                            },
-                            alpha: wgpu::BlendComponent {
-                                src_factor: wgpu::BlendFactor::Zero,
-                                dst_factor: wgpu::BlendFactor::OneMinusSrc,
-                                operation: wgpu::BlendOperation::Add,
-                            },
+                        Some(wgpu::ColorTargetState {
+                            format: REVEAL,
+                            blend: Some(wgpu::BlendState {
+                                color: wgpu::BlendComponent {
+                                    src_factor: wgpu::BlendFactor::Zero,
+                                    dst_factor: wgpu::BlendFactor::OneMinusSrc,
+                                    operation: wgpu::BlendOperation::Add,
+                                },
+                                alpha: wgpu::BlendComponent {
+                                    src_factor: wgpu::BlendFactor::Zero,
+                                    dst_factor: wgpu::BlendFactor::OneMinusSrc,
+                                    operation: wgpu::BlendOperation::Add,
+                                },
+                            }),
+                            write_mask: wgpu::ColorWrites::ALL,
                         }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    }),
-                ],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+                    ],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let mesh_oit_pipeline = see_through("murmel-mesh-faces-oit", MESH_BIAS);
+        let oit_pipeline = see_through("murmel-faces-oit", FACE_BIAS);
         let oit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("murmel-oit"),
             source: wgpu::ShaderSource::Wgsl(include_str!("oit.wgsl").into()),
@@ -2035,6 +2051,7 @@ impl MeshRenderer {
             globals,
             lut,
             lut_key: None,
+            mesh_oit_pipeline,
             oit_pipeline,
             composite_pipeline,
             composite_layout,
@@ -2050,6 +2067,7 @@ impl MeshRenderer {
             slice_uniform,
             grid,
             grid_id: None,
+            mesh_pipeline,
             face_pipeline,
             line_pipeline,
             outline_pipeline,
@@ -2735,12 +2753,10 @@ impl MeshRenderer {
             if faces {
                 // The opaque faces: the mesh's unless see-through, the
                 // extras' (as instance 2) whose results are opaque.
-                self.draw_faces(
-                    &mut pass,
-                    &self.face_pipeline,
-                    [!mesh_see_through, true],
-                    &ranges,
-                );
+                if !mesh_see_through {
+                    self.draw_faces(&mut pass, &self.mesh_pipeline, [true, false], &ranges);
+                }
+                self.draw_faces(&mut pass, &self.face_pipeline, [false, true], &ranges);
                 if let Some((buf, count)) = &planes {
                     pass.set_pipeline(&self.slice_pipeline);
                     pass.set_vertex_buffer(0, buf.slice(..));
@@ -2884,8 +2900,14 @@ impl MeshRenderer {
             };
             self.draw_faces(
                 &mut pass,
+                &self.mesh_oit_pipeline,
+                [mesh_see_through, false],
+                &ranges,
+            );
+            self.draw_faces(
+                &mut pass,
                 &self.oit_pipeline,
-                [mesh_see_through, extras_see_through],
+                [false, extras_see_through],
                 &ranges,
             );
             drop(pass);

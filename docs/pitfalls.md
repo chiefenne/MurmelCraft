@@ -12,6 +12,12 @@ problem took more than a few minutes to understand.
 - **Edges and faces fight in depth.** Faces are pushed back with a depth
   bias (`constant 2, slope 1.5`) and edges use `LessEqual`; without the bias
   edges flicker on coplanar faces.
+- **A clip plane's section and a slice fight in depth.** A flat clip plane
+  that cuts only the geometry closes it with a section; a slice in the same
+  plane (both start at the centre) lies at the same depth and broke up into
+  patches. The mesh's own faces take a larger bias (`MESH_BIAS`) than the
+  results' (`FACE_BIAS`), so the result wins from either side; the
+  blocking's wall depth stays behind both.
 - **Large coordinates lose precision in `f32`.** The surface is built
   relative to the centre of the bounds (`Surface::origin`) and the camera
   matrices are built relative to the same origin in `f64`.

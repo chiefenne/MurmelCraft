@@ -890,6 +890,45 @@ fn field_clip_targets_geometry() {
     check_session("field-clip-targets", &s);
 }
 
+/// The maintainer's report of 2026-12-26: a flat clip plane that cuts
+/// only the geometry, and a slice in the same plane. The section that
+/// closes the geometry lies at the slice's depth; the picture must be
+/// that of the slice with the geometry cut a hair below it, opaque and
+/// see-through, along an axis and askew. With one depth bias for both,
+/// the section shows through in patches. No other test has the two in
+/// one plane.
+#[test]
+fn a_slice_in_the_plane_of_a_geometry_clip_shows_whole() {
+    use murmel_engine::MeshLook;
+    for look in [MeshLook::Faces, MeshLook::SeeThrough] {
+        for normal in [[0.0, 0.0, 1.0], [0.3, -0.5, 0.8]] {
+            let mut s = field_session("speed", murmel_mesh::Component::Magnitude);
+            s.display.geometry.look = look;
+            s.display.geometry.switched = true;
+            // (the edges of both lie on each other: faces alone)
+            s.display.render_mode = murmel_engine::RenderMode::Shaded;
+            let b = s.mesh.as_ref().unwrap().mesh.bounds();
+            let n = murmel_engine::Slice::new(b.center(), normal).normal;
+            let hair = 1e-3 * b.radius();
+            let picture = |s: &mut Session, below: f64| {
+                s.display.slices = vec![murmel_engine::Slice::new(b.center(), n)];
+                s.display.clips = vec![Clip {
+                    targets: murmel_engine::targets::Targets::Geometry,
+                    origin: [0, 1, 2].map(|k| b.center()[k] - below * n[k]),
+                    normal: n,
+                    mode: ClipMode::Flat,
+                    enabled: true,
+                }];
+                s.redraw();
+                render_session(s, 480, 320).unwrap().rgba
+            };
+            let (same, apart) = (picture(&mut s, 0.0), picture(&mut s, hair));
+            let share = diff_share(&same, &apart, 24);
+            assert!(share < 0.002, "{look:?} {normal:?}: {share:.4} differ");
+        }
+    }
+}
+
 /// Stage 2 of the plan of 2026-12-01 (cards 2 to 4): the geometry
 /// see-through at its 25 % with its feature edges, the iso-surface of
 /// speed inside it opaque and the one of pressure at half opacity,
