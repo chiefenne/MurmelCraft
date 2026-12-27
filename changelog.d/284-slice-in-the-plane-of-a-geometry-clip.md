@@ -1,1 +1,0 @@
-- **A slice shows whole in the plane of a clip plane that cuts only the geometry.** With a flat clip plane and a slice in the same place, the geometry's cut face showed through the slice in patches; now the slice always lies in front of it.

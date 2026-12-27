@@ -45,7 +45,9 @@ the pictures are made is in [tools/readme-tour](tools/readme-tour/README.md).</s
 
 ---
 
-> **Status: release 1.0.0 (tag `v1.0.0`).** The V1.0 milestone of the UI
+> **Status: release 1.1.0 (tag `v1.1.0`).** New in 1.1.0: broken STL surfaces
+> are found and repaired in the window, an STL is in millimetres, and slow
+> actions run beside the window with real progress. The V1.0 milestone of the UI
 > spec is done: meshes of KoflCraft and results of FoehnCraft (also
 > OpenFOAM, Fluent and VTK files by import), STEP models and their flow
 > spaces, a Blocking editor, porous structures, slices, iso-surfaces,

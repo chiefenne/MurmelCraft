@@ -7,7 +7,7 @@ The full list of what MurmelCraft does on `main` now. The
 [guide](guide.md) says which tool fits which job and which features work
 together (combination matrices, workflows, a command card).
 
-Everything below is in release 1.0.0 (tag `v1.0.0`) or on `main` since
+Everything below is in release 1.1.0 (tag `v1.1.0`) or on `main` since
 then: the V1.0 milestone of the UI spec is done. [CHANGELOG.md](../CHANGELOG.md) lists every change, and
 [changelog.d](../changelog.d) the changes since the release. Every action
 below is a tool of the registry ([tools.md](tools.md)), the same for the
