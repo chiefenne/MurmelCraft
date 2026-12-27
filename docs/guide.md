@@ -124,7 +124,7 @@ reference pages linked in each heading have the rest.
 All of them are one tool, `mesh.open`; files of other tools are tagged
 "imported" in the title bar. A file that needs more memory than the
 budget opens as an **overview** when it is a blocked VTKHDF file
-([part 7](#7-large-meshes-and-blocked-vtkhdf)).
+([part 7](#7-large-meshes-and-blocked-vtkhdf-performancemd-blocked-vtkhdfmd)).
 
 ```sh
 murmel call mesh.open --input '{"path": "case/fields.vtkhdf"}'   # prints counts, fields, patches

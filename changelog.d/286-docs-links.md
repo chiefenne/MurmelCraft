@@ -1,0 +1,2 @@
+- **Docs link repaired.** The guide's link from the file formats to its part 7 (large meshes, blocked VTKHDF) opens that part again.
+- **Known vulnerabilities: a dated exception for zbus.** RUSTSEC-2026-0724 (another program on the same Linux desktop can cut a program off from D-Bus) is accepted until 2027-01-31, because zbus 5, which the window toolkit and the key store library need, has no fixed version.
