@@ -1,1 +1,0 @@
-- Rangers report whistling behind some models. The weather above the window is their next guess.

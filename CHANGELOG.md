@@ -4,6 +4,7 @@
 
 | Version | Milestone | Highlights |
 |---|---|---|
+| 1.1.0 (2026-12-27) | V1.0 of the UI spec done | Released with KoflCraft 1.1.0 and FoehnCraft 2.4.0. The Heal step finds and repairs broken STL surfaces with KoflCraft's own checks; a plane shows what the solver takes as solid; an STL is in millimetres in all three programs; slow actions run beside the window with real progress and Cancel; a quick start from an STL to a picture of the flow; tips and tricks. Session format 1.46. |
 | 1.0.0 (2026-12-24) | V1.0 of the UI spec done | The way from CAD to mesh in the window: STEP models open, the flow space of a part or an assembly is taken out (air side, water side), a manual Blocking editor builds hexahedral block topologies for KoflCraft, and porous structures (TPMS lattices, honeycombs) are shown live, graded and joined into housings; materials, sun, shadows, smooth shading, a floor and scenery; streamlines that run through polyhedral meshes; SPH particles and their liquid surface; the chat searches the web, writes files, runs Python and keeps long runs in the background; nothing is greyed out for want of a mesh unless it reads one; Kraxn 0.3.0 and bills of materials with every download. Session format 1.44. |
 | 0.12.0 (2026-12-21) | V0.1 to V0.6 done, V1.0 in progress | A chat in the window (Shift + S) and Ratsch, the standalone chat window, where Claude Code, OpenAI Codex, the Claude or OpenAI API with your key, local models or typed commands drive MurmelCraft, KoflCraft and FoehnCraft, every call judged by your rules; richer image export (backgrounds, presets, texts, logo, watermark, tiles up to 32768 px, supersampling, print size, JPEG/TIFF/WebP, preview, Export again); slice and clip plane handles on Shift + H and right-click menus with numbers, arrows, streamlines and CSV export; new FoehnCraft logo. Session format 1.31. |
 | 0.11.0 (2026-12-11) | V0.1 to V0.6 done, V1.0 in progress | Prepare for meshing (Heal, Patches, Edges, Small features, Check) on the crate shared with KoflCraft, surface file 1.1; schlieren and shadowgraph images on surfaces and along the line of sight; Kraxn 0.2.1 asks for administrator rights on Windows again (KRX008); the MurmelCraft guide. Session format 1.27. |
@@ -17,6 +18,121 @@
 | 0.7.1 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | A patch on 0.7.0: the README shows how to connect an AI assistant (Claude Code, Claude Desktop, ChatGPT through Codex, Gemini CLI and other MCP hosts) to `murmel mcp`, with two example prompts and troubleshooting. No change to the programs or the file formats. |
 | 0.7.0 (2026-11-28) | V0.1 to V0.6 done, V1.0 in progress | Foehncraft's injector devices drawn with the spray at every step; statistics, helicity, swirling strength, turbulence intensities, mean-flow and wall heat quantities of Foehncraft; exploded view and colour by block of KoflCraft's block meshes; ready-to-run programs for macOS (.app in a .dmg), Linux (glibc 2.28 or newer) and Windows; shared install on Linux; example chats of an assistant driving MurmelCraft; **slices through a 10 M cell file on a NAS in 48 s instead of 56 s.** Released with Foehncraft 1.3.0 and KoflCraft 0.3.0 at 10:00 Vienna. |
 | 0.6.0 (2026-11-26) | V0.1 to V0.6 of the UI spec done, V1.0 in progress | First release. The desktop viewer of KoflCraft meshes and FoehnCraft results: model tree, picking, properties, view cube, clip planes with handles, regions of interest, cell quality, measurements and probes; fields with slices, smooth iso-surfaces, vector arrows, streamlines, derived fields and a field calculator; spray parcels, time series and run charts; OpenFOAM and VTK import, an own HDF5 reader for VTKHDF, blocked files and overviews of meshes larger than memory; sessions, undo, pictures, movies, print and PDF; one tool registry for the window, the command line and an MCP server that can also drive the open window. **A 1 million cell ascii `.vtu` opens in 3.3 s instead of 12.8 s; at 4 million cells a flat clip cut builds in 0.66 s and the cell quality in 2.1 s on 4 threads.** |
+
+## 1.1.0 (2026-12-27) – Broken surfaces healed, millimetre STL files, and a window that never waits
+
+**In one paragraph.** MurmelCraft 1.1.0 comes out together with KoflCraft
+1.1.0 and FoehnCraft 2.4.0, and the three now agree on what a surface is.
+The **Heal step** finds what is wrong with an STL, shows each place and
+repairs it, with the same checks and repairs as `kofl heal`. A plane through
+the model shows **what the solver takes as solid**, also where the surface
+is broken. An **STL is in millimetres** in all three programs. Slow actions
+run **beside the window**, can be cancelled, and a ring or a beer glass
+shows how far they are. A **quick start** leads from an STL to a picture of
+the flow. Session files go to format 1.46; older files open as before.
+
+### Highlights
+
+- **Heal** (Prepare for meshing): near points, duplicate and flat triangles, winding, holes, fins, loose pieces and crossings, each with *Go to* and its repairs. *Auto* does only what cannot change the shape; every repair can be undone and the STL is never touched.
+- **Inside and distance**: a plane through an STL shows solid, open and doubtful regions, or the distance to the wall.
+- **Millimetres**: an STL is read in millimetres, with *Numbers are* to say otherwise; a geometry added beside a mesh in metres comes in at its true size.
+- **Nothing holds the window**: colouring, slices, iso-surfaces, streamlines, clip planes and more run beside it on large meshes, with *Cancel* (Esc).
+- **Real progress** while a mesh opens, as a ring or as a German Maß that fills up (Settings ▸ Busy indicator).
+- **[Quick start](docs/quickstart.md)** through all three programs, by hand and with an AI assistant, and **Tips and tricks** in the empty window.
+- **Wall distance** of a result about three times as fast.
+
+### Upgrading from 1.0
+
+- An STL whose numbers are metres now needs *Numbers are ▸ metres* in Prepare for meshing. Saved sessions keep the size they had.
+- *Export STL with named solids* writes millimetres, whatever unit the model is in.
+- A binary STL with a coordinate that is not a finite number is refused (MESH021).
+- Use KoflCraft 1.1.0 and FoehnCraft 2.4.0 with this version: the older releases take the numbers of an STL as metres.
+
+### Known limits
+
+- The time left is not known for a STEP file, an STL and an overview; there the ring or the glass turns without a share.
+- Flow spaces come from solid parts of STEP files. STL housings and a STEP file that changed after its openings were marked are not covered yet.
+- The Blocking editor has its stages M1 to M4; edge shapes, spacing laws, a grid preview, 2D blockings and O-grids come later.
+- Python scripts of the chat have no fence on Windows; every script asks there.
+- The SpaceMouse works on macOS only.
+
+### All changes
+
+### Heal, inside view and units
+
+- **The Heal step works.** Prepare for meshing finds what keeps KoflCraft from meshing an STL or a surface file (near points, duplicate and flat triangles, winding, holes, fins, loose pieces, crossings, almost flat openings) and lists every place with **Go to** (J and Shift + J walk through them) and its repairs. **Auto** does only the repairs that cannot change the shape; a button per item, or **Repair all as proposed**, does the rest: a flat hole closes as a patch of its own, `opening`, a curved one is filled smooth, crossings are cut. Each repair is one step of Undo, the STL is never touched, and the saved surface file keeps the list of repairs.
+- The checks and repairs are KoflCraft's, the ones `kofl heal` and `kofl mesh` run, so both programs find the same and make the same surface. New tools `heal.go` and `heal.repair`; `heal.check` now gives the items.
+- **See what the solver takes as solid.** In the Heal step of Prepare for meshing, *inside* draws a plane through an STL or a surface file, also a broken one: blue is solid, light grey is open, orange is in doubt, because a hole, shells over each other or a wrong winding is near. *distance* colours the plane by the distance to the wall, with contour lines. After a repair or an undo the plane is made again. New tools `solid.set` and `solid.clear`.
+- Inside and distance come from the crate `mesh-query` that FoehnCraft cuts its bodies with. All KoflCraft crates are pinned to KoflCraft `cef7746`.
+- **An STL is in millimetres.** An STL says no unit, so MurmelCraft takes its numbers as millimetres, as KoflCraft and FoehnCraft do now. *Numbers are* at the top of Prepare for meshing shows the unit and the size of the model; choose centimetres, metres or inches when it is wrong (`prepare.set_unit`, Prepare ▸ Unit of the model). The numbers never change with it. Measurements, areas and volumes are named in the unit, and the surface file and the session keep it, so KoflCraft makes its mesh in metres.
+- **An added geometry comes in at its true size.** A millimetre STL beside a mesh in metres is scaled by itself; before it was a thousand times too large. Saved sessions keep the size they had.
+- *Export STL with named solids* writes millimetres, whatever unit the model is in.
+- All KoflCraft crates are pinned to KoflCraft `52d8968`.
+- **One STL reader for all three programs.** MurmelCraft reads STL files with the crate it shares with KoflCraft and FoehnCraft, so the three take the same files: words of the format may now share a line, `end solid` ends a solid too, and a binary file with a coordinate that is not a finite number is refused (MESH021).
+- The wall distance of a result uses the shared search tree: the same values, about three times as fast on a part of 91,000 wall triangles.
+
+### Work that takes time
+
+- **You see that MurmelCraft works.** Work that takes longer than half a
+  second beside the window (opening, converting, reading blocks, cutting,
+  tracing, a movie, a range over all steps, the history of the probes,
+  `foehn post derive`) shows a ring beside the pointer, and a large one in
+  the empty view while a mesh opens; the chat shows it while the assistant
+  works. Where the progress is known, it closes as far as the work is done,
+  otherwise it turns. Work that fails or is cancelled turns it red, and then
+  the message shows.
+- **Or a beer glass while you wait.** **Settings ▸ Busy indicator** (or the
+  search, a right-click on the large ring, or the tool `settings.set_busy`)
+  changes the ring to a German Maß: it fills with the work, done work gets a
+  crown of foam, and failed work empties a full glass while the beer turns
+  red. Both can be kept still.
+- The status bar now also names the movie being made, the range over all
+  steps, the history of the probes, the cutting of the CAD faces and
+  `foehn post derive`, with how far they are.
+- **The ring (or the glass) shows how far the work really is** while a mesh opens (`.vtu`,
+  VTKHDF, OpenFOAM, Fluent), is converted to a blocked file, or its blocks
+  or its preview grid are read. The readers count the bytes, blocks and
+  sections they have done; the shares of reading, linking and building the
+  surface are measured on a honeycomb of 300,000 to 1 M cells. The status
+  bar says the percentage too ("matching the faces, 62 %"). A STEP file, an
+  STL and an overview still turn (or fill) again and again: nobody knows
+  how long those take.
+- **Slow actions no longer hold the window.** On a large mesh (from about
+  200,000 cells and faces) colouring, derived fields, new slices,
+  iso-surfaces, arrows and streamlines, regions, clip planes, hiding parts,
+  explode, adding a geometry, the lines and the flow space of a surface,
+  undo and redo run beside the window: you turn and zoom meanwhile, the
+  status bar names the action, the ring (or the glass) shows that it goes
+  on, and **Cancel** (or Esc) leaves everything as it was. What you ask for
+  next waits behind it in the same order. Agents and the chat get their
+  answer when their action is done; a cancelled one gets the new code
+  `TOOL003`.
+
+### Results and pictures
+
+- **Removed surface values take their colours with them.** Adding surface values switches the geometry to the field shown; removing them left the field and its colour bar on the geometry. The colour mode from before now comes back, once no slice, datum surface or iso-surface shows the field either. A colour mode you chose yourself stays. Session files keep it (format 1.46).
+- **A new slice starts afresh after "Remove all slices".** It took over the opacity and the material of the removed one. Arrows, parcels and injector devices left their material behind in the same way.
+- **A slice shows whole in the plane of a clip plane that cuts only the geometry.** With a flat clip plane and a slice in the same place, the geometry's cut face showed through the slice in patches; now the slice always lies in front of it.
+
+### Quick start, tips and the marmot
+
+- **Quick start: from an STL to a picture of the flow** ([docs/quickstart.md](docs/quickstart.md)).
+  Name the openings of a pipe junction, mesh it with KoflCraft, compute it
+  with FoehnCraft and look at the result here: hot water from a branch mixes
+  into cold water. Once by hand in the window and once with an AI assistant
+  (the calls are recorded in `tools/agent/chats/quickstart/`), with help for
+  the usual setup problems.
+- **Checks with Rust 1.101.** Four files of the engine are adjusted to the
+  new rules of its clippy; nothing changes in the program.
+- **Tips and tricks.** When the window starts empty, a small window shows one
+  trick, a new one each time, with *Try it* where a click can show it. It
+  leaves by itself when you open something; *Show a trick when MurmelCraft
+  starts* turns it off, there or in Settings, and **Help ▸ Tips and tricks**
+  brings it back (`settings.set_help`: `tricks`, `next_trick`).
+- **The marmot has dug itself a burrow.** That is all it wants to say here.
+- The marmot has been seen near Innsbruck, with something long and red under its arm.
+- Rangers report whistling behind some models. The weather above the window is their next guess.
+- Somebody on the farm has made a bold assumption, and somebody in the bathtub is all ears.
 
 ## 1.0.0 (2026-12-24) – From CAD to mesh: STEP, flow spaces, blocking and porous structures
 
