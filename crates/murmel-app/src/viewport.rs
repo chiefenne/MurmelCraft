@@ -89,6 +89,7 @@ impl MurmelApp {
             self.session.viewport = size;
         }
         self.navigate(ui, &resp, rect);
+        self.hold_flat();
         let dark = self.dark(ui.ctx());
         let cam = self.shown_camera(ui.ctx());
         let cam = self.rock_camera(ui.ctx(), cam, resp.hovered());
@@ -99,6 +100,7 @@ impl MurmelApp {
             &self.palette(ui.ctx()).clone(),
             &cam,
         );
+        self.flat_overlay(ui, rect, &cam, dark);
         self.overlays(ui, rect, dark, &cam);
         self.busy_in_view(ui, rect, dark);
         if self.export.open {
@@ -152,7 +154,10 @@ impl MurmelApp {
         self.own_legends(ui, rect, dark, free);
         self.clip_handles(ui, rect, &cam, dark);
         self.stream_handles(ui, rect, &cam, dark);
-        self.view_cube(ui, rect, &cam, dark);
+        // a flat view does not turn
+        if self.flat().is_none() {
+            self.view_cube(ui, rect, &cam, dark);
+        }
         self.draw_band(ui);
         // The pick mode shows a crosshair, so it is plain whether Shift + B
         // turned it on or off.
@@ -390,6 +395,11 @@ impl MurmelApp {
                 Some(b) => nav.drag(b, m),
                 None => None,
             };
+            // The flat view of 2D blocks does not turn: the drags that
+            // turn move it.
+            if self.flat().is_some() && matches!(self.drag, Some(Action::Orbit | Action::Roll)) {
+                self.drag = Some(Action::Pan);
+            }
             self.orbit_pivot = None;
             if self.drag == Some(Action::ZoomBox) {
                 let start = ui.input(|i| i.pointer.press_origin());
@@ -499,7 +509,7 @@ impl MurmelApp {
                 self.flow_click(p, rect, m.shift);
             } else if self.edges_active() {
                 self.edge_click(p, rect, m.shift, m.ctrl || m.cmd);
-            } else if self.show_blocking && self.session.blocking.is_some() {
+            } else if self.show_blocking && self.session.has_blocking() {
                 // the Blocking editor: the Corners tool places a corner
                 // where the click lands; else the front item under the
                 // pointer (BE-61). Shift adds.

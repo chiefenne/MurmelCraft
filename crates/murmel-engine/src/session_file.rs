@@ -551,15 +551,29 @@ impl SessionFile {
                 }
             }),
             particles_absolute: s.particles.as_ref().map(|p| absolute(&p.view().path)),
-            blocking: s.blocking.as_ref().map(|b| {
-                let abs = absolute(&b.path);
-                BlockingRef {
-                    path: relative(&dir, &abs).unwrap_or_else(|| abs.clone()),
-                    absolute: abs,
-                    look: b.look,
-                    filter: b.filter,
-                }
-            }),
+            blocking: s
+                .blocking
+                .as_ref()
+                .map(|b| {
+                    let abs = absolute(&b.path);
+                    BlockingRef {
+                        path: relative(&dir, &abs).unwrap_or_else(|| abs.clone()),
+                        absolute: abs,
+                        look: b.look,
+                        filter: b.filter,
+                    }
+                })
+                .or_else(|| {
+                    s.flat.as_ref().map(|f| {
+                        let abs = absolute(&f.path);
+                        BlockingRef {
+                            path: relative(&dir, &abs).unwrap_or_else(|| abs.clone()),
+                            absolute: abs,
+                            look: f.look,
+                            filter: Default::default(),
+                        }
+                    })
+                }),
         }
     }
 

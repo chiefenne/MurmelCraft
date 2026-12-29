@@ -3491,7 +3491,7 @@ tool-block-pick = Pick in the blocking
 tool-block-filter = What a click picks
 tool-block-look = Look of the blocking
 blocking-title = Blocking
-blocking-none = No blocking is open. Prepare, Open blocking… opens a topo.json of KoflCraft's block mesher.
+blocking-none = No blocking is open. Prepare, Open blocking… opens a topo.json of KoflCraft's block mesher, or a blocks.json with the 2D blocks of a section.
 blocking-file = { $name } · { $blocks } blocks · { $corners } corners
 blocking-unsaved = Save blocking, with unsaved changes
 blocking-pick = Pick
@@ -3759,3 +3759,16 @@ burrow-cell-unknown = not shot at yet
 burrow-cell-water = water
 burrow-cell-hit = a hit
 burrow-cell-sunk = a sunk ship
+
+# The 2D blocks of a section in the Blocking panel (flat view).
+flat-cells = { $cells } cells, wall layers included
+flat-mouse = Click a block or a corner to select it, Shift + click adds. Drag to move the view, scroll to zoom.
+flat-hint = Click to select · Drag to move · Wheel to zoom
+flat-selection-none = Nothing selected.
+flat-block = Block { $n }: { $i } × { $j } cells, corners { $corners }, cell quality { $quality }
+flat-corner = Corner { $n }: { $x }, { $y } { $unit }, { $place }
+flat-corner-held = moved by hand
+flat-corner-wall = on the outline
+flat-corner-free = inside
+flat-block-row = Block { $n }: { $i } × { $j } cells
+flat-block-row-poor = Block { $n }: { $i } × { $j } cells, quality only { $quality }

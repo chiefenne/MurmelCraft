@@ -433,6 +433,27 @@ the see-through wall: those behind it dimmed and dashed. Then grid it:
 `kofl mesh checked.json out`. In the window the same is Prepare ▸ Open
 blocking… ([help](../../assets/help/en/blocking.md)).
 
+<a id="blocks-2d"></a>
+## See the 2D blocks of a section
+
+The blocks `kofl mesh part.step plan --cells quads --plan` proposes for a
+2D part, flat, with their cells; one block lit and a picture.
+`settings.json` stays beside `blocks.json`.
+
+```json
+[
+  {"tool": "block.open", "input": {"path": "blocks.json"}},
+  {"tool": "block.info", "input": {}},
+  {"tool": "block.select", "input": {"items": ["block:3"]}},
+  {"tool": "export.image", "input": {"path": "blocks.png", "scale": 2}}
+]
+```
+
+`block.info` lists every block with its cells and quality and every
+corner with its place. The numbers are those of `blocks.svg`, from 1. In
+the window the same is Prepare ▸ Open blocking…, with the numbers on the
+blocks ([help](../../assets/help/en/blocking.md)).
+
 <a id="blocking-corners"></a>
 ## Start a blocking on an STL: corners tied to the wall
 

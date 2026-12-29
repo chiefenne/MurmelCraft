@@ -28,6 +28,7 @@ pub mod export_look;
 pub mod extract;
 pub mod features;
 pub mod field;
+pub mod flat;
 pub mod flow_space;
 pub mod foehn;
 pub mod geometry;

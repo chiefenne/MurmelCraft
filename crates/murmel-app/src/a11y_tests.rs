@@ -6164,6 +6164,74 @@ fn blocking_panel_shows_selects_and_closes() {
     assert!(!h.state().show_blocking);
 }
 
+/// Invariant (2D blocks in the flat view): opening a blocks.json opens
+/// the Blocking panel with the blocks listed; a row and a click in the
+/// view select; a primary drag, which orbits elsewhere, moves the view,
+/// and a standard view does not turn it: it stays straight to the
+/// section. Closing closes the panel. Every control has a name. Breaks if
+/// the view turns, the 3D blocking's panel shows, or a click picks a mesh
+/// item; the tool tests have no pointer and no panel.
+#[test]
+fn blocks_of_a_section_stay_flat_in_the_window() {
+    use murmel_engine::flat::FlatPick;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/blocking/duct2d/blocks.json");
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1440.0, 900.0))
+        .build_eframe(move |cc| {
+            let mut app = MurmelApp::new(cc, None).unwrap();
+            app.session.config_dir = None;
+            app.bridge_path = None;
+            // as a file dropped on the window
+            app.open_path(path.clone());
+            app
+        });
+    h.run_steps(3);
+    assert!(h.state().show_blocking);
+    assert!(shows(&h, "blocks.json · 12 blocks · 22 corners"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "2D blocks open");
+    let selection = |h: &Harness<'_, MurmelApp>| h.state().flat().unwrap().selection.clone();
+    let first = h.state().flat().unwrap().blocks[0].cells;
+    h.get_by_label(&format!("Block 1: {} × {} cells", first[0], first[1]))
+        .click();
+    h.run_steps(3);
+    assert_eq!(selection(&h), vec![FlatPick::Block(1)], "a row selects");
+    assert_eq!(problems(&h), Vec::<String>::new(), "a block selected");
+
+    h.state_mut().call("view.fit", serde_json::json!({}));
+    h.run_steps(3);
+    let r = h.state().viewport_rect;
+    let place = |h: &Harness<'_, MurmelApp>, n: usize| {
+        let s = &h.state().session;
+        let aspect = (r.width() / r.height()) as f64;
+        let at = h.state().flat().unwrap().blocks[n - 1].middle;
+        let [x, y] = s.camera.projector([0.0; 3], 1.0, aspect)(at).unwrap();
+        r.center() + egui::vec2(0.5 * x as f32 * r.width(), -0.5 * y as f32 * r.height())
+    };
+    let at = place(&h, 5);
+    click(&mut h, at, egui::Modifiers::NONE);
+    assert_eq!(selection(&h), vec![FlatPick::Block(5)], "a click selects");
+
+    let straight = |h: &Harness<'_, MurmelApp>| {
+        let c = &h.state().session.camera;
+        assert!(c.is_orthographic() && (c.to_eye() - glam::DVec3::Z).length() < 1e-9);
+    };
+    straight(&h);
+    let by = egui::vec2(80.0, 40.0);
+    drag(&mut h, at, by, 4);
+    straight(&h);
+    let moved = place(&h, 5) - at;
+    assert!((moved - by).length() < 15.0, "the drag moves it: {moved:?}");
+    h.state_mut()
+        .call("view.standard", serde_json::json!({"view": "right"}));
+    h.run_steps(3);
+    straight(&h);
+    h.get_by_role_and_label(Role::Button, "Close blocking")
+        .click();
+    h.run_steps(3);
+    assert!(h.state().session.flat.is_none() && !h.state().show_blocking);
+}
+
 /// Invariant (Blocking editor M3 "Build", the Final design's keys and
 /// drags): New blocking opens the panel; X takes the Section tool and a
 /// drag from the duct's wall sweeps its section into a block along the

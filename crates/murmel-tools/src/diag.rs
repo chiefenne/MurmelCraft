@@ -193,8 +193,10 @@ const OWN: &[Code] = &[
     Code {
         code: "BLOCKING001",
         severity: Severity::Error,
-        meaning: "The file cannot be read as a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0 or 1.1).",
-        fix: Some("Open a topo.json that kofl mesh reads; the message says what is wrong with it."),
+        meaning: "The file cannot be read as a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0 or 1.1), nor as the 2D blocks of a section (koflcraft.section-blocks) with their settings.json.",
+        fix: Some(
+            "Open a topo.json that kofl mesh reads, or a blocks.json with the settings.json kofl wrote beside it; the message says what is wrong with it.",
+        ),
     },
     Code {
         code: "BLOCKING002",
@@ -215,7 +217,7 @@ const OWN: &[Code] = &[
         severity: Severity::Error,
         meaning: "No corner, edge, face or block of the open blocking has this id.",
         fix: Some(
-            "Use corner:<n>, edge:<a>-<b>, face:<a>-<b>-<c>-<d> or block:<n>, numbered as in the file from 0; block.info lists the counts.",
+            "Use corner:<n>, edge:<a>-<b>, face:<a>-<b>-<c>-<d> or block:<n>, numbered as in the file from 0; of 2D blocks corner:<n> or block:<n>, numbered from 1; block.info lists the counts.",
         ),
     },
     Code {
@@ -253,6 +255,12 @@ const OWN: &[Code] = &[
         fix: Some(
             "Point at the wall, a corner or the work plane (a clip plane that cuts), or type the coordinates.",
         ),
+    },
+    Code {
+        code: "BLOCKING010",
+        severity: Severity::Error,
+        meaning: "The open blocks are the 2D blocks of a section, and the tool works on a 3D blocking.",
+        fix: Some("Open a topo.json with block.open for it."),
     },
     Code {
         code: "DATUM001",
