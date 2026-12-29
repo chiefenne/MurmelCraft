@@ -1,0 +1,1 @@
+- **The quick start shows more of a result.** A new section goes through the parts of the window, switching between quantities, slices with arrows, an iso-surface and the search with typed commands, with six pictures. The numbered steps now also show correctly on the website.
