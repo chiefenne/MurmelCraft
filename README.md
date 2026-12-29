@@ -8,6 +8,10 @@
   An open-source desktop viewer and post-processor for CFD meshes and results, written in Rust. The shared window of <a href="https://github.com/chiefenne/KoflCraft">KoflCraft</a> and <a href="https://github.com/chiefenne/Foehncraft">Foehncraft</a>.
 </p>
 
+<p align="center">
+  New here? Take the <b><a href="docs/quickstart.md">quick start</a></b>: from an STL file to a picture of the flow in about half an hour.
+</p>
+
 <table>
   <tr>
     <td><a href="docs/gallery.md#streamlines"><img src="assets/readme/grid/04-streamlines.jpg" alt="Streamline tubes coloured by speed run from the inlet pipe of the Manifold through its bend into the box" width="290" height="181"></a></td>
@@ -33,8 +37,8 @@ theme, the SpaceMouse and the sprays; how
 the pictures are made is in [tools/readme-tour](tools/readme-tour/README.md).</sub>
 
 <p align="center">
-  <b><a href="#install">Install</a></b> ·
   <b><a href="docs/quickstart.md">Quick start</a></b> ·
+  <b><a href="#install">Install</a></b> ·
   <b><a href="docs/features.md">What works today</a></b> ·
   <b><a href="docs/gallery.md">Gallery</a></b> ·
   <b><a href="docs/chats.md">Example chats</a></b> ·
@@ -154,7 +158,7 @@ with what (with combination matrices and a command card) is in the
 - **From CAD to mesh.** STEP models with one patch per body, the flow
   space of a part or an assembly taken out of the metal, a Blocking editor
   for KoflCraft's block mesher
-  ([tutorial](docs/blocking-tutorial.md)), and porous structures (TPMS
+  ([guide](docs/blocking-tutorial.md)), and porous structures (TPMS
   lattices, honeycombs) shown live, graded and joined into housings.
 - **Boundary patches.** Naming the patches of an STL before KoflCraft
   meshes it, with five pick tools and the surface file

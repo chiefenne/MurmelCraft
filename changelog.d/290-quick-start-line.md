@@ -1,0 +1,1 @@
+- **The quick start stands out.** The README shows it in one line under the title and first in the link row. The blocking tutorial is now called the Blocking editor guide, in the docs and in the help; its address stays the same.

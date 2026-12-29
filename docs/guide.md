@@ -288,7 +288,7 @@ with the names, so the volume mesh KoflCraft makes keeps them.
 The first MurmelCraft stage of the Blocking editor (M1; 18 stages in all): it shows a blocking,
 picks its parts and checks it; building and changing blocks follow.
 
-New to the editor? [The blocking tutorial](blocking-tutorial.md) walks
+New to the editor? [The Blocking editor guide](blocking-tutorial.md) walks
 through stages M1 to M4 on the tee of `test-fixtures/blocking/tee`, click
 by click, with the keys of a Mac, and lists what is not built yet; a
 window test walks it as written.
