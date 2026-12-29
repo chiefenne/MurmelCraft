@@ -11,6 +11,10 @@ Colour the mesh by one solid colour, by patch, by patch role, by cell type, by c
 
 ## Colour by
 
+A result opens coloured by its velocity: `velocity` of FoehnCraft, `U` of OpenFOAM, or `speed`. If you look at another field, the next result opens in that field too, as long as it has it. A mesh without results opens coloured by patch.
+
+The quantities of the result stand first in the list. Below the line follow the labels a mesher or solver writes (such as **BlockId**), the parts of the mesh and its quality.
+
 - **Solid colour**: one colour for the whole mesh (green by default).
 - **Patch** and **patch role** (wall, inlet, outlet, symmetry, …) show the boundary conditions.
 - **Cell type** shows the polyhedra, prisms, hexahedra and others; useful with a clip plane.

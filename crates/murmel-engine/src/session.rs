@@ -15,7 +15,7 @@ use crate::camera::Camera;
 use crate::clip::Clip;
 use crate::cube::CubeSettings;
 use crate::display::{ColorBy, Display, Item};
-use crate::field::{Component, FieldSet};
+use crate::field::{Component, FieldSet, FieldStyle};
 use crate::journal::Journal;
 use crate::navigation::Navigation;
 use crate::quality::Quality;
@@ -921,7 +921,33 @@ fn display_for_new_mesh(
         ..Default::default()
     };
     keep_field(&mut d, fields);
+    start_coloring(&mut d, old.color_by, fields);
     d
+}
+
+/// The window's colouring of a mesh just opened ([`Display::start_color`]):
+/// a field colouring that stayed is kept, a result with a velocity shows
+/// its magnitude, and without one the start colouring takes the place of a
+/// field colouring that found no field.
+fn start_coloring(d: &mut Display, was: ColorBy, fields: &FieldSet) {
+    let Some(start) = d.start_color else { return };
+    if d.color_by == ColorBy::Field {
+        return;
+    }
+    if let Some(name) = fields.velocity().map(str::to_string) {
+        if let Some(st) = &d.start_style {
+            d.field_styles
+                .entry(name.clone())
+                .or_insert_with(|| st.clone());
+        }
+        d.color_by = ColorBy::Field;
+        d.field = Some(crate::field::FieldChoice {
+            name,
+            component: Component::Magnitude,
+        });
+    } else if was == ColorBy::Field {
+        d.color_by = start;
+    }
 }
 
 /// The field colouring stays when `fields` has the field, else it falls
@@ -2278,6 +2304,13 @@ impl Session {
         })
     }
 
+    /// The default field style, when one is saved.
+    pub fn start_style(&self) -> Option<FieldStyle> {
+        use crate::defaults::Kind;
+        self.defaults.of(Kind::FieldStyle)?;
+        Some(self.defaults.apply(Kind::FieldStyle, FieldStyle::default()))
+    }
+
     /// Put a loaded mesh in place of the open one and fit the view. The
     /// surface built in advance (`Loaded::prepare`) is used when the
     /// display and the tokens are still the ones it was built for.
@@ -2294,6 +2327,7 @@ impl Session {
             let dir = self.checked_dir().map(Path::to_path_buf);
             self.hashing = Some(Hashing::start(l.mesh.files.clone(), dir, l.hash));
         }
+        self.display.start_style = self.start_style();
         let mut base = display_for_new_mesh(
             &self.display,
             &l.mesh,
@@ -4046,6 +4080,45 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../test-fixtures")
             .join(p)
+    }
+
+    /// Invariant (the maintainer's ask of 2026-12-29): in the window
+    /// (`Display::start_color`) a result opens coloured by the magnitude of
+    /// its velocity, a chosen field stays when the next result has it, and
+    /// a mesh without results opens in the start colouring; the surface
+    /// built in advance is the one shown. Without a start colouring, as in
+    /// scripts, opening changes nothing. Breaks when either is lost.
+    #[test]
+    fn a_result_opens_coloured_by_its_velocity() {
+        let mut s = Session::new(Tokens::builtin().unwrap());
+        s.config_dir = None;
+        let result = fixture("vtkhdf/channel_fields.vtkhdf");
+        s.open(&result).unwrap();
+        assert_eq!(s.display.color_by, ColorBy::Solid, "a script");
+
+        s.display.color_by = ColorBy::Patch;
+        s.display.start_color = Some(ColorBy::Patch);
+        s.open(&fixture("channel/foehncraft.vtu")).unwrap();
+        assert_eq!(s.display.color_by, ColorBy::Patch, "no results");
+
+        let mut l = load(&result).unwrap();
+        l.prepare(&s.display, &s.tokens, &s.patch_memory);
+        assert_eq!(
+            l.prepared.as_ref().unwrap().display.color_by,
+            ColorBy::Field
+        );
+        s.install(l);
+        assert_eq!(s.display.color_by, ColorBy::Field);
+        let v = s.field_values().unwrap();
+        assert_eq!(v.choice.title(v.vector), "|velocity|");
+
+        s.display.field.as_mut().unwrap().name = "pressure".into();
+        s.redraw();
+        s.open(&result).unwrap();
+        assert_eq!(s.display.field.as_ref().unwrap().name, "pressure");
+
+        s.open(&fixture("channel/foehncraft.vtu")).unwrap();
+        assert_eq!(s.display.color_by, ColorBy::Patch, "back to the start");
     }
 
     /// Invariant: the channel matches the evidence KoflCraft wrote beside

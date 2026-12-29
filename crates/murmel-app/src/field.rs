@@ -239,14 +239,24 @@ impl MurmelApp {
         let mut calls: Vec<(&'static str, Value)> = Vec::new();
         ui.set_min_width(220.0);
         // The field and, for a vector, its component.
-        let names: Vec<String> = self
+        // The labels a mesher or solver writes stand below a line.
+        let (mut names, labels) = self
             .session
             .fields()
-            .map(|f| f.names().iter().map(|n| n.to_string()).collect())
-            .unwrap_or_default();
+            .map(|f| {
+                let own = |v: Vec<&str>| v.into_iter().map(String::from).collect();
+                let (a, b) = f.names_by_kind();
+                (own(a), own(b))
+            })
+            .unwrap_or_else(|| (Vec::<String>::new(), Vec::<String>::new()));
+        let line = names.len();
+        names.extend(labels);
         let label = self.i18n.tr("color-by-field");
         pick(ui, "field-name", &label, &name, |ui| {
-            for n in &names {
+            for (k, n) in names.iter().enumerate() {
+                if k == line && k > 0 {
+                    ui.separator();
+                }
                 if ui.selectable_label(*n == name, n).clicked() && *n != name {
                     calls.push(("display.color_by", json!({"by": "field", "field": n})));
                 }

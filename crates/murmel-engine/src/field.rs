@@ -511,6 +511,29 @@ pub struct FieldSet {
     preview: OnceLock<Arc<crate::preview::Preview>>,
 }
 
+/// Whether a field of this name numbers things instead of measuring one:
+/// `BlockId`, `MaterialIds`, `vtkOriginalCellIds`, `cell_id`, `rank`, …
+fn is_label(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    let n = n.as_str();
+    ["Id", "ID", "Ids", "IDs"].iter().any(|e| name.ends_with(e))
+        || ["_id", "_ids"].iter().any(|e| n.ends_with(e))
+        || [
+            "id",
+            "ids",
+            "rank",
+            "partition",
+            "processor",
+            "region",
+            "zone",
+            "patch",
+            "block",
+            "material",
+            "vtkghosttype",
+        ]
+        .contains(&n)
+}
+
 impl FieldSet {
     pub fn new(results: Results) -> Self {
         Self {
@@ -948,6 +971,32 @@ impl FieldSet {
             }
         }
         out
+    }
+
+    /// The velocity of the results: `velocity` (FoehnCraft), `U`
+    /// (OpenFOAM), else the first vector named after one of them
+    /// (`velocity_water`, `U.air`), else the scalar `speed`; upper and
+    /// lower case alike.
+    pub fn velocity(&self) -> Option<&str> {
+        let vectors = || self.results.fields.iter().filter(|f| f.is_vector());
+        let named = |n: &str| vectors().find(|f| f.name.eq_ignore_ascii_case(n));
+        named("velocity")
+            .or_else(|| named("U"))
+            .or_else(|| {
+                vectors().find(|f| {
+                    let n = f.name.to_ascii_lowercase();
+                    n.starts_with("velocity") || n.starts_with("u.") || n.starts_with("u_")
+                })
+            })
+            .or_else(|| (self.results.fields.iter()).find(|f| f.name.eq_ignore_ascii_case("speed")))
+            .map(|f| f.name.as_str())
+    }
+
+    /// The field names in two groups, each in the order of the file: the
+    /// physical quantities, and the labels a mesher or solver writes beside
+    /// them (numbers of blocks, zones, materials, ranks and the like).
+    pub fn names_by_kind(&self) -> (Vec<&str>, Vec<&str>) {
+        self.names().into_iter().partition(|n| !is_label(n))
     }
 
     /// The field called `name` at `location`.
@@ -1806,6 +1855,56 @@ mod tests {
             .join("../../test-fixtures/vtkhdf/channel_fields.vtkhdf");
         let (m, r) = murmel_mesh::read_results(&p).unwrap();
         (m, FieldSet::new(r))
+    }
+
+    /// Invariant: the velocity is found under the names FoehnCraft and
+    /// OpenFOAM give it, a vector before the scalar `speed`, and the labels
+    /// of a mesher stand apart from the quantities, each group in the
+    /// order of the file. Breaks when a name is matched by its letters
+    /// alone (`fluid` is no label, `u_tau` no velocity).
+    #[test]
+    fn velocity_and_labels_by_name() {
+        let set = |names: &[(&str, usize)]| {
+            FieldSet::new(murmel_mesh::field::Results {
+                fields: names
+                    .iter()
+                    .map(|&(n, components)| Field {
+                        name: n.into(),
+                        unit: None,
+                        location: Location::Cell,
+                        components,
+                        values: Vec::new(),
+                    })
+                    .collect(),
+                ..Default::default()
+            })
+        };
+        for (names, want) in [
+            (
+                &[("speed", 1), ("p", 1), ("velocity", 3)][..],
+                Some("velocity"),
+            ),
+            (&[("p", 1), ("U", 3)], Some("U")),
+            (
+                &[("force", 3), ("velocity_water", 3)],
+                Some("velocity_water"),
+            ),
+            (&[("u_tau", 1), ("speed", 1)], Some("speed")),
+            (&[("temperature", 1), ("heat_flux", 3)], None),
+        ] {
+            assert_eq!(set(names).velocity(), want, "{names:?}");
+        }
+        let s = set(&[
+            ("BlockId", 1),
+            ("p", 1),
+            ("fluid", 1),
+            ("rank", 1),
+            ("T", 1),
+        ]);
+        assert_eq!(
+            s.names_by_kind(),
+            (vec!["p", "fluid", "T"], vec!["BlockId", "rank"])
+        );
     }
 
     /// Invariant: each node takes what its cells predict there from their
