@@ -8,16 +8,9 @@
   An open-source desktop viewer and post-processor for CFD meshes and results, written in Rust. The shared window of <a href="https://github.com/chiefenne/KoflCraft">KoflCraft</a> and <a href="https://github.com/chiefenne/Foehncraft">Foehncraft</a>.
 </p>
 
-<table>
-  <tr>
-    <td width="46%"><a href="docs/quickstart.md"><img src="docs/images/quickstart/chat-mixing.jpg" alt="Streamlines of the hot water, coloured by temperature: they enter through the branch, bend into the pipe and mix" width="400" height="241"></a></td>
-    <td>
-      <h3>New here? Start with the quick start</h3>
-      <p>In about half an hour you take a pipe junction from its STL file to a picture of the flow: name the openings, mesh it with KoflCraft, compute it with FoehnCraft, look at the result. By hand, or with an AI assistant.</p>
-      <p><b><a href="docs/quickstart.md">▶ Open the quick start</a></b></p>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  New here? Take the <b><a href="docs/quickstart.md">quick start</a></b>: from an STL file to a picture of the flow in about half an hour.
+</p>
 
 <table>
   <tr>
