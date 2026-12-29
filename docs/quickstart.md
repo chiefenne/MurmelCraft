@@ -123,7 +123,8 @@ You can go straight on when `run_coarse/fields.vtkhdf` is there.
 1. **File ▸ Open…** and pick `run_coarse/fields.vtkhdf`. The names you gave
     in step 1 are in the list on the left, under Patches.
 2. Press `2` for the shaded look without cell edges.
-3. Open the list **Colour by** in the toolbar, scroll down to the fields and
+3. The result opens coloured by its velocity (up to version 1.1.0 by patch).
+    Open the list **Colour by** in the toolbar, go to the fields and
     choose **temperature**.
 4. Click the face **Right** of the view cube. You now look straight at the
     mirror plane, that is, into the middle of the pipe.
@@ -400,7 +401,7 @@ number, and place a probe there in the window.
 | `t_junction.vtkhdf` is not in the folder | The file dialog starts in the folder used last. Save again and look at the folder in the dialog. |
 | The mesher stops with `PATCH001` … has no role | A patch still has the role Unspecified. Choose the role in the list, or click **Auto**, and save again. |
 | The solver stops with `BC001` or `BC002` | A name differs from the table in step 1. Double-click it in the list, correct it, save, and mesh again. |
-| The result opens without colours | Colour by still shows Patch. Choose a field; the list has to be scrolled. |
+| The result opens without colours | Up to version 1.1.0 a result opens in the colours of its patches. Choose a field in Colour by; the list has to be scrolled. |
 | The window is slow | The coarse result has about 27 000 cells and is no problem for a normal computer. If the status bar shows `llvmpipe`, the CPU draws: install the driver of the graphics card. |
 | The assistant does not list the tools | The path of `murmel` in the entry is wrong, or the folder after `--root` does not exist. [agents.md](agents.md) has a list of causes. |
 

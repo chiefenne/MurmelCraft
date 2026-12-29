@@ -21,7 +21,7 @@ Double-click a swatch, or right-click the patch and choose **Colour…**. **Rese
 
 ## Colours by name
 
-The window starts coloured by patch (right-click **Colour by** in the toolbar to start in another colouring). When a mesh opens, each patch takes:
+A mesh without results opens coloured by patch (right-click **Colour by** in the toolbar to start in another colouring). When a mesh opens, each patch takes:
 
 1. the colour its surface file gives it,
 2. else the colour remembered for a patch of that name,

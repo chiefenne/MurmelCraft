@@ -60,7 +60,7 @@ fields yet.
 
 | What | Window | Tool |
 |---|---|---|
-| Colour by a field | Toolbar, Colour by, "Field: <name>"; or the palette (Ctrl + K), "Colour by: field" | `display.color_by` `{"by": "field", "field": "pressure"}` |
+| Colour by a field (a result opens with its velocity) | Toolbar, Colour by, "Field: <name>", above the line; or the palette (Ctrl + K), "Colour by: field" | `display.color_by` `{"by": "field", "field": "pressure"}` |
 | A vector's magnitude or one component | the colour bar's title, Component | `display.color_by` `component` |
 | Flat, smooth or banded | the colour bar's title, Colouring; B cycles | `field.style` `mode` |
 | Contour lines | the colour bar's title, Contour lines; L | `field.style` `lines`, `line_count` |
@@ -345,7 +345,7 @@ streamlines of them.
 
 | What | Window | Tool |
 |---|---|---|
-| The catalogue | palette "Derived fields…", or "Derived fields…" at the end of Colour by | `field.catalogue` |
+| The catalogue | palette "Derived fields…", or "Derived fields…" below the fields in Colour by | `field.catalogue` |
 | Compute one | its Compute button; or palette "Derive vorticity" and the others | `field.derive` `quantity` |
 | Show it | its Show button | `display.color_by` |
 | Remove it | its Remove button | `field.derive` `{"remove": true}` |

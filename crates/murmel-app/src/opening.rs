@@ -100,6 +100,7 @@ impl MurmelApp {
         let watched = progress.clone();
         // The surface is built for the display and tokens of now; the
         // open builds it again if they change meanwhile.
+        self.session.display.start_style = self.session.start_style();
         let display = self.session.display.clone();
         let tokens = self.session.tokens.clone();
         let memory = self.session.patch_memory.clone();

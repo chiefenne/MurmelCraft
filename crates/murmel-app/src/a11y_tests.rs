@@ -434,6 +434,26 @@ fn tree_colour_entry_opens_a_picker() {
     assert!(h.state().color_edit.is_none(), "Done closes it");
 }
 
+/// Invariant (the maintainer's ask of 2026-12-29): a result opens coloured
+/// by its velocity, and in the list Colour by its quantities come first,
+/// above solid, patch and the mesh quality. Breaks when a result opens by
+/// patch, or the list starts with what is not physics.
+#[test]
+fn a_result_shows_its_velocity_and_lists_quantities_first() {
+    let mut h = harness();
+    let result = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/vtkhdf/channel_fields.vtkhdf");
+    h.state_mut().open_path(result);
+    h.run_steps(3);
+    h.get_by_label("Colour by: Field: |velocity|").click();
+    h.run_steps(3);
+    let top = |name: &str| h.get_by_label(name).rect().top();
+    assert!(top("Field: pressure") < top("Derived fields…"));
+    assert!(top("Derived fields…") < top("Solid colour"));
+    assert!(top("Solid colour") < top("Patch role"));
+    assert!(top("Patch role") < top("Quality: Skewness"));
+}
+
 /// Invariant (the maintainer's cards of 2026-11-30): the window starts
 /// coloured by patch, every patch row has a named colour swatch, and a
 /// click on it switches the patch's colour off once the double-click time
@@ -1501,6 +1521,12 @@ fn streamlines_in_the_window() {
         .join("../../test-fixtures/vtkhdf/channel_fields.vtkhdf");
     h.state_mut().open_path(result);
     h.run_steps(3);
+    // The result opens in its velocity; another field gives the
+    // streamlines a bar of their own.
+    h.state_mut().call(
+        "display.color_by",
+        serde_json::json!({"by": "field", "field": "pressure"}),
+    );
     add_from(&mut h, "Slices and surfaces", "Add streamlines (Alt + L)");
     h.run_steps(3);
     h.get_by_label("From a line of seeds").click();

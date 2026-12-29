@@ -314,6 +314,10 @@ const WHEEL_PAUSE: f64 = 0.3;
 /// How long a message stays in the status bar after it is first shown.
 const ERROR_SECONDS: f64 = 10.0;
 
+/// The height the list Colour by may take, in points: the quantities of a
+/// usual result, the line and what follows it show without scrolling.
+const LIST_HEIGHT: f32 = 560.0;
+
 impl MurmelApp {
     pub fn new(cc: &eframe::CreationContext<'_>, open: Option<PathBuf>) -> Result<Self, String> {
         let tokens = Tokens::builtin()?;
@@ -377,6 +381,9 @@ impl MurmelApp {
                 error = Some(Diagnostic::new("SET001", p));
             }
         }
+        // A result opens coloured by its velocity (the maintainer's ask of
+        // 2026-12-29), a mesh without one in the start colouring.
+        session.display.start_color = Some(session.display.color_by);
         let keys = session.keys.clone();
         let gpu = cc.wgpu_render_state.as_ref().map(GpuView::new);
         let mut app = Self {
@@ -1296,7 +1303,46 @@ impl MurmelApp {
         };
         let r = egui::ComboBox::from_id_salt("color-by")
             .selected_text(text)
+            .height(LIST_HEIGHT)
             .show_ui(ui, |ui| {
+                // The quantities of a result come first, each by name (the
+                // legend picks the component and the style); below a line,
+                // what is not physics: the labels a mesher or solver
+                // writes, the parts of the mesh and its quality.
+                let (physical, labels) = self
+                    .session
+                    .fields()
+                    .map(|f| {
+                        let own = |v: Vec<&str>| v.into_iter().map(String::from).collect();
+                        let (a, b) = f.names_by_kind();
+                        (own(a), own(b))
+                    })
+                    .unwrap_or_else(|| (Vec::<String>::new(), Vec::<String>::new()));
+                let shown = (by == murmel_engine::ColorBy::Field)
+                    .then(|| self.session.display.field.as_ref().map(|c| c.name.clone()))
+                    .flatten();
+                let mut field_rows = |ui: &mut Ui, names: &[String]| {
+                    for n in names {
+                        let on = shown.as_ref() == Some(n);
+                        let text = self
+                            .i18n
+                            .tr_args("field-menu-item", &[("name", n.clone().into())]);
+                        if ui.selectable_label(on, text).clicked() && !on {
+                            pick = Some(json!({"by": "field", "field": n}));
+                        }
+                    }
+                };
+                field_rows(ui, &physical);
+                if !(physical.is_empty() && labels.is_empty()) {
+                    if ui
+                        .selectable_label(false, self.i18n.tr("cmd-derived"))
+                        .clicked()
+                    {
+                        open_derived = true;
+                    }
+                    ui.separator();
+                }
+                field_rows(ui, &labels);
                 for c in murmel_engine::ColorBy::ALL {
                     if matches!(
                         c,
@@ -1320,36 +1366,6 @@ impl MurmelApp {
                     if ui.selectable_label(on, name).clicked() && !on {
                         pick = Some(json!({"by": "quality", "metric": m}));
                     }
-                }
-                // The fields of a result, each by name (the legend picks
-                // the component and the style).
-                let fields: Vec<String> = self
-                    .session
-                    .fields()
-                    .map(|f| f.names().iter().map(|n| n.to_string()).collect())
-                    .unwrap_or_default();
-                if !fields.is_empty() {
-                    ui.separator();
-                }
-                let shown = (by == murmel_engine::ColorBy::Field)
-                    .then(|| self.session.display.field.as_ref().map(|c| c.name.clone()))
-                    .flatten();
-                let any = !fields.is_empty();
-                for n in fields {
-                    let on = shown.as_deref() == Some(n.as_str());
-                    let text = self
-                        .i18n
-                        .tr_args("field-menu-item", &[("name", n.clone().into())]);
-                    if ui.selectable_label(on, text).clicked() && !on {
-                        pick = Some(json!({"by": "field", "field": n}));
-                    }
-                }
-                if any
-                    && ui
-                        .selectable_label(false, self.i18n.tr("cmd-derived"))
-                        .clicked()
-                {
-                    open_derived = true;
                 }
             });
         let line = self.i18n.tr("toolbar-color-by-tip");

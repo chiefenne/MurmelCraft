@@ -49,7 +49,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | colour by patch, role, cell type, zone or quality | toolbar, Colour by | `display.color_by` |
 | see only the worst cells | quality colouring, threshold | `display.threshold`, `inspect.quality` |
 | cut the model open | X, Y, Z; Alt + C for another plane (up to 8) | `clip.set`, `clip.rotate` |
-| colour by a result field | Colour by, Field: … | `display.color_by` `field`, `field.style` |
+| colour by a result field (the velocity when a result opens) | Colour by, Field: … | `display.color_by` `field`, `field.style` |
 | draw a slice | Shift + X/Y/Z; Alt + S | `slice.set` |
 | draw an iso-surface | Alt + I, or click the colour bar | `iso.set` |
 | draw vector arrows | Alt + V | `arrows.set` |
@@ -139,7 +139,7 @@ murmel call view.screenshot --input '{"mesh": "foehncraft.vtu", "view": "iso", "
 | What | Window | Tool |
 |---|---|---|
 | render mode: shaded with edges, shaded, wireframe, feature edges | keys 1 to 4 | `display.render_mode` |
-| colour by patch (default), role, cell type, zone, quality, solid | toolbar, Colour by | `display.color_by` `by` |
+| colour by patch (default without results), role, cell type, zone, quality, solid | toolbar, Colour by | `display.color_by` `by` |
 | colour by block (KoflCraft block meshes, `BlockId`) and pull blocks apart | Colour by: category; explode | `display.color_by` `category`, `display.explode` |
 | quality histogram, only the worst cells | quality colouring; threshold slider | `inspect.quality`, `display.threshold` |
 | a patch's colour off and on, or a new colour | click or double-click its swatch | `display.color_switch`, `display.set_color` |

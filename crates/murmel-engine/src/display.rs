@@ -531,6 +531,14 @@ pub struct Display {
     /// The exploded view (`display.explode`); `None` draws the cells in
     /// place.
     pub explode: Option<Explode>,
+    /// The colouring a mesh without results opens in, while a result opens
+    /// coloured by its velocity (the window; the maintainer's ask of
+    /// 2026-12-29). `None` keeps the colouring as it is, as scripts and
+    /// agents expect.
+    pub start_color: Option<ColorBy>,
+    /// The field style saved as the default, for the velocity a result
+    /// opens with.
+    pub start_style: Option<crate::field::FieldStyle>,
 }
 
 /// An exploded view: the cells fall into parts by the whole-number
