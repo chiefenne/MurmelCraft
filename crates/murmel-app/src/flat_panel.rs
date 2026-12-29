@@ -10,7 +10,7 @@
 
 use egui::{Align2, FontId, Pos2, Rect, RichText, Role, Ui, WidgetInfo};
 use murmel_engine::Camera;
-use murmel_engine::flat::{Flat, FlatPick};
+use murmel_engine::flat::{Flat, FlatPick, SplitLine};
 use serde_json::{Value, json};
 
 use crate::app::MurmelApp;
@@ -32,6 +32,19 @@ pub(crate) struct CornerDrag {
     from: [f64; 2],
     to: [f64; 2],
 }
+
+/// A split of a 2D block, as KoflCraft is asked for it: near a place, or
+/// in the middle.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Split {
+    block: usize,
+    line: SplitLine,
+    at: Option<[f64; 2]>,
+    row: bool,
+}
+
+/// What a menu of a 2D block has under the pointer, and what was picked.
+pub(crate) type MenuPick = (Option<Split>, Option<Value>);
 
 /// Two values being typed or dragged in the panel, for the item and the
 /// state of the blocks they were begun on.
@@ -175,6 +188,122 @@ impl MurmelApp {
         }
     }
 
+    /// A right click on a 2D block: it is selected, and the menu is for it.
+    pub(crate) fn flat_menu_at(&mut self, at: Pos2, rect: Rect) {
+        let place = self.flat_under(at, rect);
+        let on = place.and_then(|at| Some((self.flat()?.block_at(at)?, at)));
+        self.flat_menu = on;
+        if let Some((block, _)) = on {
+            let id = FlatPick::Block(block).id();
+            self.call("block.select", json!({"items": [id]}));
+        }
+    }
+
+    /// The entries of a 2D block: split it or its whole row by an upright
+    /// or a level line, near a place or in the middle, or delete it. The
+    /// line of the entry under the pointer is drawn in the view. Gives
+    /// that split, and the change picked, for [`Self::flat_menu_done`].
+    pub(crate) fn flat_menu(&self, ui: &mut Ui, block: usize, at: Option<[f64; 2]>) -> MenuPick {
+        let Some((f, b)) = self
+            .flat()
+            .and_then(|f| Some((f, f.blocks.get(block.checked_sub(1)?)?)))
+        else {
+            return (None, None);
+        };
+        let name = [("n", block.into())];
+        ui.label(RichText::new(self.i18n.tr_args("flat-menu-block", &name)).strong());
+        // which of the two lines stands upright on the screen
+        let project = self.session.camera.projector([0.0; 3], 1.0, 1.0);
+        let steep = |a: usize, z: usize| {
+            let at = |k: usize| project(f.corners.get(b.corners.get(k)? - 1)?.at);
+            let (a, z) = (at(a)?, at(z)?);
+            Some((z[1] - a[1]).abs().atan2((z[0] - a[0]).abs()))
+        };
+        // a line across runs like the sides 1 and 3, one along like 0 and 2
+        let across = steep(1, 2) >= steep(0, 1);
+        let (upright, level) = match across {
+            true => (SplitLine::Across, SplitLine::Along),
+            false => (SplitLine::Along, SplitLine::Across),
+        };
+        let (mut wish, mut call) = (None, None);
+        for (key, line, row) in [
+            ("flat-split-upright", upright, false),
+            ("flat-split-level", level, false),
+            ("flat-split-row-upright", upright, true),
+            ("flat-split-row-level", level, true),
+        ] {
+            let cut = f.cut(block, line, at, row);
+            let n = cut.as_ref().map_or(0, |c| c.lines.len());
+            let label = self.i18n.tr_args(key, &[("n", n.into())]);
+            let r = ui
+                .add_enabled(cut.is_some(), egui::Button::new(label))
+                .on_disabled_hover_text(self.i18n.tr("flat-split-few"));
+            if r.hovered() || r.has_focus() {
+                wish = Some(Split {
+                    block,
+                    line,
+                    at,
+                    row,
+                });
+            }
+            if let Some(cut) = cut
+                && r.clicked()
+            {
+                let split = json!({"block": block, "line": line, "at": cut.share, "row": row});
+                call = Some(json!({ "split": split }));
+            }
+        }
+        let r = ui
+            .button(self.i18n.tr("flat-delete"))
+            .on_hover_text(self.i18n.tr("flat-delete-hint"));
+        if r.clicked() {
+            call = Some(json!({"delete": {"block": block}}));
+        }
+        if call.is_some() {
+            ui.close();
+        }
+        (wish, call)
+    }
+
+    pub(crate) fn flat_menu_done(&mut self, ctx: &egui::Context, (wish, call): MenuPick) {
+        if let Some(wish) = wish {
+            self.flat_split = Some((ctx.cumulative_pass_nr(), wish));
+            ctx.request_repaint();
+        }
+        if let Some(change) = call {
+            (self.flat_split, self.flat_menu) = (None, None);
+            self.call("block.change", json!({"changes": [change]}));
+        }
+    }
+
+    /// Where the split under the pointer in the menu would run.
+    fn flat_split_overlay(
+        &self,
+        ui: &Ui,
+        rect: Rect,
+        f: &Flat,
+        screen: &dyn Fn([f64; 3]) -> Option<Pos2>,
+        dark: bool,
+    ) {
+        let Some((pass, s)) = self.flat_split else {
+            return;
+        };
+        if pass + 1 < ui.ctx().cumulative_pass_nr() {
+            return;
+        }
+        let Some(cut) = f.cut(s.block, s.line, s.at, s.row) else {
+            return;
+        };
+        let mc = self.session.tokens.measure.colors(dark);
+        let painter = ui.painter_at(rect);
+        for (width, ink) in [(4.5, color(mc.halo)), (2.5, color(mc.line))] {
+            for line in &cut.lines {
+                let points = line.iter().filter_map(|p| screen(*p)).collect();
+                painter.line(points, egui::Stroke::new(width, ink));
+            }
+        }
+    }
+
     /// The numbers of the blocks, and of the corners beside their marks.
     pub(crate) fn flat_overlay(&self, ui: &Ui, rect: Rect, cam: &Camera, dark: bool) {
         let Some(f) = self.flat() else { return };
@@ -245,6 +374,7 @@ impl MurmelApp {
             }
         }
         self.flat_drag_overlay(ui, rect, f, &screen, dark);
+        self.flat_split_overlay(ui, rect, f, &screen, dark);
     }
 
     /// The panel's body for 2D blocks: the file, what the mouse does, the
@@ -278,6 +408,7 @@ impl MurmelApp {
             ui.label(RichText::new(line).small().color(color(p.status_warn)));
         }
         let mut draft = None;
+        let mut menu: MenuPick = (None, None);
         let mut save = false;
         let mut calls: Vec<(&'static str, Value)> = Vec::new();
         let body = (ui.available_height() - FOOT).max(120.0);
@@ -296,6 +427,11 @@ impl MurmelApp {
                     );
                     self.flat_selection(ui, f, &mut calls);
                     draft = self.flat_values(ui, f, &mut calls);
+                    if let [FlatPick::Block(n)] = f.selection[..] {
+                        ui.menu_button(self.i18n.tr("flat-split-menu"), |ui| {
+                            menu = self.flat_menu(ui, n, None);
+                        });
+                    }
                     if !f.notes.is_empty() || !f.along.is_empty() {
                         self.section(ui, "flat-notes");
                         if !f.along.is_empty() {
@@ -337,6 +473,7 @@ impl MurmelApp {
             }
         });
         self.flat_draft = draft;
+        self.flat_menu_done(ui.ctx(), menu);
         if save {
             self.block_save();
         }

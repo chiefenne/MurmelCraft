@@ -233,6 +233,11 @@ pub struct MurmelApp {
     /// panel being set ([`crate::flat_panel`]).
     pub(crate) flat_drag: Option<crate::flat_panel::CornerDrag>,
     pub(crate) flat_draft: crate::flat_panel::Draft,
+    /// The 2D block and the place a right click opened the menu on, and
+    /// the split its entry under the pointer would make, with the pass it
+    /// was asked in.
+    pub(crate) flat_menu: Option<(usize, [f64; 2])>,
+    pub(crate) flat_split: Option<(u64, crate::flat_panel::Split)>,
     /// The drag that grows a block (stage M3: pull, sweep, extrude).
     pub(crate) block_grow: Option<crate::blocking_edit::Grow>,
     /// What `block.hover` was last asked for, so it is asked once per
@@ -483,6 +488,8 @@ impl MurmelApp {
             block_drag: None,
             flat_drag: None,
             flat_draft: None,
+            flat_menu: None,
+            flat_split: None,
             block_grow: None,
             block_hover_key: String::new(),
             block_hover_revision: 0,

@@ -19,7 +19,11 @@ A file is written as 1.3 while a corner is tied to the wall, a line or a point, 
 
 **Open blocking…** also opens a `blocks.json`: the 2D blocks `kofl mesh PART PLAN --cells quads --plan` proposes for a section, with the `settings.json` beside it. An open mesh closes, and the view turns flat to the section and stays flat: a drag moves it, the wheel zooms. Block edges are thick, the cells they give thin; the numbers are those of KoflCraft's picture (`blocks.svg`). Click a block or a corner, or a row in the panel, to read its cells, its place and the quality of its cells (the least scaled Jacobian, 1 is best); Shift + click adds.
 
-Drag a corner to move it: yellow lines show where the edges go, and the cells are made again when you let go. Esc leaves it where it was. A corner on a wall slides along the wall. A selected corner's x and y can be typed too. For one selected block the panel has its two cell counts, each named by the corners it runs between; counts are even, and blocks that share an edge change along (**Last change** names them). A change that would fold a block is refused and says why; poor cells are allowed and marked in the list. Undo and Redo walk the changes. **Save** (Ctrl + S) writes the `blocks.json` with its picture, and `kofl mesh PLAN/blocks.json OUT` makes the mesh.
+Drag a corner to move it: yellow lines show where the edges go, and the cells are made again when you let go. Esc leaves it where it was. A corner on a wall slides along the wall. A selected corner's x and y can be typed too. For one selected block the panel has its two cell counts, each named by the corners it runs between; counts are even, and blocks that share an edge change along (**Last change** names them). A change that would fold a block is refused and says why; poor cells are allowed and marked in the list. 
+
+Right-click a block to split it where you clicked, by an upright or a level line, this block only or its whole row: the line shows in the view while the pointer is on the entry. The row ends at a wall, at free quads or at a corner where a line of the blocks goes on. **Delete block**, or the delete key for the selected blocks, leaves free quads in their place. **Split or delete** in the panel does the same for the selected block, with the split in the middle. Corners, and after a deletion blocks, get new numbers.
+
+Undo and Redo walk the changes. **Save** (Ctrl + S) writes the `blocks.json` with its picture, and `kofl mesh PLAN/blocks.json OUT` makes the mesh.
 
 ## Corners
 

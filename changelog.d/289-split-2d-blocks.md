@@ -1,0 +1,2 @@
+- **Split and delete 2D blocks by a right click.** In the flat view, right-click a block to split it where you clicked, by an upright or a level line, this block only or its whole row; the line shows before the click. Delete block, or the Delete key, leaves free quads in its place. The Blocking panel has the same menu for the selected block.
+- The right-click menu of the flat view leaves out what that view does not have (standard views, plane handles, view cube).

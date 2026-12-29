@@ -471,10 +471,12 @@ blocks are saved in the folder `plan2`.
 ```
 
 `cells_changed` lists the blocks that changed along, as they share an edge
-with block 1, and `block.undo` takes one call back. The save writes the
+with block 1, and `block.undo` takes one call back. A split is
+`{"split": {"block": 1, "line": "across", "at": 0.5, "row": true}}`
+(`row` for all blocks of the row), a deletion `{"delete": {"block": 1}}`. The save writes the
 picture and `settings.json` beside the blocks; `kofl mesh plan2/blocks.json
 out` makes the mesh. In the window: drag the corner, and set the cells in
-the Blocking panel ([help](../../assets/help/en/blocking.md)).
+the Blocking panel; a right click on a block splits or deletes it ([help](../../assets/help/en/blocking.md)).
 
 <a id="blocking-corners"></a>
 ## Start a blocking on an STL: corners tied to the wall

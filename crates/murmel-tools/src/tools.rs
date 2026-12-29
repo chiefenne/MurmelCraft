@@ -5400,7 +5400,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-block-delete",
-        summary: "Delete what is selected in the open blocking (Delete): the selected blocks together (as block.remove_block), else the selected corners that nothing uses (as block.remove_vertex). One step.",
+        summary: "Delete what is selected in the open blocking (Delete): the selected blocks together (as block.remove_block), else the selected corners that nothing uses (as block.remove_vertex); of 2D blocks the selected blocks, and free quads take their place. One step.",
         outputs: &[],
         reads: &[],
         input_schema: crate::block::no_input,

@@ -85,6 +85,15 @@ pub struct FlatCorner {
     pub held: bool,
 }
 
+/// Where a split would run, before it is made: along lines of the cells
+/// shown, one through each block it cuts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cut {
+    /// The share of the block's length to give KoflCraft's split.
+    pub share: f64,
+    pub lines: Vec<Vec<[f64; 3]>>,
+}
+
 /// The open 2D blocks.
 #[derive(Clone)]
 pub struct Flat {
@@ -519,6 +528,11 @@ impl Flat {
             return Some(FlatPick::Corner(k + 1));
         }
         let at = self.under(camera, ndc, aspect)?;
+        self.block_at(at).map(FlatPick::Block)
+    }
+
+    /// The block that has a place of the section in one of its cells.
+    pub fn block_at(&self, at: [f64; 2]) -> Option<usize> {
         let e = &self.edited;
         let laid = &e.made.blocks.as_ref()?.laid;
         laid.iter()
@@ -529,7 +543,106 @@ impl Flat {
                     inside(&corners, at)
                 })
             })
-            .map(|k| FlatPick::Block(k + 1))
+            .map(|k| k + 1)
+    }
+
+    /// Where a split of a block runs, nearest to `at` or in the middle:
+    /// on a second line of the cells, as KoflCraft splits, and with `row`
+    /// on through the blocks beside it until a wall, free quads or a
+    /// corner where a line of the blocks goes on. None when the block has
+    /// too few cells there to be split.
+    pub fn cut(
+        &self,
+        block: usize,
+        line: SplitLine,
+        at: Option<[f64; 2]>,
+        row: bool,
+    ) -> Option<Cut> {
+        let laid = &self.edited.made.blocks.as_ref()?.laid;
+        let d = usize::from(line == SplitLine::Along);
+        let b = block.checked_sub(1)?;
+        let pairs = laid.get(b)?.cells[d] / 2;
+        if pairs < 2 {
+            return None;
+        }
+        let node = |v: usize| self.edited.mesh.nodes[v];
+        let rows = self.rows(b)?;
+        let through = |rows: &[Vec<usize>], d: usize, k: usize| -> Vec<usize> {
+            match d {
+                0 => rows.iter().map(|r| r[k]).collect(),
+                _ => rows[k].clone(),
+            }
+        };
+        let k = match at {
+            None => (0.5 * pairs as f64).round() as usize,
+            Some(at) => {
+                let off = |k: usize| {
+                    through(&rows, d, 2 * k)
+                        .windows(2)
+                        .map(|w| off_segment(at, node(w[0]), node(w[1])))
+                        .fold(f64::INFINITY, f64::min)
+                };
+                (1..pairs).min_by(|&a, &b| off(a).total_cmp(&off(b)))?
+            }
+        };
+        let first = through(&rows, d, 2 * k);
+        let mut done = vec![(b, d, 2 * k)];
+        let mut ends = vec![first[0], first[first.len() - 1]];
+        let mut lines = vec![first];
+        while row && let Some(end) = ends.pop() {
+            // the block the line goes on into: it has the end inside one
+            // of its sides
+            let next = laid.iter().enumerate().find_map(|(b, block)| {
+                block.sides.iter().enumerate().find_map(|(s, side)| {
+                    let k = side[1..side.len() - 1].iter().position(|&v| v == end)? + 1;
+                    let k = if s < 2 { k } else { side.len() - 1 - k };
+                    (!done.contains(&(b, s % 2, k))).then_some((b, s % 2, k))
+                })
+            });
+            let Some((b, d, k)) = next else { continue };
+            let nodes = through(&self.rows(b)?, d, k);
+            let (from, to) = (nodes[0], nodes[nodes.len() - 1]);
+            ends.push(if from == end { to } else { from });
+            done.push((b, d, k));
+            lines.push(nodes);
+        }
+        let plane = self.edited.section.plane;
+        Some(Cut {
+            share: k as f64 / pairs as f64,
+            lines: lines
+                .iter()
+                .map(|l| l.iter().map(|&v| plane.global(node(v), 0.0)).collect())
+                .collect(),
+        })
+    }
+
+    /// The nodes of a block (from 0) in rows, from its side 0 to its
+    /// side 2.
+    fn rows(&self, block: usize) -> Option<Vec<Vec<usize>>> {
+        let e = &self.edited;
+        let b = e.made.blocks.as_ref()?.laid.get(block)?;
+        // the two nodes across the cell that walks along an edge this way
+        let mut across = std::collections::HashMap::new();
+        for &q in &b.quads {
+            let c = &e.mesh.cells[q];
+            for k in 0..c.len() {
+                let [a, b, c, d] = [0, 1, 2, 3].map(|i| c[(k + i) % c.len()]);
+                across.insert((a, b), (d, c));
+            }
+        }
+        let mut rows = vec![b.sides[0].clone()];
+        for _ in 0..b.cells[1] {
+            let mut next = Vec::new();
+            for w in rows.last()?.windows(2) {
+                let &(left, right) = across.get(&(w[0], w[1]))?;
+                if next.is_empty() {
+                    next.push(left);
+                }
+                next.push(right);
+            }
+            rows.push(next);
+        }
+        Some(rows)
     }
 
     /// Where the pointer meets the section's plane, in its coordinates.
@@ -582,6 +695,14 @@ impl Flat {
     }
 }
 
+/// How far a point lies from a segment.
+fn off_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy).max(f64::MIN_POSITIVE);
+    let t = t.clamp(0.0, 1.0);
+    (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
+}
+
 /// Whether `p` lies in the convex cell or on its rim.
 fn inside(cell: &[[f64; 2]], p: [f64; 2]) -> bool {
     (0..cell.len()).all(|k| {
@@ -598,5 +719,65 @@ impl std::fmt::Debug for Flat {
             .field("corners", &self.corners.len())
             .field("selection", &self.selection)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Invariant (split preview): the lines [`Flat::cut`] shows are where
+    /// KoflCraft then splits: for every block, both ways, alone and
+    /// through its row, a line for each block it cuts, and an end of the
+    /// first line at a new corner. Breaks when the preview runs on where
+    /// KoflCraft stops (or stops early), or its share names another line
+    /// than the one shown; the window tests click one entry only.
+    #[test]
+    fn a_split_runs_where_it_was_shown() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-fixtures/blocking/duct2d/blocks.json");
+        let flat = Flat::open(&path, Look::default(), Projection::Orthographic).unwrap();
+        let (mut made, mut rows) = (0, 0);
+        for block in 1..=flat.blocks.len() {
+            // off the middle, so that the share matters
+            let [a, b] = [0, 1].map(|k| flat.corners[flat.blocks[block - 1].corners[k] - 1].local);
+            let m = flat
+                .edited
+                .section
+                .plane
+                .local(flat.blocks[block - 1].middle)
+                .0;
+            let at = [0, 1].map(|k| 0.6 * m[k] + 0.3 * a[k] + 0.1 * b[k]);
+            for line in [SplitLine::Across, SplitLine::Along] {
+                for row in [false, true] {
+                    let split = |at| Change::Split {
+                        block,
+                        line,
+                        at,
+                        row,
+                    };
+                    let Some(cut) = flat.cut(block, line, Some(at), row) else {
+                        assert!(flat.clone().change(&[split(None)]).is_err());
+                        continue;
+                    };
+                    let mut after = flat.clone();
+                    // a part can come out too poor
+                    let Ok(done) = after.change(&[split(Some(cut.share))]) else {
+                        continue;
+                    };
+                    assert_eq!(done.applied.cut.len(), cut.lines.len(), "{block} {line:?}");
+                    let end = DVec3::from(cut.lines[0][0]);
+                    let off = after
+                        .corners
+                        .iter()
+                        .map(|c| end.distance(c.at.into()))
+                        .fold(f64::INFINITY, f64::min);
+                    assert!(off < 0.02 * flat.size(), "{block} {line:?}: {off}");
+                    made += 1;
+                    rows += usize::from(cut.lines.len() > 1);
+                }
+            }
+        }
+        assert!(made >= 20 && rows >= 5, "{made} splits, {rows} of rows");
     }
 }

@@ -256,7 +256,8 @@ window, `murmel` and the MCP server.
   KoflCraft's own check runs after every edit, and the editor has its own
   undo ([tutorial](blocking-tutorial.md)). The 2D blocks of a section
   (`blocks.json`) open flat, with their cells and numbers: drag a corner,
-  set the cells of a block, undo, save.
+  set the cells of a block, split a block or its whole row by a right
+  click, delete one, undo, save.
 - Porous structures (Geometry, "Porous structure", `porous.*`): TPMS
   lattices (nine types or your own formula) and honeycombs of straight
   channels, drawn live on the GPU from KoflCraft's own field; walls and
