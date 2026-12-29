@@ -6932,7 +6932,7 @@ fn koflcraft_contract_on_the_tjunction() {
 /// Invariant (the contract with KoflCraft for its FE-06, card "Cap the
 /// dead-end gaps" of 2026-12-11): on the made-up slotted, chamfered box,
 /// MurmelCraft's edge.propose with cell size 2 and min size 0.1 gives
-/// exactly the arrays KoflCraft wrote at commit fba99b1 (lines, classes,
+/// exactly the arrays KoflCraft wrote at commit 5cce829 (lines, classes,
 /// origins, reasons, the settings and the small features JSON), among
 /// them the blind slot as a thin gap with action cap and the chamfer as
 /// a narrow face resolved at its width; feature.small lists both so, and

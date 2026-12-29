@@ -2972,7 +2972,7 @@ pub fn commands() -> Vec<Command> {
         "cmd-block-close",
         "blocking",
         &[],
-        Dynamic("block.close", |s| s.blocking.is_some().then(|| json!({}))),
+        Dynamic("block.close", |s| s.has_blocking().then(|| json!({}))),
     ));
     v.push(cmd(
         "block.select:clear",
@@ -2980,9 +2980,8 @@ pub fn commands() -> Vec<Command> {
         "blocking",
         &[],
         Dynamic("block.select", |s| {
-            s.blocking
-                .as_ref()
-                .is_some_and(|b| !b.selection.is_empty())
+            let flat = s.flat.as_ref().is_some_and(|f| !f.selection.is_empty());
+            (flat || s.blocking.as_ref().is_some_and(|b| !b.selection.is_empty()))
                 .then(|| json!({"clear": true}))
         }),
     ));

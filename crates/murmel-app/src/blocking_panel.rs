@@ -53,7 +53,7 @@ impl MurmelApp {
     /// The panel shows (Prepare ▸ Blocking panel): open it, or close it;
     /// with no blocking open it asks for one.
     pub(crate) fn toggle_blocking(&mut self) {
-        if self.session.blocking.is_none() {
+        if !self.session.has_blocking() {
             self.block_open_dialog();
             return;
         }
@@ -74,6 +74,7 @@ impl MurmelApp {
             .blocking
             .as_ref()
             .map(|b| b.path.as_path())
+            .or_else(|| self.session.flat.as_ref().map(|f| f.path.as_path()))
             .or_else(|| self.session.mesh.as_ref().map(|m| m.path.as_path()))
             .and_then(|p| p.parent())
         {
@@ -115,7 +116,9 @@ impl MurmelApp {
                 self.measuring = None;
             }
             "block.close" => self.show_blocking = false,
-            "session.load" => self.show_blocking = self.session.blocking.is_some(),
+            // 2D blocks have no part of another mesh in their flat view
+            "mesh.open" if self.session.flat.is_some() => self.show_blocking = false,
+            "session.load" => self.show_blocking = self.session.has_blocking(),
             _ => {}
         }
     }
@@ -170,6 +173,10 @@ impl MurmelApp {
             });
         });
         ui.separator();
+        if self.session.flat.is_some() {
+            self.flat_panel(ui);
+            return;
+        }
         let Some(b) = self.session.blocking.as_ref() else {
             ui.label(
                 RichText::new(self.i18n.tr("blocking-none"))
@@ -253,7 +260,7 @@ impl MurmelApp {
         }
     }
 
-    fn section(&self, ui: &mut Ui, key: &str) {
+    pub(crate) fn section(&self, ui: &mut Ui, key: &str) {
         let p = self.palette(ui.ctx()).clone();
         ui.add_space(6.0);
         ui.label(

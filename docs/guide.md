@@ -81,6 +81,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | move the sun; shadows between the parts, on the ground, ambient occlusion | Render settings panel, Sun and shadows | `render.set` `azimuth`, `elevation`, `sun`, `ground`, `occlusion` |
 | put a floor under the model, in its own material, and say which way is up | Render settings panel, Floor and Up direction | `render.set` `floor`, `floor_height`, `up`; `render.material` item `floor` |
 | see and check a block topology of KoflCraft's block mesher | Prepare ▸ Open blocking…, the Blocking panel | `block.open`, `block.check`, `block.select`, `block.pick`, `block.look`, `block.save` |
+| see the 2D blocks of a section flat, with their cells and numbers | Prepare ▸ Open blocking… on a `blocks.json`, or drop it on the window | `block.open`, `block.info`, `block.select`, `block.pick` |
 | place, move, weld and tie the corners of a blocking | Prepare ▸ New blocking…, the Blocking panel: Corners (Q), Move (V) | `block.new`, `block.add_vertex`, `block.move_vertex`, `block.weld_vertices`, `block.remove_vertex`, `block.set_tie`, `block.undo`, `block.redo` |
 | build, split and delete blocks, set the cells along a chain | the Blocking panel: Corners (Q, eight clicks or a pull), Section (X), Extrude (E), Split (S), Delete, Cells along the chain | `block.ring`, `block.add_block`, `block.section`, `block.grow`, `block.extrude`, `block.split_block`, `block.remove_block`, `block.delete`, `block.set_count` |
 | connect blocks: a bridge, a corner fill, a closed gap filled, a face welded onto another | the Blocking panel: Connect (B; two clicks, the same face twice, Shift + click) | `block.connect`, `block.fill_gap`, `block.weld_faces` |
@@ -311,6 +312,26 @@ Tools: `block.open`, `block.save`, `block.close`, `block.info`,
 `block.check`, `block.select`, `block.pick`, `block.filter`,
 `block.look`. Ids: `corner:<n>`, `edge:<a>-<b>`, `face:<a>-<b>-<c>-<d>`,
 `block:<n>`, numbered as in the file from 0.
+
+#### 2D blocks of a section (flat view)
+
+1. `kofl mesh PART PLAN --cells quads --plan` writes `blocks.json` and
+   `settings.json` into PLAN. Prepare ▸ Open blocking… (`block.open`)
+   opens the `blocks.json`, or drop it on the window; `settings.json`
+   must lie beside it (cell sizes and wall layers), else BLOCKING001.
+2. An open mesh closes and the view turns straight to the section: block
+   edges thick, cells thin, a round mark for a corner on the outline and
+   a square one for a corner inside. The view stays flat while the panel
+   is open: a drag moves it, the wheel zooms.
+3. The numbers are those of KoflCraft's `blocks.svg` and of `kofl section
+   set-blocks`, from 1. Crowded numbers show when you zoom in.
+4. Click a block or a corner, or a row of the panel; Shift adds. The
+   panel gives a block's cells, corners and cell quality (the least
+   scaled Jacobian) and a corner's place; a block with poor cells says so
+   in the list.
+
+Changing 2D blocks in the window is not built yet: use `kofl section
+set-blocks` and open the new file.
 
 #### Corners (stage M2)
 
@@ -809,6 +830,7 @@ that list alone, and a test holds every command against it.
 | an assembly to KoflCraft, one mesh per fluid | `mesh.open exchanger.step` → `flow.propose` → `flow.gap` close or keep → `flow.space` name each → `flow.solid` materials → `flow.save` → `kofl mesh exchanger.flow.toml water --space water`, `… air --space air` |
 | STEP model of the fluid itself to KoflCraft | `mesh.open part.step` with `resolution` → `patch.select_plane` per opening → `prepare.auto` `{"step": "patches"}` → `patch.save part.json` → `kofl mesh part.step out --patches part.json` |
 | STL to KoflCraft | `mesh.open part.stl` → `patch.select_plane` / `patch.grow` per opening → `prepare.auto` `{"step": "patches"}` → `edge.propose` `{"cell_size": …}` → `edge.set` / `feature.small` where needed → `prepare.save` `{"path": …}` + `patch.export_stl` → `kofl mesh` |
+| see the 2D blocks of a section | `kofl mesh PART PLAN --cells quads --plan` → `block.open PLAN/blocks.json` → `block.select` → `export.image` |
 | check a blocking for KoflCraft | `block.open topo.json` → `block.check` → `block.select` / `block.pick` → `export.image` → `block.save` → `kofl mesh` |
 | block a duct for KoflCraft | `mesh.open wall.stl` → `block.new` → `block.section` `{"point": …}` → `block.grow` `{"distance": …}` → `block.extrude` → `block.set_count` → `block.save` → `kofl mesh` |
 | a 50 M cell result | `blocks.make` (if not blocked) → `mesh.open` (overview) → `slice.set` → `region.set` box → `field.derive` → `probe.add` |
@@ -837,6 +859,7 @@ that list alone, and a test holds every command against it.
 | an opening in a part cut in half, or one whose edges do not close | refused (FLOW002) | close it in the CAD tool |
 | a flow space file after the STEP file changed | refused (MESH035, FLOW005): its edges may have other numbers | mark the openings again |
 | kept, relaxed and allowed places (Edges, Small features) in a flow space file | not kept there | `patch.save` a surface file; `kofl mesh` finds the lines of the CAD faces itself |
+| changing 2D blocks (cells, corners, split, delete) | not built yet: the flat view shows and selects | `kofl section set-blocks PLAN/blocks.json NEW_PLAN`, then open the new `blocks.json` |
 | edge shapes, paths, O-grids, mirror and copy | not built: stages M5 to M10 of the Blocking editor | build and connect block by block (Corners, Section, Extrude, Connect), or edit the `topo.json` in KoflCraft and open it again |
 | naming the patch of new faces off the wall | not built: they go to `open` | KoflCraft's `block.set_faces`, then open the file again |
 | a blocking's STEP wall; the patch map of an STL wall | not read yet (BLOCKING003): waits for KoflCraft's stage K3 | open an STL of the same wall as the mesh first, then the blocking; an STL wall itself opens |

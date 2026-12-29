@@ -2825,3 +2825,22 @@ fn blocking_corner_marks_by_tie() {
     assert_eq!(loose, b.file.vertices.len() - 1);
     check_session("blocking-corners", &s);
 }
+
+/// Invariant (2D blocks in the flat view): the 2D blocks of a section are
+/// drawn straight from its front in parallel projection, with no mesh in
+/// the scene: the cells thin and grey, the block edges wide over them,
+/// round marks on the outline and square ones inside, the selected block
+/// with its cells in the selection's colour. The duct with a step of the
+/// fixture. Breaks when the cells hide the block edges, the lines lose
+/// their own width, or the view is not straight; no other test draws 2D
+/// blocks.
+#[test]
+fn blocks_of_a_section_lie_flat() {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    s.open_blocking(&root().join("test-fixtures/blocking/duct2d/blocks.json"))
+        .unwrap();
+    let f = s.flat.as_mut().unwrap();
+    f.select(Some(murmel_engine::flat::FlatPick::Block(3)), false);
+    check_session("blocks-flat", &s);
+}

@@ -2364,12 +2364,20 @@ fn session_load(input: Value, s: &mut Session) -> Run {
     // The blocking of the Blocking editor, with its look (the wall's look
     // came back with the display).
     s.blocking = None;
+    s.flat = None;
     if let Some((r, p)) = blocking {
-        match murmel_engine::blocking::Blocking::open(&p, r.look) {
-            Ok(mut b) => {
+        let flat = std::fs::read(&p).is_ok_and(|b| murmel_engine::flat::is_flat(&b));
+        let opened = if flat {
+            murmel_engine::flat::Flat::open(&p, r.look, s.camera.projection)
+                .map(|f| s.flat = Some(f))
+        } else {
+            murmel_engine::blocking::Blocking::open(&p, r.look).map(|mut b| {
                 b.filter = r.filter;
                 s.blocking = Some(b);
-            }
+            })
+        };
+        match opened {
+            Ok(()) => {}
             Err(_) => missing.push(format!("blocking:{}", p.display())),
         }
     }
@@ -2402,7 +2410,7 @@ fn session_load(input: Value, s: &mut Session) -> Run {
         "camera": camera_json(s),
         "display": display_json(s),
         "series": crate::series::series_json(s),
-        "blocking": s.blocking.as_ref().map(|b| b.json()),
+        "blocking": crate::block::blocking_json(s),
         "view_cube": s.view_cube,
         "skipped": missing,
         "warnings": warnings,
@@ -5072,7 +5080,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-block-open",
-        summary: "Open a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0 or 1.1, the topo.json kofl mesh grids) in the Blocking editor: its blocks drawn over the wall with the depth cues of its look (block.look), its check listed. Its first STL or surface file (beside it, under the name it gives) opens as the mesh unless open already, see-through at the look's wall opacity; without one, a mesh must be open (BLOCKING006). Walls named by a patch map or STEP faces are not read yet (warning BLOCKING003). Replaces an open blocking; stays open when another mesh opens. The result lists corners, edges, faces, blocks, patches, the walls read, the check, the selection and the look.",
+        summary: "Open a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0 or 1.1, the topo.json kofl mesh grids), or the 2D blocks of a section (koflcraft.section-blocks, the blocks.json that kofl mesh PART PLAN --cells quads --plan writes, with its settings.json beside it), in the Blocking editor. 2D blocks show flat: an open mesh closes, the view turns straight to the section in parallel projection, and the cells they give are drawn thin under the block edges; the result has kind 2d, the counts, KoflCraft's summary and the selection. A topology: its blocks drawn over the wall with the depth cues of its look (block.look), its check listed. Its first STL or surface file (beside it, under the name it gives) opens as the mesh unless open already, see-through at the look's wall opacity; without one, a mesh must be open (BLOCKING006). Walls named by a patch map or STEP faces are not read yet (warning BLOCKING003). Replaces an open blocking; stays open when another mesh opens. The result lists corners, edges, faces, blocks, patches, the walls read, the check, the selection and the look.",
         outputs: &[],
         reads: &["path"],
         input_schema: crate::block::open_schema,
@@ -5094,7 +5102,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-block-close",
-        summary: "Close the open blocking; the mesh stays.",
+        summary: "Close the open blocking or 2D blocks; the mesh stays.",
         outputs: &[],
         reads: &[],
         input_schema: crate::block::no_input,
@@ -5105,7 +5113,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-block-info",
-        summary: "The open blocking: path, corners, edges, faces, blocks, patches, surfaces, the walls read (points, triangles), notes, the check, the selection with each item's details (a corner's place and blocks, an edge's curve, distribution, cells and length, a face's blocks, patch and surface, a block's corners, cells and issues), the click filter and the look.",
+        summary: "The open blocking: path, corners, edges, faces, blocks, patches, surfaces, the walls read (points, triangles), notes, the check, the selection with each item's details (a corner's place and blocks, an edge's curve, distribution, cells and length, a face's blocks, patch and surface, a block's corners, cells and issues), the click filter and the look. Of 2D blocks: every block with its cells, corners, least scaled Jacobian and grade, and every corner with its place in the section, whether it lies on the wall and whether it is held where it was moved to.",
         outputs: &[],
         reads: &[],
         input_schema: crate::block::no_input,
@@ -5127,7 +5135,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-block-select",
-        summary: "Select corners, edges, faces and blocks of the open blocking by id: corner:<n>, edge:<a>-<b>, face:<a>-<b>-<c>-<d> (corners in any order: a face two blocks share has one id) or block:<n>, numbered as in the file from 0. add adds (an item already selected is taken out); else the items replace the selection; clear clears it first. The selection is drawn in the selection colour over everything.",
+        summary: "Select corners, edges, faces and blocks of the open blocking by id: corner:<n>, edge:<a>-<b>, face:<a>-<b>-<c>-<d> (corners in any order: a face two blocks share has one id) or block:<n>, numbered as in the file from 0; of 2D blocks corner:<n> or block:<n>, numbered as in KoflCraft's picture from 1. add adds (an item already selected is taken out); else the items replace the selection; clear clears it first. The selection is drawn in the selection colour over everything.",
         outputs: &[],
         reads: &[],
         input_schema: crate::block::select_schema,
@@ -5138,7 +5146,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-block-pick",
-        summary: "Pick the item of the open blocking under a point of the view (ndc, -1..1 each way, y up), as a click does: corners and edges within 8 pixels of it, faces under it; what is in front wins, and of items at one place corners before edges before faces (block.filter limits it to one kind; blocks are picked through their faces). add adds it (Shift + click); else it replaces the selection, and a click on nothing clears it. The result's picked names it.",
+        summary: "Pick the item of the open blocking under a point of the view (ndc, -1..1 each way, y up), as a click does: corners and edges within 8 pixels of it, faces under it; what is in front wins, and of items at one place corners before edges before faces (block.filter limits it to one kind; blocks are picked through their faces). Of 2D blocks: a corner within 8 pixels, else the block under the point. add adds it (Shift + click); else it replaces the selection, and a click on nothing clears it. The result's picked names it.",
         outputs: &[],
         reads: &[],
         input_schema: crate::block::pick_schema,

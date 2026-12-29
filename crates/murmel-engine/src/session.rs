@@ -1663,6 +1663,9 @@ pub struct Session {
     /// The open blocking of the Blocking editor (`block.*`), with its
     /// own path: it stays when another mesh opens or the mesh closes.
     pub blocking: Option<crate::blocking::Blocking>,
+    /// The open 2D blocks of the Blocking editor, shown flat; never
+    /// beside a 3D blocking.
+    pub flat: Option<crate::flat::Flat>,
 }
 
 /// The chat of a new session: the offline assistant until the settings
@@ -1674,13 +1677,19 @@ fn new_conversation() -> murmel_chat::Conversation {
 }
 
 impl Session {
-    /// Open the block topology at `path` in the Blocking editor, with
-    /// the look of your defaults. Its first STL or surface file opens as
+    /// Open the block topology or the 2D blocks at `path` in the Blocking
+    /// editor, with the look of your defaults. 2D blocks bring their
+    /// section along: an open mesh closes, and the view turns flat to
+    /// them ([`crate::flat`]). A topology's first STL or surface file opens as
     /// the mesh (the wall) unless that file is open already; without one
     /// a mesh must be open. The wall turns see-through at the look's
     /// opacity (card 13). Returns what could not be read of the walls.
     pub fn open_blocking(&mut self, path: &Path) -> Result<Vec<String>, MeshError> {
         let look = crate::blocking::Look::from_defaults(&self.defaults);
+        if std::fs::read(path).is_ok_and(|bytes| crate::flat::is_flat(&bytes)) {
+            self.open_flat(path, look)?;
+            return Ok(Vec::new());
+        }
         let b = crate::blocking::Blocking::open(path, look)?;
         let wall = b.wall_files().into_iter().find(|w| w.is_file());
         let open = self
@@ -1704,9 +1713,47 @@ impl Session {
             None => {}
         }
         let notes = b.notes.clone();
+        self.close_flat();
         self.blocking = Some(b);
         self.blocking_wall_look();
         Ok(notes)
+    }
+
+    /// Open the 2D blocks at `path` and look straight at them.
+    fn open_flat(&mut self, path: &Path, look: crate::blocking::Look) -> Result<(), MeshError> {
+        let projection = self
+            .flat
+            .as_ref()
+            .map_or(self.camera.projection, |f| f.projection);
+        let flat = crate::flat::Flat::open(path, look, projection)?;
+        self.blocking = None;
+        if self.mesh.is_some() {
+            self.close();
+        }
+        self.flat = Some(flat);
+        self.flat_view();
+        self.fit();
+        Ok(())
+    }
+
+    /// Close the 2D blocks; the view gets its projection back.
+    pub fn close_flat(&mut self) -> Option<crate::flat::Flat> {
+        let flat = self.flat.take()?;
+        self.camera.projection = flat.projection;
+        Some(flat)
+    }
+
+    /// Whether the Blocking editor has something open: a blocking or 2D
+    /// blocks.
+    pub fn has_blocking(&self) -> bool {
+        self.blocking.is_some() || self.flat.is_some()
+    }
+
+    /// Turn the view straight to the open 2D blocks; false without any.
+    pub fn flat_view(&mut self) -> bool {
+        let Some(f) = &self.flat else { return false };
+        f.straighten(&mut self.camera);
+        true
     }
 
     /// Start a new, empty blocking on the open mesh (its wall: an STL
@@ -1730,6 +1777,7 @@ impl Session {
         let unit = self.mesh.as_ref().map_or(Units::Metres, OpenMesh::unit);
         let mut b = crate::blocking::Blocking::empty(path, look, wall.as_deref(), unit)?;
         b.save(path)?;
+        self.close_flat();
         self.blocking = Some(b);
         self.blocking_wall_look();
         Ok(())
@@ -1815,7 +1863,10 @@ impl Session {
 
     /// What the renderer draws of the open blocking.
     pub fn block_draw(&self) -> Option<crate::blocking::BlockDraw> {
-        self.blocking.as_ref().map(|b| b.draw(&self.tokens))
+        match &self.flat {
+            Some(f) => Some(f.draw(&self.tokens)),
+            None => self.blocking.as_ref().map(|b| b.draw(&self.tokens)),
+        }
     }
 
     /// The folder the chat's assistant may use: the one you chose, else
@@ -1916,6 +1967,7 @@ impl Session {
             chat_began_in: None,
             chat: new_conversation(),
             blocking: None,
+            flat: None,
         }
     }
 
@@ -3859,6 +3911,7 @@ impl Session {
         self.mesh.is_some()
             || self.porous.is_some()
             || self.particles.is_some()
+            || self.flat.is_some()
             || !d.added.is_empty()
             || d.parcel_data.is_some()
             || d.device_data.is_some()
@@ -3874,6 +3927,7 @@ impl Session {
             self.scene_box,
             self.porous_bounds(),
             self.particles.as_ref().and_then(|p| p.bounds()),
+            self.flat.as_ref().map(|f| f.bounds()),
         ]
         .into_iter()
         .fold(None, joined)
@@ -3956,6 +4010,7 @@ impl Session {
             .filter(|p| p.view().enabled)
             .and_then(|p| p.bounds());
         let mut all = joined(surface, particles);
+        all = joined(all, self.flat.as_ref().map(|f| f.bounds()));
         // Without a mesh everything shown is framed; with one, a porous
         // structure only when there is nothing else.
         if self.mesh.is_none() || all.is_none() {

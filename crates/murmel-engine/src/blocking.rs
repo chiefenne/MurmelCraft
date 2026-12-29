@@ -365,6 +365,8 @@ pub struct DrawLine {
     /// Linear colour.
     pub color: [f32; 3],
     pub selected: bool,
+    /// Its width as a share of [`Look::line_px`].
+    pub width: f32,
 }
 
 /// A corner mark of [`Look::corner_px`] about the corner, in the shape
@@ -792,6 +794,7 @@ impl Blocking {
                     b: w[1],
                     color: if selected { sel } else { edge },
                     selected,
+                    width: 1.0,
                 });
             }
         }

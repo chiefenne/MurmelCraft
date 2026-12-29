@@ -2959,7 +2959,7 @@ impl MeshRenderer {
                 p0: rel(l.a),
                 color: l.color,
                 p1: rel(l.b),
-                extra: [w, if l.selected { 1.0 } else { 0.0 }, 0.0],
+                extra: [w * l.width, if l.selected { 1.0 } else { 0.0 }, 0.0],
             })
             .collect();
         // A corner mark: flags 2, plus 1 selected, 4 x its shape (the

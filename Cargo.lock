@@ -517,7 +517,7 @@ dependencies = [
 [[package]]
 name = "block-smoother"
 version = "0.1.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=5cce8298c781779be908b84a586eb6ea16c16153#5cce8298c781779be908b84a586eb6ea16c16153"
 
 [[package]]
 name = "block2"
@@ -2475,19 +2475,20 @@ dependencies = [
 
 [[package]]
 name = "mesh-algorithms"
-version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
+version = "1.1.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=5cce8298c781779be908b84a586eb6ea16c16153#5cce8298c781779be908b84a586eb6ea16c16153"
 dependencies = [
  "block-smoother",
  "mesh-core",
  "mesh-geometry",
+ "mesh-query",
  "mesh-step",
 ]
 
 [[package]]
 name = "mesh-blocking"
-version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
+version = "1.1.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=5cce8298c781779be908b84a586eb6ea16c16153#5cce8298c781779be908b84a586eb6ea16c16153"
 dependencies = [
  "mesh-algorithms",
  "mesh-core",
@@ -2497,16 +2498,16 @@ dependencies = [
 
 [[package]]
 name = "mesh-core"
-version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
+version = "1.1.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=5cce8298c781779be908b84a586eb6ea16c16153#5cce8298c781779be908b84a586eb6ea16c16153"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "mesh-features"
-version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
+version = "1.1.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=5cce8298c781779be908b84a586eb6ea16c16153#5cce8298c781779be908b84a586eb6ea16c16153"
 dependencies = [
  "mesh-query",
  "serde",
@@ -2514,8 +2515,8 @@ dependencies = [
 
 [[package]]
 name = "mesh-flow"
-version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
+version = "1.1.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=5cce8298c781779be908b84a586eb6ea16c16153#5cce8298c781779be908b84a586eb6ea16c16153"
 dependencies = [
  "blake3",
  "mesh-step",
@@ -2525,8 +2526,8 @@ dependencies = [
 
 [[package]]
 name = "mesh-geometry"
-version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
+version = "1.1.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=5cce8298c781779be908b84a586eb6ea16c16153#5cce8298c781779be908b84a586eb6ea16c16153"
 dependencies = [
  "mesh-core",
  "mesh-query",
@@ -2535,22 +2536,23 @@ dependencies = [
 
 [[package]]
 name = "mesh-porous"
-version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
+version = "1.1.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=5cce8298c781779be908b84a586eb6ea16c16153#5cce8298c781779be908b84a586eb6ea16c16153"
 dependencies = [
+ "mesh-query",
  "serde",
  "toml",
 ]
 
 [[package]]
 name = "mesh-query"
-version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
+version = "1.1.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=5cce8298c781779be908b84a586eb6ea16c16153#5cce8298c781779be908b84a586eb6ea16c16153"
 
 [[package]]
 name = "mesh-step"
-version = "1.0.0"
-source = "git+https://github.com/chiefenne/KoflCraft?rev=52d896868d9ab6afd85ca685e3716b4893d382b4#52d896868d9ab6afd85ca685e3716b4893d382b4"
+version = "1.1.0"
+source = "git+https://github.com/chiefenne/KoflCraft?rev=5cce8298c781779be908b84a586eb6ea16c16153#5cce8298c781779be908b84a586eb6ea16c16153"
 dependencies = [
  "serde",
  "step-io",

@@ -10,6 +10,7 @@ use murmel_engine::Session;
 use murmel_engine::blocking::{
     Corner, Filter, Grow, Hidden, Look, MAX_CELLS, Pick, SnapMode, Target, Tool,
 };
+use murmel_engine::flat::FlatPick;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -20,23 +21,37 @@ fn mesh_err(e: murmel_mesh::MeshError) -> Diagnostic {
     Diagnostic::new(e.code, e.message)
 }
 
+/// Why a tool of the 3D blocking has none to work on.
+fn none_open(flat: bool) -> Diagnostic {
+    if flat {
+        Diagnostic::new(
+            "BLOCKING010",
+            "the open blocks are 2D: this tool works on a 3D blocking",
+        )
+    } else {
+        Diagnostic::new("BLOCKING002", "no blocking is open (block.open)")
+    }
+}
+
 fn need_blocking(s: &Session) -> Result<&murmel_engine::blocking::Blocking, Diagnostic> {
-    s.blocking
-        .as_ref()
-        .ok_or_else(|| Diagnostic::new("BLOCKING002", "no blocking is open (block.open)"))
+    let flat = s.flat.is_some();
+    s.blocking.as_ref().ok_or_else(|| none_open(flat))
 }
 
 fn need_blocking_mut(
     s: &mut Session,
 ) -> Result<&mut murmel_engine::blocking::Blocking, Diagnostic> {
-    s.blocking
-        .as_mut()
-        .ok_or_else(|| Diagnostic::new("BLOCKING002", "no blocking is open (block.open)"))
+    let flat = s.flat.is_some();
+    s.blocking.as_mut().ok_or_else(|| none_open(flat))
 }
 
 /// What the tools answer: the blocking as it stands.
-fn blocking_json(s: &Session) -> Value {
-    s.blocking.as_ref().map_or(Value::Null, |b| b.json())
+pub(crate) fn blocking_json(s: &Session) -> Value {
+    match (&s.flat, &s.blocking) {
+        (Some(f), _) => f.json(),
+        (None, Some(b)) => b.json(),
+        (None, None) => Value::Null,
+    }
 }
 
 #[derive(Deserialize)]
@@ -47,7 +62,7 @@ struct PathInput {
 
 pub(crate) fn open_schema() -> Value {
     object(
-        json!({"path": {"type": "string", "description": "A block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0, the topo.json that kofl mesh reads)"}}),
+        json!({"path": {"type": "string", "description": "A block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0, the topo.json that kofl mesh reads), or the 2D blocks of a section (koflcraft.section-blocks 2, the blocks.json that kofl mesh --plan writes, its settings.json beside it)"}}),
         &["path"],
     )
 }
@@ -95,11 +110,24 @@ pub(crate) fn no_input() -> Value {
 }
 
 pub(crate) fn block_close(_: Value, s: &mut Session) -> Run {
-    let was = s.blocking.take().map(|b| b.path);
+    let was = match s.close_flat() {
+        Some(f) => Some(f.path),
+        None => s.blocking.take().map(|b| b.path),
+    };
     Ok(json!({"closed": was}))
 }
 
 pub(crate) fn block_info(_: Value, s: &mut Session) -> Run {
+    if let Some(f) = &s.flat {
+        let mut out = f.json();
+        out["block_list"] = (1..=f.blocks.len())
+            .map(|n| f.item_json(FlatPick::Block(n)))
+            .collect();
+        out["corner_list"] = (1..=f.corners.len())
+            .map(|n| f.item_json(FlatPick::Corner(n)))
+            .collect();
+        return Ok(out);
+    }
     let b = need_blocking(s)?;
     let list = b.corner_list();
     let mut out = blocking_json(s);
@@ -129,7 +157,7 @@ struct SelectInput {
 pub(crate) fn select_schema() -> Value {
     object(
         json!({
-            "items": {"type": "array", "items": {"type": "string"}, "description": "Ids: corner:<n>, edge:<a>-<b>, face:<a>-<b>-<c>-<d> (corners in any order) or block:<n>; numbers as in the file, from 0"},
+            "items": {"type": "array", "items": {"type": "string"}, "description": "Ids: corner:<n>, edge:<a>-<b>, face:<a>-<b>-<c>-<d> (corners in any order) or block:<n>; numbers as in the file, from 0. Of 2D blocks: corner:<n> or block:<n>, numbers as in KoflCraft's picture, from 1"},
             "add": {"type": "boolean", "description": "Add to the selection (an item already in it is taken out); else the items replace it"},
             "clear": {"type": "boolean", "description": "Clear the selection first"}
         }),
@@ -139,6 +167,31 @@ pub(crate) fn select_schema() -> Value {
 
 pub(crate) fn block_select(input: Value, s: &mut Session) -> Run {
     let i: SelectInput = parse(input)?;
+    if let Some(f) = &mut s.flat {
+        let picks: Vec<FlatPick> = i
+            .items
+            .iter()
+            .map(|id| {
+                f.parse(id).ok_or_else(|| {
+                    Diagnostic::new(
+                        "BLOCKING004",
+                        format!(
+                            "{id} is no item of the 2D blocks ({} corners, {} blocks; ids corner:<n>, block:<n>, numbered from 1)",
+                            f.corners.len(),
+                            f.blocks.len()
+                        ),
+                    )
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        if i.clear || !i.add {
+            f.select(None, false);
+        }
+        for p in picks {
+            f.select(Some(p), true);
+        }
+        return Ok(blocking_json(s));
+    }
     let b = need_blocking_mut(s)?;
     let picks: Vec<Pick> = i
         .items
@@ -190,6 +243,15 @@ pub(crate) fn block_pick(input: Value, s: &mut Session) -> Run {
     let i: PickInput = parse(input)?;
     for v in i.ndc {
         finite(v, "ndc")?;
+    }
+    if let Some(f) = &mut s.flat {
+        let p = f.pick(&s.camera, i.ndc, s.viewport);
+        if p.is_some() || !i.add {
+            f.select(p, i.add);
+        }
+        let mut out = blocking_json(s);
+        out["picked"] = json!(p.map(|p| p.id()));
+        return Ok(out);
     }
     let (origin, radius) = s
         .mesh
@@ -2338,5 +2400,87 @@ mod tests {
                 "{name}: {text}"
             );
         }
+    }
+
+    /// Invariant (2D blocks in the flat view): block.open takes the
+    /// blocks.json of KoflCraft's 2D mesher with its settings.json, turns
+    /// the view straight to the section and fits it; a click on a corner's
+    /// or a block's place picks it under the number of KoflCraft's picture
+    /// (from 1); a session file brings the 2D blocks back; a tool of the
+    /// 3D blocking says why it does not work; closing gives the view its
+    /// projection back, and a file without its settings is refused by
+    /// name. Breaks when the numbers shift by one, a click lands beside
+    /// what is drawn, or a session with 2D blocks opens without them; the
+    /// tests of the 3D blocking never open such a file.
+    #[test]
+    fn blocks_of_a_section_open_flat_and_are_picked() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let path = root.join("test-fixtures/blocking/duct2d/blocks.json");
+        let mut s = Session::new(murmel_engine::Tokens::builtin().unwrap());
+        s.viewport = [900.0, 600.0];
+        let before = s.camera.projection;
+        let e = crate::call("block.open", json!({"path": path}), &mut s);
+        assert!(e.ok(), "{e:?}");
+        assert_eq!(e.result["kind"], "2d");
+        let file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let blocks = file["blocks"].as_array().unwrap();
+        let corners = file["corners"].as_array().unwrap();
+        assert_eq!(e.result["blocks"], json!(blocks.len()));
+        assert_eq!(e.result["corners"], json!(corners.len()));
+        assert!(s.camera.is_orthographic());
+        assert!(s.camera.to_eye().z > 1.0 - 1e-12);
+
+        // every corner and every block is picked where it is drawn
+        let list = crate::call("block.info", json!({}), &mut s).result;
+        let f = s.flat.clone().unwrap();
+        let project = |p| s.camera.projector([0.0; 3], 1.0, 1.5)(p).unwrap();
+        let corner_at: Vec<_> = f.corners.iter().map(|c| project(c.at)).collect();
+        let block_at: Vec<_> = f.blocks.iter().map(|b| project(b.middle)).collect();
+        for (k, at) in corner_at.iter().enumerate() {
+            assert!(at.iter().all(|x| x.abs() < 1.0), "fitted: {at:?}");
+            let e = crate::call("block.pick", json!({"ndc": at}), &mut s);
+            assert_eq!(e.result["picked"], format!("corner:{}", k + 1));
+            let shown = &e.result["selection"][0]["at"];
+            for c in 0..2 {
+                let there = corners[k]["at"][c].as_f64().unwrap();
+                let off = (shown[c].as_f64().unwrap() - there).abs();
+                // laid again on opening, a corner ends up a little beside:
+                // 0.002 mm here, on a part of 120 mm
+                assert!(off < 0.01, "corner {}: {off} mm", k + 1);
+            }
+        }
+        for (k, at) in block_at.iter().enumerate() {
+            let e = crate::call("block.pick", json!({"ndc": at}), &mut s);
+            assert_eq!(e.result["picked"], format!("block:{}", k + 1));
+            assert_eq!(list["block_list"][k]["cells"], blocks[k]["cells"]);
+            assert_eq!(e.result["selection"][0], list["block_list"][k]);
+        }
+        let e = crate::call("block.select", json!({"items": ["block:0"]}), &mut s);
+        assert_eq!(e.diagnostics[0].code, "BLOCKING004");
+        let e = crate::call("block.check", json!({}), &mut s);
+        assert_eq!(e.diagnostics[0].code, "BLOCKING010");
+
+        // a session file keeps them
+        let dir = std::env::temp_dir().join(format!("murmel-flat-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let session = dir.join("flat.json");
+        let e = crate::call("session.save", json!({"path": session}), &mut s);
+        assert!(e.ok(), "{e:?}");
+        let mut again = Session::new(murmel_engine::Tokens::builtin().unwrap());
+        let e = crate::call("session.load", json!({"path": session}), &mut again);
+        assert!(e.ok(), "{e:?}");
+        assert_eq!(e.result["blocking"]["kind"], "2d");
+        assert_eq!(again.flat.map(|f| f.blocks.len()), Some(blocks.len()));
+
+        let e = crate::call("block.close", json!({}), &mut s);
+        assert!(e.ok() && s.flat.is_none());
+        assert_eq!(s.camera.projection, before);
+        let alone = dir.join("blocks.json");
+        std::fs::copy(&path, &alone).unwrap();
+        let e = crate::call("block.open", json!({"path": alone}), &mut s);
+        assert_eq!(e.diagnostics[0].code, "BLOCKING001");
+        assert!(e.diagnostics[0].message.contains("settings.json"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

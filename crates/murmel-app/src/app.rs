@@ -744,6 +744,11 @@ impl MurmelApp {
             if !background {
                 self.open_now(Then::Session(path));
             }
+        } else if path.extension().is_some_and(|e| e == "json")
+            && std::fs::read(&path).is_ok_and(|b| murmel_engine::flat::is_flat(&b))
+        {
+            // 2D blocks dropped on the window or named on the command line
+            self.call("block.open", json!({"path": path}));
         } else if self.offer_convert(&path, mode) {
             // converted first, or asked
         } else if !self.open_in_background(path.clone(), Then::Mesh(path.clone(), mode)) {
@@ -1522,6 +1527,9 @@ impl MurmelApp {
         }
         if let Some(h) = self.flow_hint() {
             return h;
+        }
+        if self.flat().is_some() {
+            return self.i18n.tr("flat-hint");
         }
         let nav = &self.session.navigation;
         let describe = |action: Action| -> Option<String> {

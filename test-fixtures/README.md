@@ -103,7 +103,7 @@ geometry. The checks of the STL reader and the surface file are in
 | `surface/tjunction-proposed.vtkhdf` | KoflCraft `kofl` built at commit fba99b1 (first c5fd430; d7517e8 added `resolve_rings` and `ring_cells` to the stored settings, fba99b1 the triangles of each thin gap to the small features; the lines never changed): `edge.propose` with `cell_size` 0.12 on `tjunction.vtkhdf` | surface file 1.1 as KoflCraft writes it: 12 lines (11 patch borders, 1 sharp line), one thin gap resolved with cells of 0.0785 |
 | `surface/tjunction-prepared.vtkhdf` | the same `kofl`: `edge.set` with `class` relax, `lines` [1] on the proposed file | a line relaxed by hand (origin 1, reason 20) and the proposal run again |
 | `surface/slotted-chamfered-box.stl` | `python3 -I test-fixtures/surface/make_slotted_chamfered_box.py <out>` (standard library only): a made-up fluid box 10 × 10 × 10 with KoflCraft's blind slot 0.6 × 6 × 2 on its top (its `slotted_box` test shape) and one top edge chamfered 0.4 × 0.4 (the section of its `chamfered_bar`) | the input of the cap and narrow-ring contract test: closed, outward, volume 1006.4 |
-| `surface/slotted-chamfered-box-proposed.vtkhdf` | KoflCraft `kofl` built at commit fba99b1 (first d7517e8): `edge.propose` with `cell_size` 2.0 and `min_size` 0.1 on the STL | surface file 1.1 as KoflCraft writes it: 27 lines, 7 small features, among them the slot as a thin gap 0.6 with action `cap` and the chamfer as a narrow face resolved with cells of 0.535 |
+| `surface/slotted-chamfered-box-proposed.vtkhdf` | KoflCraft `kofl` built at commit 5cce829 (first d7517e8, then fba99b1; since its #310 the gap finder's rays are exact and the slot's two end walls count to its gap, 32 triangles instead of 24): `edge.propose` with `cell_size` 2.0 and `min_size` 0.1 on the STL | surface file 1.1 as KoflCraft writes it: 27 lines, 7 small features, among them the slot as a thin gap 0.6 with action `cap` and the chamfer as a narrow face resolved with cells of 0.535 |
 
 ## Tables of a spray run (`spray-run/`)
 
@@ -181,4 +181,5 @@ PR #217); no real part. MIT, as the repository.
 | File | What |
 |---|---|
 | `blocking/tee/topo.json` | a tee of five hexahedral blocks of 6 x 6 x 6 cells, built by hand in the prototype's window, `koflcraft.block-topology` 1.0 with its wall `tee.stl` and the patches `wall` and `open`; KoflCraft's `kofl mesh` grids it into 1,080 cells (smallest scaled Jacobian 1.000) |
+| `blocking/duct2d/blocks.json`, `settings.json` | the 12 blocks KoflCraft proposes for a made-up duct with a step (120 x 40 x 10 mm, five outline corners at right angles and one inner one), written by `kofl mesh duct.stl plan --units mm --cells quads --plan --level coarse`; `koflcraft.section-blocks` 2, 2,597 cells |
 | `blocking/tee/tee.stl` | the tee's wall, 216 triangles, ASCII STL, from the prototype's built-in shape `shapes3::tee` |
