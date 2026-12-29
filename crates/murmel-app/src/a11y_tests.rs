@@ -6232,6 +6232,96 @@ fn blocks_of_a_section_stay_flat_in_the_window() {
     assert!(h.state().session.flat.is_none() && !h.state().show_blocking);
 }
 
+/// Invariant (2D blocks changed in the window): a drag that starts on a
+/// corner moves the corner and not the view, as one step, and Ctrl + Z
+/// takes it back; Esc lets a dragged corner go where it was; the cells of
+/// the selected block are set in the panel, one step when the value is
+/// let go. Every control has a name. Breaks if the drag pans, a drag of a
+/// value makes a step for each number it passes, or the editor's keys
+/// stay with the 3D blocking; the tool tests have no pointer.
+#[test]
+fn blocks_of_a_section_change_in_the_window() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/blocking/duct2d/blocks.json");
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1440.0, 900.0))
+        .build_eframe(move |cc| {
+            let mut app = MurmelApp::new(cc, None).unwrap();
+            app.session.config_dir = None;
+            app.bridge_path = None;
+            app.open_path(path.clone());
+            app
+        });
+    h.run_steps(3);
+    h.state_mut().call("view.fit", serde_json::json!({}));
+    h.run_steps(3);
+    let flat = |h: &Harness<'_, MurmelApp>| h.state().flat().unwrap().clone();
+    let start = flat(&h);
+    let k = start.corners.iter().position(|c| !c.on_wall).unwrap();
+    let r = h.state().viewport_rect;
+    let place = |h: &Harness<'_, MurmelApp>| {
+        let aspect = (r.width() / r.height()) as f64;
+        let s = &h.state().session;
+        let at = flat(h).corners[k].at;
+        let [x, y] = s.camera.projector([0.0; 3], 1.0, aspect)(at).unwrap();
+        r.center() + egui::vec2(0.5 * x as f32 * r.width(), -0.5 * y as f32 * r.height())
+    };
+    let at = place(&h);
+    let camera = h.state().session.camera.clone();
+    let by = egui::vec2(12.0, 8.0);
+    drag(&mut h, at, by, 4);
+    assert_eq!(h.state().session.camera, camera, "the view stays");
+    assert_eq!(flat(&h).steps(), (1, 0), "one step");
+    let off = place(&h) - at - by;
+    assert!(off.length() < 1.0, "the corner went along: {off:?} px off");
+    assert!(shows(&h, "Changed, not saved yet"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "a corner selected");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(3);
+    assert_eq!(flat(&h).corners, start.corners, "taken back");
+
+    // Esc in the middle of a drag
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.run_steps(2);
+    h.input_mut().events.push(button(at, true));
+    h.run_steps(2);
+    h.input_mut()
+        .events
+        .push(egui::Event::PointerMoved(at + by));
+    h.run_steps(2);
+    assert!(h.state().flat_drag.is_some());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    h.input_mut().events.push(button(at + by, false));
+    h.run_steps(2);
+    assert_eq!(flat(&h).steps(), (0, 1), "nothing was changed");
+
+    // the cells of a block, by a drag of the value
+    h.state_mut()
+        .call("block.select", serde_json::json!({"items": ["block:1"]}));
+    h.run_steps(3);
+    assert_eq!(problems(&h), Vec::<String>::new(), "a block selected");
+    let c = &start.blocks[0].corners;
+    let label = format!("Cells from corner {} to {}", c[1], c[2]);
+    let value = h
+        .get_all_by_label(&label)
+        .find(|n| n.accesskit_node().role() == Role::SpinButton)
+        .unwrap()
+        .rect()
+        .center();
+    drag(&mut h, value, egui::vec2(30.0, 0.0), 6);
+    let now = flat(&h);
+    assert_eq!(now.steps(), (1, 0), "one step for the drag");
+    let (was, is) = (start.blocks[0].cells, now.blocks[0].cells);
+    assert!(is[1] > was[1] && is[0] == was[0], "{was:?} {is:?}");
+}
+
 /// Invariant (Blocking editor M3 "Build", the Final design's keys and
 /// drags): New blocking opens the panel; X takes the Section tool and a
 /// drag from the duct's wall sweeps its section into a block along the

@@ -263,6 +263,12 @@ const OWN: &[Code] = &[
         fix: Some("Open a topo.json with block.open for it."),
     },
     Code {
+        code: "BLOCKING011",
+        severity: Severity::Error,
+        meaning: "A change of the 2D blocks cannot be made: a block would fold or get poor cells, the cells asked for do not go together, or a number names no block or corner. The blocks stay as they were.",
+        fix: Some("Make a smaller change; the message says what is in the way."),
+    },
+    Code {
         code: "DATUM001",
         severity: Severity::Error,
         meaning: "No datum surface has the number given, or there is none.",

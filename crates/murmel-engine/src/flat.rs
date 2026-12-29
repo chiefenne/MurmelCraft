@@ -7,7 +7,8 @@
 //! and writes no block maths (BE-02, SW-21): the file is opened, checked
 //! and meshed by [`mesh_blocking::section`], the code behind `kofl
 //! section set-blocks`. This module holds the selection, tells the
-//! renderer what to draw and finds what is under the pointer.
+//! renderer what to draw, finds what is under the pointer, and keeps the
+//! steps of its changes ([`Flat::change`]) to take back.
 //!
 //! Blocks and corners have the numbers of KoflCraft's picture, from 1
 //! (`block:4`, `corner:12`), so a number read here is the one `kofl` and
@@ -18,7 +19,8 @@ use std::sync::Arc;
 
 use glam::DVec3;
 use mesh_blocking::section::blocks::BLOCKS_FORMAT;
-use mesh_blocking::section::change::Edited;
+use mesh_blocking::section::change::{Applied, Edited};
+pub use mesh_blocking::section::change::{Change, SplitLine};
 use murmel_mesh::{Bounds, MeshError};
 use serde_json::{Value, json};
 
@@ -32,6 +34,9 @@ const CELL_WIDTH: f32 = 0.4;
 /// shows only which is drawn over which.
 const EDGES_BEFORE: f64 = 1e-3;
 const MARKS_BEFORE: f64 = 2e-3;
+
+/// The most changes that can be taken back.
+const MAX_STEPS: usize = 50;
 
 /// Whether the bytes are a file of 2D blocks.
 pub fn is_flat(bytes: &[u8]) -> bool {
@@ -95,10 +100,34 @@ pub struct Flat {
     /// The projection before the view went flat, which comes back when
     /// the blocks close.
     pub projection: Projection,
+    /// What the last change brought along, for the panel.
+    pub notes: Vec<String>,
+    /// The blocks whose cells changed with it although nobody asked for
+    /// theirs: they share an edge, or a row of them.
+    pub along: Vec<usize>,
+    /// The bytes of the `settings.json` it was opened with.
+    settings: Vec<u8>,
+    /// The blocks before every change, and those taken back, the last
+    /// one at the end; the blocks as they stand in the file.
+    undo: Vec<Arc<Edited>>,
+    redo: Vec<Arc<Edited>>,
+    saved: Arc<Edited>,
+}
+
+/// What a change did, for the answer of the tool.
+pub struct Changed {
+    pub applied: Applied,
+    /// The blocks whose cells are others now, by their new numbers: from,
+    /// to. The parts of a split block are not among them.
+    pub cells: Vec<(usize, [usize; 2], [usize; 2])>,
 }
 
 fn err(message: impl Into<String>) -> MeshError {
     MeshError::new("BLOCKING001", message.into())
+}
+
+fn nothing(message: &str) -> MeshError {
+    MeshError::new("BLOCKING008", message.to_string())
 }
 
 impl Flat {
@@ -117,9 +146,16 @@ impl Flat {
         })?;
         let edited =
             Edited::open(&bytes, &settings).map_err(|e| err(format!("{}: {e}", path.display())))?;
+        let edited = Arc::new(edited);
         let mut flat = Flat {
             path: path.to_path_buf(),
-            edited: Arc::new(edited),
+            saved: edited.clone(),
+            edited,
+            settings,
+            notes: Vec::new(),
+            along: Vec::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
             blocks: Vec::new(),
             corners: Vec::new(),
             selection: Vec::new(),
@@ -144,7 +180,7 @@ impl Flat {
                 FlatCorner {
                     local,
                     at: plane.global(local, 0.0),
-                    on_wall: c["on_boundary"] == true,
+                    on_wall: c["on_wall"] == true,
                     held: c["held"] == true,
                 }
             })
@@ -176,6 +212,135 @@ impl Flat {
                 }
             })
             .collect();
+    }
+
+    /// Change the blocks ([`Change`], numbers as shown) and mesh them
+    /// again, one step to take back; refused whole, with the blocks as
+    /// they were (BLOCKING011).
+    pub fn change(&mut self, changes: &[Change]) -> Result<Changed, MeshError> {
+        let (edited, applied) = self
+            .edited
+            .change(changes)
+            .map_err(|e| MeshError::new("BLOCKING011", e.to_string()))?;
+        self.undo.push(self.edited.clone());
+        if self.undo.len() > MAX_STEPS {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        let renumbered = !applied.cut.is_empty() || !applied.deleted.is_empty();
+        self.put(Arc::new(edited), renumbered);
+        let cells: Vec<_> = applied
+            .of
+            .iter()
+            .zip(&self.blocks)
+            .enumerate()
+            .filter(|(_, (was, _))| !applied.cut.contains(was))
+            .map(|(k, (&was, b))| (k + 1, applied.before[was], b.cells))
+            .filter(|(_, from, to)| from != to)
+            .collect();
+        self.notes.clone_from(&applied.notes);
+        let asked = |n: usize| {
+            changes
+                .iter()
+                .any(|c| matches!(c, Change::Cells { block, .. } if *block == n))
+        };
+        self.along = cells
+            .iter()
+            .map(|c| c.0)
+            .filter(|&n| !asked(applied.of[n - 1] + 1))
+            .collect();
+        Ok(Changed { applied, cells })
+    }
+
+    /// Show other blocks; with new numbers nothing stays selected.
+    fn put(&mut self, edited: Arc<Edited>, renumbered: bool) {
+        self.edited = edited;
+        self.read_blocks();
+        if renumbered {
+            self.selection.clear();
+        }
+        self.notes.clear();
+        self.along.clear();
+        self.touch();
+    }
+
+    /// Take the last change back.
+    pub fn undo(&mut self) -> Result<(), MeshError> {
+        let before = self.undo.pop().ok_or_else(|| nothing("nothing to undo"))?;
+        self.redo.push(self.edited.clone());
+        self.walk(before);
+        Ok(())
+    }
+
+    /// Make the change taken back last again.
+    pub fn redo(&mut self) -> Result<(), MeshError> {
+        let after = self.redo.pop().ok_or_else(|| nothing("nothing to redo"))?;
+        self.undo.push(self.edited.clone());
+        self.walk(after);
+        Ok(())
+    }
+
+    fn walk(&mut self, to: Arc<Edited>) {
+        let renumbered = (to.blocks.file["blocks"].as_array().map(Vec::len)
+            != Some(self.blocks.len()))
+            || to.blocks.file["corners"].as_array().map(Vec::len) != Some(self.corners.len());
+        self.put(to, renumbered);
+    }
+
+    /// How many changes can be taken back, and made again.
+    pub fn steps(&self) -> (usize, usize) {
+        (self.undo.len(), self.redo.len())
+    }
+
+    /// Whether the blocks are others than those in the file.
+    pub fn unsaved(&self) -> bool {
+        !Arc::ptr_eq(&self.edited, &self.saved)
+    }
+
+    /// Write the blocks to `path`, their picture beside it (`blocks.svg`
+    /// of a `blocks.json`), and in another folder, made if it is not
+    /// there, the settings they need.
+    /// Gives the files written.
+    pub fn save(&mut self, path: &Path) -> Result<Vec<PathBuf>, MeshError> {
+        let failed = |m: String| MeshError::new("BLOCKING005", m);
+        let text = self.edited.text().map_err(|e| failed(e.to_string()))?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)
+                .map_err(|e| failed(format!("{} cannot be made: {e}", dir.display())))?;
+        }
+        let mut files = Vec::new();
+        let mut write = |p: PathBuf, bytes: &[u8]| {
+            std::fs::write(&p, bytes)
+                .map_err(|e| failed(format!("{} cannot be written: {e}", p.display())))?;
+            files.push(p);
+            Ok::<_, MeshError>(())
+        };
+        let settings = path.with_file_name("settings.json");
+        match std::fs::read(&settings) {
+            Ok(there) if there == self.settings => {}
+            Ok(_) => {
+                return Err(failed(format!(
+                    "{} belongs to other blocks; save into another folder",
+                    settings.display()
+                )));
+            }
+            Err(_) => write(settings, &self.settings)?,
+        }
+        write(path.to_path_buf(), &text)?;
+        if self.unsaved() || path != self.path {
+            let picture = self.edited.blocks.picture.as_bytes();
+            write(path.with_extension("svg"), picture)?;
+        }
+        self.path = path.to_path_buf();
+        self.saved = self.edited.clone();
+        self.touch();
+        Ok(files)
+    }
+
+    /// The diagonal of the section.
+    pub fn size(&self) -> f64 {
+        let b = self.bounds();
+        DVec3::from(b.max).distance(DVec3::from(b.min))
     }
 
     /// How many cells the section has, those of the wall layers included.
@@ -262,7 +427,7 @@ impl Flat {
         let plane = e.section.plane;
         let nodes = &e.mesh.nodes;
         let b = self.bounds();
-        let size = DVec3::from(b.max).distance(DVec3::from(b.min));
+        let size = self.size();
         let (over_cells, over_edges) = (EDGES_BEFORE * size, MARKS_BEFORE * size);
         let laid = e.made.blocks.as_ref().map_or(&[][..], |b| &b.laid);
         let lit = |k: usize| self.selection.contains(&FlatPick::Block(k + 1));
@@ -409,6 +574,9 @@ impl Flat {
             "blocks": self.blocks.len(),
             "corners": self.corners.len(),
             "summary": self.edited.blocks.summary,
+            "unsaved": self.unsaved(),
+            "undo_steps": self.undo.len(),
+            "redo_steps": self.redo.len(),
             "selection": self.selection.iter().map(|p| self.item_json(*p)).collect::<Vec<_>>(),
         })
     }

@@ -454,6 +454,28 @@ corner with its place. The numbers are those of `blocks.svg`, from 1. In
 the window the same is Prepare ▸ Open blocking…, with the numbers on the
 blocks ([help](../../assets/help/en/blocking.md)).
 
+<a id="blocks-2d-change"></a>
+## Change the 2D blocks of a section
+
+Block 1 gets 12 cells from its second corner to its third, corner 4 goes
+1 to the right and 0.5 up (in the file's unit, here mm), and the changed
+blocks are saved in the folder `plan2`.
+
+```json
+[
+  {"tool": "block.open", "input": {"path": "blocks.json"}},
+  {"tool": "block.change", "input": {"changes": [{"cells": {"block": 1, "cells": [8, 12]}}]}},
+  {"tool": "block.change", "input": {"changes": [{"move": {"corner": 4, "by": [1.0, 0.5]}}]}},
+  {"tool": "block.save", "input": {"path": "plan2/blocks.json"}}
+]
+```
+
+`cells_changed` lists the blocks that changed along, as they share an edge
+with block 1, and `block.undo` takes one call back. The save writes the
+picture and `settings.json` beside the blocks; `kofl mesh plan2/blocks.json
+out` makes the mesh. In the window: drag the corner, and set the cells in
+the Blocking panel ([help](../../assets/help/en/blocking.md)).
+
 <a id="blocking-corners"></a>
 ## Start a blocking on an STL: corners tied to the wall
 

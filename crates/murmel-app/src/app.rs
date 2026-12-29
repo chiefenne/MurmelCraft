@@ -229,6 +229,10 @@ pub struct MurmelApp {
     pub(crate) show_blocking: bool,
     /// The corner the Move tool drags (stage M2).
     pub(crate) block_drag: Option<usize>,
+    /// The corner of 2D blocks being dragged, and the values of the
+    /// panel being set ([`crate::flat_panel`]).
+    pub(crate) flat_drag: Option<crate::flat_panel::CornerDrag>,
+    pub(crate) flat_draft: crate::flat_panel::Draft,
     /// The drag that grows a block (stage M3: pull, sweep, extrude).
     pub(crate) block_grow: Option<crate::blocking_edit::Grow>,
     /// What `block.hover` was last asked for, so it is asked once per
@@ -477,6 +481,8 @@ impl MurmelApp {
             show_prepare: false,
             show_blocking: false,
             block_drag: None,
+            flat_drag: None,
+            flat_draft: None,
             block_grow: None,
             block_hover_key: String::new(),
             block_hover_revision: 0,

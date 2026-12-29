@@ -88,11 +88,11 @@ impl MurmelApp {
     /// Save (the foot row, Prepare ▸ Save blocking): the file it was
     /// opened from.
     pub(crate) fn block_save(&mut self) {
-        if self.session.blocking.is_none() {
+        if !self.session.has_blocking() {
             return;
         }
         if let Some(r) = self.call_now("block.save", json!({})) {
-            let name = r["files"][0]
+            let name = r["path"]
                 .as_str()
                 .and_then(|p| std::path::Path::new(p).file_name())
                 .map(|f| f.to_string_lossy().into_owned())

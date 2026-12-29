@@ -335,6 +335,13 @@ impl MurmelApp {
             {
                 self.block_drag_start(at, rect);
             }
+            // 2D blocks: a drag from a corner moves it.
+            if button == Some(Button::Primary)
+                && m == Mods::NONE
+                && let Some(at) = start
+            {
+                self.flat_drag_start(at, rect);
+            }
             // Stage M3: the Corners tool pulls a ring of four, the
             // Section tool sweeps, the Extrude tool grows a face (Shift
             // its front, Alt straight).
@@ -387,6 +394,7 @@ impl MurmelApp {
                 _ if self.patch_drag.is_some()
                     || self.lines.band.is_some()
                     || self.block_drag.is_some()
+                    || self.flat_drag.is_some()
                     || self.block_grow.is_some() =>
                 {
                     None
@@ -426,6 +434,12 @@ impl MurmelApp {
             && resp.drag_delta() != egui::Vec2::ZERO
         {
             self.block_drag_to(p, rect, m.alt);
+        }
+        if resp.dragged()
+            && self.flat_drag.is_some()
+            && let Some(p) = resp.interact_pointer_pos()
+        {
+            self.flat_drag_to(p, rect);
         }
         if resp.dragged()
             && self.block_grow.is_some()
@@ -485,6 +499,7 @@ impl MurmelApp {
             if self.block_grow.is_some() {
                 self.block_grow_end();
             }
+            self.flat_drag_end();
             if self.drag == Some(Action::ZoomBox) {
                 self.finish_band(rect, nav.click_slop_px);
             }
