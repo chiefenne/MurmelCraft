@@ -15,7 +15,7 @@ start, and MurmelCraft is the first and the last step:
 | 1 | **MurmelCraft** | you name the openings and walls of the STL | [below](#1-name-the-openings) |
 | 2 | **KoflCraft** | fills the pipe with cells (25 s) | [KoflCraft quick start](https://github.com/chiefenne/KoflCraft/blob/main/docs/quickstart.md) |
 | 3 | **FoehnCraft** | computes flow and temperature (about 1 min) | [FoehnCraft quick start](https://github.com/chiefenne/Foehncraft/blob/main/docs/quickstart.md) |
-| 4 | **MurmelCraft** | you look at the result | [below](#3-look-at-the-result) |
+| 4 | **MurmelCraft** | you look at the result and get to know the window | [below](#3-look-at-the-result) |
 
 [Part A](#part-a-by-hand) does it by hand. [Part B](#part-b-with-an-ai-assistant)
 does the same with an AI assistant that works the program for you. If a step
@@ -169,7 +169,114 @@ You can go straight on when `run_coarse/fields.vtkhdf` is there.
     **File ▸ Save session as…** keeps the whole view (colours, streamlines,
     probe, camera), so you can go on tomorrow.
 
-## 4. The finer mesh
+## 4. Look closer and get to know the window
+
+You have a first picture. These steps show more of the flow, and on the way
+you meet the parts of the window you will use every day. You cannot break
+anything: Ctrl + Z takes back every step, also a turn of the camera. On a Mac,
+read Cmd for Ctrl and Option for Alt.
+
+![The window with numbers on its parts](images/quickstart/08-the-window.png)
+
+| | Part | What it is for |
+|---|---|---|
+| 1 | **Menus** | every command, sorted by topic, with its key beside it |
+| 2 | **Search** (`S`) | finds every command, field and patch by its name |
+| 3 | **Toolbar** | what you need most: fit, view, look, Colour by |
+| 4 | **Model tree** (`T`) | everything in the scene. The eye hides a row, a right-click shows what you can do with it, the **+** adds something new |
+| 5 | **View cube** | click a face, an edge or a corner to look from there |
+| 6 | **Colour bar** | the scale; its title opens the settings of the colours |
+| 7 | **Properties** (`P`) | the numbers of the row you selected in the tree |
+| 8 | **Status bar** | hints for the mouse, the number of cells, messages in red if something fails |
+
+**Switch between quantities**
+
+1. Click the name of the quantity on top of the colour bar. A menu opens. Its
+   first row holds the list of all quantities. Choose **speed**, then
+   **pressure**, then **k** (the energy of the turbulence). The menu stays
+   open, so you can go through them one by one.
+
+   ![The menu of the colour bar with the list of quantities; speed is shown in bands](images/quickstart/09-quantities.png)
+
+   The water is fastest in the jet, where it bends round the corner into the
+   pipe. Right behind the branch it nearly stands still, and the pressure is
+   lowest there. The turbulence is strongest between the two.
+2. In the same menu, click **Banded** and **Contour lines**. Bands make it
+   easier to read a value from a picture. The keys `B` and `L` do the same.
+3. Go back to **temperature** and to **Smooth**. Close the menu with Esc.
+
+**Cut through the pipe**
+
+4. Click the house above the view cube, or press `R`, for the home view. Then
+   press Shift + Y. A slice cuts the pipe in the middle, three pipe diameters
+   behind the branch. Drag the white arrow to move it, and the orange and blue
+   ones to tilt it. Then take the moves back with Ctrl + Z.
+5. Right-click the row *Slice 1* in the tree and choose **Arrows on this
+   slice**. Right-click the new row *Arrows: velocity* and choose **Only the
+   part in the slice**. The arrows now show how the water turns, without its
+   way along the pipe.
+6. Hide the pipe with the eye in front of `fields.vtkhdf`, press Alt + 1 to
+   look from the front and zoom in with the mouse wheel. Shift + H hides the
+   handles of the slice.
+
+   ![The slice from the front: warm in the middle, arrows go up along the wall and down in the middle](images/quickstart/10-swirl.png)
+
+   The water goes up along the wall and comes down in the middle. The other
+   half of the pipe does the same in the mirror, so the jet makes a pair of
+   vortices. They stir the hot water into the cold.
+7. Show the pipe again with its eye and press `R`. Right-click *Slice 1* and
+   choose **Slice: a series of 5 through the mesh**. You see how the hot core
+   grows wider and cooler on its way.
+
+   ![Five slices through the see-through pipe, coloured by temperature](images/quickstart/11-slices.png)
+
+**Where is it hotter than …?**
+
+8. Hide the slice and the arrows with their eyes. Press Alt + I. A surface
+   appears on which the temperature has one value everywhere, an iso-surface.
+   A small mark on the colour bar shows the value.
+9. Press `S`, type `iso temperature 320` and press Enter. Inside this surface
+   the water is hotter than 320 K (47 °C). Now try 310: that surface reaches
+   the outlet.
+
+   ![The surface of 320 K ends less than three pipe diameters behind the branch](images/quickstart/12-hot-core.png)
+
+**Find any command with the search**
+
+You just used it: `S` opens the search, and it is the fastest way to
+everything in MurmelCraft.
+
+10. Press `S` and type `vortcity`, with the typing error. **Derive vorticity**
+    is still the first hit. Press Enter. MurmelCraft computes the vorticity
+    and adds it at the end of the list of quantities (step 1).
+
+    ![The search finds Derive vorticity although the word has a typing error](images/quickstart/13-search.png)
+
+11. The search also takes a command with its values in one line:
+
+    | Type | What happens |
+    |---|---|
+    | `colour field pressure` | colours by pressure |
+    | `slice y 0.1` | moves the slice 0.1 m from the middle of the model towards the branch |
+    | `iso temperature 310` | sets the iso-surface to 310 K |
+    | `undo` | finds the undo and shows its key |
+
+    A grey hit does not fit at the moment. **Tab** opens a small form
+    for the values of a hit, **F1** opens its page in the manual, and the arrow
+    up brings back what you typed before.
+
+**Good to know**
+
+- **Ctrl + B** saves the view with its camera. It gets a row under *Saved
+  views*; `V` goes from one to the next.
+- **Ctrl + F** filters the tree. Type `inlet` and only the two inlets are left
+  under Patches.
+- **Ctrl + /** lists all keys, and **F1** opens the manual.
+- The small moon beside the search changes between dark and light. Light is
+  often better for a report.
+- **Alt + T** makes the pipe see-through or solid.
+
+## 5. The finer mesh
 
 Make a finer mesh, run the same case on it and open that result too:
 
@@ -189,8 +296,8 @@ thinner on the finer mesh. The coarse mesh smears it out. The
 [FoehnCraft page](https://github.com/chiefenne/Foehncraft/blob/main/docs/quickstart.md#5-the-finer-mesh)
 compares the numbers and says how to find out whether a mesh is fine enough.
 
-What else MurmelCraft can show of a result (slices, iso-surfaces, arrows,
-movies) is in the [post-processing guide](post-processing.md).
+What else MurmelCraft can show of a result (charts, regions, your own
+formulas, movies) is in the [post-processing guide](post-processing.md).
 
 # Part B: with an AI assistant
 
@@ -290,7 +397,7 @@ number, and place a probe there in the window.
 | The mesher stops with `PATCH001` … has no role | A patch still has the role Unspecified. Choose the role in the list, or click **Auto**, and save again. |
 | The solver stops with `BC001` or `BC002` | A name differs from the table in step 1. Double-click it in the list, correct it, save, and mesh again. |
 | The result opens without colours | Colour by still shows Patch. Choose a field; the list has to be scrolled. |
-| The window is slow | The coarse result has 26 434 cells and is no problem for a normal computer. If the status bar shows `llvmpipe`, the CPU draws: install the driver of the graphics card. |
+| The window is slow | The coarse result has about 27 000 cells and is no problem for a normal computer. If the status bar shows `llvmpipe`, the CPU draws: install the driver of the graphics card. |
 | The assistant does not list the tools | The path of `murmel` in the entry is wrong, or the folder after `--root` does not exist. [agents.md](agents.md) has a list of causes. |
 
 Is it something else? Open an
