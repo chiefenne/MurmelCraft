@@ -83,6 +83,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | see and check a block topology of KoflCraft's block mesher | Prepare ▸ Open blocking…, the Blocking panel | `block.open`, `block.check`, `block.select`, `block.pick`, `block.look`, `block.save` |
 | see the 2D blocks of a section flat, with their cells and numbers | Prepare ▸ Open blocking… on a `blocks.json`, or drop it on the window | `block.open`, `block.info`, `block.select`, `block.pick` |
 | move a corner of 2D blocks, set the cells of a block | the flat view: drag the corner; select the block and set its two counts in the Blocking panel; Undo, Redo, Save | `block.change`, `block.undo`, `block.redo`, `block.save` |
+| split a 2D block or its whole row, delete one | the flat view: right-click the block; Delete for the selected blocks | `block.change`, `block.delete` |
 | place, move, weld and tie the corners of a blocking | Prepare ▸ New blocking…, the Blocking panel: Corners (Q), Move (V) | `block.new`, `block.add_vertex`, `block.move_vertex`, `block.weld_vertices`, `block.remove_vertex`, `block.set_tie`, `block.undo`, `block.redo` |
 | build, split and delete blocks, set the cells along a chain | the Blocking panel: Corners (Q, eight clicks or a pull), Section (X), Extrude (E), Split (S), Delete, Cells along the chain | `block.ring`, `block.add_block`, `block.section`, `block.grow`, `block.extrude`, `block.split_block`, `block.remove_block`, `block.delete`, `block.set_count` |
 | connect blocks: a bridge, a corner fill, a closed gap filled, a face welded onto another | the Blocking panel: Connect (B; two clicks, the same face twice, Shift + click) | `block.connect`, `block.fill_gap`, `block.weld_faces` |
@@ -330,7 +331,6 @@ Tools: `block.open`, `block.save`, `block.close`, `block.info`,
    panel gives a block's cells, corners and cell quality (the least
    scaled Jacobian) and a corner's place; a block with poor cells says so
    in the list.
-
 5. Drag a corner to move it. Yellow lines show where the edges go; the
    cells are made again when you let go, Esc leaves the corner where it
    was. A corner on a wall slides along the wall. For exact places select
@@ -339,19 +339,28 @@ Tools: `block.open`, `block.save`, `block.close`, `block.info`,
    the two corners it runs between. Counts are even: an odd one goes up
    by one. Blocks that share an edge share its cells, so others change
    along; *Last change* names them.
-7. A change that would fold a block is refused with the reason
+7. Right-click a block to split it where you clicked: by an upright or a
+   level line, this block only or its whole row. The line shows in the
+   view while the pointer is on the entry, and the entry of a row names
+   how many blocks it cuts. The line lies on every second line of the
+   cells, so the cells stay the same; a block needs 4 cells that way. A
+   row ends at a wall, at free quads or at a corner where a line of the
+   blocks goes on. *Split or delete* in the panel splits the selected
+   block in the middle.
+8. *Delete block* in the same menu, or the Delete key for the selected
+   blocks: free quads take their place. After a split or a deletion
+   corners, and after a deletion blocks too, have new numbers.
+9. A change that would fold a block is refused with the reason
    (BLOCKING011), and the blocks stay as they were. A block with poor
    cells is allowed and marked in the list: Undo (Ctrl + Z) takes it
    back, Redo (Ctrl + Shift + Z) makes it again.
-8. Save (Ctrl + S) writes `blocks.json` and its picture `blocks.svg`.
-   `kofl mesh PLAN/blocks.json OUT` then makes the mesh of these blocks.
-   `block.save` with a path in another folder writes `settings.json` too,
-   and refuses when other settings lie there (BLOCKING005).
+10. Save (Ctrl + S) writes `blocks.json` and its picture `blocks.svg`.
+    `kofl mesh PLAN/blocks.json OUT` then makes the mesh of these blocks.
+    `block.save` with a path in another folder writes `settings.json` too,
+    and refuses when other settings lie there (BLOCKING005).
 
 KoflCraft makes every change, with the code of `kofl section set-blocks`,
-so both give the same blocks. Splitting and deleting 2D blocks has no
-control in the window yet: `block.change` and `kofl section set-blocks`
-do it.
+so both give the same blocks.
 
 #### Corners (stage M2)
 
@@ -880,7 +889,7 @@ that list alone, and a test holds every command against it.
 | an opening in a part cut in half, or one whose edges do not close | refused (FLOW002) | close it in the CAD tool |
 | a flow space file after the STEP file changed | refused (MESH035, FLOW005): its edges may have other numbers | mark the openings again |
 | kept, relaxed and allowed places (Edges, Small features) in a flow space file | not kept there | `patch.save` a surface file; `kofl mesh` finds the lines of the CAD faces itself |
-| splitting and deleting 2D blocks in the window | not built yet: the flat view moves corners and sets cells | `block.change`, or `kofl section set-blocks PLAN/blocks.json NEW_PLAN` and open the new `blocks.json` |
+| spacing the cells along an edge of 2D blocks | not built yet: they are spread by the cell sizes of `settings.json` | a finer size there, or a split and other counts |
 | edge shapes, paths, O-grids, mirror and copy | not built: stages M5 to M10 of the Blocking editor | build and connect block by block (Corners, Section, Extrude, Connect), or edit the `topo.json` in KoflCraft and open it again |
 | naming the patch of new faces off the wall | not built: they go to `open` | KoflCraft's `block.set_faces`, then open the file again |
 | a blocking's STEP wall; the patch map of an STL wall | not read yet (BLOCKING003): waits for KoflCraft's stage K3 | open an STL of the same wall as the mesh first, then the blocking; an STL wall itself opens |

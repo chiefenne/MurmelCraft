@@ -3763,16 +3763,31 @@ burrow-cell-sunk = a sunk ship
 
 # The 2D blocks of a section in the Blocking panel (flat view).
 flat-cells = { $cells } cells, wall layers included
-flat-mouse = Click a block to set its cells, drag a corner to move it. Drag elsewhere to move the view, scroll to zoom.
+flat-mouse = Click a block to set its cells, right-click it to split or delete it, drag a corner to move it. Drag elsewhere to move the view, scroll to zoom.
 flat-unsaved = Changed, not saved yet
 flat-slides = slides along the wall
+flat-menu-block = Block { $n }
+flat-split-menu = Split or delete
+flat-split-upright = Split block, upright line
+flat-split-level = Split block, level line
+flat-split-row-upright = Split whole row, upright line ({ $n ->
+    [one] 1 block
+   *[other] { $n } blocks
+})
+flat-split-row-level = Split whole row, level line ({ $n ->
+    [one] 1 block
+   *[other] { $n } blocks
+})
+flat-split-few = The block has too few cells this way: a split needs 4.
+flat-delete = Delete block
+flat-delete-hint = Free quads take its place.
 flat-notes = Last change
 flat-along = { $n ->
     [one] Block { $blocks } shares these cells and changed along.
    *[other] Blocks { $blocks } share these cells and changed along.
 }
 flat-cells-between = Cells from corner { $a } to { $b }
-flat-hint = Click to select · Drag a corner to move it · Drag to move the view · Wheel to zoom
+flat-hint = Click to select · Right-click a block to split it · Drag a corner to move it · Drag to move the view · Wheel to zoom
 flat-selection-none = Nothing selected.
 flat-block = Block { $n }: { $i } × { $j } cells, corners { $corners }, cell quality { $quality }
 flat-corner = Corner { $n }: { $x }, { $y } { $unit }, { $place }

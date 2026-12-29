@@ -1435,6 +1435,23 @@ pub(crate) fn block_remove_block(input: Value, s: &mut Session) -> Run {
 /// selected corners (nothing may use them), as one step.
 pub(crate) fn block_delete(input: Value, s: &mut Session) -> Run {
     let _: Empty = parse(input)?;
+    if let Some(f) = &s.flat {
+        let blocks: Vec<Value> = f
+            .selection
+            .iter()
+            .filter_map(|p| match p {
+                FlatPick::Block(n) => Some(json!({"delete": {"block": n}})),
+                FlatPick::Corner(_) => None,
+            })
+            .collect();
+        if blocks.is_empty() {
+            return Err(Diagnostic::new(
+                "TOOL002",
+                "nothing to delete: select 2D blocks; their corners go with them",
+            ));
+        }
+        return block_change(json!({ "changes": blocks }), s);
+    }
     let b = need_blocking(s)?;
     let blocks: Vec<usize> = b
         .selection

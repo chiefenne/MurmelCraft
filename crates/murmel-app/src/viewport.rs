@@ -187,8 +187,23 @@ impl MurmelApp {
                 .filter(|&at| inside(&self.handle_outline, at))
                 .and_then(|_| self.handle_target())
                 .map(|(t, _)| t);
+            let at = resp.interact_pointer_pos();
+            self.flat_menu_at(at.unwrap_or_default(), resp.rect);
         }
         resp.context_menu(|ui| {
+            if let Some((block, at)) = self.flat_menu {
+                let picked = self.flat_menu(ui, block, Some(at));
+                self.flat_menu_done(ui.ctx(), picked);
+                ui.separator();
+            }
+            // the view of 2D blocks does not turn and cuts nothing
+            if self.flat().is_some() {
+                if ui.button(self.i18n.tr("menu-fit")).clicked() {
+                    self.call("view.fit", json!({}));
+                    ui.close();
+                }
+                return;
+            }
             let plane = match self.menu_plane {
                 Some(crate::clip_handle::Target::Slice(k)) => {
                     ui.label(RichText::new(self.slice_label(k)).strong());

@@ -3139,6 +3139,10 @@ pub fn commands() -> Vec<Command> {
         // Backspace, its forward Delete needs fn (docs/pitfalls.md).
         &["Delete", "Backspace"],
         Dynamic("block.delete", |s| {
+            if let Some(f) = &s.flat {
+                let block = |p: &_| matches!(p, murmel_engine::flat::FlatPick::Block(_));
+                return f.selection.iter().any(block).then(|| json!({}));
+            }
             let b = s.blocking.as_ref()?;
             b.selection
                 .iter()
@@ -3697,7 +3701,7 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
     ("block.pick", "a click in the view while a blocking is open"),
     (
         "block.change",
-        "the Blocking panel's counts and coordinates of 2D blocks, and a drag of a corner",
+        "the Blocking panel's counts and coordinates of 2D blocks, a drag of a corner, and a right click on a block (split, delete)",
     ),
     (
         "block.add_vertex",

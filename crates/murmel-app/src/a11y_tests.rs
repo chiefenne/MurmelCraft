@@ -6322,6 +6322,105 @@ fn blocks_of_a_section_change_in_the_window() {
     assert!(is[1] > was[1] && is[0] == was[0], "{was:?} {is:?}");
 }
 
+/// Invariant (2D blocks split and deleted in the window): a right click on
+/// a block selects it and opens its menu; an entry under the pointer shows
+/// its line and changes nothing, a click on it splits the block where the
+/// right click was; Delete takes the selected block out, and Ctrl + Z
+/// brings it back. Breaks if the menu opens for another block, the row's
+/// entry cuts one block only, or the Delete key stays with the 3D
+/// blocking; the engine test knows no menu.
+#[test]
+fn blocks_of_a_section_split_by_right_click() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/blocking/duct2d/blocks.json");
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1440.0, 900.0))
+        .build_eframe(move |cc| {
+            let mut app = MurmelApp::new(cc, None).unwrap();
+            app.session.config_dir = None;
+            app.bridge_path = None;
+            app.open_path(path.clone());
+            app
+        });
+    h.run_steps(3);
+    h.state_mut().call("view.fit", serde_json::json!({}));
+    h.run_steps(3);
+    let flat = |h: &Harness<'_, MurmelApp>| h.state().flat().unwrap().clone();
+    let start = flat(&h);
+    let r = h.state().viewport_rect;
+    let middle = {
+        let aspect = (r.width() / r.height()) as f64;
+        let s = &h.state().session;
+        let at = start.blocks[0].middle;
+        let [x, y] = s.camera.projector([0.0; 3], 1.0, aspect)(at).unwrap();
+        r.center() + egui::vec2(0.5 * x as f32 * r.width(), -0.5 * y as f32 * r.height())
+    };
+    let right_click = |h: &mut Harness<'_, MurmelApp>| {
+        h.input_mut().events.push(egui::Event::PointerMoved(middle));
+        h.run_steps(2);
+        for pressed in [true, false] {
+            h.input_mut().events.push(egui::Event::PointerButton {
+                pos: middle,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(2);
+        }
+        h.run_steps(3);
+    };
+    right_click(&mut h);
+    assert_eq!(
+        flat(&h).selection,
+        [murmel_engine::flat::FlatPick::Block(1)]
+    );
+    assert_eq!(problems(&h), Vec::<String>::new(), "the menu");
+    let entry = "Split block, upright line";
+    h.get_by_label(entry).hover();
+    h.run_steps(3);
+    assert!(h.state().flat_split.is_some(), "its line is shown");
+    assert_eq!(flat(&h).steps(), (0, 0), "nothing is split yet");
+    h.get_by_label(entry).click();
+    h.run_steps(5);
+    let n = start.blocks.len();
+    assert_eq!(flat(&h).blocks.len(), n + 1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(3);
+    assert_eq!(flat(&h).blocks.len(), n);
+
+    // through the row: one block more for each it names
+    right_click(&mut h);
+    let label = |h: &Harness<'_, MurmelApp>| {
+        h.query_all_by_label_contains("Split whole row")
+            .filter_map(|n| n.accesskit_node().label())
+            .find(|l| !l.contains("(1 block)"))
+            .unwrap()
+    };
+    let label = label(&h);
+    let more: usize = label
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap();
+    h.get_by_label(&label).click();
+    h.run_steps(5);
+    assert_eq!(flat(&h).blocks.len(), n + more, "{label}");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(3);
+
+    h.state_mut()
+        .call("block.select", serde_json::json!({"items": ["block:1"]}));
+    h.run_steps(3);
+    assert_eq!(problems(&h), Vec::<String>::new(), "the panel");
+    h.key_press(egui::Key::Delete);
+    h.run_steps(5);
+    assert_eq!(flat(&h).blocks.len(), n - 1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+    h.run_steps(3);
+    assert_eq!(flat(&h).blocks, start.blocks);
+}
+
 /// Invariant (Blocking editor M3 "Build", the Final design's keys and
 /// drags): New blocking opens the panel; X takes the Section tool and a
 /// drag from the duct's wall sweeps its section into a block along the

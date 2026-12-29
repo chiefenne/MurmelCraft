@@ -100,7 +100,7 @@ fn widget_key(s: &KeyboardShortcut) -> bool {
 }
 
 /// The keys of the Blocking editor that 2D blocks take too.
-const FLAT_KEYS: [&str; 2] = ["block.undo", "block.redo"];
+const FLAT_KEYS: [&str; 3] = ["block.undo", "block.redo", "block.delete"];
 
 impl MurmelApp {
     /// Run a command: call its tool, or do its window action.
