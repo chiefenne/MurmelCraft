@@ -12,6 +12,4 @@ yanked = "warn"
 # no vulnerability and has no update we could take
 unmaintained = "workspace"
 unsound = "all"
-ignore = [
-    { id = "RUSTSEC-2026-0724", reason = "until 2027-01-31: zbus 5 has no fix and accesskit_unix (eframe) and keyring need it; only another program on the same Linux desktop session can cut the screen reader or key store link" },
-]
+ignore = []

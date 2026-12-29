@@ -1,2 +1,3 @@
 - **A result opens coloured by its velocity** (`velocity`, `U` or `speed`), no longer by patch. A field you chose stays for the next result. A mesh without results opens by patch as before, and scripts and agents without a window see no change.
 - **Quantities come first in Colour by.** Below a line follow labels such as `BlockId`, the parts of the mesh and its quality. The list is taller, so it needs less scrolling. The list in the colour bar puts labels below a line too.
+- **Security: zbus 5.19.2 and zvariant 5.15.2** fix three known vulnerabilities (RUSTSEC-2026-0724, 0740, 0741) in the link to the Linux desktop, which the window toolkit and the key store use.
