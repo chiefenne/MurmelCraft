@@ -252,7 +252,7 @@ everything in MurmelCraft.
 
 1. Press `S` and type `vortcity`, with the typing error. **Derive vorticity**
     is still the first hit. Press Enter. MurmelCraft computes the vorticity
-    and adds it at the end of the list of quantities (step 1).
+    and adds it at the end of the list of quantities of the colour bar.
 
     ![The search finds Derive vorticity although the word has a typing error](images/quickstart/13-search.png)
 
