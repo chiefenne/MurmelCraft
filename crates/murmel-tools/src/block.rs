@@ -10,7 +10,7 @@ use murmel_engine::Session;
 use murmel_engine::blocking::{
     Corner, Filter, Grow, Hidden, Look, MAX_CELLS, Pick, SnapMode, Target, Tool,
 };
-use murmel_engine::flat::FlatPick;
+use murmel_engine::flat::{Change, FlatPick};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -97,6 +97,13 @@ pub(crate) fn save_schema() -> Value {
 
 pub(crate) fn block_save(input: Value, s: &mut Session) -> Run {
     let i: SaveInput = parse(input)?;
+    if let Some(f) = &mut s.flat {
+        let path = i.path.unwrap_or_else(|| f.path.clone());
+        let files = f.save(&path).map_err(mesh_err)?;
+        let mut out = f.json();
+        out["files"] = json!(files);
+        return Ok(out);
+    }
     let b = need_blocking_mut(s)?;
     let path = i.path.unwrap_or_else(|| b.path.clone());
     b.save(&path).map_err(mesh_err)?;
@@ -371,6 +378,60 @@ pub(crate) fn block_look(input: Value, s: &mut Session) -> Run {
         s.blocking_wall_look();
     }
     Ok(blocking_json(s))
+}
+
+// ---- 2D blocks: their changes ---------------------------------------------
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChangeInput {
+    changes: Vec<Change>,
+}
+
+pub(crate) fn change_schema() -> Value {
+    let number = |what: &str| json!({"type": "integer", "minimum": 1, "description": what});
+    let one = |key: &str, fields: Value, required: &[&str]| json!({"type": "object", "properties": {key: object(fields, required)}, "required": [key], "additionalProperties": false});
+    let block = number("The number of the block");
+    object(
+        json!({"changes": {"type": "array", "minItems": 1, "description": "The changes, made together as one step; every number is that of the blocks before them. The same as KoflCraft's section.set_blocks takes", "items": {"oneOf": [
+            one("cells", json!({"block": block, "cells": {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2, "description": "The cells from the block's first corner to its second, and from its second to its third; the numbers become even"}}), &["block", "cells"]),
+            one("move", json!({"corner": number("The number of the corner"), "by": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "How far, in the section's x and y and the file's unit; a corner on a wall slides along it"}}), &["corner", "by"]),
+            one("split", json!({"block": block, "line": {"type": "string", "enum": ["across", "along"], "description": "How the new line runs: across cuts the first count of the block's cells in two, along the second"}, "at": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "Where, as a share of the length (0.5)"}, "row": {"type": "boolean", "description": "Through all blocks of the row"}}), &["block", "line"]),
+            one("delete", json!({"block": block}), &["block"]),
+        ]}}}),
+        &["changes"],
+    )
+}
+
+/// Change the open 2D blocks; the cells are made again at once.
+pub(crate) fn block_change(input: Value, s: &mut Session) -> Run {
+    let i: ChangeInput = parse(input)?;
+    if i.changes.is_empty() {
+        return Err(Diagnostic::new("TOOL002", "give one change at least"));
+    }
+    let Some(f) = &mut s.flat else {
+        return Err(Diagnostic::new(
+            "BLOCKING002",
+            "no 2D blocks are open (block.open with a blocks.json)",
+        ));
+    };
+    let done = f.change(&i.changes).map_err(mesh_err)?;
+    let mut out = f.json();
+    out["notes"] = json!(done.applied.notes);
+    out["cells_changed"] = done
+        .cells
+        .iter()
+        .map(|(block, from, to)| json!({"block": block, "from": from, "to": to}))
+        .collect();
+    out["moved"] = done
+        .applied
+        .moves
+        .iter()
+        .map(|m| json!({"corner": m.corner + 1, "from": m.from, "to": m.to}))
+        .collect();
+    out["split"] = done.applied.cut.iter().map(|b| b + 1).collect();
+    out["deleted"] = done.applied.deleted.iter().map(|b| b + 1).collect();
+    Ok(out)
 }
 
 // ---- stage M2 "Corners": the edits and the editor's history ----------------
@@ -677,11 +738,19 @@ pub(crate) fn block_set_tie(input: Value, s: &mut Session) -> Run {
 }
 
 pub(crate) fn block_undo(_: Value, s: &mut Session) -> Run {
+    if let Some(f) = &mut s.flat {
+        f.undo().map_err(mesh_err)?;
+        return Ok(f.json());
+    }
     let t = need_blocking_mut(s)?.undo().map_err(mesh_err)?;
     edited(s, json!({"undone": t}))
 }
 
 pub(crate) fn block_redo(_: Value, s: &mut Session) -> Run {
+    if let Some(f) = &mut s.flat {
+        f.redo().map_err(mesh_err)?;
+        return Ok(f.json());
+    }
     let t = need_blocking_mut(s)?.redo().map_err(mesh_err)?;
     edited(s, json!({"redone": t}))
 }
@@ -2481,6 +2550,99 @@ mod tests {
         let e = crate::call("block.open", json!({"path": alone}), &mut s);
         assert_eq!(e.diagnostics[0].code, "BLOCKING001");
         assert!(e.diagnostics[0].message.contains("settings.json"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Invariant (2D blocks changed by hand): block.change sets a block's
+    /// cells and moves a corner, tells the blocks that change along, and
+    /// is one step that undo and redo walk; what is refused changes
+    /// nothing; block.save writes the blocks with their picture, into
+    /// another folder with their settings, never over the settings of
+    /// other blocks, and the file opens again as it was shown. Breaks
+    /// when a refused change leaves a step, the undo forgets a corner, or
+    /// a saved plan lacks what kofl mesh needs; no other test changes 2D
+    /// blocks.
+    #[test]
+    fn blocks_of_a_section_change_and_are_saved() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let path = root.join("test-fixtures/blocking/duct2d/blocks.json");
+        let mut s = Session::new(murmel_engine::Tokens::builtin().unwrap());
+        assert!(crate::call("block.open", json!({"path": path}), &mut s).ok());
+        let start = s.flat.clone().unwrap();
+        let e = crate::call("block.undo", json!({}), &mut s);
+        assert_eq!(e.diagnostics[0].code, "BLOCKING008");
+
+        // the cells of block 1: its neighbours take the count along
+        let [a, b] = start.blocks[0].cells;
+        let input = json!({"changes": [{"cells": {"block": 1, "cells": [a, b + 4]}}]});
+        let e = crate::call("block.change", input, &mut s);
+        assert!(e.ok(), "{e:?}");
+        assert_eq!(s.flat.as_ref().unwrap().blocks[0].cells, [a, b + 4]);
+        let changed = e.result["cells_changed"].as_array().unwrap();
+        assert_eq!(
+            changed[0],
+            json!({"block": 1, "from": [a, b], "to": [a, b + 4]})
+        );
+        let along = &s.flat.as_ref().unwrap().along;
+        let told: Vec<_> = changed[1..].iter().map(|c| c["block"].clone()).collect();
+        assert!(
+            !along.is_empty() && json!(along) == json!(told),
+            "{along:?}"
+        );
+        assert_eq!(e.result["unsaved"], true);
+        let cells = s.flat.clone().unwrap();
+
+        // an inner corner goes where it is moved
+        let n = 1 + start.corners.iter().position(|c| !c.on_wall).unwrap();
+        let at = cells.corners[n - 1].local;
+        let input = json!({"changes": [{"move": {"corner": n, "by": [1.0, 0.5]}}]});
+        let e = crate::call("block.change", input, &mut s);
+        assert!(e.ok(), "{e:?}");
+        let moved = s.flat.clone().unwrap();
+        let to = moved.corners[n - 1];
+        let off = (to.local[0] - at[0] - 1.0).hypot(to.local[1] - at[1] - 0.5);
+        assert!(off < 0.01 && to.held, "{off} mm off");
+
+        // refused whole: no step, the blocks as they were
+        let input = json!({"changes": [
+            {"cells": {"block": 1, "cells": [a, b]}},
+            {"move": {"corner": n, "by": [500.0, 0.0]}}
+        ]});
+        let e = crate::call("block.change", input, &mut s);
+        assert_eq!(e.diagnostics[0].code, "BLOCKING011");
+        let f = s.flat.as_ref().unwrap();
+        assert_eq!(
+            (f.blocks.clone(), f.steps()),
+            (moved.blocks.clone(), (2, 0))
+        );
+
+        assert!(crate::call("block.undo", json!({}), &mut s).ok());
+        assert_eq!(s.flat.as_ref().unwrap().corners, cells.corners);
+        assert!(crate::call("block.undo", json!({}), &mut s).ok());
+        let f = s.flat.as_ref().unwrap();
+        assert_eq!((&f.blocks, f.unsaved()), (&start.blocks, false));
+        assert!(crate::call("block.redo", json!({}), &mut s).ok());
+        assert!(crate::call("block.redo", json!({}), &mut s).ok());
+        assert_eq!(s.flat.as_ref().unwrap().corners, moved.corners);
+
+        let dir = std::env::temp_dir().join(format!("murmel-flat-save-{}", std::process::id()));
+        let to = dir.join("blocks.json");
+        let e = crate::call("block.save", json!({"path": to}), &mut s);
+        assert!(e.ok(), "{e:?}");
+        assert_eq!(e.result["files"].as_array().unwrap().len(), 3);
+        assert_eq!(e.result["unsaved"], false);
+        assert!(dir.join("blocks.svg").is_file());
+        let mut again = Session::new(murmel_engine::Tokens::builtin().unwrap());
+        assert!(crate::call("block.open", json!({"path": to}), &mut again).ok());
+        let f = again.flat.as_ref().unwrap();
+        assert_eq!(f.cells(), moved.cells());
+        for (a, b) in f.corners.iter().zip(&moved.corners) {
+            let off = (a.local[0] - b.local[0]).hypot(a.local[1] - b.local[1]);
+            assert!(off < 0.01, "{off} mm");
+        }
+        std::fs::write(dir.join("settings.json"), "{}").unwrap();
+        let e = crate::call("block.save", json!({}), &mut s);
+        assert_eq!(e.diagnostics[0].code, "BLOCKING005");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

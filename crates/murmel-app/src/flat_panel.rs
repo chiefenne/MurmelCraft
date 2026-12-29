@@ -3,7 +3,10 @@
 //! to it (a drag pans, the wheel zooms, nothing turns), the numbers of
 //! the blocks and corners stand on them as in KoflCraft's picture, and
 //! the Blocking panel lists the blocks. A click in the view or on a row
-//! selects; every control calls a `block.*` tool.
+//! selects. A drag from a corner moves it, and the panel takes its
+//! coordinates and the cells of a selected block; the cells are made
+//! again when the drag ends or the value is done, as a change takes a
+//! moment. Every control calls a `block.*` tool.
 
 use egui::{Align2, FontId, Pos2, Rect, RichText, Role, Ui, WidgetInfo};
 use murmel_engine::Camera;
@@ -20,6 +23,19 @@ const BLOCK_ROOM: f32 = 22.0;
 const CORNER_ROOM: f32 = 26.0;
 /// The height of the foot row.
 const FOOT: f32 = 40.0;
+
+/// A corner dragged in the flat view: where the drag began and where the
+/// pointer is, in the section's coordinates.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CornerDrag {
+    pub(crate) corner: usize,
+    from: [f64; 2],
+    to: [f64; 2],
+}
+
+/// Two values being typed or dragged in the panel, for the item and the
+/// state of the blocks they were begun on.
+pub(crate) type Draft = Option<(FlatPick, u64, [f64; 2])>;
 
 /// The points with at least `room` to every point kept before them and
 /// to those `taken`.
@@ -51,6 +67,111 @@ impl MurmelApp {
         if self.flat().is_some() {
             self.session.flat_view();
             self.flight = None;
+        }
+    }
+
+    /// Where a point of the window lies in the section.
+    fn flat_under(&self, at: Pos2, rect: Rect) -> Option<[f64; 2]> {
+        let aspect = (rect.width() / rect.height().max(1.0)) as f64;
+        let ndc = crate::viewport::ndc(at, rect);
+        self.flat()?.under(&self.session.camera, ndc, aspect)
+    }
+
+    /// A primary drag that starts on a corner moves it, not the view.
+    pub(crate) fn flat_drag_start(&mut self, at: Pos2, rect: Rect) -> bool {
+        let Some(from) = self.flat_under(at, rect) else {
+            return false;
+        };
+        let size = [rect.width() as f64, rect.height() as f64];
+        let ndc = crate::viewport::ndc(at, rect);
+        let on = self
+            .flat()
+            .and_then(|f| f.pick(&self.session.camera, ndc, size));
+        let Some(FlatPick::Corner(corner)) = on else {
+            return false;
+        };
+        let id = FlatPick::Corner(corner).id();
+        self.call("block.select", json!({"items": [id]}));
+        self.flat_drag = Some(CornerDrag {
+            corner,
+            from,
+            to: from,
+        });
+        true
+    }
+
+    pub(crate) fn flat_drag_to(&mut self, at: Pos2, rect: Rect) {
+        if let Some(to) = self.flat_under(at, rect)
+            && let Some(d) = &mut self.flat_drag
+        {
+            d.to = to;
+        }
+    }
+
+    /// The drop: the corner goes as far as the pointer went.
+    pub(crate) fn flat_drag_end(&mut self) {
+        let Some(d) = self.flat_drag.take() else {
+            return;
+        };
+        let by = [d.to[0] - d.from[0], d.to[1] - d.from[1]];
+        self.call(
+            "block.change",
+            json!({"changes": [{"move": {"corner": d.corner, "by": by}}]}),
+        );
+    }
+
+    /// While a corner is dragged: the blocks about it as they would lie,
+    /// their edges drawn straight, and what a wall does with it.
+    fn flat_drag_overlay(
+        &self,
+        ui: &Ui,
+        rect: Rect,
+        f: &Flat,
+        screen: &dyn Fn([f64; 3]) -> Option<Pos2>,
+        dark: bool,
+    ) {
+        let Some(d) = self.flat_drag else { return };
+        let Some(c) = f.corners.get(d.corner - 1) else {
+            return;
+        };
+        let to = [0, 1].map(|k| c.local[k] + d.to[k] - d.from[k]);
+        let Some(at) = screen(f.edited.section.plane.global(to, 0.0)) else {
+            return;
+        };
+        let mc = *self.session.tokens.measure.colors(dark);
+        let (line, halo) = (color(mc.line), color(mc.halo));
+        let painter = ui.painter_at(rect);
+        for b in &f.blocks {
+            let Some(k) = b.corners.iter().position(|n| *n == d.corner) else {
+                continue;
+            };
+            let n = b.corners.len();
+            for other in [b.corners[(k + 1) % n], b.corners[(k + n - 1) % n]] {
+                if let Some(o) = f.corners.get(other - 1).and_then(|c| screen(c.at)) {
+                    painter.line_segment([at, o], egui::Stroke::new(3.0, halo));
+                    painter.line_segment([at, o], egui::Stroke::new(1.5, line));
+                }
+            }
+        }
+        painter.circle(at, 5.0, line, egui::Stroke::new(1.5, halo));
+        if c.on_wall {
+            let palette = self.session.tokens.palette(dark);
+            let style = crate::measure::Style {
+                line,
+                probe: color(mc.probe),
+                halo,
+                text: color(palette.text_primary),
+                bg: color(palette.bg_panel).gamma_multiply(0.92),
+            };
+            crate::measure::label(
+                &painter,
+                &style,
+                line,
+                at + egui::vec2(12.0, 10.0),
+                &self.i18n.tr("flat-slides"),
+                true,
+                false,
+            );
         }
     }
 
@@ -123,6 +244,7 @@ impl MurmelApp {
                 }
             }
         }
+        self.flat_drag_overlay(ui, rect, f, &screen, dark);
     }
 
     /// The panel's body for 2D blocks: the file, what the mouse does, the
@@ -151,6 +273,12 @@ impl MurmelApp {
             .i18n
             .tr_args("flat-cells", &[("cells", f.cells().into())]);
         ui.label(RichText::new(line).small().color(secondary));
+        if f.unsaved() {
+            let line = self.i18n.tr("flat-unsaved");
+            ui.label(RichText::new(line).small().color(color(p.status_warn)));
+        }
+        let mut draft = None;
+        let mut save = false;
         let mut calls: Vec<(&'static str, Value)> = Vec::new();
         let body = (ui.available_height() - FOOT).max(120.0);
         let width = ui.available_width();
@@ -167,19 +295,126 @@ impl MurmelApp {
                             .color(secondary),
                     );
                     self.flat_selection(ui, f, &mut calls);
+                    draft = self.flat_values(ui, f, &mut calls);
+                    if !f.notes.is_empty() || !f.along.is_empty() {
+                        self.section(ui, "flat-notes");
+                        if !f.along.is_empty() {
+                            let blocks: Vec<_> = f.along.iter().map(|n| n.to_string()).collect();
+                            let line = self.i18n.tr_args(
+                                "flat-along",
+                                &[
+                                    ("n", blocks.len().into()),
+                                    ("blocks", blocks.join(", ").into()),
+                                ],
+                            );
+                            ui.label(RichText::new(line).small());
+                        }
+                        for n in &f.notes {
+                            ui.label(RichText::new(n).small());
+                        }
+                    }
                     self.flat_blocks(ui, f, &mut calls);
                 });
         });
         ui.separator();
         ui.horizontal(|ui| {
+            let (undo, redo) = f.steps();
+            for (tool, key, n) in [
+                ("block.undo", "blocking-undo", undo),
+                ("block.redo", "blocking-redo", redo),
+            ] {
+                let label = self.i18n.tr(key);
+                let b = ui.add_enabled(n > 0, egui::Button::new(&label));
+                if self.tip_as(b, tool, Some(label), None).clicked() {
+                    calls.push((tool, json!({})));
+                }
+            }
+            let b = ui.button(self.i18n.tr("blocking-save"));
+            save = self.tip(b, "block.save").clicked();
             let b = ui.button(self.i18n.tr("blocking-close"));
             if self.tip(b, "block.close").clicked() {
                 calls.push(("block.close", json!({})));
             }
         });
+        self.flat_draft = draft;
+        if save {
+            self.block_save();
+        }
         for (tool, input) in calls {
             self.call(tool, input);
         }
+    }
+
+    /// The values of the one selected item: the cells of a block along
+    /// its two directions, named by the corners they run between, or the
+    /// coordinates of a corner. Done (Enter, or the drag let go) they are
+    /// a change; gives the values still being set.
+    fn flat_values(&self, ui: &mut Ui, f: &Flat, calls: &mut Vec<(&'static str, Value)>) -> Draft {
+        let [item] = f.selection[..] else { return None };
+        let (now, labels) = match item {
+            FlatPick::Block(n) => {
+                let b = &f.blocks[n - 1];
+                let side = |a: usize, z: usize| {
+                    let (a, z) = (b.corners.get(a)?, b.corners.get(z)?);
+                    Some(self.i18n.tr_args(
+                        "flat-cells-between",
+                        &[("a", (*a).into()), ("b", (*z).into())],
+                    ))
+                };
+                (b.cells.map(|c| c as f64), [side(0, 1)?, side(1, 2)?])
+            }
+            FlatPick::Corner(n) => {
+                let unit = f.unit();
+                let label = |axis: &str| format!("{axis} ({unit})");
+                (f.corners[n - 1].local, [label("x"), label("y")])
+            }
+        };
+        let mut v = match self.flat_draft {
+            Some((of, revision, v)) if of == item && revision == f.revision => v,
+            _ => now,
+        };
+        let size = f.size();
+        let frame = ui.visuals().widgets.noninteractive.bg_stroke;
+        let mut done = false;
+        for (k, label) in labels.into_iter().enumerate() {
+            ui.horizontal(|ui| {
+                // a frame says that the number can be set
+                ui.visuals_mut().widgets.inactive.bg_stroke = frame;
+                let l = ui.label(RichText::new(label).small());
+                let drag = match item {
+                    // the counts are even: every cell of a block is split
+                    FlatPick::Block(_) => egui::DragValue::new(&mut v[k])
+                        .range(2..=murmel_engine::blocking::MAX_CELLS)
+                        .speed(0.2)
+                        .max_decimals(0),
+                    FlatPick::Corner(_) => egui::DragValue::new(&mut v[k])
+                        .speed(1e-3 * size)
+                        .max_decimals(6),
+                };
+                let r = self.tip(ui.add(drag), "block.change").labelled_by(l.id);
+                done |= r.drag_stopped() || r.lost_focus();
+            });
+        }
+        if v == now {
+            return None;
+        }
+        if !done {
+            return Some((item, f.revision, v));
+        }
+        let change = match item {
+            FlatPick::Block(n) => {
+                let cells = v.map(|c| c.round() as usize);
+                json!({"cells": {"block": n, "cells": cells}})
+            }
+            // only the way of the value that was set: the corner's place
+            // is shown a little beside the one a move is counted from
+            FlatPick::Corner(n) => {
+                let by = [0, 1].map(|k| v[k] - now[k]);
+                json!({"move": {"corner": n, "by": by}})
+            }
+        };
+        calls.push(("block.change", json!({"changes": [change]})));
+        None
     }
 
     /// The selected items, each with what the engineer asks of it.

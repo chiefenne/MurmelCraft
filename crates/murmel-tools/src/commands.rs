@@ -3095,10 +3095,12 @@ pub fn commands() -> Vec<Command> {
         EDITOR,
         &["Ctrl+Z"],
         Dynamic("block.undo", |s| {
-            s.blocking
-                .as_ref()
-                .is_some_and(|b| !b.history.undo_steps().is_empty())
-                .then(|| json!({}))
+            let flat = s.flat.as_ref().is_some_and(|f| f.steps().0 > 0);
+            (flat
+                || s.blocking
+                    .as_ref()
+                    .is_some_and(|b| !b.history.undo_steps().is_empty()))
+            .then(|| json!({}))
         }),
     ));
     v.push(cmd(
@@ -3107,10 +3109,12 @@ pub fn commands() -> Vec<Command> {
         EDITOR,
         &["Ctrl+Shift+Z"],
         Dynamic("block.redo", |s| {
-            s.blocking
-                .as_ref()
-                .is_some_and(|b| !b.history.redo_steps().is_empty())
-                .then(|| json!({}))
+            let flat = s.flat.as_ref().is_some_and(|f| f.steps().1 > 0);
+            (flat
+                || s.blocking
+                    .as_ref()
+                    .is_some_and(|b| !b.history.redo_steps().is_empty()))
+            .then(|| json!({}))
         }),
     ));
     v.push(cmd(
@@ -3691,6 +3695,10 @@ pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
     ),
     ("block.check", "the Blocking panel's check list"),
     ("block.pick", "a click in the view while a blocking is open"),
+    (
+        "block.change",
+        "the Blocking panel's counts and coordinates of 2D blocks, and a drag of a corner",
+    ),
     (
         "block.add_vertex",
         "a click of the Corners tool (Q), or the Blocking panel's typed corner",

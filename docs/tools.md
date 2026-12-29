@@ -118,7 +118,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `schlieren.set` | 1 | read | Make or change the schlieren image of the result and show it on the slices, the walls and a 2-D result (the field schlieren, coloured grey from black 0 to white 1; the colour look colours by hue). look: exponential (exp(-k |g| / g_ref), Quirk and Karni 1996: every density gradient dark), knife_edge (1/2 + 1/2 tanh(k g.d / g_ref), the gradient's component along angle in the image), colour (hue the gradient's direction in the image, brightness 1 - exp(-k |g| / g_ref)) or shadowgraph (1/2 - 1/2 tanh(k lap / s_ref), the Laplacian across the light). g is the gradient of n - 1 across the light (its part along the light left out), g_ref and s_ref the 99th percentile over the cells (at least a thousandth of the largest). n - 1 is K rho by Gladstone-Dale (air's K, or the mixture's from the Y_ species), else from the temperature at 1 atm (rho = p0 / (R T)), else the field named in source as it is. sensitivity: k (0.001 to 1000, a new image's from your defaults, else 3). angle: the knife edge's angle (degrees; 0 the image's right, 90 its up). light: view (the view's direction now; on a 2-D mesh its thin axis from the side the view looks from), an axis (x, -y, +z) or a vector; up: the image's up. Fields left out keep the image's; a new one starts from your defaults and the view. enabled: its eye (colouring by it, or back to the colouring before); left out, a new one shows and a hidden one stays hidden. The field is made again at each step of a series and kept in session files. The result's schlieren lists it and what n was made from. |
 | `schlieren.clear` | 1 | read | Take the schlieren image away: the colouring goes back to what it was before, the field schlieren goes. Refused while an iso-surface, the arrows or a streamline set is made from it. |
 | `block.open` | 1 | read | Open a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0 or 1.1, the topo.json kofl mesh grids), or the 2D blocks of a section (koflcraft.section-blocks, the blocks.json that kofl mesh PART PLAN --cells quads --plan writes, with its settings.json beside it), in the Blocking editor. 2D blocks show flat: an open mesh closes, the view turns straight to the section in parallel projection, and the cells they give are drawn thin under the block edges; the result has kind 2d, the counts, KoflCraft's summary and the selection. A topology: its blocks drawn over the wall with the depth cues of its look (block.look), its check listed. Its first STL or surface file (beside it, under the name it gives) opens as the mesh unless open already, see-through at the look's wall opacity; without one, a mesh must be open (BLOCKING006). Walls named by a patch map or STEP faces are not read yet (warning BLOCKING003). Replaces an open blocking; stays open when another mesh opens. The result lists corners, edges, faces, blocks, patches, the walls read, the check, the selection and the look. |
-| `block.save` | 1 | write-files | Write the open blocking as KoflCraft's topology file (JSON, koflcraft.block-topology 1.1 when a corner is tied, else 1.0, written by the shared crate) to path, else to the file it was opened from or saved to last; kofl mesh grids it. The walls keep the names the file gives them, relative to its folder. |
+| `block.save` | 1 | write-files | Write the open blocking as KoflCraft's topology file (JSON, koflcraft.block-topology 1.1 when a corner is tied, else 1.0, written by the shared crate) to path, else to the file it was opened from or saved to last; kofl mesh grids it. The walls keep the names the file gives them, relative to its folder. 2D blocks are written as their blocks.json with the picture blocks.svg beside it, and into another folder (made if it is not there) with their settings.json; files names all of them, and kofl mesh PLAN/blocks.json makes the mesh. |
 | `block.close` | 1 | read | Close the open blocking or 2D blocks; the mesh stays. |
 | `block.info` | 1 | read | The open blocking: path, corners, edges, faces, blocks, patches, surfaces, the walls read (points, triangles), notes, the check, the selection with each item's details (a corner's place and blocks, an edge's curve, distribution, cells and length, a face's blocks, patch and surface, a block's corners, cells and issues), the click filter and the look. Of 2D blocks: every block with its cells, corners, least scaled Jacobian and grade, and every corner with its place in the section, whether it lies on the wall and whether it is held where it was moved to. |
 | `block.check` | 1 | read | The live check of the open blocking by the crate MurmelCraft shares with KoflCraft (mesh-blocking): passed, the list the Blocking panel shows (blocks, cells, points, chains, each issue with its kind, message and the blocks it names), and KoflCraft's own block.check answer (counts, chains, faces, the keep-or-relax class of the walls' edges) or why it refuses. The check warns and never takes an edit back. |
@@ -148,6 +148,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `block.remove_block` | 1 | read | Remove blocks of the open blocking together (blocks, else the selected blocks; KoflCraft's remove_blocks): their faces left outside go to the patch open; the corners stay. The last block may go too. One step. |
 | `block.delete` | 1 | read | Delete what is selected in the open blocking (Delete): the selected blocks together (as block.remove_block), else the selected corners that nothing uses (as block.remove_vertex). One step. |
 | `block.set_count` | 1 | read | Set the cells along the chain of an edge of the open blocking (edge, else the selected edge): cells, or by this many more or fewer (at least 1). Every block on the chain takes the count (KoflCraft's block.set_count). One step. |
+| `block.change` | 1 | read | Change the open 2D blocks (block.open with a blocks.json) and mesh them again: set the cells of a block, move a corner by a distance, split a block or its whole row across or along, delete one (free quads take its place). KoflCraft's own code makes the changes (mesh-blocking, as kofl section set-blocks): together, as one step block.undo takes back, or none of them (BLOCKING011: a block would fold or the cells do not go together). Blocks that share an edge share its cells, so others can change along: cells_changed lists them; notes says what else came of it. After a split or a deletion blocks and corners have new numbers. The file changes with block.save. |
 | `datum.list` | 1 | read | List the datum surfaces: id, shape, centre, size and axis (or the geometry it lies on), enabled, opacity and triangles drawn. |
 | `cutout.list` | 1 | read | List the cutouts: id, shape, centre, size, axis, invert, targets and enabled. |
 | `geometry.remove` | 1 | read | Remove an added geometry (geometry: geometry:<n>; left out, the one selected last, else the one added last), or all of them (all). The ones after it move up one, their ids with them. The case's geometry stays with its mesh (hide it with geometry.set). |
@@ -7514,6 +7515,161 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `block.change`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "changes": {
+      "description": "The changes, made together as one step; every number is that of the blocks before them. The same as KoflCraft's section.set_blocks takes",
+      "items": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "cells": {
+                "additionalProperties": false,
+                "properties": {
+                  "block": {
+                    "description": "The number of the block",
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "cells": {
+                    "description": "The cells from the block's first corner to its second, and from its second to its third; the numbers become even",
+                    "items": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "block",
+                  "cells"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "cells"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "move": {
+                "additionalProperties": false,
+                "properties": {
+                  "by": {
+                    "description": "How far, in the section's x and y and the file's unit; a corner on a wall slides along it",
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "corner": {
+                    "description": "The number of the corner",
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "corner",
+                  "by"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "move"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "split": {
+                "additionalProperties": false,
+                "properties": {
+                  "at": {
+                    "description": "Where, as a share of the length (0.5)",
+                    "exclusiveMaximum": 1,
+                    "exclusiveMinimum": 0,
+                    "type": "number"
+                  },
+                  "block": {
+                    "description": "The number of the block",
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "line": {
+                    "description": "How the new line runs: across cuts the first count of the block's cells in two, along the second",
+                    "enum": [
+                      "across",
+                      "along"
+                    ],
+                    "type": "string"
+                  },
+                  "row": {
+                    "description": "Through all blocks of the row",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "block",
+                  "line"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "split"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "delete": {
+                "additionalProperties": false,
+                "properties": {
+                  "block": {
+                    "description": "The number of the block",
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "block"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "delete"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "minItems": 1,
+      "type": "array"
+    }
+  },
+  "required": [
+    "changes"
+  ],
+  "type": "object"
+}
+```
+
 ### `datum.list`
 
 ```json
@@ -12018,6 +12174,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `BLOCKING008` | error | There is no edit of the blocking to undo, or no undone edit to redo. |  |
 | `BLOCKING009` | error | Nothing to place a corner on or move it to under the point: no corner, no work plane and no wall there. | Point at the wall, a corner or the work plane (a clip plane that cuts), or type the coordinates. |
 | `BLOCKING010` | error | The open blocks are the 2D blocks of a section, and the tool works on a 3D blocking. | Open a topo.json with block.open for it. |
+| `BLOCKING011` | error | A change of the 2D blocks cannot be made: a block would fold or get poor cells, the cells asked for do not go together, or a number names no block or corner. The blocks stay as they were. | Make a smaller change; the message says what is in the way. |
 | `DATUM001` | error | No datum surface has the number given, or there is none. | Name one datum.list lists (datum:1 is the first), or add one with datum.set new. |
 | `DATUM002` | error | As many datum surfaces as allowed are set already (8). | Remove one with datum.clear first. |
 | `DATUM003` | error | The geometry named is not one added beside the case. | Name one geometry.list lists as geometry:<n>, or add one with geometry.add. |

@@ -3662,6 +3662,7 @@ tool-block-weld-faces = Weld a face onto another
 tool-block-remove-block = Remove blocks
 tool-block-delete = Delete the selection
 tool-block-set-count = Cells along a chain
+tool-block-change = Change 2D blocks
 
 # The marmot's burrow (crates/murmel-app/src/burrow.rs). Reading on spoils
 # the hunt.
@@ -3762,13 +3763,21 @@ burrow-cell-sunk = a sunk ship
 
 # The 2D blocks of a section in the Blocking panel (flat view).
 flat-cells = { $cells } cells, wall layers included
-flat-mouse = Click a block or a corner to select it, Shift + click adds. Drag to move the view, scroll to zoom.
-flat-hint = Click to select · Drag to move · Wheel to zoom
+flat-mouse = Click a block to set its cells, drag a corner to move it. Drag elsewhere to move the view, scroll to zoom.
+flat-unsaved = Changed, not saved yet
+flat-slides = slides along the wall
+flat-notes = Last change
+flat-along = { $n ->
+    [one] Block { $blocks } shares these cells and changed along.
+   *[other] Blocks { $blocks } share these cells and changed along.
+}
+flat-cells-between = Cells from corner { $a } to { $b }
+flat-hint = Click to select · Drag a corner to move it · Drag to move the view · Wheel to zoom
 flat-selection-none = Nothing selected.
 flat-block = Block { $n }: { $i } × { $j } cells, corners { $corners }, cell quality { $quality }
 flat-corner = Corner { $n }: { $x }, { $y } { $unit }, { $place }
 flat-corner-held = moved by hand
-flat-corner-wall = on the outline
+flat-corner-wall = on a wall or its layers
 flat-corner-free = inside
 flat-block-row = Block { $n }: { $i } × { $j } cells
 flat-block-row-poor = Block { $n }: { $i } × { $j } cells, quality only { $quality }

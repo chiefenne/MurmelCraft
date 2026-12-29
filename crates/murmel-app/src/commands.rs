@@ -99,6 +99,9 @@ fn widget_key(s: &KeyboardShortcut) -> bool {
         )
 }
 
+/// The keys of the Blocking editor that 2D blocks take too.
+const FLAT_KEYS: [&str; 2] = ["block.undo", "block.redo"];
+
 impl MurmelApp {
     /// Run a command: call its tool, or do its window action.
     pub(crate) fn run_command(&mut self, ctx: &egui::Context, c: &Command) {
@@ -107,7 +110,7 @@ impl MurmelApp {
         // 2026-12-10), not the session.
         // While the Blocking panel is open, Save writes the blocking
         // (BE-08).
-        if c.id == "window.session_save" && self.show_blocking && self.session.blocking.is_some() {
+        if c.id == "window.session_save" && self.show_blocking && self.session.has_blocking() {
             self.block_save();
             ctx.request_repaint();
             return;
@@ -342,8 +345,10 @@ impl MurmelApp {
         // The Blocking editor's own keys act while its panel shows a
         // blocking, and come first there: they win over the others.
         let editor = self.block_tool().is_some();
+        // 2D blocks take the few of them they have.
+        let flat = self.flat().is_some();
         for c in &self.commands {
-            if c.editor() && !editor {
+            if c.editor() && !editor && !(flat && FLAT_KEYS.contains(&c.id.as_str())) {
                 continue;
             }
             for k in &c.keys {
@@ -449,6 +454,12 @@ impl MurmelApp {
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             self.stop_flow_pick();
+        }
+        // Esc lets a dragged corner of 2D blocks go: it stays.
+        if self.flat_drag.is_some()
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.flat_drag = None;
         }
         // Esc puts the Blocking editor's tool back to Select (and lets a
         // dragged corner go) before it clears the selection.
