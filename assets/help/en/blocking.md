@@ -7,7 +7,7 @@ Open a block topology of KoflCraft's block mesher, or start a new one, and see i
 
 <!-- more -->
 
-New to the editor? [The blocking tutorial](https://github.com/chiefenne/MurmelCraft/blob/main/docs/blocking-tutorial.md) (`docs/blocking-tutorial.md` in the repository) walks through every tool on the made-up tee of `test-fixtures/blocking/tee`, step by step, with the keys of a Mac.
+New to the editor? [The Blocking editor guide](https://github.com/chiefenne/MurmelCraft/blob/main/docs/blocking-tutorial.md) (`docs/blocking-tutorial.md` in the repository) walks through every tool on the made-up tee of `test-fixtures/blocking/tee`, step by step, with the keys of a Mac.
 
 ## Open and save
 

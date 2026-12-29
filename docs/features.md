@@ -254,7 +254,7 @@ window, `murmel` and the MCP server.
   blocks are made of eight corners, by sweeping a duct's section, by
   extruding a face or by connecting two faces, and split along a chain;
   KoflCraft's own check runs after every edit, and the editor has its own
-  undo ([tutorial](blocking-tutorial.md)). The 2D blocks of a section
+  undo ([guide](blocking-tutorial.md)). The 2D blocks of a section
   (`blocks.json`) open flat, with their cells and numbers: drag a corner,
   set the cells of a block, split a block or its whole row by a right
   click, delete one, undo, save.

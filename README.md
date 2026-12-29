@@ -10,6 +10,17 @@
 
 <table>
   <tr>
+    <td width="46%"><a href="docs/quickstart.md"><img src="docs/images/quickstart/chat-mixing.jpg" alt="Streamlines of the hot water, coloured by temperature: they enter through the branch, bend into the pipe and mix" width="400" height="241"></a></td>
+    <td>
+      <h3>New here? Start with the quick start</h3>
+      <p>In about half an hour you take a pipe junction from its STL file to a picture of the flow: name the openings, mesh it with KoflCraft, compute it with FoehnCraft, look at the result. By hand, or with an AI assistant.</p>
+      <p><b><a href="docs/quickstart.md">▶ Open the quick start</a></b></p>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
     <td><a href="docs/gallery.md#streamlines"><img src="assets/readme/grid/04-streamlines.jpg" alt="Streamline tubes coloured by speed run from the inlet pipe of the Manifold through its bend into the box" width="290" height="181"></a></td>
     <td><a href="docs/gallery.md#vorticity-iso-surface-and-slices"><img src="assets/readme/grid/05-vorticity-iso-slices.jpg" alt="Three speed slices across the box of the Manifold and an orange iso-surface of the vorticity magnitude" width="290" height="181"></a></td>
     <td><a href="docs/gallery.md#cell-types-under-a-clip-plane"><img src="assets/readme/grid/02-cell-types-clip.jpg" alt="The Manifold coloured by cell type under a flat clip plane with its slide arrow and tilt arcs: prism layers along the walls, polyhedra in the core" width="290" height="181"></a></td>
@@ -33,8 +44,8 @@ theme, the SpaceMouse and the sprays; how
 the pictures are made is in [tools/readme-tour](tools/readme-tour/README.md).</sub>
 
 <p align="center">
-  <b><a href="#install">Install</a></b> ·
   <b><a href="docs/quickstart.md">Quick start</a></b> ·
+  <b><a href="#install">Install</a></b> ·
   <b><a href="docs/features.md">What works today</a></b> ·
   <b><a href="docs/gallery.md">Gallery</a></b> ·
   <b><a href="docs/chats.md">Example chats</a></b> ·
@@ -154,7 +165,7 @@ with what (with combination matrices and a command card) is in the
 - **From CAD to mesh.** STEP models with one patch per body, the flow
   space of a part or an assembly taken out of the metal, a Blocking editor
   for KoflCraft's block mesher
-  ([tutorial](docs/blocking-tutorial.md)), and porous structures (TPMS
+  ([guide](docs/blocking-tutorial.md)), and porous structures (TPMS
   lattices, honeycombs) shown live, graded and joined into housings.
 - **Boundary patches.** Naming the patches of an STL before KoflCraft
   meshes it, with five pick tools and the surface file

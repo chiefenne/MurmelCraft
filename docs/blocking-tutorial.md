@@ -1,4 +1,4 @@
-# Blocking editor tutorial
+# Blocking editor guide
 
 A hands-on walk through everything the Blocking editor can do today
 (stages M1 to M4: see, corners, build, connect), on the made-up tee in
@@ -285,7 +285,7 @@ before the click, and nothing happens.
 
 ## Known issues
 
-Found while checking this tutorial (15 December 2026); the steps above
+Found while checking this guide (15 December 2026); the steps above
 go around them.
 
 - **A sweep dragged past an open end runs past it.** Let go at the end.
