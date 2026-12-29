@@ -316,7 +316,7 @@ const ERROR_SECONDS: f64 = 10.0;
 
 /// The height the list Colour by may take, in points: the quantities of a
 /// usual result, the line and what follows it show without scrolling.
-const LIST_HEIGHT: f32 = 560.0;
+pub(crate) const LIST_HEIGHT: f32 = 640.0;
 
 impl MurmelApp {
     pub fn new(cc: &eframe::CreationContext<'_>, open: Option<PathBuf>) -> Result<Self, String> {

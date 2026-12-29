@@ -141,6 +141,8 @@ pub fn install(ctx: &egui::Context, tokens: &Tokens) {
             s.spacing.button_padding = egui::vec2(8.0, 4.0);
             s.spacing.interact_size.y = 28.0;
             s.spacing.menu_margin = egui::Margin::same(8);
+            // Room for the long list Colour by; a popup starts no taller.
+            s.spacing.default_area_size.y = crate::app::LIST_HEIGHT + 40.0;
         });
     }
 }
