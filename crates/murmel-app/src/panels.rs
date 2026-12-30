@@ -95,6 +95,7 @@ impl MurmelApp {
                 | Item::Stream(_)
                 | Item::Surface(_)
                 | Item::Geometry(_)
+                | Item::MeshSurface
                 | Item::Cutout(_)
                 | Item::Datum(_)
                 | Item::Schlieren
@@ -229,6 +230,9 @@ impl MurmelApp {
                 });
                 tree_ui::group(ui, &look, &p, Group::Model, &model_name, plus, |ui| {
                     if let Some(a) = self.case_row(ui, &look, &p, &file, badge, &badge_tip) {
+                        action = Some(a);
+                    }
+                    if let Some(a) = self.mesh_surface_row(ui, &look, &p) {
                         action = Some(a);
                     }
                     if let Some(a) = self.added_rows(ui, &look, &p) {
@@ -1656,6 +1660,8 @@ impl MurmelApp {
             Some((area, name)) => {
                 let name = if area == "kind" {
                     self.i18n.tr(&format!("kind-{name}"))
+                } else if c.item == "geometry:surface" {
+                    self.i18n.tr("tree-mesh-surface")
                 } else if matches!(area, "clip" | "slice" | "iso" | "region" | "stream") {
                     self.i18n
                         .tr_args("props-clip-name", &[("n", name.to_string().into())])

@@ -429,6 +429,28 @@ A file wound inwards is red outside: `{"tool": "display.sides", "input":
 the inside colour with `{"volume": true}`. In the window: right-click the
 name in the model tree, Inside colour.
 
+<a id="mesh-surface"></a>
+## Show only the surface of a volume mesh
+
+No STL at hand: the mesh's outer faces as a hollow shell, grey outside and
+red inside, cut open.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "case.vtkhdf"}},
+  {"tool": "geometry.surface", "input": {"shown": true}},
+  {"tool": "clip.set", "input": {"normal": [0, 0, 1], "mode": "flat"}},
+  {"tool": "view.standard", "input": {"view": "iso"}},
+  {"tool": "view.fit", "input": {}},
+  {"tool": "export.image", "input": {"path": "surface.png", "width": 1600, "height": 1000}}
+]
+```
+
+`{"outer_only": true}` leaves out bodies inside the mesh, `{"lines":
+"features"}` adds the creases, and `{"look": "see_through"}` lets a slice
+inside show through. In the window: Shift + T, or the eye of Mesh surface
+in the model tree.
+
 <a id="check-blocking"></a>
 ## Check a block topology for KoflCraft and see it
 

@@ -7555,3 +7555,28 @@ fn the_inside_colour_is_set_from_the_tree() {
     let issues = problems(&h);
     assert!(issues.is_empty(), "{issues:#?}");
 }
+
+/// Invariant (the maintainer's card of 2026-12-30, "Own row in the
+/// tree"): the volume mesh's surface has a row whose eye shows it in the
+/// mesh's place, whose menu sets its lines, and Shift+T goes back to the
+/// mesh; every control has a name. The tools' test clicks nothing.
+#[test]
+fn the_mesh_surface_has_a_row_of_its_own() {
+    let mut h = harness();
+    h.get_by_label("Show Mesh surface").click();
+    h.run_steps(3);
+    let d = &h.state().session.display;
+    assert!(d.mesh_surface_on() && !d.geometry.shown);
+    h.get_by_role_and_label(Role::Button, "Mesh surface")
+        .click_secondary();
+    h.run_steps(3);
+    h.get_by_label("Outer shell only").click();
+    h.run_steps(3);
+    assert!(h.state().session.display.mesh_surface.outer_only);
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::T);
+    h.run_steps(3);
+    let d = &h.state().session.display;
+    assert!(d.geometry.shown && !d.mesh_surface_on());
+}

@@ -8544,7 +8544,7 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.47\""), "the session format of today");
+    assert!(text.contains("\"1.48\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);
@@ -9497,4 +9497,101 @@ fn sides_switch_colour_swap_and_are_kept() {
     s.redraw();
     let m = s.mesh.as_ref().unwrap();
     assert!(m.surface.colors.iter().all(|c| *c == grey), "solid");
+}
+
+/// Invariant (the maintainer's cards of 2026-12-30): geometry.surface
+/// shows the surface of a volume mesh in the mesh's place and the mesh
+/// brings itself back; the geometry commands (G, see-through) act on
+/// whichever of the two stands for the case, and G brings the hidden one
+/// back; colour, inside, opacity and material go by geometry:surface; it
+/// is an undo step, a session file keeps it (1.48), a view default opens
+/// meshes as their surface, but an STL as itself (GEOM008 when asked).
+/// The engine and render tests set the display directly.
+#[test]
+fn the_mesh_surface_stands_for_the_mesh() {
+    let dir = scratch("mesh-surface");
+    let mesh = channel_case(&dir);
+    let mut s = session();
+    assert!(call("mesh.open", json!({ "path": mesh }), &mut s).ok());
+    let faces = s.mesh.as_ref().unwrap().surface.faces;
+    let run = |id: &str, s: &mut Session| {
+        let all = crate::commands::commands();
+        let c = all.iter().find(|c| c.id == id).unwrap();
+        let (tool, input) = c.input(s).unwrap();
+        let e = call(tool, input, s);
+        assert!(e.ok(), "{id}: {:?}", e.diagnostics);
+        e
+    };
+    let shows = |s: &Session| (s.display.geometry.shown, s.display.mesh_surface_on());
+    let e = run("geometry.surface:toggle", &mut s);
+    assert_eq!(shows(&s), (false, true));
+    let list = e.result["geometries"].as_array().unwrap().clone();
+    assert_eq!(list[0]["shown"], json!(false));
+    assert_eq!(list[1]["id"], "geometry:surface");
+    assert_eq!(list[1]["faces"], json!(faces));
+    assert_eq!(list[1]["outside"], "#B9BDC3");
+    run("geometry.set:toggle", &mut s);
+    assert_eq!(shows(&s), (false, false));
+    run("geometry.set:toggle", &mut s);
+    assert_eq!(shows(&s), (false, true), "G brings the surface back");
+    run("geometry.set:see-through", &mut s);
+    assert!(s.display.see_through() && s.display.geometry.look == murmel_engine::MeshLook::Faces);
+    let id = "geometry:surface";
+    for (tool, input) in [
+        ("geometry.set", json!({"geometry": id, "look": "faces"})),
+        ("display.opacity", json!({"item": id, "opacity": 0.5})),
+        ("display.set_color", json!({"item": id, "color": "#102030"})),
+        ("display.sides", json!({"item": id, "inside": "#405060"})),
+        ("render.material", json!({"item": id, "preset": "chrome"})),
+        ("select.item", json!({ "item": id })),
+        (
+            "geometry.surface",
+            json!({"lines": "features", "outer_only": true}),
+        ),
+    ] {
+        let e = call(tool, input, &mut s);
+        assert!(e.ok(), "{tool}: {:?}", e.diagnostics);
+    }
+    assert_eq!(s.material_slots().mesh, 1);
+    let kept = s.display.mesh_surface;
+    assert_eq!(kept.opacity, 0.5);
+    assert!(call("journal.undo", json!({}), &mut s).ok());
+    assert!(!s.display.mesh_surface.outer_only);
+    assert!(call("journal.redo", json!({}), &mut s).ok());
+    let file = dir.join("surface.murmel");
+    assert!(call("session.save", json!({ "path": file }), &mut s).ok());
+    let mut t = session();
+    let e = call("session.load", json!({ "path": file }), &mut t);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!((t.display.mesh_surface, shows(&t)), (kept, (false, true)));
+    assert_eq!(t.display.sides, s.display.sides);
+    assert_eq!(t.display.colors, s.display.colors);
+    let e = call(
+        "geometry.set",
+        json!({"geometry": id, "scale": 2.0}),
+        &mut s,
+    );
+    assert_eq!(e.diagnostics[0].code, "GEOM004");
+    run("geometry.surface:toggle", &mut s);
+    assert_eq!(shows(&s), (true, false));
+
+    // The default: a mesh opens as its surface, an STL as itself.
+    run("geometry.surface:toggle", &mut s);
+    s.config_dir = Some(dir.join("config"));
+    let v = json!({"kind": "view", "keys": ["mesh_surface"]});
+    let e = call("settings.set_default", v, &mut s);
+    assert_eq!(e.result["saved"]["mesh_surface"], json!(true));
+    let mut t = session();
+    t.defaults = s.defaults.clone();
+    murmel_engine::defaults::start_view(&mut t);
+    assert!(call("mesh.open", json!({ "path": mesh }), &mut t).ok());
+    assert_eq!(shows(&t), (false, true));
+    let stl = root().join("test-fixtures/stl/cylinder.stl");
+    assert!(call("mesh.open", json!({ "path": stl }), &mut t).ok());
+    assert_eq!(shows(&t), (true, false));
+    let e = call("geometry.surface", json!({"shown": true}), &mut t);
+    assert_eq!(e.diagnostics[0].code, "GEOM008");
+    assert!(call("mesh.open", json!({ "path": mesh }), &mut t).ok());
+    assert_eq!(shows(&t), (false, true), "and the next mesh again");
+    std::fs::remove_dir_all(&dir).ok();
 }

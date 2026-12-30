@@ -43,7 +43,8 @@
 //! assembly, their gaps and the names of its spaces (since 1.43), the open
 //! blocking of the Blocking editor with its look and pick filter (since
 //! 1.44), the unit said of a surface model's numbers (since 1.45), the
-//! colour mode surface values took the place of (since 1.46), the
+//! colour mode surface values took the place of (since 1.46), the inside
+//! colours (since 1.47), the surface of the volume mesh (since 1.48), the
 //! user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
@@ -70,6 +71,7 @@ use crate::extract::{Iso, MeshLook, Slice};
 use crate::field::{FieldChoice, FieldSet, FieldStyle, RangeMode};
 use crate::glyph::Arrows;
 use crate::measure::{Measurement, Probe};
+use crate::mesh_surface::MeshSurface;
 use crate::parcel::ParcelView;
 use crate::quality::Metric;
 use crate::region::Region;
@@ -78,7 +80,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.47";
+pub const SESSION_VERSION: &str = "1.48";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -218,6 +220,10 @@ pub struct DisplayState {
     /// as a new mesh does, which draws it as that file did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub geometry: Option<crate::geometry::Geometry>,
+    /// The surface of the volume mesh (1.48); an older file shows the
+    /// mesh.
+    #[serde(default, skip_serializing_if = "MeshSurface::is_default")]
+    pub mesh_surface: MeshSurface,
     /// The opacity of results drawn see-through, by item id (1.23).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub opacity: BTreeMap<String, f32>,
@@ -498,6 +504,7 @@ impl SessionFile {
                 },
                 mesh_look: d.mesh_look,
                 geometry: s.mesh.is_some().then_some(d.geometry),
+                mesh_surface: d.mesh_surface,
                 opacity: d
                     .opacity
                     .iter()
@@ -1034,6 +1041,11 @@ impl Session {
         d.schlieren = None;
         d.mesh_look = s.mesh_look;
         d.geometry = s.geometry.unwrap_or_default();
+        d.mesh_surface = s.mesh_surface;
+        d.mesh_surface.opacity = crate::geometry::opacity(d.mesh_surface.opacity);
+        if d.mesh_surface.shown {
+            d.show_mesh_surface(true);
+        }
         d.show_blocks = s.show_blocks;
         d.hide_handles = s.hide_handles;
         d.category = s.category;

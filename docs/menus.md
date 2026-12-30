@@ -149,6 +149,14 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Geometry: see-through → `geometry.set`
   - Geometry: faint outline → `geometry.set`
   - Geometry: faces → `geometry.set`
+- **Mesh surface** ▸
+  - Mesh or its surface `Shift + T` → `geometry.surface`
+  - Mesh surface: outer shell only (on or off) → `geometry.surface`
+  - Mesh surface: no lines → `geometry.surface`
+  - Mesh surface: feature lines → `geometry.surface`
+  - Mesh surface: mesh lines → `geometry.surface`
+  - Mesh surface: one colour → `geometry.surface`
+  - Mesh surface: the patches' colours → `geometry.surface`
 - **Look when results first show** ▸
   - When results first show: see-through → `display.mesh_look`
   - When results first show: faint outline → `display.mesh_look`

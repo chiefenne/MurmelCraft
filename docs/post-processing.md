@@ -135,6 +135,7 @@ eye and a look of its own:
 | What | Window | Tool |
 |---|---|---|
 | Hide or show the geometry; the results stay | G, the eye beside the mesh's name, Geometry, Show or hide the geometry | `geometry.set` `{"shown": false}` |
+| Only the surface of the volume mesh, hollow and in one colour, in the mesh's place | Shift + T; the eye of Mesh surface in the tree | `geometry.surface` `{"shown": true}` |
 | See-through, faces or the faint outline | click the look beside the mesh's name; Geometry, Look; Alt + T for see-through | `geometry.set` `{"look": "see_through"}` |
 | How opaque the see-through geometry is | right-click the look, Opacity | `geometry.set` `{"opacity": 0.4}` |
 | A result's opacity | right-click a slice, iso-surface, the arrows, a streamline set or the parcels, Opacity | `display.opacity` `{"item": "iso:1", "opacity": 0.5}` |

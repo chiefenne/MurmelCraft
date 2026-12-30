@@ -63,6 +63,13 @@ window, `murmel` and the MCP server.
   mesh too when switched on, their inside taken from the cells. Both
   colours, one item's own, swapped sides and the switches are yours to
   set and to keep as defaults.
+- The surface of a volume mesh (`geometry.surface`, Shift + T): its outer
+  faces as one surface in the mesh's place, grey outside and red inside,
+  hollow where a clip plane cuts it, as if its STL were loaded; with or
+  without what stands inside the mesh, no lines, feature lines or mesh
+  lines, one colour or the patches', its own look, opacity and material,
+  beside any STL and STEP geometries. A view default opens every mesh
+  that way.
 - Clip targets and cutouts (`clip.set` `targets`, `cutout.set`, Alt + O):
   each clip plane cuts everything, the geometries, the results or the
   items you tick; a box, sphere or cylinder cutout takes the geometry

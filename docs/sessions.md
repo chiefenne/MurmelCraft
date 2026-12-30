@@ -169,6 +169,11 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   ["patch:body"]}`, left out as a new session starts them (on, the
   volume mesh without). A file before 1.47 starts them so too: its added
   geometries show the inside colour.
+- **The surface of the volume mesh** (format 1.48) is
+  `display.mesh_surface`: `{"shown": true, "look": "faces", "lines":
+  "features", "outer_only": true, "color": "patch"}`, left out as a new
+  session starts it. Shown, the mesh's own eye is off. Its colour,
+  inside colour and material go by the id `geometry:surface`.
 - **Added geometries** (format 1.25) are `display.added`: `[{"path":
   "car.stl", "look": "see_through", "opacity": 0.4}]`, each path relative
   to the session file's folder as the mesh's is, with the absolute paths

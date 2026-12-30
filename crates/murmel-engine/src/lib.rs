@@ -45,6 +45,7 @@ pub mod legend;
 pub mod look;
 pub mod measure;
 pub mod memory;
+pub mod mesh_surface;
 pub mod monitor;
 pub mod navigation;
 pub mod origin;
