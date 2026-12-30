@@ -53,10 +53,10 @@ window, `murmel` and the MCP server.
   boundary patch, or the ones you tick, drawn whatever the geometry's
   look, with the file's own wall values (wall temperature, y+, wall
   shear, heat flux) where FoehnCraft wrote them.
-- More geometries (`geometry.add`, Shift + G): an STL, a surface file or
-  another mesh drawn beside the case for display only, each with its own
-  eye, look, opacity and colour, cut by the clip planes and kept in
-  sessions.
+- More geometries (`geometry.add`, Shift + G): up to 16 STL, STEP or
+  surface files or other meshes drawn beside the case for display only,
+  several picked at once, each with its own eye, look, opacity and
+  colour, cut by the clip planes and kept in sessions.
 - An inside colour (`display.sides`): STL and STEP geometries are grey
   from outside and red from inside, so an open or cut one reads at a
   glance and faces wound the wrong way stand out; the faces of a volume

@@ -111,7 +111,7 @@ pub fn is_result(item: Item) -> bool {
 
 /// A set of items that can be cut, one bit each.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct ItemSet(pub u64);
+pub struct ItemSet(pub u128);
 
 // Where each kind's bits start.
 const CASE: u32 = 0;
@@ -124,7 +124,7 @@ const DATUMS: u32 = STREAMS + MAX_STREAMS as u32;
 const ARROWS: u32 = DATUMS + MAX_DATUMS as u32;
 const PARCELS: u32 = ARROWS + 1;
 const DEVICES: u32 = PARCELS + 1;
-const _: () = assert!(DEVICES < 64);
+const _: () = assert!(DEVICES < u128::BITS);
 
 fn bit(item: Item) -> Option<u32> {
     let within = |k: u32, start: u32, n: usize| ((k as usize) < n).then_some(start + k);
@@ -200,7 +200,7 @@ impl ItemSet {
 
     /// The items, in the order of their kinds.
     pub fn items(&self) -> Vec<Item> {
-        (0..64)
+        (0..u128::BITS)
             .filter(|b| self.0 >> b & 1 == 1)
             .filter_map(item_of)
             .collect()

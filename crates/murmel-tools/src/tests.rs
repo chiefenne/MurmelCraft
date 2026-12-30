@@ -6271,6 +6271,41 @@ fn geometry_add_draws_picks_saves_and_removes() {
     assert_eq!(e.diagnostics[0].code, "GEOM001");
 }
 
+/// Invariant (card of 2026-12-30): sixteen geometries can be added, each
+/// a target of its own for a clip plane and kept by a session; the one
+/// after is GEOM002; fit frames all of them. Breaks if the last ones
+/// share a bit with the slices or are dropped on loading.
+#[test]
+fn sixteen_geometries_are_added_and_kept() {
+    let dir = scratch("sixteen-geometries");
+    let stl = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/stl/box-binary.stl");
+    let mut s = session();
+    for k in 0..16 {
+        let input = json!({"path": stl, "scale": k + 1, "fit": k == 15});
+        assert!(call("geometry.add", input, &mut s).ok(), "{k}");
+    }
+    let e = call("geometry.add", json!({ "path": stl }), &mut s);
+    assert_eq!(e.diagnostics[0].code, "GEOM002");
+    let framed = s.camera.clone();
+    assert!(call("view.fit", json!({}), &mut s).ok());
+    assert_eq!(s.camera, framed, "fit had framed them all");
+    let clip = json!({"normal": [0, 0, 1], "targets": ["geometry:9", "geometry:16"]});
+    assert!(call("clip.set", clip, &mut s).ok());
+    let file = dir.join("sixteen.murmel");
+    assert!(call("session.save", json!({ "path": file }), &mut s).ok());
+    let mut t = session();
+    let e = call("session.load", json!({ "path": file }), &mut t);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(t.display.added.len(), 16);
+    assert_eq!(t.display.clips[0].targets, s.display.clips[0].targets);
+    assert!(
+        t.display.clips[0]
+            .targets
+            .cuts(murmel_engine::Item::Geometry(15))
+    );
+}
+
 /// Invariant (plan of 2026-12-01, stage 5, cards 5 and 6): cutout.set
 /// adds a box about the mesh's middle that cuts the geometries, lists it
 /// as cutout:1 and moves it without building the surface again; a click

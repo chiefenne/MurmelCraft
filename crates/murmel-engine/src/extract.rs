@@ -1229,21 +1229,11 @@ pub(crate) fn append_surfaces(
 /// is the faint outline; its feature edges while it is see-through or an
 /// outline, or the render mode draws edges. The clip planes cut them as
 /// they cut the case: flat ones exactly, the others by each triangle's
-/// centre.
+/// centre; each only the geometries its targets name.
 pub(crate) fn append_added(s: &mut Surface, tokens: &Tokens, display: &Display) {
     if !display.added_shown() {
         return;
     }
-    let flat: Vec<Bound> = display
-        .active_clips()
-        .filter(|c| c.mode == ClipMode::Flat)
-        .map(Bound::from)
-        .collect();
-    let crinkle: Vec<&Clip> = display
-        .active_clips()
-        .filter(|c| c.mode != ClipMode::Flat)
-        .collect();
-    let keeps = |p: [f64; 3]| crinkle.iter().all(|c| c.keeps(p));
     let sel = tokens.mesh.selection;
     let mix = tokens.mesh.selection_mix.clamp(0.0, 1.0);
     let edge = tokens.mesh.field.outline.linear();
@@ -1263,6 +1253,12 @@ pub(crate) fn append_added(s: &mut Surface, tokens: &Tokens, display: &Display) 
         }
         let shape = &shape.0;
         let item = Item::Geometry(k as u32);
+        let (flat, crinkle): (Vec<&Clip>, Vec<&Clip>) = display
+            .active_clips()
+            .filter(|c| c.targets.cuts(item))
+            .partition(|c| c.mode == ClipMode::Flat);
+        let flat: Vec<Bound> = flat.into_iter().map(Bound::from).collect();
+        let keeps = |p: [f64; 3]| crinkle.iter().all(|c| c.keeps(p));
         let picked = selected(display, item);
         let rgb = display.colors.get(&item).copied().unwrap_or(if g.scenery {
             tokens.mesh.floor
@@ -3342,6 +3338,57 @@ mod tests {
         d.added[0].shown = false;
         let s = build(&m, &set, &d);
         assert!(!s.item_faces.iter().any(|(i, _)| *i == Item::Geometry(0)));
+    }
+
+    /// Invariant (plan of 2026-12-01, card 5): a plane whose targets
+    /// leave out an added geometry leaves it whole, flat or crinkle, while
+    /// it halves the one it names; its feature edges go with it. Breaks
+    /// if the added geometries are cut by every plane there is.
+    #[test]
+    fn clip_targets_tell_the_added_geometries_apart() {
+        use crate::targets::{ItemSet, Targets};
+        let (m, set) = channel();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures");
+        let path = root.join("stl/cylinder.stl");
+        let mut d = by_field(&m, &set, "pressure");
+        d.geometry.shown = false;
+        for _ in 0..2 {
+            let shape = crate::geometry::read_shape(&path).unwrap();
+            d.added
+                .push(crate::geometry::Added::new(path.clone(), shape));
+        }
+        let mid = d.added[0].shape.as_ref().unwrap().0.bounds.center();
+        let tris = |d: &Display| {
+            let s = build(&m, &set, d);
+            let n = |k| {
+                s.item_faces
+                    .iter()
+                    .filter(|(i, _)| *i == Item::Geometry(k))
+                    .map(|(_, r)| r.len() / 3)
+                    .sum::<usize>()
+            };
+            (n(0), n(1), s.edge_positions.len())
+        };
+        let whole = tris(&d);
+        assert!(whole.0 > 0 && whole.0 == whole.1);
+        for mode in [ClipMode::Flat, ClipMode::Crinkle] {
+            let mut plane = |targets| {
+                d.clips = vec![Clip {
+                    targets,
+                    origin: mid,
+                    normal: [0.0, 0.0, 1.0],
+                    mode,
+                    enabled: true,
+                }];
+                tris(&d)
+            };
+            assert_eq!(plane(Targets::Results), whole, "{mode:?}");
+            let one = plane(Targets::Items(ItemSet::of(&[Item::Geometry(1)]).unwrap()));
+            assert_eq!(one.0, whole.0, "{mode:?}");
+            assert!(one.1 != whole.1, "{mode:?}");
+            let all = plane(Targets::All);
+            assert!(all.0 != whole.0 && all.0 == all.1, "{mode:?}");
+        }
     }
 
     /// Invariant (plan of 2026-12-01, card 5): a clip plane cuts what its

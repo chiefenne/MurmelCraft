@@ -151,7 +151,7 @@ const OWN: &[Code] = &[
     Code {
         code: "GEOM002",
         severity: Severity::Error,
-        meaning: "As many geometries as allowed are added already (8).",
+        meaning: "As many geometries as allowed are added already (16).",
         fix: Some("Remove one with geometry.remove first."),
     },
     Code {
