@@ -1554,6 +1554,9 @@ impl MurmelApp {
         if let Some(h) = self.measure_hint() {
             return h;
         }
+        if let Some(h) = self.ride_hint() {
+            return h;
+        }
         if let Some(h) = self.patch_hint() {
             return h;
         }

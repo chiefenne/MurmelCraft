@@ -200,6 +200,19 @@ impl MurmelApp {
         best.map(|(_, k, n)| (k, n))
     }
 
+    /// What the mouse and the first keys do during a ride, for the status
+    /// bar.
+    pub(crate) fn ride_hint(&self) -> Option<String> {
+        self.session.riding.as_ref()?;
+        Some(self.i18n.tr_args(
+            "ride-hint",
+            &[
+                ("play", self.key_or_none("ride.play:toggle").into()),
+                ("leave", self.key_or_none("ride.end").into()),
+            ],
+        ))
+    }
+
     /// The viewport menu's entries for the ride; true when there were any.
     pub(crate) fn ride_entries(&mut self, ui: &mut Ui) -> bool {
         let mut go = None;
@@ -414,6 +427,15 @@ impl MurmelApp {
         let mut picked = None;
         ui.label(RichText::new(self.i18n.tr_args("ride-stop", &[("n", n.into())])).strong());
         let unit = self.i18n.tr("ride-seconds-unit");
+        let turned = |deg: f64, none: &str, plus: &str, minus: &str| {
+            let whole = deg.round().abs();
+            if whole == 0.0 {
+                return self.i18n.tr(none);
+            }
+            let key = if deg > 0.0 { plus } else { minus };
+            self.i18n
+                .tr_args(key, &[("deg", format!("{whole:.0}").into())])
+        };
         fn seconds<'a>(d: egui::DragValue<'a>, lo: f64, unit: &str) -> egui::DragValue<'a> {
             d.range(lo..=MAX_HOLD)
                 .speed(0.05)
@@ -439,8 +461,15 @@ impl MurmelApp {
                             "ride-view-n",
                             &[
                                 ("n", (j + 1).into()),
-                                ("yaw", format!("{yaw_deg:.0}").into()),
-                                ("pitch", format!("{pitch_deg:.0}").into()),
+                                (
+                                    "side",
+                                    turned(*yaw_deg, "ride-ahead", "ride-left", "ride-right")
+                                        .into(),
+                                ),
+                                (
+                                    "height",
+                                    turned(*pitch_deg, "ride-level", "ride-up", "ride-down").into(),
+                                ),
                             ],
                         ),
                         Glance::Turn { .. } => {
@@ -569,7 +598,7 @@ impl MurmelApp {
             picked = Some(c);
         }
         ui.separator();
-        if ui.button(self.i18n.tr("cmd-ride-clear")).clicked() {
+        if ui.button(self.i18n.tr("ride-remove")).clicked() {
             picked = Some(("ride.clear", json!({})));
             ui.close();
         }

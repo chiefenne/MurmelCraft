@@ -147,9 +147,13 @@ fn longest_of(s: &Session, stream: u32) -> Result<Track, Diagnostic> {
         .stream_traces
         .as_ref()
         .and_then(|t| t.0.get(k - 1).cloned().flatten());
-    let line = traced
-        .and_then(|t| longest(&t.lines))
-        .ok_or_else(|| cannot(format!("streamline set {stream} has no traced line")))?;
+    let line = traced.and_then(|t| longest(&t.lines)).ok_or_else(|| {
+        cannot(if s.probe_blocks.stream_job.is_some() {
+            "the streamlines are still being traced; try again when they show".to_string()
+        } else {
+            format!("streamline set {stream} has no traced line")
+        })
+    })?;
     Ok(Track::Line {
         stream,
         line: line as u32 + 1,
@@ -175,6 +179,10 @@ pub(crate) fn ride_set(input: Value, s: &mut Session) -> Run {
         if s.display.streams.is_empty() {
             // As Alt + L does: a seed line across the mesh.
             crate::stream::stream_set(json!({"new": true, "seed": "line"}), s)?;
+            // A line that misses the passages: seeds all over a cut.
+            if s.probe_blocks.stream_job.is_none() && longest_of(s, 1).is_err() {
+                crate::stream::stream_set(json!({"stream": 1, "seed": "plane"}), s)?;
+            }
         }
         let stream = i
             .stream

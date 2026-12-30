@@ -751,7 +751,7 @@ Overview: a blocked VTKHDF file beyond the memory budget, no region read.
 | slices, iso-surfaces | yes | limited | yes | overview: preview grid at once, the exact cut through the blocks follows |
 | arrows | yes | limited | yes | overview: they stay on the preview grid |
 | streamlines | yes | limited | yes | overview: traced through the blocks, at most a quarter of the budget (BLOCK006) |
-| ride along a streamline | yes | limited | yes | overview: along a line of a set at an even pace unless the set is coloured by the speed; a line through a point needs a region's cells (RIDE003) |
+| ride along a streamline | yes | limited | yes | overview: along a line of a set, at an even pace when the set is not coloured by the speed; a line through a point needs a region's cells (RIDE003) |
 | surface values | yes | yes | yes | |
 | datum surfaces | yes | no | yes | overview: accepted but not drawn yet |
 | derived fields (`field.derive`) | yes | no | yes | overview: refused (FIELD005, no cell velocity or pressure) |

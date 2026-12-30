@@ -2230,7 +2230,15 @@ pub fn commands() -> Vec<Command> {
         Window(Some("ride.play")),
     ));
     type Ask = fn(&Session) -> Option<Value>;
-    let riding: [(&str, &str, &str, &[&'static str], &'static str, Ask); 18] = [
+    type Row = (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static [&'static str],
+        &'static str,
+        Ask,
+    );
+    let riding: [Row; 18] = [
         (
             "ride.play:toggle",
             "cmd-ride-play",

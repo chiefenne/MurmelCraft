@@ -24,7 +24,7 @@ Fly through the mesh along a streamline, stop where you like and look around the
 2. Turn your head and press **K** (**Keep this view**). Keep as many as you like; each has its own seconds.
 3. **U** adds a full turn.
 
-The ride turns from view to view, back to the way ahead, and goes on by itself. **Space** stands still at any time. Tick **Wait at stops** to go on only when you press **Space**. A stop can also circle the place instead of turning on the spot.
+The ride turns from view to view, back to the way ahead, and goes on by itself. **Space** stands still at any time. Tick **Wait at every stop** in the ride's settings to go on only when you press **Space**. A stop can also circle the place instead of turning on the spot.
 
 Drag a stop's mark along the slider to move it; right-click it for its seconds, its views and to remove it.
 

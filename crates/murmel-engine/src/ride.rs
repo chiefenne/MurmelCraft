@@ -467,7 +467,7 @@ impl Path {
             }
             along.push(length);
         }
-        if raw.len() < 2 || !(length > span * 1e-6) {
+        if raw.len() < 2 || length.is_nan() || length <= span * 1e-6 {
             return None;
         }
         let timed = speed.len() == raw.len() && speed.iter().all(|v| v.is_finite());

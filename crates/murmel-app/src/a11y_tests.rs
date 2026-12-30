@@ -2515,6 +2515,11 @@ fn stops_are_dragged_along_the_slider() {
     assert_eq!(now[0], (0.5, 4.0), "{now:?}");
     assert_eq!(now[1].1, 1.0);
     assert!((now[1].0 - 0.7).abs() < 0.03, "{now:?}");
+    // Away from the mark, so its tip does not say its name twice.
+    h.input_mut()
+        .events
+        .push(egui::Event::PointerMoved(egui::pos2(700.0, 300.0)));
+    h.run_steps(3);
     let n = h.state().session.display.ride.as_ref().unwrap().stops[1].at;
     let mark = h
         .get_by_label(&format!("Stop 2 at {:.0} %", 100.0 * n))
@@ -3923,31 +3928,31 @@ fn shortcut_editor_records_and_warns() {
     h.state_mut().open_bindings(crate::shortcuts::Tab::Keys);
     h.run_steps(3);
     assert_eq!(problems(&h), Vec::<String>::new(), "keys tab");
-    // Record Shift + F for Fit view (a free key).
+    // Record Shift + U for Fit view (a free key).
     h.get_by_label("Add a key to Fit view").click();
     h.run_steps(2);
-    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::U);
     h.run_steps(3);
     // SpaceMouse2 is Fit view's too: the SpaceMouse's right button.
     assert_eq!(
         h.state().keys_of("view.fit"),
-        ["F", "SpaceMouse2", "Shift+F"]
+        ["F", "SpaceMouse2", "Shift+U"]
     );
     let (st, _, _) = murmel_engine::settings::load(&dir, false);
     assert_eq!(
         st.keys.get("view.fit").unwrap(),
-        &["F", "SpaceMouse2", "Shift+F"]
+        &["F", "SpaceMouse2", "Shift+U"]
     );
     // The new key fits the view at once (the editor stays open).
     h.state_mut()
         .call("view.zoom", serde_json::json!({"factor": 0.3}));
     h.run_steps(2);
     let d = h.state().session.camera.distance;
-    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::U);
     h.run_steps(30);
     assert!(
         h.state().session.camera.distance > 2.0 * d,
-        "Shift + F fits"
+        "Shift + U fits"
     );
     // W is Zoom to box: a warning, nothing moves until Replace. (The
     // pointer leaves the row first: the tooltip of the new key's button
@@ -3971,7 +3976,7 @@ fn shortcut_editor_records_and_warns() {
     h.run_steps(3);
     assert_eq!(
         h.state().keys_of("view.fit"),
-        ["F", "SpaceMouse2", "Shift+F", "W"]
+        ["F", "SpaceMouse2", "Shift+U", "W"]
     );
     assert!(h.state().keys_of("window.zoom_box").is_empty());
     // Reset all puts the built-in keys back.
