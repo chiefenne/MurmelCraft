@@ -396,7 +396,8 @@ impl MurmelApp {
             Some(("window.color", input)) => {
                 self.swatch_click = None;
                 let field = |k: &str| input[k].as_str().unwrap_or_default().to_string();
-                self.open_color_edit(&field("item"), &field("label"));
+                let inside = input["inside"] == json!(true);
+                self.open_color_edit(&field("item"), &field("label"), inside);
             }
             Some(("window.swatch_click", input)) => {
                 self.swatch_clicked(input["item"].as_str().unwrap_or_default());
@@ -458,6 +459,9 @@ impl MurmelApp {
             }
             root.context_menu(|ui| {
                 self.material_entry(ui, Item::Mesh);
+                if let Some(a) = self.mesh_sides_entries(ui, file) {
+                    action = Some(a);
+                }
                 if ui.button(self.i18n.tr("tree-fit")).clicked() {
                     action = Some(("view.fit", json!({})));
                     ui.close();
@@ -625,7 +629,7 @@ impl MurmelApp {
                     self.session.tokens.mesh.field.geometry
                 });
                 let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
-                ui.painter().rect_filled(r, 2.0, color(rgb));
+                self.geometry_swatch(ui, r, k, rgb);
                 let text = if g.shown && g.shape.is_some() {
                     RichText::new(&label)
                 } else {
@@ -686,6 +690,11 @@ impl MurmelApp {
                     if ui.button(self.i18n.tr("tree-color-edit")).clicked() {
                         *action = Some(("window.color", json!({"item": id, "label": label})));
                         ui.close();
+                    }
+                    if d.sides.on
+                        && let Some(a) = self.sides_entries(ui, item, &id, &label)
+                    {
+                        *action = Some(a);
                     }
                     if ui.button(self.i18n.tr("tree-fit")).clicked() {
                         *action = Some(("view.fit", json!({ "item": id })));
@@ -1294,6 +1303,12 @@ impl MurmelApp {
                 if own && ui.button(self.i18n.tr("tree-reset-color")).clicked() {
                     action = Some(("display.set_color", json!({"item": id, "color": null})));
                     ui.close();
+                }
+                if matches!(r.item, Item::Patch(_))
+                    && self.session.display.mesh_two_sided()
+                    && let Some(a) = self.sides_entries(ui, r.item, &id, &r.label)
+                {
+                    action = Some(a);
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

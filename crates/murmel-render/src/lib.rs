@@ -493,6 +493,9 @@ const REVEAL: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 /// than a GPU buffer may be (the boundary of a 100 M cell overview takes
 /// 1.6 GB of face vertices, a device gives 256 MiB per buffer).
 struct Geometry {
+    /// The added geometries with an inside colour, in the extras' indices
+    /// (drawn before the results).
+    two_sided: Vec<std::ops::Range<u32>>,
     faces: Vec<FacePiece>,
     index_count: u32,
     edges: Vec<LinePiece>,
@@ -516,6 +519,8 @@ struct FacePiece {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     at: std::ops::Range<u32>,
+    /// Whether a face of it has an inside colour.
+    two_sided: bool,
 }
 
 /// The vertices `at` of a part's line list (an even count, so no segment
@@ -554,6 +559,10 @@ pub struct MeshRenderer {
     /// The opaque faces: the mesh's, and the extras' in front of them
     /// where both lie in one plane ([`MESH_BIAS`]).
     mesh_pipeline: wgpu::RenderPipeline,
+    /// The added geometries, and the fronts of the faces with an inside
+    /// colour over them ([`murmel_engine::sides`]).
+    geometry_pipeline: wgpu::RenderPipeline,
+    front_pipeline: wgpu::RenderPipeline,
     face_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
     outline_pipeline: wgpu::RenderPipeline,
@@ -768,7 +777,24 @@ fn geometry(
     // What the pieces hold, counted as the part's elements (a piece left
     // out leaves a gap).
     let count = |at: Option<&std::ops::Range<u32>>| at.map_or(0, |r| r.end);
+    // The added geometries with an inside colour, as parts of the
+    // extras' indices.
+    let two_sided = match part {
+        Part::Mesh => Vec::new(),
+        Part::Extras => s
+            .item_faces
+            .iter()
+            .filter(|(item, r)| {
+                let first = s.indices.get(r.start as usize).map(|&v| v as usize);
+                let inside = first.and_then(|v| s.extras_inside.get(v.checked_sub(v0)?));
+                matches!(item, murmel_engine::Item::Geometry(_))
+                    && inside.is_some_and(|i| i[3] != murmel_engine::sides::ONE_SIDED)
+            })
+            .map(|(_, r)| r.start.saturating_sub(i0 as u32)..r.end.saturating_sub(i0 as u32))
+            .collect(),
+    };
     let g = Geometry {
+        two_sided,
         see_through: part == Part::Extras && s.alpha.iter().any(|&a| a < 1.0),
         index_count: count(faces.last().map(|p| &p.at)),
         edge_count: count(edges.last().map(|p| &p.at)),
@@ -903,18 +929,28 @@ fn face_pieces(
         }
         // Vertices outside the part's (a broken surface) are left out.
         let (lo, hi) = (lo.max(lo_ok), hi.min(hi_ok.saturating_sub(1)));
-        let mut data: Vec<f32> = Vec::with_capacity((hi + 1).saturating_sub(lo) as usize * 14);
+        let n = (hi + 1).saturating_sub(lo) as usize;
+        let mut data: Vec<u32> = Vec::with_capacity(n * FACE_STRIDE as usize / 4);
+        let mut two_sided = false;
         for i in lo as usize..=hi as usize {
             if i >= hi_ok as usize {
                 break;
             }
-            data.extend_from_slice(&s.positions[i]);
-            data.extend_from_slice(&normals(i));
-            data.extend_from_slice(s.colors.get(i).unwrap_or(&[0.0; 3]));
+            let mut put = |x: &[f32]| data.extend(x.iter().map(|v| v.to_bits()));
+            put(&s.positions[i]);
+            put(&normals(i));
+            put(s.colors.get(i).unwrap_or(&[0.0; 3]));
             let mut v = *s.values.get(i).unwrap_or(&[0.0; 4]);
             v[3] = if v[3] > 0.5 { 1.0 } else { 0.0 } + transparency(i) + class(i);
-            data.extend_from_slice(&v);
-            data.push(slot(i));
+            put(&v);
+            put(&[slot(i)]);
+            let inside = match i.checked_sub(base) {
+                None => s.inside.get(i),
+                Some(k) => s.extras_inside.get(k),
+            };
+            let inside = inside.copied().unwrap_or(murmel_engine::sides::NONE);
+            two_sided |= inside[3] != murmel_engine::sides::ONE_SIDED;
+            data.push(u32::from_ne_bytes(inside));
         }
         let local: Vec<u32> = indices[start..t]
             .iter()
@@ -940,6 +976,7 @@ fn face_pieces(
                 vertices,
                 indices,
                 at,
+                two_sided,
             });
         }
     }
@@ -1008,9 +1045,17 @@ const MESH_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
     clamp: 0.0,
 };
 
-/// Bytes per face vertex: position, normal, colour, field values and
-/// the material's slot.
-const FACE_STRIDE: u64 = 4 * (3 + 3 + 3 + 4 + 1);
+/// The added geometries' faces with an inside colour lie between: behind
+/// the results on them, before the mesh's own faces.
+const GEOMETRY_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
+    constant: 3,
+    slope_scale: 1.75,
+    clamp: 0.0,
+};
+
+/// Bytes per face vertex: position, normal, colour, field values, the
+/// material's slot and the inside colour (four bytes).
+const FACE_STRIDE: u64 = 4 * (3 + 3 + 3 + 4 + 1 + 1);
 /// Bytes per line vertex: position, colour.
 const LINE_STRIDE: u64 = 4 * (3 + 3);
 
@@ -1180,7 +1225,8 @@ fn slice_vertices(d: &murmel_engine::slice_preview::SliceDraw) -> Vec<f32> {
                 out.extend_from_slice(&p);
                 out.extend_from_slice(n);
                 out.extend_from_slice(&d.color);
-                out.extend_from_slice(&[0.0, 0.0, d.selection_mix, 0.0, 0.0]);
+                // no value, no material, no inside colour
+                out.extend_from_slice(&[0.0, 0.0, d.selection_mix, 0.0, 0.0, 0.0]);
             }
         }
     }
@@ -1285,7 +1331,8 @@ impl MeshRenderer {
                 (buf, (verts.len() / stride) as u32)
             })
         };
-        let planes = slice.and_then(|d| buffer("murmel-slice-planes", &slice_vertices(d), 14));
+        let floats = (FACE_STRIDE / 4) as usize;
+        let planes = slice.and_then(|d| buffer("murmel-slice-planes", &slice_vertices(d), floats));
         let iso_box = iso
             .filter(|d| self.iso_id == Some(d.texels.id))
             .and_then(|d| {
@@ -1467,7 +1514,8 @@ impl MeshRenderer {
             1 => Float32x3,
             2 => Float32x3,
             3 => Float32x4,
-            4 => Float32
+            4 => Float32,
+            5 => Unorm8x4
         ];
         let shadows = shadow::ShadowMaps::new(
             device,
@@ -1553,6 +1601,51 @@ impl MeshRenderer {
         };
         let mesh_pipeline = faces("murmel-mesh-faces", MESH_BIAS);
         let face_pipeline = faces("murmel-faces", FACE_BIAS);
+        let geometry_pipeline = faces("murmel-geometry-faces", GEOMETRY_BIAS);
+        let front_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("murmel-faces-front"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_face_front"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: FACE_STRIDE,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &face_attrs,
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
+            // Over the faces drawn before it, whose depth stays, so the
+            // edges and results that come after lie as they did.
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: SAMPLES,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_face"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let line_pipeline = pipeline(
             "murmel-edges",
             "vs_line",
@@ -2068,6 +2161,8 @@ impl MeshRenderer {
             grid,
             grid_id: None,
             mesh_pipeline,
+            geometry_pipeline,
+            front_pipeline,
             face_pipeline,
             line_pipeline,
             outline_pipeline,
@@ -2755,8 +2850,43 @@ impl MeshRenderer {
                 // extras' (as instance 2) whose results are opaque.
                 if !mesh_see_through {
                     self.draw_faces(&mut pass, &self.mesh_pipeline, [true, false], &ranges);
+                    self.draw_fronts(&mut pass, [true, false], &ranges);
                 }
-                self.draw_faces(&mut pass, &self.face_pipeline, [false, true], &ranges);
+                // The geometries with an inside colour first, so that
+                // the results lying on them come over them.
+                let two_sided = self.geometry[1].as_ref().map_or(&[][..], |g| &g.two_sided);
+                let own = |k: usize, len: u32, faces: bool| -> Vec<std::ops::Range<u32>> {
+                    ranges(k, len, faces)
+                        .into_iter()
+                        .flat_map(|r| {
+                            two_sided
+                                .iter()
+                                .map(move |t| t.start.max(r.start)..t.end.min(r.end))
+                        })
+                        .filter(|r| r.start < r.end)
+                        .collect()
+                };
+                let rest = |k: usize, len: u32, faces: bool| -> Vec<std::ops::Range<u32>> {
+                    let mut out = Vec::new();
+                    for r in ranges(k, len, faces) {
+                        let mut at = r.start;
+                        for t in two_sided {
+                            let (lo, hi) = (t.start.max(at), t.end.min(r.end));
+                            if lo < hi {
+                                out.push(at..lo);
+                                at = hi;
+                            }
+                        }
+                        out.push(at..r.end);
+                    }
+                    out.retain(|r| r.start < r.end);
+                    out
+                };
+                if !two_sided.is_empty() {
+                    self.draw_faces(&mut pass, &self.geometry_pipeline, [false, true], &own);
+                    self.draw_fronts(&mut pass, [false, true], &own);
+                }
+                self.draw_faces(&mut pass, &self.face_pipeline, [false, true], &rest);
                 if let Some((buf, count)) = &planes {
                     pass.set_pipeline(&self.slice_pipeline);
                     pass.set_vertex_buffer(0, buf.slice(..));
@@ -3000,6 +3130,29 @@ impl MeshRenderer {
         which: [bool; 2],
         ranges: &dyn Fn(usize, u32, bool) -> Vec<std::ops::Range<u32>>,
     ) {
+        self.draw_pieces(pass, pipeline, which, ranges, &|_| true);
+    }
+
+    /// Draw the fronts of the faces with an inside colour once more at
+    /// their true depth (vs_face_front in mesh.wgsl says why).
+    fn draw_fronts(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        which: [bool; 2],
+        ranges: &dyn Fn(usize, u32, bool) -> Vec<std::ops::Range<u32>>,
+    ) {
+        self.draw_pieces(pass, &self.front_pipeline, which, ranges, &|p| p.two_sided);
+    }
+
+    /// [`MeshRenderer::draw_faces`] of the pieces `of` takes.
+    fn draw_pieces(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipeline: &wgpu::RenderPipeline,
+        which: [bool; 2],
+        ranges: &dyn Fn(usize, u32, bool) -> Vec<std::ops::Range<u32>>,
+        of: &dyn Fn(&FacePiece) -> bool,
+    ) {
         for (k, geo) in self.geometry.iter().enumerate() {
             let Some(geo) = geo.as_ref().filter(|g| g.index_count > 0 && which[k]) else {
                 continue;
@@ -3007,7 +3160,7 @@ impl MeshRenderer {
             let inst = if k == 0 { 0..1 } else { 2..3 };
             pass.set_pipeline(pipeline);
             for r in ranges(k, geo.index_count, true) {
-                for (p, r) in within(&geo.faces, |p| p.at.clone(), r) {
+                for (p, r) in within(&geo.faces, |p| p.at.clone(), r).filter(|(p, _)| of(p)) {
                     pass.set_vertex_buffer(0, p.vertices.slice(..));
                     pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(r, 0, inst.clone());
@@ -3022,7 +3175,7 @@ impl MeshRenderer {
             .filter(|g| g.index_count > 0 && which[0])
         {
             pass.set_pipeline(pipeline);
-            for p in &geo.faces {
+            for p in geo.faces.iter().filter(|p| of(p)) {
                 pass.set_vertex_buffer(0, p.vertices.slice(..));
                 pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..p.at.len() as u32, 0, 1..2);

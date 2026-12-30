@@ -400,6 +400,13 @@ pub struct Display {
     /// they are drawn in the plain mesh colour, so large patches such as
     /// the walls do not hide the small ones.
     pub color_off: BTreeSet<Item>,
+    /// Which surfaces show another colour from inside
+    /// ([`crate::sides`], `display.sides`).
+    pub sides: crate::sides::Sides,
+    /// Whether the open mesh is a surface model (an STL or STEP file: no
+    /// cells, and not the overview of a large mesh), which is drawn in
+    /// the geometries' colours. Told by the session when it opens.
+    pub surface_model: bool,
     /// The clip planes (`clip.set`), in the order they were added. A cell
     /// shows when every enabled plane keeps it; flat planes slice.
     pub clips: Vec<Clip>,
@@ -610,7 +617,18 @@ impl Display {
         self.colors
             .get(&Item::Mesh)
             .copied()
-            .unwrap_or(tokens.mesh.solid)
+            .unwrap_or_else(|| self.solid_color(tokens))
+    }
+
+    /// The solid colour of the open mesh when none is set on it: a
+    /// surface model's is the geometries' (the maintainer's card of
+    /// 2026-12-30, "Grey and red for all").
+    pub fn solid_color(&self, tokens: &Tokens) -> Rgb {
+        if self.surface_model {
+            tokens.mesh.field.geometry
+        } else {
+            tokens.mesh.solid
+        }
     }
 
     /// Whether `item`'s colour is switched off (`display.color_switch`).
@@ -929,8 +947,7 @@ impl Display {
                         .and_then(|c| mesh.cell_zone.get(c))
                         .and_then(|&z| set(Item::Zone(z)))
                 })
-                .or_else(|| set(Item::Mesh))
-                .unwrap_or(tokens.mesh.solid),
+                .unwrap_or_else(|| self.plain_color(tokens)),
             ColorBy::Patch if off => self.plain_color(tokens),
             ColorBy::Patch => self.patch_color(tokens, patch),
             ColorBy::Role => tokens.role_color(
@@ -1263,6 +1280,11 @@ impl Display {
             })
             .collect();
         self.colors = moved.into_iter().collect();
+        self.sides.rename(|i| match index(i) {
+            Some(j) if j == k => None,
+            Some(j) if j > k => Some(make(j - 1)),
+            _ => Some(i),
+        });
         // The lists of what planes and cutouts cut name it no more; the
         // items after it keep their place in them.
         let shift = |t: &mut crate::targets::Targets| {
@@ -1829,7 +1851,7 @@ impl Display {
     pub fn item_color(&self, mesh: &Mesh, tokens: &Tokens, item: Item) -> Option<Rgb> {
         let set = self.colors.get(&item).copied();
         match (self.color_by, item) {
-            (ColorBy::Solid, Item::Mesh) => Some(set.unwrap_or(tokens.mesh.solid)),
+            (ColorBy::Solid, Item::Mesh) => Some(self.plain_color(tokens)),
             (ColorBy::Solid, Item::Zone(_) | Item::Patch(_)) => set,
             (ColorBy::Patch, Item::Patch(p)) => Some(self.patch_color(tokens, p)),
             (ColorBy::Role, Item::Patch(p)) => mesh

@@ -53,6 +53,7 @@ macro_rules! pages {
 pages!(
     "open",
     "import",
+    "inside-colour",
     "sessions",
     "export",
     "print",

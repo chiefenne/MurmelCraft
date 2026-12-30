@@ -140,7 +140,9 @@ pub fn metadata_value(colors: &[Rgb]) -> String {
 /// `memory` has for its name, else the next colour of the patch palette
 /// that none of those took (the whole palette again once each is taken).
 /// Without colours from the file or the memory, patch `i` takes the
-/// palette's colour `i`, as it always has.
+/// palette's colour `i`, as it always has; the one patch of a surface
+/// model starts in the geometries' grey (the maintainer's card of
+/// 2026-12-30), as there is nothing to tell it from.
 pub fn assign(mesh: &Mesh, tokens: &Tokens, memory: &Memory) -> BTreeMap<Item, Rgb> {
     let file = file_colors(mesh);
     let known: Vec<Option<Rgb>> = mesh
@@ -154,6 +156,10 @@ pub fn assign(mesh: &Mesh, tokens: &Tokens, memory: &Memory) -> BTreeMap<Item, R
                 .or_else(|| memory.get(&p.name))
         })
         .collect();
+    let known = match known[..] {
+        [None] if mesh.cell_count() == 0 => vec![Some(tokens.mesh.field.geometry)],
+        _ => known,
+    };
     fill(&known, &tokens.mesh.patch)
         .into_iter()
         .enumerate()

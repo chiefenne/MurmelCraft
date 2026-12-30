@@ -29,6 +29,8 @@ pub struct ColorEdit {
     pub hsv: [f32; 3],
     /// The hex field's text.
     pub hex: String,
+    /// Whether it is the item's inside colour ([`murmel_engine::sides`]).
+    pub inside: bool,
     /// The colour last set (HSV in floats does not give it back exactly).
     pub rgb: Rgb,
 }
@@ -41,6 +43,7 @@ impl ColorEdit {
             label,
             hsv: [h.h, h.s, h.v],
             hex: rgb.hex(),
+            inside: false,
             rgb,
         }
     }
@@ -78,10 +81,36 @@ impl MurmelApp {
         )
     }
 
-    /// Open the colour window for `id`.
-    pub(crate) fn open_color_edit(&mut self, id: &str, label: &str) {
-        if let Some(rgb) = self.item_rgb(id) {
-            self.color_edit = Some(ColorEdit::new(id.to_string(), label.to_string(), rgb));
+    /// The colour the window edits for `id`: the item's, or its inside.
+    fn edited_rgb(&self, id: &str, inside: bool) -> Option<Rgb> {
+        if inside {
+            let item = Item::parse(id, self.session.mesh_or_empty())?;
+            return Some(
+                self.session
+                    .display
+                    .inside_color(&self.session.tokens, item),
+            );
+        }
+        self.item_rgb(id)
+    }
+
+    /// Open the colour window for `id`, or for its inside colour.
+    pub(crate) fn open_color_edit(&mut self, id: &str, label: &str, inside: bool) {
+        if let Some(rgb) = self.edited_rgb(id, inside) {
+            self.color_edit = Some(ColorEdit {
+                inside,
+                ..ColorEdit::new(id.to_string(), label.to_string(), rgb)
+            });
+        }
+    }
+
+    /// Set the colour the window edits; null takes the item's own away.
+    fn set_edited(&mut self, ed: &ColorEdit, to: Option<Rgb>) {
+        let hex = to.map(|c| c.hex());
+        if ed.inside {
+            self.call("display.sides", json!({"item": ed.item, "inside": hex}));
+        } else {
+            self.call("display.set_color", json!({"item": ed.item, "color": hex}));
         }
     }
 
@@ -90,20 +119,31 @@ impl MurmelApp {
             return;
         };
         // The item went away (another mesh, a closed one).
-        let Some(now) = self.item_rgb(&ed.item) else {
+        let Some(now) = self.edited_rgb(&ed.item, ed.inside) else {
             return;
         };
-        let own = Item::parse(&ed.item, self.session.mesh_or_empty())
-            .is_some_and(|i| self.session.display.colors.contains_key(&i));
+        let own = Item::parse(&ed.item, self.session.mesh_or_empty()).is_some_and(|i| {
+            let d = &self.session.display;
+            if ed.inside {
+                d.sides.inside.contains_key(&i)
+            } else {
+                d.colors.contains_key(&i)
+            }
+        });
         // Changed elsewhere (undo, an agent): follow it.
         if now != ed.rgb {
             ed.set(now);
         }
         let p = self.palette(ctx).clone();
         let swatches = self.session.tokens.mesh.patch.clone();
+        let title = if ed.inside {
+            "color-title-inside"
+        } else {
+            "color-title"
+        };
         let title = self
             .i18n
-            .tr_args("color-title", &[("item", ed.label.clone().into())]);
+            .tr_args(title, &[("item", ed.label.clone().into())]);
         let mut open = true;
         let mut done = false;
         let mut picked: Option<Rgb> = None;
@@ -227,14 +267,11 @@ impl MurmelApp {
             if picked_by_slider {
                 ed.hsv = hsv;
             }
-            self.call(
-                "display.set_color",
-                json!({"item": ed.item, "color": c.hex()}),
-            );
+            self.set_edited(&ed, Some(c));
         }
         if reset {
-            self.call("display.set_color", json!({"item": ed.item, "color": null}));
-            if let Some(c) = self.item_rgb(&ed.item) {
+            self.set_edited(&ed, None);
+            if let Some(c) = self.edited_rgb(&ed.item, ed.inside) {
                 ed.set(c);
             }
         }

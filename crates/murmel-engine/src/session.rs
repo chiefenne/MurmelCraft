@@ -890,6 +890,7 @@ fn display_for_new_mesh(
     d.heal = None;
     d.solid = None;
     d.color_off.clear();
+    d.sides.forget_items();
     d.clips.clear();
     d.threshold = None;
     d.quality = None;
@@ -1058,6 +1059,7 @@ fn prepare(
     tokens: &Tokens,
 ) -> (Display, Surface) {
     crate::block_boxes::ensure(&mut base, overview);
+    base.surface_model = mesh.cell_count() == 0 && overview.is_none();
     crate::region::ensure(&mut base, mesh);
     ensure_quality(&mut base, mesh);
     crate::field::ensure_field(&mut base, mesh, fields);
@@ -2462,6 +2464,8 @@ impl Session {
         self.display.colors.clear();
         self.display.patch_colors.clear();
         self.display.color_off.clear();
+        self.display.sides.forget_items();
+        self.display.surface_model = false;
         self.display.clips.clear();
         self.display.threshold = None;
         self.display.quality = None;
@@ -2623,6 +2627,7 @@ impl Session {
         };
         self.scene = None;
         crate::block_boxes::ensure(&mut self.display, m.overview.as_deref());
+        self.display.surface_model = m.mesh.cell_count() == 0 && m.overview.is_none();
         crate::features::ensure(
             &mut self.display,
             self.patches.as_ref(),

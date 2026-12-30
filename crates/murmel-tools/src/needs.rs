@@ -202,6 +202,7 @@ mod tests {
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures");
             let path = root.join("stl/box-named.stl");
             call("geometry.add", json!({ "path": path }), &mut s);
+            call("select.item", json!({"item": "geometry:1"}), &mut s);
             s
         }
         fn devices() -> Session {

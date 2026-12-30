@@ -128,15 +128,18 @@ device_line = "#3F86E0"
 # take a clear yellow that stands out from the others on both viewports.
 block = "#8E86C4"
 block_read = "#E9CF4A"
-# Geometries added beside the case's (an STL, another mesh): a soft
-# steel blue, apart from the mesh's default green and the patch role
-# colours, lit like the mesh and readable on both viewports.
-geometry = "#8FA9C8"
+# Geometries (an STL or STEP file, opened or added beside a mesh) from
+# outside and from inside: a neutral mid grey and a brick red (the
+# maintainer's card of 2026-12-30), told apart by hue and lightness and
+# readable on both viewports. The inside of a volume mesh's faces takes
+# the red too when it shows (display.sides).
+geometry = "#B9BDC3"
+geometry_inside = "#C65B4C"
 # Datum surfaces with no field to show: a warm sand, apart from the
-# geometry's steel blue and the iso-surfaces' colours.
+# geometry's grey and the iso-surfaces' colours.
 datum = "#C9AE7E"
 # Porous structures (TPMS lattices, honeycombs; the Porous structure
-# panel): a warm ceramic ivory, apart from the geometry's steel blue and
+# panel): a warm ceramic ivory, apart from the geometry's grey and
 # the datum's sand, so the walls read as a part of their own.
 porous = "#E2D5BC"
 # A solid body in the line-of-sight schlieren image: its shadow, as a
@@ -168,7 +171,7 @@ solid_open = "#D5DAE0"
 solid_doubt = "#F0902E"
 # The Blocking editor (plan "Manual mesh blocking editor", Final design):
 # block edges a clear blue-violet (OKLCH 0.58 0.19 280), apart from the
-# geometry's steel blue, the green mesh, the amber kept lines and the
+# geometry's grey, the green mesh, the amber kept lines and the
 # magenta selection, readable on both viewports; corner marks a deeper
 # shade of it, so a corner reads as a point on its edges. Selected
 # corners, edges, faces and blocks take the selection colour.

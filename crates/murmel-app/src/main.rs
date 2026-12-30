@@ -75,6 +75,7 @@ mod regions;
 mod render_panel;
 mod run_monitor;
 mod shortcuts;
+mod sides;
 mod stream_handle;
 mod streams;
 mod style;

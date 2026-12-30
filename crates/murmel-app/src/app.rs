@@ -1853,6 +1853,7 @@ impl MurmelApp {
                                 self.call("settings.set_colors", json!({ "solid": hex }));
                             }
                         });
+                        self.sides_settings(ui);
                         // The clip handles in the theme shown (the other
                         // theme's are set when it shows, or by the tool).
                         let dark = self.dark(ui.ctx());
