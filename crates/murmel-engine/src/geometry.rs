@@ -154,8 +154,9 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-/// The most geometries added beside the case's (stage 4).
-pub const MAX_ADDED: usize = 8;
+/// The most geometries added beside the case's (stage 4; 16 since the
+/// card of 2026-12-30).
+pub const MAX_ADDED: usize = 16;
 
 /// A geometry added beside the case's (`geometry:1` on, plan stage 4,
 /// card 1: display only): any mesh MurmelCraft reads (an STL, a surface

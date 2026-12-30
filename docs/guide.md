@@ -173,7 +173,7 @@ values), smooth (the default) or banded, contour lines, nine colour maps
 | your own formula | Field calculator… | `field.calculate`, `settings.keep_formula` | `mag(U)`, `p - 101325`, `grad`, `curl`, `div` |
 | schlieren, shadowgraph | Alt + K; Alt + Shift + K | `schlieren.set` | on planes, or along the line of sight (3-D) |
 | the volume mesh's surface alone, hollow, beside STL and STEP geometries | Shift + T | `geometry.surface` | in the mesh's place, not together with it |
-| see-through geometry, cutouts, added geometries | Alt + T, Alt + O, Shift + G | `geometry.set`, `cutout.set`, `geometry.add` | |
+| see-through geometry, cutouts, added geometries (up to 16, several files at once) | Alt + T, Alt + O, Shift + G | `geometry.set`, `cutout.set`, `geometry.add` | |
 | scenery round the model (a room, a table, a duct) | + in the tree, Scenery… | `geometry.add` `scenery: true` | drawn and shadowed; not picked, not cut, not part of Fit |
 | a STEP file beside the mesh | Shift + G or Scenery… | `geometry.add` `path` (.step), `scale` | comes in at its true size: a STEP file is in metres, an STL in millimetres; right-click, Size for another factor |
 
