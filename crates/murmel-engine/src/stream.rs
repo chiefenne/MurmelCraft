@@ -1316,6 +1316,67 @@ fn trace(mesh: &Mesh, fields: &FieldSet, s: &Stream, key: Key) -> Traced {
     t
 }
 
+/// The line of vector field `field` through `point` of `mesh`, both ways;
+/// a point on the boundary is taken a little way into its cell.
+pub fn through(
+    mesh: &Mesh,
+    fields: &FieldSet,
+    field: &str,
+    point: [f64; 3],
+) -> Result<Traced, String> {
+    let centre = fields
+        .cell_grid(mesh)
+        .nearest(point)
+        .map(|c| centroid(mesh, Some(fields), c as usize));
+    let mut why = "the point is not in the mesh".to_string();
+    for t in [0.0, 1e-3, 0.03, 0.2] {
+        let p = match centre {
+            Some(c) => lerp(point, c, t),
+            None => point,
+        };
+        let radius = (1e-9 * mesh.bounds().radius()).max(f64::MIN_POSITIVE);
+        let s = Stream {
+            count: 1,
+            ..Stream::new(field, Seed::Sphere { centre: p, radius })
+        };
+        let traced = trace(mesh, fields, &s, Key::of(&s, None));
+        if let Some(p) = &traced.problem {
+            return Err(p.clone());
+        }
+        match traced.lines.first() {
+            Some(l) if l.points.len() > 1 => return Ok(traced),
+            Some(_) => why = "the flow stands still at the point".into(),
+            None => {}
+        }
+    }
+    Err(why)
+}
+
+/// The traced field's magnitude at each point of line `n` of `t`; empty
+/// when it is not known (an overview's lines name no cells, unless they
+/// are coloured by it).
+pub fn speeds(mesh: &Mesh, fields: &FieldSet, t: &Traced, n: usize) -> Vec<f64> {
+    let Some(line) = t.lines.get(n) else {
+        return Vec::new();
+    };
+    let speed = FieldChoice {
+        name: t.key.field.clone(),
+        component: Component::Magnitude,
+    };
+    if t.color.as_ref() == Some(&speed) {
+        return line.values.clone();
+    }
+    if line.cells.len() != line.points.len() || line.cells.contains(&NO_CELL) {
+        return Vec::new();
+    }
+    let one = Traced {
+        lines: vec![line.clone()],
+        ..t.clone()
+    };
+    let mut one = recolor(one, mesh, fields, &Some(speed));
+    one.lines.pop().map(|l| l.values).unwrap_or_default()
+}
+
 /// Trace the streamlines of `s` through the parts of `tracer`, seeded on
 /// `domain` (the mesh shown, or an overview's boundary) and placed in the
 /// parts by `locate`; `top` is the traced field's largest magnitude. The
@@ -1818,10 +1879,16 @@ pub fn append(
             }
             _ => solid(),
         };
-        let radius = st.tube_radius(mesh);
+        let mut radius = st.tube_radius(mesh);
+        if let Some(r) = &display.ride_draw {
+            radius = radius.min(r.radius);
+        }
         // The set's triangles, so it takes its own opacity.
         let first = s.indices.len() as u32;
-        for line in &t.lines {
+        for (n, line) in t.lines.iter().enumerate() {
+            if display.ride_draw.and_then(|r| r.hidden) == Some((k, n)) {
+                continue;
+            }
             // The kept pieces of the line: runs of (point, colour).
             let mut pieces: Vec<Vec<Piece>> = Vec::new();
             let mut run: Vec<([f64; 3], [f32; 3], u32)> = Vec::new();

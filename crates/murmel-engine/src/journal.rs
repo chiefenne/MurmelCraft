@@ -38,6 +38,7 @@ impl Snapshot {
         display.quality = None;
         display.field_values = None;
         display.region_cells = None;
+        display.ride_draw = None;
         display.edge_lines = Default::default();
         Self {
             camera: s.camera.clone(),
@@ -63,6 +64,7 @@ impl Snapshot {
         now.views.clone_from(&self.display.views);
         now.measurements.clone_from(&self.display.measurements);
         now.probes.clone_from(&self.display.probes);
+        now.ride.clone_from(&self.display.ride);
         let redraw = now != self.display;
         s.camera = self.camera;
         s.look = self.look;
@@ -70,6 +72,7 @@ impl Snapshot {
         let mut d = self.display;
         d.selection = std::mem::take(&mut s.display.selection);
         d.pick = s.display.pick;
+        d.ride_draw = s.display.ride_draw;
         d.edge_lines = std::mem::take(&mut s.display.edge_lines);
         d.quality = s.display.quality.take();
         d.field_values = s.display.field_values.take();

@@ -529,6 +529,26 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "RIDE001",
+        severity: Severity::Error,
+        meaning: "No ride is set, or it is not under way.",
+        fix: Some("Set one with ride.set, get on it with ride.go or ride.play."),
+    },
+    Code {
+        code: "RIDE002",
+        severity: Severity::Error,
+        meaning: "A value of the ride is out of range (seconds, field of view, distance behind, a stop's place or seconds, a view's angles), it has no such stop, view or line, or it has the most stops (64) or views of a stop (32) it holds.",
+        fix: Some("The message gives the range or the count; ride.set's result lists the stops."),
+    },
+    Code {
+        code: "RIDE003",
+        severity: Severity::Error,
+        meaning: "The line cannot be ridden: the point is outside the mesh or the flow stands still there, the set is not traced, the mesh has no vector field, or the mesh is an overview and the ride goes through a point.",
+        fix: Some(
+            "Choose a line of a streamline set that shows (stream.set), or a point inside the flow.",
+        ),
+    },
+    Code {
         code: "MCP001",
         severity: Severity::Error,
         meaning: "The MCP server refused a path outside its read or write roots.",

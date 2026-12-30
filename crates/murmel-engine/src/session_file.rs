@@ -44,6 +44,7 @@
 //! blocking of the Blocking editor with its look and pick filter (since
 //! 1.44), the unit said of a surface model's numbers (since 1.45), the
 //! colour mode surface values took the place of (since 1.46), the
+//! ride along a streamline with its stops (since 1.47), the
 //! user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
@@ -78,7 +79,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.46";
+pub const SESSION_VERSION: &str = "1.47";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -230,6 +231,9 @@ pub struct DisplayState {
     /// Sets of streamlines, in order (1.9).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub streams: Vec<Stream>,
+    /// The ride along a streamline and its stops (1.47).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ride: Option<crate::ride::Ride>,
     /// Surface values, in order (1.24).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub surfaces: Vec<crate::surface_values::SurfaceValues>,
@@ -485,6 +489,7 @@ impl SessionFile {
                 } else {
                     Vec::new()
                 },
+                ride: d.ride.clone().filter(|_| s.mesh.is_some()),
                 surfaces: if s.mesh.is_some() {
                     d.surfaces.clone()
                 } else {
@@ -762,6 +767,12 @@ impl SessionFile {
             if let Some(why) = st.problem_alone() {
                 return Err(Refused(format!("stream:{}: {why}", k + 1)));
             }
+        }
+        if let Some(r) = &mut f.display.ride {
+            if let Some(why) = r.problem() {
+                return Err(Refused(format!("ride: {why}")));
+            }
+            r.sort();
         }
         if f.display.regions.len() > crate::region::MAX_REGIONS {
             return Err(Refused(format!(
@@ -1150,6 +1161,13 @@ impl Session {
         }
         let nst = s.streams.len();
         d.streams = s.streams;
+        // A ride whose set or field is gone goes with it.
+        d.ride = s.ride.filter(|r| match &r.track {
+            crate::ride::Track::Line { stream, .. } => *stream as usize <= nst,
+            crate::ride::Track::Through { field, .. } => {
+                fields.get(field).is_some_and(|f| f.is_vector())
+            }
+        });
         d.selection.retain(|&i| match i {
             Item::Stream(k) => (k as usize) < nst,
             _ => true,

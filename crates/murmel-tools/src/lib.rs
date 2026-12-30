@@ -51,6 +51,7 @@ pub mod porous;
 mod prepare;
 pub mod probe;
 mod region;
+mod ride;
 pub mod runs;
 mod schlieren;
 pub mod search;
@@ -220,8 +221,15 @@ pub fn call(id: &str, input: Value, session: &mut Session) -> Envelope {
             .and_then(Value::as_str)
             .map(|p| (std::path::PathBuf::from(p), k))
     });
+    // A tool that turns the view away from the ride ends it.
+    let on_ride =
+        (session.riding.is_some() && !tool.id.starts_with("ride.")).then(|| session.camera.clone());
     let mut e = match (tool.run)(input, session) {
         Ok(result) => {
+            if let Some(was) = &on_ride {
+                let moved = !tool.id.starts_with("journal.") && !was.looks_as(&session.camera);
+                session.ride_follow(moved);
+            }
             if let Some((path, kind)) = &opened {
                 session.note_recent(path, *kind);
             }

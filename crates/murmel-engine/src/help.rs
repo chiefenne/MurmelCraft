@@ -83,6 +83,7 @@ pages!(
     "iso",
     "arrows",
     "streamlines",
+    "ride",
     "parcels",
     "particles",
     "devices",

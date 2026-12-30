@@ -32,6 +32,17 @@ pub enum Run {
     Window(Option<&'static str>),
 }
 
+/// When a command's keys act: the same key may run one command in each
+/// scope, and the narrower scope wins while it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Scope {
+    Always,
+    /// While the Blocking panel is open ([`EDITOR`]).
+    Editor,
+    /// While a ride along a streamline is under way ([`RIDING`]).
+    Riding,
+}
+
 /// One command of the keyboard map and the palette.
 #[derive(Clone, Debug)]
 pub struct Command {
@@ -53,7 +64,16 @@ impl Command {
     /// Whether the command is one of the Blocking editor's own keys
     /// ([`EDITOR`]): it acts only while the Blocking panel is open.
     pub fn editor(&self) -> bool {
-        self.group == EDITOR
+        self.scope() == Scope::Editor
+    }
+
+    /// When the command's keys act.
+    pub fn scope(&self) -> Scope {
+        match self.group {
+            EDITOR => Scope::Editor,
+            RIDING => Scope::Riding,
+            _ => Scope::Always,
+        }
     }
 
     /// The tool this command calls in the end, if any.
@@ -82,6 +102,10 @@ impl Command {
 /// win there over MurmelCraft's other keys, so they may share a key with
 /// one of those; within the group a key is bound once.
 pub const EDITOR: &str = "editor";
+/// The group of the ride's own keys: they apply while a ride along a
+/// streamline is under way (Space, comma and period then belong to it, not
+/// to the time series).
+pub const RIDING: &str = "riding";
 
 pub const GROUPS: &[&str] = &[
     "view",
@@ -94,6 +118,8 @@ pub const GROUPS: &[&str] = &[
     "clip",
     "cutout",
     "slice",
+    "ride",
+    RIDING,
     "region",
     "patch",
     "blocking",
@@ -2128,6 +2154,158 @@ pub fn commands() -> Vec<Command> {
             s.display.devices.as_ref().map(|_| json!({}))
         }),
     ));
+    // The ride along a streamline: Shift + F gets on (the longest line of
+    // the current set, or the ride set) and off; its other keys act while
+    // it is under way.
+    v.push(cmd(
+        "window.ride",
+        "cmd-ride",
+        "ride",
+        &["Shift+F"],
+        Window(Some("ride.play")),
+    ));
+    type Ask = fn(&Session) -> Option<Value>;
+    let riding: [(&str, &str, &str, &[&'static str], &'static str, Ask); 14] = [
+        (
+            "ride.play:toggle",
+            "cmd-ride-play",
+            RIDING,
+            &["Space"],
+            "ride.play",
+            |s| s.riding.as_ref().map(|r| json!({"playing": !r.playing})),
+        ),
+        (
+            "ride.go:next",
+            "cmd-ride-next",
+            RIDING,
+            &["Period"],
+            "ride.go",
+            |s| s.riding.as_ref().map(|_| json!({"to": "next"})),
+        ),
+        (
+            "ride.go:previous",
+            "cmd-ride-previous",
+            RIDING,
+            &["Comma"],
+            "ride.go",
+            |s| s.riding.as_ref().map(|_| json!({"to": "previous"})),
+        ),
+        (
+            "ride.go:start",
+            "cmd-ride-start",
+            RIDING,
+            &["Home"],
+            "ride.go",
+            |s| s.riding.as_ref().map(|_| json!({"to": "start"})),
+        ),
+        (
+            "ride.set:view",
+            "cmd-ride-view",
+            RIDING,
+            &["V"],
+            "ride.set",
+            |s| {
+                use murmel_engine::ride::View;
+                let v = match s.display.ride.as_ref()?.how.view {
+                    View::Behind => View::Nose,
+                    View::Nose => View::Behind,
+                };
+                Some(json!({ "view": v }))
+            },
+        ),
+        (
+            "ride.set:horizon",
+            "cmd-ride-horizon",
+            RIDING,
+            &["B"],
+            "ride.set",
+            |s| {
+                use murmel_engine::ride::Horizon;
+                let h = match s.display.ride.as_ref()?.how.horizon {
+                    Horizon::Level => Horizon::Bank,
+                    Horizon::Bank => Horizon::Level,
+                };
+                Some(json!({ "horizon": h }))
+            },
+        ),
+        (
+            "ride.stop:here",
+            "cmd-ride-stop",
+            RIDING,
+            &["X"],
+            "ride.stop",
+            |s| s.riding.as_ref().map(|_| json!({})),
+        ),
+        (
+            "ride.keep:view",
+            "cmd-ride-keep",
+            RIDING,
+            &["K"],
+            "ride.keep",
+            |s| s.riding.as_ref().map(|_| json!({})),
+        ),
+        (
+            "ride.keep:turn",
+            "cmd-ride-turn",
+            RIDING,
+            &["U"],
+            "ride.keep",
+            |s| s.riding.as_ref().map(|_| json!({"turn": true})),
+        ),
+        (
+            "ride.end",
+            "cmd-ride-end",
+            RIDING,
+            &["Escape", "Shift+F"],
+            "ride.end",
+            |s| s.riding.as_ref().map(|_| json!({})),
+        ),
+        (
+            "ride.set:pace",
+            "cmd-ride-pace",
+            "ride",
+            &[],
+            "ride.set",
+            |s| {
+                use murmel_engine::ride::Pace;
+                let p = match s.display.ride.as_ref()?.how.pace {
+                    Pace::Flow => Pace::Constant,
+                    Pace::Constant => Pace::Flow,
+                };
+                Some(json!({ "pace": p }))
+            },
+        ),
+        (
+            "ride.set:wait",
+            "cmd-ride-wait",
+            "ride",
+            &[],
+            "ride.set",
+            |s| Some(json!({"wait": !s.display.ride.as_ref()?.how.wait})),
+        ),
+        (
+            "ride.stop:clear",
+            "cmd-ride-stops-clear",
+            "ride",
+            &[],
+            "ride.stop",
+            |s| {
+                let r = s.display.ride.as_ref()?;
+                (!r.stops.is_empty()).then(|| json!({"remove": true, "all": true}))
+            },
+        ),
+        (
+            "ride.clear",
+            "cmd-ride-clear",
+            "ride",
+            &[],
+            "ride.clear",
+            |s| s.display.ride.as_ref().map(|_| json!({})),
+        ),
+    ];
+    for (id, key, group, keys, tool, input) in riding {
+        v.push(cmd(id, key, group, keys, Dynamic(tool, input)));
+    }
     // Time series (D268): open one, play or pause it (Space), step on
     // and back (. and ,), go to the first or the last step.
     v.push(cmd(
@@ -3689,6 +3867,7 @@ fn cutout_targets(s: &Session, t: &str) -> Option<Value> {
 }
 
 pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
+    ("ride.look", "a drag in the view during a ride"),
     (
         "render.status",
         "the Render settings panel shows them; agents ask for it",
@@ -4063,13 +4242,13 @@ pub fn with_keys(map: &KeyMap) -> Vec<Command> {
 
 /// The commands other than `except` that `key` (canonical) runs now, in
 /// `except`'s scope: the Blocking editor's own keys ([`EDITOR`]) clash
-/// only with each other, the others only with the others. An `except`
+/// only with each other, so do the ride's ([`RIDING`]) and the others. An `except`
 /// that is no command looks at every command.
 pub fn holders<'a>(all: &'a [Command], key: &str, except: &str) -> Vec<&'a Command> {
-    let scope = all.iter().find(|c| c.id == except).map(Command::editor);
+    let scope = all.iter().find(|c| c.id == except).map(Command::scope);
     all.iter()
         .filter(|c| c.id != except && c.keys.iter().any(|k| k == key))
-        .filter(|c| scope.is_none_or(|e| c.editor() == e))
+        .filter(|c| scope.is_none_or(|e| c.scope() == e))
         .collect()
 }
 
@@ -4077,12 +4256,12 @@ pub fn holders<'a>(all: &'a [Command], key: &str, except: &str) -> Vec<&'a Comma
 /// only a hand-edited settings.toml can make; the window and
 /// `settings.set_keys` refuse one).
 pub fn clashes(all: &[Command]) -> Vec<(String, Vec<String>)> {
-    // A key of the editor's group and the same key elsewhere is no clash:
-    // the editor's wins while its panel is open.
-    let mut by: std::collections::BTreeMap<(bool, &str), Vec<String>> = Default::default();
+    // A key of the editor's or the ride's group and the same key elsewhere
+    // is no clash: theirs wins while the panel is open or the ride on.
+    let mut by: std::collections::BTreeMap<(Scope, &str), Vec<String>> = Default::default();
     for c in all {
         for k in &c.keys {
-            by.entry((c.editor(), k.as_str()))
+            by.entry((c.scope(), k.as_str()))
                 .or_default()
                 .push(c.id.clone());
         }
@@ -4248,7 +4427,7 @@ mod tests {
             .flat_map(|c| {
                 c.keys
                     .iter()
-                    .map(move |k| format!("{}|{}", c.editor(), normalise(k)))
+                    .map(move |k| format!("{:?}|{}", c.scope(), normalise(k)))
             })
             .collect();
         keys.sort();

@@ -346,6 +346,15 @@ impl Camera {
         c
     }
 
+    /// Whether `other` stands in the same place and looks the same way
+    /// (the projection aside).
+    pub fn looks_as(&self, other: &Camera) -> bool {
+        let near = 1e-9 * self.distance.abs().max(other.distance.abs());
+        self.eye().distance(other.eye()) <= near.max(1e-12 * self.eye().length())
+            && self.to_eye().distance(other.to_eye()) < 1e-9
+            && (self.roll_deg - other.roll_deg).abs() < 1e-6
+    }
+
     pub fn eye(&self) -> DVec3 {
         DVec3::from(self.target) + self.to_eye() * self.distance
     }
