@@ -73,6 +73,7 @@ mod quality;
 mod readme_pictures;
 mod regions;
 mod render_panel;
+mod ride;
 mod run_monitor;
 mod shortcuts;
 mod stream_handle;

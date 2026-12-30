@@ -2165,7 +2165,7 @@ pub fn commands() -> Vec<Command> {
         Window(Some("ride.play")),
     ));
     type Ask = fn(&Session) -> Option<Value>;
-    let riding: [(&str, &str, &str, &[&'static str], &'static str, Ask); 14] = [
+    let riding: [(&str, &str, &str, &[&'static str], &'static str, Ask); 18] = [
         (
             "ride.play:toggle",
             "cmd-ride-play",
@@ -2251,6 +2251,38 @@ pub fn commands() -> Vec<Command> {
             &["U"],
             "ride.keep",
             |s| s.riding.as_ref().map(|_| json!({"turn": true})),
+        ),
+        (
+            "ride.look:left",
+            "cmd-ride-look-left",
+            RIDING,
+            &["Left"],
+            "ride.look",
+            |s| s.riding.as_ref().map(|_| json!({"by": [10.0, 0.0]})),
+        ),
+        (
+            "ride.look:right",
+            "cmd-ride-look-right",
+            RIDING,
+            &["Right"],
+            "ride.look",
+            |s| s.riding.as_ref().map(|_| json!({"by": [-10.0, 0.0]})),
+        ),
+        (
+            "ride.look:up",
+            "cmd-ride-look-up",
+            RIDING,
+            &["Up"],
+            "ride.look",
+            |s| s.riding.as_ref().map(|_| json!({"by": [0.0, 10.0]})),
+        ),
+        (
+            "ride.look:down",
+            "cmd-ride-look-down",
+            RIDING,
+            &["Down"],
+            "ride.look",
+            |s| s.riding.as_ref().map(|_| json!({"by": [0.0, -10.0]})),
         ),
         (
             "ride.end",
@@ -3867,7 +3899,6 @@ fn cutout_targets(s: &Session, t: &str) -> Option<Value> {
 }
 
 pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
-    ("ride.look", "a drag in the view during a ride"),
     (
         "render.status",
         "the Render settings panel shows them; agents ask for it",

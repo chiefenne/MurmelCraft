@@ -937,7 +937,11 @@ mod tests {
             json!({"mode": "shaded"}),
             &mut s,
         ));
-        ok(call("view.set_camera", json!({"projection": "orthographic"}), &mut s));
+        ok(call(
+            "view.set_camera",
+            json!({"projection": "orthographic"}),
+            &mut s,
+        ));
         assert!(s.riding.is_some() && inside(&s));
         assert!(!s.camera.is_orthographic());
         ok(call("stream.clear", json!({"stream": 1}), &mut s));

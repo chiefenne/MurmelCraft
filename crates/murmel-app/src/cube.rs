@@ -45,6 +45,10 @@ impl MurmelApp {
     /// The camera the viewport shows: the session's, or a point of the
     /// flight towards it.
     pub(crate) fn shown_camera(&mut self, ctx: &egui::Context) -> Camera {
+        // A ride takes the view at once: a flight would cross the walls.
+        if self.session.riding.is_some() {
+            self.flight = None;
+        }
         if let Some((from, t0)) = &self.flight {
             let t = (self.now - t0) / FLIGHT_SECONDS;
             if t < 1.0 {

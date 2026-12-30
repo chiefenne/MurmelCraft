@@ -193,6 +193,8 @@ const PAN_RATE: f64 = 1.0;
 const ZOOM_RATE: f64 = 1.2;
 /// Degrees per second a full twist or tilt turns the model.
 const TURN_RATE: f64 = 120.0;
+/// Seconds a ride along a streamline moves on in a second of a full pull.
+const RIDE_RATE: f64 = 3.0;
 
 impl SpaceMouse {
     pub fn is_default(&self) -> bool {
@@ -271,6 +273,24 @@ impl SpaceMouse {
             *v *= ax.speed;
         }
         a
+    }
+
+    /// What `dt` seconds with the puck at `raw` do during a ride along a
+    /// streamline: how far the head turns (to the left and up, degrees)
+    /// and how many seconds the ride moves on. As in the open view, the
+    /// scene follows the cap in object mode and the eye in camera mode.
+    pub fn ride(&self, raw: [f64; 6], dt: f64) -> ([f64; 2], f64) {
+        let a = self.shape(raw);
+        let k = match self.mode {
+            Mode::Object => 1.0,
+            Mode::Camera => -1.0,
+        } * self.speed
+            * dt.clamp(0.0, 0.1);
+        let turn = -TURN_RATE * self.turn_speed * k;
+        (
+            [a[4] * turn, a[3] * turn],
+            a[2] * RIDE_RATE * self.zoom_speed * k,
+        )
     }
 }
 

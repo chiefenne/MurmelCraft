@@ -2392,6 +2392,230 @@ fn player_bar_steps_and_plays() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The window with a flow result in a duct, for the ride.
+fn ride_window() -> Harness<'static, MurmelApp> {
+    let mut h = harness();
+    let fields = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/vtkhdf/channel_fields.vtkhdf");
+    h.state_mut().open_path(fields);
+    h.run_steps(3);
+    h
+}
+
+/// Invariant: Shift + F gets on a ride without anything set up, its bar
+/// shows with named controls below the viewport and F6 reaches it, the
+/// ride moves by itself; Space stands still (and is the ride's, not the
+/// series'), X makes a stop, a drag of the view turns the head and
+/// leaves the place, K keeps that view, V changes the view, and Esc puts
+/// the earlier view back. Breaks if the ride lost its keys, a drag of
+/// the view ended it, or a control lost its name.
+#[test]
+fn the_ride_flies_stops_and_looks_around() {
+    let mut h = ride_window();
+    let before = h.state().session.camera.clone();
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F);
+    h.run_steps(8);
+    let r = |h: &Harness<'_, MurmelApp>| h.state().session.riding.clone().unwrap();
+    assert!(r(&h).playing);
+    assert!(r(&h).time > 0.0, "the ride moves on by itself");
+    assert_eq!(problems(&h), Vec::<String>::new(), "the ride's bar");
+    let mut seen = Vec::new();
+    for _ in 0..8 {
+        h.key_press(egui::Key::F6);
+        h.run_steps(1);
+        seen.push(focused_pane(&h).unwrap_or_default());
+    }
+    let at = seen.iter().position(|p| p == "Viewport").unwrap();
+    assert_eq!(seen[at + 1], "Ride", "{seen:?}");
+    // Back to the view, whose keys are the ride's now.
+    while focused_pane(&h).as_deref() != Some("Viewport") {
+        h.key_press(egui::Key::F6);
+        h.run_steps(1);
+    }
+    h.key_press(egui::Key::Space);
+    h.run_steps(2);
+    assert!(!r(&h).playing);
+    h.state_mut()
+        .call("ride.go", serde_json::json!({"share": 0.5}));
+    h.key_press(egui::Key::X);
+    h.run_steps(2);
+    let stops = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .display
+            .ride
+            .as_ref()
+            .unwrap()
+            .stops
+            .clone()
+    };
+    assert_eq!(stops(&h).len(), 1);
+    let eye = h.state().session.camera.eye();
+    let ahead = h.state().session.camera.to_eye();
+    let middle = h.state().viewport_rect.center();
+    drag(&mut h, middle, egui::vec2(160.0, 0.0), 4);
+    h.run_steps(2);
+    let cam = h.state().session.camera.clone();
+    assert!(cam.eye().distance(eye) < 1e-9, "the place stays");
+    let turned = cam.to_eye().dot(ahead).clamp(-1.0, 1.0).acos().to_degrees();
+    assert!(turned > 5.0, "the head turned {turned} degrees");
+    h.key_press(egui::Key::K);
+    h.run_steps(2);
+    assert_eq!(stops(&h)[0].looks.len(), 1);
+    assert!(h.state().session.camera.looks_as(&cam), "the picture stays");
+    assert_eq!(problems(&h), Vec::<String>::new(), "at a stop");
+    h.key_press(egui::Key::V);
+    h.run_steps(2);
+    assert_eq!(
+        h.state().session.display.ride.as_ref().unwrap().how.view,
+        murmel_engine::ride::View::Nose
+    );
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(h.state().session.riding.is_none());
+    assert_eq!(h.state().session.camera, before);
+}
+
+/// Invariant: the slider moves the ride, a stop's mark dragged past
+/// another stop keeps its hold of the same stop, its menu changes the
+/// seconds and removes it, the ride's settings are named and change the
+/// ride; the wheel moves along and ends nothing. Breaks if a drag took
+/// hold of the neighbour stop or a menu entry lost its call.
+#[test]
+fn stops_are_dragged_along_the_slider() {
+    let mut h = ride_window();
+    let call = |h: &mut Harness<'_, MurmelApp>, tool: &str, v: serde_json::Value| {
+        assert!(h.state_mut().call(tool, v.clone()).is_some(), "{tool} {v}");
+        h.run_steps(2);
+    };
+    call(&mut h, "ride.set", serde_json::json!({}));
+    call(
+        &mut h,
+        "ride.stop",
+        serde_json::json!({"at": 0.3, "hold": 1.0}),
+    );
+    call(
+        &mut h,
+        "ride.stop",
+        serde_json::json!({"at": 0.5, "hold": 4.0}),
+    );
+    call(&mut h, "ride.go", serde_json::json!({"share": 0.7}));
+    let holds = |h: &Harness<'_, MurmelApp>| {
+        let r = h.state().session.display.ride.clone().unwrap();
+        r.stops.iter().map(|s| (s.at, s.hold)).collect::<Vec<_>>()
+    };
+    let slider = h.get_by_label("Place along the way").rect();
+    let mark = h.get_by_label("Stop 1 at 30 %").rect().center();
+    drag(&mut h, mark, egui::vec2(0.4 * slider.width(), 0.0), 8);
+    h.run_steps(2);
+    let now = holds(&h);
+    assert_eq!(now[0], (0.5, 4.0), "{now:?}");
+    assert_eq!(now[1].1, 1.0);
+    assert!((now[1].0 - 0.7).abs() < 0.03, "{now:?}");
+    let n = h.state().session.display.ride.as_ref().unwrap().stops[1].at;
+    let mark = h
+        .get_by_label(&format!("Stop 2 at {:.0} %", 100.0 * n))
+        .rect()
+        .center();
+    right_click(&mut h, mark);
+    assert!(named(&h, "Circle the place"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "a stop's menu");
+    h.get_by_label("Remove this stop").click();
+    h.run_steps(3);
+    assert_eq!(holds(&h), [(0.5, 4.0)]);
+    h.get_by_label("Ride settings").click();
+    h.run_steps(3);
+    assert_eq!(problems(&h), Vec::<String>::new(), "the ride's settings");
+    h.get_by_label("Leaning").click();
+    h.run_steps(3);
+    let how = h.state().session.display.ride.as_ref().unwrap().how;
+    assert_eq!(how.horizon, murmel_engine::ride::Horizon::Bank);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    if h.state().session.riding.is_none() {
+        call(&mut h, "ride.go", serde_json::json!({"share": 0.7}));
+    }
+    let time = h.state().session.riding.as_ref().unwrap().time;
+    let at = h.state().viewport_rect.center();
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::MouseWheel {
+        source: egui::MouseWheelSource::Wheel,
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 50.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.run_steps(6);
+    let after = h
+        .state()
+        .session
+        .riding
+        .as_ref()
+        .expect("still riding")
+        .time;
+    assert!(after > time, "{time} to {after}");
+}
+
+/// Invariant: a right-click on a streamline offers to fly along it and on
+/// a face of the mesh to fly through that point; choosing it flies along
+/// that very line. Breaks if the line under the pointer is taken from
+/// the wrong set, or a point on an opening is refused.
+#[test]
+fn a_right_click_starts_the_ride() {
+    let mut h = ride_window();
+    h.state_mut().call(
+        "stream.set",
+        serde_json::json!({"seed": "line", "count": 5, "from": [0.5, 0.2, 0.5], "to": [0.5, 0.8, 0.5]}),
+    );
+    h.run_steps(3);
+    let r = h.state().viewport_rect;
+    let place = |h: &Harness<'_, MurmelApp>, p: [f64; 3]| {
+        let s = &h.state().session;
+        let m = &s.mesh.as_ref().unwrap().surface;
+        let aspect = (r.width() / r.height()) as f64;
+        let [x, y] = s.camera.projector(m.origin, m.radius, aspect)(p).unwrap();
+        r.center() + egui::vec2(0.5 * x as f32 * r.width(), -0.5 * y as f32 * r.height())
+    };
+    let p = {
+        let d = &h.state().session.display;
+        let t = d.stream_traces.as_ref().unwrap().0[0].clone().unwrap();
+        let l = &t.lines[2].points;
+        l[l.len() / 2]
+    };
+    let at = place(&h, p);
+    right_click(&mut h, at);
+    assert!(named(&h, "Fly through this point"));
+    h.get_by_label("Fly along this line").click();
+    h.run_steps(4);
+    use murmel_engine::ride::Track;
+    let track = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .display
+            .ride
+            .as_ref()
+            .unwrap()
+            .track
+            .clone()
+    };
+    assert_eq!(track(&h), Track::Line { stream: 1, line: 3 });
+    assert!(h.state().session.riding.as_ref().unwrap().playing);
+    h.state_mut().call("ride.end", serde_json::json!({}));
+    h.state_mut().call("stream.clear", serde_json::json!({}));
+    h.run_steps(3);
+    right_click(&mut h, r.center());
+    assert!(!named(&h, "Fly along this line"));
+    h.get_by_label("Fly through this point").click();
+    h.run_steps(4);
+    assert!(
+        matches!(track(&h), Track::Through { .. }),
+        "{:?}",
+        h.state().error
+    );
+    assert!(h.state().session.riding.is_some());
+}
+
 /// Invariant: a playing series reads its next step ahead on a thread of
 /// its own and shows every step in turn. Breaks if the player waited
 /// for a reading that never came, or skipped steps.

@@ -4,7 +4,7 @@
 //! call of a registered tool.
 
 use egui::{Key, KeyboardShortcut, Modifiers, RichText};
-use murmel_tools::commands::{Command, Run};
+use murmel_tools::commands::{Command, Run, Scope};
 
 use crate::app::MurmelApp;
 use crate::busy::work;
@@ -133,6 +133,7 @@ impl MurmelApp {
                 "window.geometry_add" => self.geometry_add_dialog(false),
                 "window.scenery_add" => self.geometry_add_dialog(true),
                 "window.series_open" => self.series_open_dialog(),
+                "window.ride" => self.toggle_ride(),
                 "window.charts_open" => self.charts_open_dialog(),
                 "window.charts_export" => self.charts_export_dialog(),
                 "window.run_monitor" => self.toggle_run_monitor(),
@@ -347,7 +348,12 @@ impl MurmelApp {
         let editor = self.block_tool().is_some();
         // 2D blocks take the few of them they have.
         let flat = self.flat().is_some();
+        // The ride's own keys act while it is under way, and win too.
+        let riding = self.session.riding.is_some();
         for c in &self.commands {
+            if c.scope() == Scope::Riding && !riding {
+                continue;
+            }
             if c.editor() && !editor && !(flat && FLAT_KEYS.contains(&c.id.as_str())) {
                 continue;
             }
@@ -365,7 +371,11 @@ impl MurmelApp {
                         .filter(|b| **b)
                         .count(),
                 ),
-                !c.editor(),
+                match c.scope() {
+                    Scope::Riding => 0,
+                    Scope::Editor => 1,
+                    Scope::Always => 2,
+                },
             )
         });
         let typing = ctx.text_edit_focused();

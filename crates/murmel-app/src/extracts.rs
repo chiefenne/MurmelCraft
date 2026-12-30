@@ -1402,7 +1402,7 @@ fn held_done(ui: &Ui, r: &egui::Response, held: egui::Id, value: f64) -> Option<
 
 /// A number field named `name` for screen readers, starting at `now`;
 /// `look` sets its range, speed and digits. The new value once changed.
-fn spin(
+pub(crate) fn spin(
     ui: &mut Ui,
     now: f64,
     name: String,
