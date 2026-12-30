@@ -7520,8 +7520,7 @@ fn blocking_tutorial_pictures() {
 #[test]
 fn the_inside_colour_is_set_from_the_tree() {
     let mut h = harness();
-    h.state_mut()
-        .call("display.sides", json!({"volume_mesh": true}));
+    h.state_mut().call("display.sides", json!({"volume": true}));
     h.run_steps(2);
     h.get_by_label("outlet, 85 faces").click_secondary();
     h.run_steps(3);

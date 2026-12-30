@@ -9434,8 +9434,7 @@ fn sides_switch_colour_swap_and_are_kept() {
     assert_eq!(e.result["geometries_two_sided"], json!(["geometry:1"]));
     assert_eq!(e.result["outside"], "#B9BDC3");
     assert_eq!(e.result["inside"], "#C65B4C");
-    let set =
-        json!({"volume_mesh": true, "item": "patch:outlet", "inside": "#112233", "swap": true});
+    let set = json!({"volume": true, "item": "patch:outlet", "inside": "#112233", "swap": true});
     let e = call("display.sides", set, &mut s);
     assert!(e.ok(), "{:?}", e.diagnostics);
     assert_eq!(e.result["mesh_two_sided"], json!(true));
@@ -9448,7 +9447,7 @@ fn sides_switch_colour_swap_and_are_kept() {
     assert!(call("journal.redo", json!({}), &mut s).ok());
     let kept = s.display.sides.clone();
 
-    let file = dir.join("case/sides.murmel");
+    let file = dir.join("sides.murmel");
     assert!(call("session.save", json!({ "path": file }), &mut s).ok());
     let mut t = session();
     let e = call("session.load", json!({ "path": file }), &mut t);
@@ -9479,7 +9478,9 @@ fn sides_switch_colour_swap_and_are_kept() {
         e.result
     );
 
-    // a surface model
+    // a surface model of one part (the parts of one with several keep
+    // the colours that tell them apart)
+    let stl = root().join("test-fixtures/stl/box-binary.stl");
     let mut s = session();
     s.display.color_by = murmel_engine::ColorBy::Patch;
     assert!(call("mesh.open", json!({ "path": stl }), &mut s).ok());

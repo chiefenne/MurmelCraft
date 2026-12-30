@@ -426,7 +426,7 @@ An STL cut open, its walls hollow and the inside in its own colour.
 
 A file wound inwards is red outside: `{"tool": "display.sides", "input":
 {"item": "mesh", "swap": true}}` turns it. The walls of a volume mesh take
-the inside colour with `{"volume_mesh": true}`. In the window: right-click the
+the inside colour with `{"volume": true}`. In the window: right-click the
 name in the model tree, Inside colour.
 
 <a id="check-blocking"></a>

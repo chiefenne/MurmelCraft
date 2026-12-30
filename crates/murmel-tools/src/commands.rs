@@ -2692,9 +2692,9 @@ pub fn commands() -> Vec<Command> {
             // a switch that would show nothing turns both on
             let shows = s.display.sides.on && s.display.sides.mesh;
             Some(if shows {
-                json!({"volume_mesh": false})
+                json!({"volume": false})
             } else {
-                json!({"on": true, "volume_mesh": true})
+                json!({"on": true, "volume": true})
             })
         }),
     ));

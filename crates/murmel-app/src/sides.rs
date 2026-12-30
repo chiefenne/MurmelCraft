@@ -60,7 +60,7 @@ impl MurmelApp {
         let mut action = None;
         for (key, name, value, default) in [
             ("on", all, s.on, "two_sided"),
-            ("volume_mesh", mesh, s.mesh, "two_sided_mesh"),
+            ("volume", mesh, s.mesh, "two_sided_mesh"),
         ] {
             let mut on = value;
             let r = ui.add_enabled(

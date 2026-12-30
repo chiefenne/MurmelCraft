@@ -15,7 +15,7 @@ struct SidesInput {
     #[serde(default)]
     on: Option<bool>,
     #[serde(default)]
-    volume_mesh: Option<bool>,
+    volume: Option<bool>,
     #[serde(default)]
     item: Option<String>,
     /// `#RRGGBB`; null goes back to the colour of every inside.
@@ -49,7 +49,7 @@ pub(crate) fn sides_json(s: &Session) -> Value {
         .collect();
     json!({
         "on": d.sides.on,
-        "volume_mesh": d.sides.mesh,
+        "volume": d.sides.mesh,
         "outside": s.tokens.mesh.field.geometry.hex(),
         "inside": s.tokens.mesh.field.geometry_inside.hex(),
         "mesh_two_sided": s.mesh.is_some() && d.mesh_two_sided(),
@@ -90,7 +90,7 @@ pub(crate) fn sides(input: Value, s: &mut Session) -> Run {
     if let Some(on) = i.on {
         d.on = on;
     }
-    if let Some(on) = i.volume_mesh {
+    if let Some(on) = i.volume {
         d.mesh = on;
     }
     if let Some(it) = item {
@@ -121,7 +121,7 @@ pub(crate) fn sides_schema() -> Value {
     object(
         json!({
             "on": {"type": "boolean"},
-            "volume_mesh": {"type": "boolean"},
+            "volume": {"type": "boolean"},
             "item": {"type": "string"},
             "inside": {"oneOf": [{"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}, {"type": "null"}]},
             "swap": {"type": "boolean"}
