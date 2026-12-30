@@ -1352,6 +1352,12 @@ impl Session {
         Ok(way)
     }
 
+    /// The view you set yourself: during a ride, the one it comes back to.
+    /// The journal and session files keep this one.
+    pub fn own_camera(&self) -> &Camera {
+        self.riding.as_ref().map_or(&self.camera, |r| &r.before)
+    }
+
     /// Get on the ride (at its start), if not on it yet.
     pub fn ride_start(&mut self) -> Result<Way, String> {
         let way = self.ride_way()?;

@@ -289,7 +289,7 @@ impl MurmelApp {
                     // Stood at a stop: its own menu, for the keyboard too.
                     Some(k) => {
                         let name = self.i18n.tr_args("ride-stop", &[("n", (k + 1).into())]);
-                        ui.menu_button(format!("{name} ⏷"), |ui| {
+                        ui.menu_button(&name, |ui| {
                             if let Some(c) = self.stop_menu(ui, &ride, k) {
                                 calls.push(c);
                             }

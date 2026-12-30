@@ -2506,7 +2506,10 @@ fn stops_are_dragged_along_the_slider() {
     };
     let slider = h.get_by_label("Place along the way").rect();
     let mark = h.get_by_label("Stop 1 at 30 %").rect().center();
-    drag(&mut h, mark, egui::vec2(0.4 * slider.width(), 0.0), 8);
+    // The slider starts where the view does, a little into the line.
+    let first = h.state_mut().session.ride_way().unwrap().path.first();
+    let by = (0.4 / (1.0 - first)) as f32 * slider.width();
+    drag(&mut h, mark, egui::vec2(by, 0.0), 8);
     h.run_steps(2);
     let now = holds(&h);
     assert_eq!(now[0], (0.5, 4.0), "{now:?}");

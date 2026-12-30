@@ -54,6 +54,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | draw an iso-surface | Alt + I, or click the colour bar | `iso.set` |
 | draw vector arrows | Alt + V | `arrows.set` |
 | trace streamlines | Alt + L | `stream.set` |
+| fly through the mesh along a streamline, stop and look around | Shift + F, or right-click a line or a point | `ride.set`, `ride.go`, `ride.stop`, `ride.keep` |
 | show the field on the walls | Alt + U | `surface.set` |
 | compute vorticity, Q, λ₂, Cp, … | Derived fields… (search or Colour by) | `field.derive`, `field.foehn_derive` |
 | compute my own formula | Field calculator… | `field.calculate` |
@@ -166,6 +167,7 @@ values), smooth (the default) or banded, contour lines, nine colour maps
 | iso-surface (up to 8) | Alt + I, click the colour bar | `iso.set` | smooth (least-squares gradients), solid or coloured |
 | vector arrows | Alt + V | `arrows.set` | stand on slices (or `surface`); at most 10 000 |
 | streamlines (up to 8 sets) | Alt + L | `stream.set` | seeds on a line, ball, patch or plane; lines or tubes |
+| a ride along a streamline, with stops to look around | Shift + F; right-click a line or a point; X stop here, K keep this view, V behind or nose, B level or leaning, Esc leave | `ride.set`, `ride.play`, `ride.go`, `ride.look`, `ride.stop`, `ride.keep`, `ride.end` | as fast as the flow, stretched to the seconds set; the view stays off the walls ([how](streamline-ride.md)) |
 | surface values (field on the walls) | Alt + U | `surface.set` | the file's own wall values (y+, wall shear) where written |
 | datum surface (box, sphere, cylinder, added geometry) | Alt + D | `datum.set` | cut like a slice |
 | derived fields | Derived fields… | `field.derive` | vorticity, Q, λ₂, helicity, total pressure, Cp, density gradient, turbomachinery, turbulence, wall distance, statistics |
@@ -749,6 +751,7 @@ Overview: a blocked VTKHDF file beyond the memory budget, no region read.
 | slices, iso-surfaces | yes | limited | yes | overview: preview grid at once, the exact cut through the blocks follows |
 | arrows | yes | limited | yes | overview: they stay on the preview grid |
 | streamlines | yes | limited | yes | overview: traced through the blocks, at most a quarter of the budget (BLOCK006) |
+| ride along a streamline | yes | limited | yes | overview: along a line of a set at an even pace unless the set is coloured by the speed; a line through a point needs a region's cells (RIDE003) |
 | surface values | yes | yes | yes | |
 | datum surfaces | yes | no | yes | overview: accepted but not drawn yet |
 | derived fields (`field.derive`) | yes | no | yes | overview: refused (FIELD005, no cell velocity or pressure) |
@@ -772,6 +775,7 @@ Overview: a blocked VTKHDF file beyond the memory budget, no region read.
 | slices, iso-surfaces, arrows | yes | yes | yes | yes | arrows are cut as their slice; region: only its cells |
 | surface values, datum surfaces | ? | yes | yes | yes | documented for flat planes; crinkle untested |
 | streamlines | yes | yes | yes | yes | region: lines stop at its border |
+| ride along a streamline | yes | yes | yes | yes | it flies along the whole line, also where a clip plane or cutout cut the mesh away |
 | spray parcels, devices | yes | yes | ? | yes | parcels on the cut-away side are left out |
 | SPH particles | yes | yes | no | yes | planes and cutouts that cut results leave out the particles whose centre is cut away, each drawn whole or not at all; their own slab works without a mesh; the liquid's surface and section are cut smoothly at a plane; a region does not cut them |
 | schlieren along the line of sight | no | no | yes | ? | the image sums the whole volume; clip planes do not cut it |
@@ -791,6 +795,7 @@ A plane or cutout cuts everything unless its targets say otherwise
 | spray charts and statistics | yes | yes | the chart's cursor follows the step |
 | derived and calculated fields | yes | yes | made again from each step's values |
 | slices, iso-surfaces, arrows, streamlines | yes | yes | the display stays, the values change |
+| ride along a streamline | yes | yes | along the line of the step shown, not a particle's path through time |
 | schlieren | yes | yes | made again at every step |
 | colour range over all steps | – | yes | `range: steps` |
 | probe history and CSV | limited | yes | one result: the step shown only |
@@ -974,6 +979,7 @@ murmel info                               # version and platform
 | Alt + I | iso-surface | Alt + R | region |
 | Alt + V | arrows | Alt + O | cutout |
 | Alt + L | streamlines | Alt + T, G | see-through, hide geometry |
+| Shift + F | ride along a streamline | Space, comma, full stop (on a ride) | fly or stand, previous stop, next stop |
 | Alt + U | surface values | Shift + B | Prepare for meshing (STL patches) |
 | Ctrl + S (Blocking panel open) | save the blocking | Q, X, E, B, S, V (Blocking panel open) | Corners, Section, Extrude, Connect, Split, Move |
 | Delete or Backspace (Blocking panel open; the Mac's delete key) | delete the selected blocks or corners | Esc (Blocking panel open) | clear the next block's corners or the first face, else Select |

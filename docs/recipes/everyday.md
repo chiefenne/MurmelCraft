@@ -314,6 +314,36 @@ the Porous structure panel, Grading, where the curves are dragged.
 
 ---
 
+<a id="streamline-ride"></a>
+## Fly along a streamline and look around at a stop
+
+Along the longest line from a seed line across the inlet, with a stop
+half way: two seconds to the left, then once all round. The two pictures
+show the way ahead and the view at the stop.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "fields.vtkhdf"}},
+  {"tool": "stream.set", "input": {"seed": "line", "count": 25}},
+  {"tool": "geometry.set", "input": {"look": "faces"}},
+  {"tool": "ride.set", "input": {"seconds": 20, "horizon": "level"}},
+  {"tool": "ride.stop", "input": {"at": 0.5}},
+  {"tool": "ride.keep", "input": {"stop": 1, "yaw_deg": 80, "seconds": 2}},
+  {"tool": "ride.keep", "input": {"stop": 1, "turn": true}},
+  {"tool": "ride.go", "input": {"share": 0.25}},
+  {"tool": "view.screenshot", "input": {"path": "ahead.png"}},
+  {"tool": "ride.go", "input": {"stop": 1}},
+  {"tool": "ride.go", "input": {"by": 2}},
+  {"tool": "view.screenshot", "input": {"path": "stop.png"}}
+]
+```
+
+`ride.set` with `stream` and `line`, or with a `point`, rides another
+line. Each call answers with the ride's length, its seconds and the times
+of its stops, and where it is now; `ride.end` brings the view before it
+back. In the window press Shift + F
+([how it works](../streamline-ride.md)).
+
 <a id="sph-particles"></a>
 ## The particles of an SPH run: a picture, a slab, the liquid's surface, a movie
 

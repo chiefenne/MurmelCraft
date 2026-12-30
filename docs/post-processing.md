@@ -338,6 +338,27 @@ Streamlines are coloured by the magnitude of the traced field by default,
 with a colour bar of their own; while the mesh shows the same field, they
 share the mesh's bar.
 
+### Ride along a streamline
+
+Shift + F flies the view through the mesh along the longest line of the
+current streamlines (without any, a set is added on a seed line first).
+Right-click a streamline and choose *Fly along this line*, or a slice, an
+opening or a wall and choose *Fly through this point*, for another line.
+The bar under the view has the way as a slider, fly or stand (Space), the
+stops (comma and full stop) and the ride's settings; Esc leaves the ride
+and brings your earlier view back.
+
+Drag in the view to turn your head. Press X to stop at a place, turn, and
+press K to keep that view; U adds a full turn. The ride stands there for
+the seconds each view has, turns from one to the next and goes on by
+itself, or waits for Space when *Wait at every stop* is on. Drag a stop's
+mark along the slider to move it, right-click it for its views. V changes
+between the view from behind and from the nose, B between a level horizon
+and leaning into the bends.
+
+The view stays inside the flow, because the line does, and stays off the
+walls: [how the ride works](streamline-ride.md).
+
 ## 8. Derived fields
 
 Quantities computed from the result's fields, then used like any field of

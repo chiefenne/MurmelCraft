@@ -64,7 +64,7 @@ round and coming back; flight simulator views, bank and horizon.
 | Patent | State | What its independent claims need | Here |
 |---|---|---|---|
 | [US 7,623,900](https://patents.google.com/patent/US7623900B2/en), camera along a lumen | active to 2028 | a way of segments, each pointed along the group of rays cast to the wall with the largest mean length | no rays, no search for a way: the line of the flow is the way |
-| [US 7,853,058](https://patents.google.com/patent/US7853058B2/en), viewpoint in a lumen (same family) | not read: the page could not be fetched | by its title, finding a viewpoint in a hollow object | the viewpoint lies on the flow's line |
+| [US 7,853,058](https://patents.google.com/patent/US7853058B2/en), viewpoint in a lumen | expired (fee) | in an endoscopy image of a body: the camera's first direction from the shape of the lumen, turned towards a set direction by a part of the angle between them that varies with the first direction | no body, no image data, no direction from the passage's shape: the direction is the flow's; the horizon alone is levelled, about the view's own axis |
 | [US 7,933,395](https://patents.google.com/patent/US7933395B1/en), tours of paths on a map | active to 2029 | in a geographic information system: a path the user defines, thinned to points, the camera's azimuth set at each | no map, no user's path, nothing thinned |
 | [US 9,230,365](https://patents.google.com/patent/US9230365B2/en), tours on a map | active to 2031 | in a geographic information system: a geographic markup file parsed into fly-to actions, each with its own time | no map, no markup file |
 | [US 8,302,007](https://patents.google.com/patent/US8302007B2/en), its parent | expired | the same with KML | |

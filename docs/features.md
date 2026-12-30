@@ -101,6 +101,12 @@ window, `murmel` and the MCP server.
   length limit; thin lines, or shaded tubes with a radius setting and
   arrowheads on request; a solid colour, or any field with its own
   colour bar beside the mesh's, in exported pictures too.
+- A ride along a streamline (`ride.*`, Shift + F): the view flies through
+  the mesh along a line of a set or through any point clicked, from
+  behind or from the nose, with a level horizon or leaning into the
+  bends, as fast as the flow or at an even pace; it stops where you say
+  and shows the views you kept there or turns once all round, and you
+  look around yourself at any time ([how](streamline-ride.md)).
 - Spray parcels (`parcels.open`, `parcels.set`): the droplets of a
   FoehnCraft spray (`spray/parcels_<step>.vtkhdf`, or any VTKHDF PolyData
   of points) shown with the mesh and its fields as small shaded spheres,

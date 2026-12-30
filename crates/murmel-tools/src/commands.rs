@@ -4761,6 +4761,17 @@ mod tests {
                 let twice = json!({"thickness": {"z": {"kind": "constant", "value": 2}}});
                 assert!(crate::call("porous.grade", twice, &mut s).ok());
             }
+            if c.id.starts_with("ride.") {
+                // A ride under way, standing at a stop.
+                for (tool, input) in [
+                    ("ride.set", json!({})),
+                    ("ride.go", json!({"share": 0.5})),
+                    ("ride.stop", json!({})),
+                ] {
+                    let e = crate::call(tool, input, &mut s);
+                    assert!(e.ok(), "{}: {:?}", c.id, e.diagnostics);
+                }
+            }
             match c.input(&s) {
                 Some((tool, input)) => {
                     // The channel has no statistics (statistics.vtkhdf)

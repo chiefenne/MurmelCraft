@@ -292,6 +292,13 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   `"cm"`, `"m"` or `"in"`), the unit a person chose; left out while it is
   the file's own, or millimetres for an STL. The factor of an added
   geometry is always in the file, so older sessions look as they did.
+- **The ride along a streamline** (format 1.49) is `display.ride`, left
+  out while there is none: `track` (`{"line": {"stream": 1, "line": 3}}`
+  or `{"through": {"field": "velocity", "point": [x, y, z]}}`), `how` (the
+  view, horizon, pace and seconds, as `ride.set` takes them) and `stops`,
+  each with its place `at` as a share of the line's length, its `hold`,
+  its `looks` (views with `yaw_deg`, `pitch_deg` and `seconds`, or a full
+  `turn`) and `circle`. A session saved during a ride keeps the view before it.
 - **The flow space of a CAD part** (format 1.42) is `mesh.flow_space`,
   `{"choices": "…", "used": true}`: the openings, ducts and named walls
   as the text of the file `flow.save` writes (`koflcraft.flow-space`),

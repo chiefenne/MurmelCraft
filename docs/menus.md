@@ -295,6 +295,16 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Streamlines: fewer seeds → `stream.set`
   - Remove the streamlines → `stream.clear`
   - Remove all streamlines → `stream.clear`
+  - Ride along a streamline `Shift + F` → `ride.play`
+  - Ride: from behind or from the nose `V` → `ride.set`
+  - Ride: level horizon or leaning into the bends `B` → `ride.set`
+  - Ride: with the flow or at an even pace → `ride.set`
+  - Ride: wait at every stop → `ride.set`
+  - Ride: stop here `X` → `ride.stop`
+  - Ride: keep this view at the stop `K` → `ride.keep`
+  - Ride: add a full turn to the stop `U` → `ride.keep`
+  - Ride: leave `Escape`, `Shift + F` → `ride.end`
+  - Ride: remove it → `ride.clear`
 - **Spray parcels** ▸
   - Spray parcels: show or hide → `parcels.set`
   - Spray parcels: size by diameter, or all the same → `parcels.set`

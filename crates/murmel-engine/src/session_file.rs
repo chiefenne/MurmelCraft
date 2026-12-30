@@ -460,7 +460,7 @@ impl SessionFile {
             format: SESSION_FORMAT.into(),
             format_version: SESSION_VERSION.into(),
             mesh,
-            camera: s.camera.clone(),
+            camera: s.own_camera().clone(),
             display: DisplayState {
                 color_by: d.color_by,
                 color_before: d.color_before,

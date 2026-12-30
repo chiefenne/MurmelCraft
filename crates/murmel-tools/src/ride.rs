@@ -908,6 +908,13 @@ mod tests {
         ok(call("journal.undo", json!({}), &mut s));
         assert_eq!(s.display.ride.as_ref().unwrap().stops.len(), 2);
         assert!(s.riding.is_some());
+        // The steps of a ride keep your own view, not the ride's.
+        let own = s.own_camera().clone();
+        ok(call("ride.end", json!({}), &mut s));
+        assert_eq!(s.camera, own);
+        ok(call("journal.undo", json!({}), &mut s));
+        assert_eq!(s.camera, own);
+        ok(call("ride.go", json!({}), &mut s));
         // Another line takes the stops with it.
         ok(call("ride.set", json!({"line": 2}), &mut s));
         assert!(s.display.ride.as_ref().unwrap().stops.is_empty());

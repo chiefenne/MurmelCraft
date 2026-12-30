@@ -41,7 +41,7 @@ impl Snapshot {
         display.ride_draw = None;
         display.edge_lines = Default::default();
         Self {
-            camera: s.camera.clone(),
+            camera: s.own_camera().clone(),
             display,
             look: s.look,
             porous_material: s.porous_material,
@@ -66,7 +66,11 @@ impl Snapshot {
         now.probes.clone_from(&self.display.probes);
         now.ride.clone_from(&self.display.ride);
         let redraw = now != self.display;
-        s.camera = self.camera;
+        // A ride under way keeps the view; the step's is there after it.
+        match &mut s.riding {
+            Some(r) => r.before = self.camera,
+            None => s.camera = self.camera,
+        }
         s.look = self.look;
         s.porous_material = self.porous_material;
         let mut d = self.display;
