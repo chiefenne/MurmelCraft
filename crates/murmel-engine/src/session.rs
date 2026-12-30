@@ -5182,6 +5182,59 @@ mod tests {
         })
     }
 
+    /// Invariant: on an overview the mesh surface draws the faces, the
+    /// outer shell and the hollow cut it draws on the whole mesh, and
+    /// blocks read for a region add no walls between blocks. Breaks if
+    /// it needs the cells an overview has not got, or takes the end of a
+    /// block for the end of the mesh.
+    #[test]
+    fn the_mesh_surface_on_an_overview_is_that_of_the_whole_mesh() {
+        let (dir, _path, whole, mut s) = overview_session("overview-surface");
+        let mid = whole.bounds().center();
+        for outer in [false, true] {
+            for cut in [false, true] {
+                s.display.show_mesh_surface(true);
+                s.display.mesh_surface.look = crate::MeshLook::Faces;
+                s.display.mesh_surface.outer_only = outer;
+                s.display.clips = cut
+                    .then_some(crate::Clip {
+                        origin: mid,
+                        normal: [0.0, 0.0, 1.0],
+                        mode: crate::ClipMode::Flat,
+                        enabled: true,
+                        targets: Default::default(),
+                    })
+                    .into_iter()
+                    .collect();
+                s.redraw();
+                let mut d = s.display.clone();
+                d.block_boxes = None;
+                crate::mesh_surface::ensure(&mut d, &whole);
+                let w = Surface::build(&whole, &s.tokens, &d);
+                let o = &s.mesh.as_ref().unwrap().surface;
+                assert!(o.faces > 0);
+                assert_eq!(o.faces, w.faces, "outer {outer}, cut {cut}");
+                assert_eq!(o.open_faces, 0);
+            }
+        }
+        // a region reads blocks
+        s.display.clips.clear();
+        let region = corner_box(&whole);
+        s.display.regions.push(region.clone());
+        s.redraw();
+        let m = s.mesh.as_ref().unwrap();
+        assert!(m.blocks.is_some());
+        let mut d = s.display.clone();
+        d.block_boxes = None;
+        d.region_cells =
+            crate::RegionCells::of(&whole, std::slice::from_ref(&region)).map(Arc::new);
+        crate::mesh_surface::ensure(&mut d, &whole);
+        let w = Surface::build(&whole, &s.tokens, &d);
+        assert!(w.faces > 0);
+        assert_eq!(m.surface.faces, w.faces, "no walls between blocks");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// Invariant (the maintainer's card 1 of 2026-11-24, overview plus
     /// regions): a box drawn on an overview reads the blocks it touches,
     /// with their halo, and shows the cells, surface and probe values the

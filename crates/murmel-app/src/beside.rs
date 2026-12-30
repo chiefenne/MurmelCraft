@@ -153,7 +153,7 @@ impl Line {
 }
 
 /// The names given in `input`: two calls that set the same things of the
-/// same item differ only in the values.
+/// same item differ only in the values. A file to read is one of its own.
 fn same_things(a: &Value, b: &Value) -> bool {
     let (Some(a), Some(b)) = (a.as_object(), b.as_object()) else {
         return false;
@@ -165,6 +165,7 @@ fn same_things(a: &Value, b: &Value) -> bool {
         )
     };
     !a.contains_key("new")
+        && !a.contains_key("path")
         && a.keys().eq(b.keys())
         && a.iter().all(|(k, v)| !named(k) || b.get(k) == Some(v))
 }
@@ -662,6 +663,50 @@ mod tests {
         assert_eq!(h.state().session.display.color_by, ColorBy::Quality);
     }
 
+    /// Invariant (card of 2026-12-30): several files picked at once are
+    /// each added, in their order, also while the first is still read, and
+    /// in an empty view all of them are framed. Breaks when waiting
+    /// files replace one another as a slider's values do.
+    #[test]
+    fn several_geometries_at_once_are_all_added() {
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1440.0, 900.0))
+            .build_eframe(|cc| {
+                let mut app = MurmelApp::new(cc, None).unwrap();
+                app.session.config_dir = None;
+                app.bridge_path = None;
+                app.slow_cells = 0;
+                app
+            });
+        h.run_steps(3);
+        let stl = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures/stl");
+        let names = ["box-binary.stl", "cylinder.stl", "box-named.stl"];
+        let go = hold(&mut h);
+        h.state_mut()
+            .add_geometries(&names.map(|n| stl.join(n)), false);
+        go.send(()).unwrap();
+        until_done(&mut h);
+        let app = h.state_mut();
+        assert!(app.error.is_none(), "{:?}", app.error);
+        let added: Vec<String> = app.session.display.added.iter().map(|g| g.name()).collect();
+        assert_eq!(added, names);
+        assert_eq!(undo_steps(&h), ["geometry.add"; 3]);
+        let framed = h.state().session.camera.target;
+        h.state_mut().call("view.fit", json!({}));
+        let fit = h.state().session.camera.target;
+        assert!(
+            (0..3).all(|k| (framed[k] - fit[k]).abs() < 1e-6),
+            "{framed:?} {fit:?}"
+        );
+
+        // too many: as many as there is room for, and a word about it
+        let many = vec![stl.join(names[0]); 20];
+        h.state_mut().add_geometries(&many, true);
+        until_done(&mut h);
+        assert_eq!(h.state().session.display.added.len(), 16);
+        assert!(h.state().error.is_some());
+    }
+
     /// Invariant: what a slider asks for while a call runs is one call,
     /// the last value; another item's or another setting's is not
     /// swallowed. Breaks when a drag queues a call for every frame.
@@ -677,6 +722,8 @@ mod tests {
         ));
         let new = json!({"new": true});
         assert!(!same_things(&new, &new));
+        let file = |p: &str| json!({"path": p, "scenery": false});
+        assert!(!same_things(&file("a.stl"), &file("b.stl")));
     }
 
     /// How long the window would stand still for each call, on a mesh of

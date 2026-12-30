@@ -35,7 +35,7 @@ The first time a slice, an iso-surface or another result shows, the geometry tak
 
 Each is grey from outside and red from inside until you choose other colours ([Inside colour](inside-colour)).
 
-Geometry, **Add geometry…** (**Shift + G**) draws another mesh or surface beside the case: an STL, a STEP file, a surface file, a .vtu or .vtkhdf mesh. It is for display only: it gives no results and no cells, but clicks and measurements land on it and the clip planes cut it as they cut the case. Each has its own row under the case's name, with its eye, its look (faces, see-through or outline, with its own opacity) and its colour; right-click the row to change them, fit the view to it or remove it. Up to eight can be added, and session files keep them and read their files again. No mesh needs to be open: a housing can stand alone or round a porous structure.
+Geometry, **Add geometry…** (**Shift + G**) draws another mesh or surface beside the case: an STL, a STEP file, a surface file, a .vtu or .vtkhdf mesh. It is for display only: it gives no results and no cells, but clicks and measurements land on it and the clip planes cut it as they cut the case. Each has its own row under the case's name, with its eye, its look (faces, see-through or outline, with its own opacity) and its colour; right-click the row to change them, fit the view to it or remove it. Pick several files at once in the dialog (hold Cmd or Ctrl, or Shift for a row of them); each becomes a row of its own. Up to 16 can be added, and session files keep them and read their files again. No mesh needs to be open: a housing can stand alone or round a porous structure.
 
 ## Scenery
 

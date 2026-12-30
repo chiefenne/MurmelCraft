@@ -1,0 +1,2 @@
+- **More geometries.** Up to 16 STL, STEP and other geometries beside the case instead of 8, and Add geometry… (Shift + G) takes several files at once; in an empty view all of them are framed (`geometry.add` has `fit` for scripts).
+- **Clip targets on added geometries.** A clip plane set to cut only the results, or only some items, no longer cuts the added geometries it leaves out.

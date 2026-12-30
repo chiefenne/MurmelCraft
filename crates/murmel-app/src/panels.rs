@@ -985,9 +985,23 @@ impl MurmelApp {
                     "stl", "STL", "step", "STEP", "stp", "STP", "vtu", "vtkhdf", "hdf", "h5",
                 ],
             )
-            .pick_file();
-        if let Some(p) = picked {
-            self.call("geometry.add", json!({ "path": p, "scenery": scenery }));
+            .pick_files();
+        self.add_geometries(&picked.unwrap_or_default(), scenery);
+    }
+
+    /// Add the files picked, one step each, in their order. In an empty
+    /// view the last one frames them all. With more files than there is
+    /// room for, one call too many says so.
+    pub(crate) fn add_geometries(&mut self, files: &[std::path::PathBuf], scenery: bool) {
+        let room = murmel_engine::geometry::MAX_ADDED - self.session.display.added.len();
+        let empty = !self.session.has_scene();
+        let last = files.len().min(room).saturating_sub(1);
+        for (k, p) in files.iter().take(room + 1).enumerate() {
+            let mut input = json!({ "path": p, "scenery": scenery });
+            if empty && k > 0 && k == last {
+                input["fit"] = json!(true);
+            }
+            self.call("geometry.add", input);
         }
     }
 

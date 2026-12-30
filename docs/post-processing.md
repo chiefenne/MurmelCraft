@@ -160,7 +160,7 @@ car's STL around its flow, a part's surface file, another mesh.
 
 | What | Window | Tool |
 |---|---|---|
-| Add one (an STL, a surface file, a .vtu or .vtkhdf, an OpenFOAM case) | Shift + G; Geometry, Add geometry…; the tree's Add geometry… | `geometry.add` `{"path": "car.stl"}` |
+| Add one or several, up to 16 (STL, STEP, surface files, .vtu or .vtkhdf, an OpenFOAM case) | Shift + G; Geometry, Add geometry…; the tree's Add geometry… | `geometry.add` `{"path": "car.stl"}` |
 | Its eye, look and opacity | its row's eye and look, right-click its row | `geometry.set` `{"geometry": "geometry:1", "look": "see_through"}`, `display.opacity` |
 | Its colour | right-click its row, Colour… | `display.set_color` `{"item": "geometry:1", "color": "#C08040"}` |
 | Remove it | right-click its row; Geometry, Remove the added geometry | `geometry.remove` |

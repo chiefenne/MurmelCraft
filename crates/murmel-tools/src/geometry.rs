@@ -316,6 +316,8 @@ struct GeometryAdd {
     scale: Option<f64>,
     #[serde(default)]
     resolution: Option<crate::step::ResolutionIn>,
+    #[serde(default)]
+    fit: bool,
 }
 
 pub(crate) fn geometry_add(input: Value, s: &mut Session) -> Run {
@@ -362,7 +364,7 @@ pub(crate) fn geometry_add(input: Value, s: &mut Session) -> Run {
     let k = s.display.added.len() - 1;
     let mut out = done(s)?;
     // The first thing there is comes into view.
-    if first {
+    if first || i.fit {
         s.fit();
     }
     out["added"] = added_json(s, k);
@@ -477,6 +479,7 @@ pub(crate) fn geometry_add_schema() -> Value {
             "scenery": {"type": "boolean"},
             "scale": {"type": "number", "exclusiveMinimum": 0},
             "resolution": crate::step::resolution_schema("how finely the faces of a STEP file are cut into triangles, as in mesh.open"),
+            "fit": {"type": "boolean"},
         }),
         &["path"],
     )
