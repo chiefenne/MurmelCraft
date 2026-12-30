@@ -125,6 +125,12 @@ The method is the ArtCraft Craft Anything method of KoflCraft and FoehnCraft:
 - **MUST** build algorithms from papers and documented formats, preferring
   the computer graphics literature (Crane, Lévy, Kobbelt), and cite them in
   the code or `docs/`.
+- **MUST NOT** use a patented method, whether planned or built, and **MUST NOT**
+  take a design from a patent text (owner decision 2026-12-30). Methods
+  come from published, unpatented work. A paper can describe a patented
+  method, so **MUST** search for patents on a method before building it and
+  record the search with its sources. If a patent seems to cover it, choose
+  another published method or ask the owner; do not argue around the claims.
 - **MUST NOT** read copyleft (GPL, LGPL, AGPL) or weak-copyleft (MPL, EPL,
   CDDL) source; **MAY** read permissively licensed source but **MUST NOT**
   copy, port or translate it. **MUST** review the licence of every new crate
