@@ -372,7 +372,7 @@ The calls (`mixing.json` in the same folder):
 
 | # | Call | What came back |
 |---|---|---|
-| 1, 2 | `mesh.open`, `field.list` | 26 434 cells; temperature from 293.1 to 333.2 K |
+| 1, 2 | `mesh.open`, `field.list` | 27 198 cells; temperature from 293.1 to 333.2 K |
 | 3, 4 | `display.render_mode`, `display.color_by` | shaded, coloured by temperature |
 | 5 | `stream.set` from `inlet_hot`, 40 seeds, tubes | the streamlines |
 | 6, 7 | `view.standard`, `export.image` | the picture at the top of this page |
