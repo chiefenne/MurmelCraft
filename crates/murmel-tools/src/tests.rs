@@ -8544,7 +8544,7 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.46\""), "the session format of today");
+    assert!(text.contains("\"1.47\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);
@@ -9409,4 +9409,91 @@ fn an_added_geometry_comes_in_at_its_size() {
     let r = done(&mut s, "geometry.add", json!({"path": step}));
     assert_eq!(scale(r), 1000.0);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Invariant (the maintainer's cards of 2026-12-30): display.sides
+/// switches the inside colour for all and for the volume mesh, gives one
+/// item its own (null takes it back) and swaps its sides; it is one undo
+/// step, a session file keeps it (1.47) and both switches are view
+/// defaults; an item without an inside is VIEW002, a colour without an
+/// item TOOL002. An STL opened as the model shows one at once and starts
+/// in the geometries' grey, a volume mesh in the mesh colour. The engine
+/// and render tests set the display directly.
+#[test]
+fn sides_switch_colour_swap_and_are_kept() {
+    let dir = scratch("sides");
+    let mesh = channel_case(&dir);
+    let stl = dir.join("cylinder.stl");
+    std::fs::copy(root().join("test-fixtures/stl/cylinder.stl"), &stl).unwrap();
+    let mut s = session();
+    assert!(call("mesh.open", json!({ "path": mesh }), &mut s).ok());
+    assert!(call("geometry.add", json!({ "path": stl }), &mut s).ok());
+    let e = call("display.sides", json!({}), &mut s);
+    assert_eq!(e.result["on"], json!(true));
+    assert_eq!(e.result["mesh_two_sided"], json!(false));
+    assert_eq!(e.result["geometries_two_sided"], json!(["geometry:1"]));
+    assert_eq!(e.result["outside"], "#B9BDC3");
+    assert_eq!(e.result["inside"], "#C65B4C");
+    let set =
+        json!({"volume_mesh": true, "item": "patch:outlet", "inside": "#112233", "swap": true});
+    let e = call("display.sides", set, &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["mesh_two_sided"], json!(true));
+    let own = json!({"inside": "#112233", "swapped": true});
+    assert_eq!(e.result["items"], json!({ "patch:outlet": own }));
+    assert!(!s.mesh.as_ref().unwrap().surface.inside.is_empty());
+    let e = call("journal.undo", json!({}), &mut s);
+    assert_eq!(e.result["undone"], "display.sides");
+    assert_eq!(s.display.sides, Default::default());
+    assert!(call("journal.redo", json!({}), &mut s).ok());
+    let kept = s.display.sides.clone();
+
+    let file = dir.join("case/sides.murmel");
+    assert!(call("session.save", json!({ "path": file }), &mut s).ok());
+    let mut t = session();
+    let e = call("session.load", json!({ "path": file }), &mut t);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(t.display.sides, kept);
+
+    let back = json!({"item": "patch:outlet", "inside": null});
+    let e = call("display.sides", back, &mut s);
+    let own = json!({"inside": "#C65B4C", "swapped": true});
+    assert_eq!(e.result["items"], json!({ "patch:outlet": own }));
+    for (bad, code) in [
+        (json!({"item": "zone:fluid", "swap": true}), "VIEW002"),
+        (json!({"item": "patch:nowhere", "swap": true}), "VIEW002"),
+        (json!({"inside": "#112233"}), "TOOL002"),
+        (json!({"swap": true}), "TOOL002"),
+    ] {
+        let e = call("display.sides", bad.clone(), &mut s);
+        assert_eq!(e.diagnostics[0].code, code, "{bad}");
+    }
+    s.config_dir = Some(dir.join("config"));
+    let v = json!({"kind": "view", "keys": ["two_sided_mesh"]});
+    let e = call("settings.set_default", v, &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(
+        e.result["saved"]["two_sided_mesh"],
+        json!(true),
+        "{}",
+        e.result
+    );
+
+    // a surface model
+    let mut s = session();
+    s.display.color_by = murmel_engine::ColorBy::Patch;
+    assert!(call("mesh.open", json!({ "path": stl }), &mut s).ok());
+    let m = s.mesh.as_ref().unwrap();
+    assert!(
+        m.surface
+            .inside
+            .iter()
+            .all(|i| *i == [0xC6, 0x5B, 0x4C, 255])
+    );
+    let grey = murmel_engine::Rgb([0xB9, 0xBD, 0xC3]).linear();
+    assert!(m.surface.colors.iter().all(|c| *c == grey), "by patch");
+    s.display.color_by = murmel_engine::ColorBy::Solid;
+    s.redraw();
+    let m = s.mesh.as_ref().unwrap();
+    assert!(m.surface.colors.iter().all(|c| *c == grey), "solid");
 }

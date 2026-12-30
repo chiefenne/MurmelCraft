@@ -7509,3 +7509,50 @@ fn blocking_tutorial_pictures() {
     std::fs::create_dir_all(&out).expect("folder");
     blocking_tutorial(Some(out));
 }
+
+/// Invariant (the maintainer's cards of 2026-12-30, "all switchable by
+/// the user"): the right-click menu of the open mesh turns its inside
+/// colour on, a patch then has Inside colour… and Swap, the colour
+/// window edits the inside alone, and Settings has the same switches and
+/// both colours, all with names. Breaks if a menu entry calls another
+/// tool or the colour window sets the outside; the tools' test does not
+/// click.
+#[test]
+fn the_inside_colour_is_set_from_the_tree() {
+    let mut h = harness();
+    h.state_mut()
+        .call("display.sides", json!({"volume_mesh": true}));
+    h.run_steps(2);
+    h.get_by_label("outlet, 85 faces").click_secondary();
+    h.run_steps(3);
+    h.get_by_label("Swap inside and outside").click();
+    h.run_steps(3);
+    let m = h.state().session.mesh.as_ref().unwrap();
+    let outlet = murmel_engine::Item::parse("patch:outlet", &m.mesh).unwrap();
+    assert!(h.state().session.display.sides.swapped.contains(&outlet));
+    h.get_by_label("outlet, 85 faces").click_secondary();
+    h.run_steps(3);
+    h.get_by_label("Inside colour…").click();
+    h.run_steps(3);
+    assert!(named(&h, "Inside colour of outlet"));
+    let field = |h: &egui_kittest::Harness<'_, _>| {
+        h.get_by_role_and_label(Role::TextInput, "Hex code").click();
+    };
+    field(&h);
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::TextInput, "Hex code")
+        .type_text("12AB34");
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    let d = &h.state().session.display;
+    assert_eq!(
+        d.sides.inside.get(&outlet).map(|c| c.hex()),
+        Some("#12AB34".to_string())
+    );
+    assert!(d.colors.is_empty(), "the outside is left alone");
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+}

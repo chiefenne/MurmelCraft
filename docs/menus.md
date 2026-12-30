@@ -153,6 +153,10 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - When results first show: see-through → `display.mesh_look`
   - When results first show: faint outline → `display.mesh_look`
   - When results first show: faces → `display.mesh_look`
+- **Inside colour** ▸
+  - Inside colour on or off → `display.sides`
+  - Inside colour on the volume mesh too → `display.sides`
+  - Swap inside and outside of the selected item → `display.sides`
 - Add geometry… `Shift + G` → `geometry.add`
 - Add scenery… → `geometry.add`
 - Remove the added geometry → `geometry.remove`

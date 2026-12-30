@@ -207,6 +207,10 @@ struct FaceIn {
     @location(3) value: vec4<f32>,
     // The slot of its material (look.wgsl).
     @location(4) material: f32,
+    // The colour seen from behind as sRGB; a 1: from behind, 0.5: from
+    // the front (the sides swapped), 0: none, both sides alike
+    // (murmel_engine::sides).
+    @location(5) inside: vec4<f32>,
 };
 
 struct FaceOut {
@@ -225,6 +229,8 @@ struct FaceOut {
     // 512 in the values' w) are geometry.
     @location(6) @interpolate(flat) kind: u32,
     @location(7) @interpolate(flat) slot: u32,
+    // The inside colour (linear) and what shows it, as FaceIn's.
+    @location(8) @interpolate(flat) inside: vec4<f32>,
 };
 
 @vertex
@@ -250,13 +256,34 @@ fn face_out(v: FaceIn, inst: u32) -> FaceOut {
     o.slot = u32(v.material + 0.5);
     o.alpha = select(g.alpha.x, 1.0 - q / 255.0, inst == 2u) * material_at(o.slot).opacity;
     o.kind = select(select(RESULT, GEOMETRY, inst != 2u || geo), 0u, scenery);
+    o.inside = vec4<f32>(linear_of(v.inside.xyz), v.inside.w);
+    return o;
+}
+
+fn linear_of(c: vec3<f32>) -> vec3<f32> {
+    let low = c / 12.92;
+    let high = pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
+    return select(high, low, c <= vec3<f32>(0.04045));
+}
+
+// The faces with an inside colour again, their fronts only and at their
+// true depth, over what vs_face drew: that pushes faces back by their
+// slope so that edges win, which at a silhouette pushes the front behind
+// the back of the faces next to it, and the inside colour would fringe
+// it. The other faces go to a point.
+@vertex
+fn vs_face_front(v: FaceIn, @builtin(instance_index) inst: u32) -> FaceOut {
+    var o = face_out(v, inst);
+    if (v.inside.w < 0.25) {
+        o.clip = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
     return o;
 }
 
 // The opaque faces; see-through ones are left to fs_face_oit.
 @fragment
-fn fs_face(f: FaceOut) -> @location(0) vec4<f32> {
-    let c = face_rgb(f);
+fn fs_face(f: FaceOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let c = face_rgb(f, front);
     if (f.alpha < 0.999) {
         discard;
     }
@@ -273,8 +300,8 @@ struct OitOut {
 };
 
 @fragment
-fn fs_face_oit(f: FaceOut) -> OitOut {
-    let c = face_rgb(f);
+fn fs_face_oit(f: FaceOut, @builtin(front_facing) front: bool) -> OitOut {
+    let c = face_rgb(f, front);
     if (f.alpha >= 0.999) {
         discard;
     }
@@ -289,8 +316,9 @@ fn fs_face_oit(f: FaceOut) -> OitOut {
     return o;
 }
 
-// The lit colour of a face, cut away by the preview planes.
-fn face_rgb(f: FaceOut) -> vec3<f32> {
+// The lit colour of a face, cut away by the preview planes; `front` when
+// its front is seen (its corners run anticlockwise on screen).
+fn face_rgb(f: FaceOut, front: bool) -> vec3<f32> {
     // The node value in steps of the contour lines; its rate of change on
     // screen is taken here, before any branch, as derivatives need.
     let span = max(g.field.y - g.field.x, 1e-30);
@@ -321,10 +349,18 @@ fn face_rgb(f: FaceOut) -> vec3<f32> {
     if (m.own) {
         color = mix(m.base, g.selection.xyz, f.value.z);
     }
+    if (shows_inside(f, front)) {
+        color = f.inside.xyz;
+    }
     if (!look_physical()) {
         return color * shade;
     }
     return shade_pbr(color, m, seen_normal(f.normal, gx, gy, f.world), f.world, 1.0, 1.0);
+}
+
+// Whether a face is seen from the side that has the inside colour.
+fn shows_inside(f: FaceOut, front: bool) -> bool {
+    return f.inside.w > 0.25 && front == (f.inside.w < 0.75);
 }
 
 // The head light's share of a face. Flat shading lights both sides

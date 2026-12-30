@@ -2478,6 +2478,10 @@ fn the_sun_shadows_the_parts_and_the_head_light_has_none() {
     s.look.shadows.elevation = 20.0;
     s.camera.set_standard(StandardView::TOP);
     s.fit();
+    // close enough that the shadow on the branch alone makes the share:
+    // with the outside drawn over the inside (sides.rs) no dark fringe
+    // along the outline counts any more
+    s.camera.zoom(0.6, None, 1.5);
     s.look.shadows.ground = false;
     s.look.shadows.occlusion = 0.0;
     let lit = render_session(&s, 480, 320).unwrap();
@@ -2843,4 +2847,90 @@ fn blocks_of_a_section_lie_flat() {
     let f = s.flat.as_mut().unwrap();
     f.select(Some(murmel_engine::flat::FlatPick::Block(3)), false);
     check_session("blocks-flat", &s);
+}
+
+/// How many pixels of `s` are red (the inside colour) and grey (the
+/// outside colour of geometries), background and edges left out.
+fn red_and_grey(s: &Session) -> (usize, usize) {
+    let shot = render_session(s, 480, 320).unwrap();
+    let mut n = (0, 0);
+    for p in shot.rgba.as_chunks::<4>().0 {
+        let [r, g, b] = [p[0], p[1], p[2]].map(i32::from);
+        if r > 90 && r > g + 35 && r > b + 35 {
+            n.0 += 1;
+        } else if r > 90 && (r - g).abs() < 14 && (g - b).abs() < 14 {
+            n.1 += 1;
+        }
+    }
+    n
+}
+
+/// Keep rule: the invariant is the inside colour (the maintainer's cards
+/// of 2026-12-30): a box is grey all over from outside, with no red
+/// fringe along its silhouette; cut open it is red inside; swapped it is
+/// red outside; switched off it is grey throughout. The side test, the
+/// swap flag and the second pass over the fronts (mesh.wgsl, lib.rs) are
+/// tested nowhere else.
+#[test]
+fn a_cut_geometry_shows_its_inside_colour() {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    s.display.render_mode = RenderMode::Shaded;
+    s.display
+        .added
+        .push(added_box("two-sided", [-2.0, -1.5, -1.0], [2.0, 1.5, 1.0]));
+    s.redraw();
+    s.camera.set_standard(StandardView::ISO);
+    s.fit();
+    let (red, grey) = red_and_grey(&s);
+    assert!(red == 0 && grey > 20_000, "whole: {red} red, {grey} grey");
+    s.display.sides.swapped.insert(Item::Geometry(0));
+    s.redraw();
+    let (red, grey) = red_and_grey(&s);
+    assert!(grey == 0 && red > 20_000, "swapped: {red} red, {grey} grey");
+    s.display.sides.swapped.clear();
+    // open towards the eye: the far walls from inside
+    s.display.clips = vec![Clip {
+        targets: Default::default(),
+        origin: [0.0; 3],
+        normal: [1.0, -1.0, 1.0].map(|x: f64| x / 3f64.sqrt()),
+        mode: ClipMode::Flat,
+        enabled: true,
+    }];
+    s.redraw();
+    let (red, grey) = red_and_grey(&s);
+    assert!(red > 10_000 && grey > 500, "open: {red} red, {grey} grey");
+    s.display.render_mode = RenderMode::ShadedEdges;
+    s.redraw();
+    check_session("geometry-inside-colour", &s);
+    s.display.render_mode = RenderMode::Shaded;
+    s.display.sides.on = false;
+    s.redraw();
+    let (red, grey) = red_and_grey(&s);
+    assert!(red == 0 && grey > 10_000, "off: {red} red, {grey} grey");
+}
+
+/// Keep rule: the invariant is the inside colour of a volume mesh: off
+/// at the start; on, the wall and the inlet are red seen through the
+/// hidden outlet and the outside keeps its colour without a red pixel.
+/// `Sides::mesh` and the turned faces reach the picture only here.
+#[test]
+fn a_volume_mesh_shows_its_inside_colour_when_asked() {
+    let mut s = session(StandardView::ISO);
+    s.display.render_mode = RenderMode::Shaded;
+    let mesh = s.mesh.as_ref().unwrap().mesh.clone();
+    s.display.sides.mesh = true;
+    s.redraw();
+    assert_eq!(red_and_grey(&s).0, 0, "from outside");
+    let outlet = Item::parse("patch:outlet", &mesh).unwrap();
+    s.display.hidden.insert(outlet);
+    s.camera
+        .set_standard(StandardView::parse("back_right_top").unwrap());
+    s.redraw();
+    s.fit();
+    let open = red_and_grey(&s).0;
+    s.display.sides.mesh = false;
+    s.redraw();
+    let shut = red_and_grey(&s).0;
+    assert!(open > 500 && shut == 0, "{open} red pixels, {shut} without");
 }

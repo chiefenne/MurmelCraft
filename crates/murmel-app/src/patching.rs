@@ -1009,7 +1009,8 @@ impl MurmelApp {
             Some(("window.color", input)) => {
                 self.swatch_click = None;
                 let field = |k: &str| input[k].as_str().unwrap_or_default().to_string();
-                self.open_color_edit(&field("item"), &field("label"));
+                let inside = input["inside"] == json!(true);
+                self.open_color_edit(&field("item"), &field("label"), inside);
             }
             Some(("window.swatch_click", input)) => {
                 self.swatch_clicked(input["item"].as_str().unwrap_or_default());

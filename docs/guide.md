@@ -143,6 +143,7 @@ murmel call view.screenshot --input '{"mesh": "foehncraft.vtu", "view": "iso", "
 | colour by block (KoflCraft block meshes, `BlockId`) and pull blocks apart | Colour by: category; explode | `display.color_by` `category`, `display.explode` |
 | quality histogram, only the worst cells | quality colouring; threshold slider | `inspect.quality`, `display.threshold` |
 | a patch's colour off and on, or a new colour | click or double-click its swatch | `display.color_switch`, `display.set_color` |
+| another colour from inside than from outside: STL and STEP geometries at once (grey, red), the volume mesh when asked; own colours, sides swapped | right-click the geometry, the mesh or a patch; Geometry, Inside colour; Settings, Colours | `display.sides`, `settings.set_colors` `field` `geometry`, `geometry_inside` |
 | clip normal to X, Y or Z, the same key again turns it off; another plane | X, Y, Z; Alt + C | `clip.set` |
 | move, tilt, flip | drag the arrow or the arcs; Alt + arrows; Shift + C | `clip.set` `offset`, `clip.rotate`, `clip.set` `flip` |
 | whole cells or cut cells | toolbar, Clip mode | `clip.set` `mode` `crinkle` / `flat` |
@@ -916,6 +917,7 @@ that list alone, and a test holds every command against it.
 | shadows finer than the maps (2048 texels across the scene for the sun, 512 for the occlusion) | limited: small parts in a large scene throw soft or no shadows | frame the part (the maps cover what is drawn) or hide the rest |
 | a material of their own for picked patches or zones | not built: the mesh takes one material | split the patches into a geometry (`patch.save`, `geometry.add`) and give it its own |
 | brushed steel with a direction (anisotropic) | not built: brushed steel is a rougher steel | — |
+| an inside colour on slices, sections, datum surfaces and the porous preview | not built: they have one colour | cut a geometry or the mesh hollow with a cutout to see its inside |
 | a see-through material on the porous preview | not built: the preview is opaque | the exact surface (`porous.surface`) as a geometry takes opacity |
 
 ## Coming next

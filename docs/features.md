@@ -57,6 +57,12 @@ window, `murmel` and the MCP server.
   another mesh drawn beside the case for display only, each with its own
   eye, look, opacity and colour, cut by the clip planes and kept in
   sessions.
+- An inside colour (`display.sides`): STL and STEP geometries are grey
+  from outside and red from inside, so an open or cut one reads at a
+  glance and faces wound the wrong way stand out; the faces of a volume
+  mesh too when switched on, their inside taken from the cells. Both
+  colours, one item's own, swapped sides and the switches are yours to
+  set and to keep as defaults.
 - Clip targets and cutouts (`clip.set` `targets`, `cutout.set`, Alt + O):
   each clip plane cuts everything, the geometries, the results or the
   items you tick; a box, sphere or cylinder cutout takes the geometry

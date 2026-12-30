@@ -749,6 +749,7 @@ pub(crate) fn display_json(s: &Session) -> Value {
             "look": d.geometry_look(),
             "opacity": d.geometry.opacity,
         },
+        "sides": crate::sides::sides_json(s),
         "opacity": d.opacity.iter().map(|(i, a)| (i.id(mesh), json!(a))).collect::<serde_json::Map<String, Value>>(),
         "arrows": crate::extract::arrows_json(s),
         "regions": crate::region::regions_json(s),
@@ -3166,6 +3167,7 @@ pub const JOURNALED: &[&str] = &[
     "render.set",
     "render.material",
     "display.color_switch",
+    "display.sides",
     "display.visibility",
     "clip.set",
     "clip.rotate",
@@ -4274,6 +4276,17 @@ pub static TOOLS: &[Tool] = &[
             )
         },
         run: display_color_switch,
+    },
+    Tool {
+        id: "display.sides",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-display-sides",
+        summary: "The inside colour of surfaces: a geometry (an STL or STEP file, opened or added) is drawn in its own colour from outside and in another from inside, so an open or cut one reads at a glance and faces wound the wrong way stand out. on switches it for everything (on unless changed); mesh switches it for the outside faces of a volume mesh too (off unless changed), where inside is the side the cells are on. item (mesh, patch:<name> or geometry:<n>) with inside (#RRGGBB, null for the common colour) gives one item an inside colour of its own, with swap true exchanges its two colours, for a file wound the other way round. Scenery has one colour unless given an inside or swapped. Coloured by a field both sides show the field. The common colours are settings.set_colors, field, geometry and geometry_inside. Returns the switches, the colours, what shows an inside now and the items with choices of their own. View defaults (settings.set_default kind view): two_sided, two_sided_mesh.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::sides::sides_schema,
+        run: crate::sides::sides,
     },
     Tool {
         id: "display.visibility",
@@ -5969,7 +5982,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-settings-set-colors",
-        summary: "Set the user's mesh colours (#RRGGBB) that replace the built-in ones for every mesh: solid (the default mesh colour), the patch palette, role and cell-type colours, edge darkening, the quality ramp (good to bad), the clip handles per theme (gizmo.dark and gizmo.light: slide arrow, first and second tilt arc), the measurements per theme (measure.dark and measure.light: line, probe, halo); reset goes back to the built-in colours first. Writes settings.toml in the config folder.",
+        summary: "Set the user's mesh colours (#RRGGBB) that replace the built-in ones for every mesh: solid (the default mesh colour), the patch palette, role and cell-type colours, edge darkening, the quality ramp (good to bad), field (the colours of what is drawn beside the mesh, among them geometry and geometry_inside: an STL or STEP geometry from outside and from inside), the clip handles per theme (gizmo.dark and gizmo.light: slide arrow, first and second tilt arc), the measurements per theme (measure.dark and measure.light: line, probe, halo); reset goes back to the built-in colours first. Writes settings.toml in the config folder.",
         outputs: &[],
         reads: &[],
         input_schema: || {

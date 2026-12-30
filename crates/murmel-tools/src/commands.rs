@@ -2672,6 +2672,49 @@ pub fn commands() -> Vec<Command> {
             (!s.display.color_off.is_empty()).then(|| json!({"all": true, "on": true}))
         }),
     ));
+    // The inside colour of geometries, and of a volume mesh's faces (the
+    // maintainer's cards of 2026-12-30: "all switchable by the user").
+    v.push(cmd(
+        "display.sides:toggle",
+        "cmd-sides-toggle",
+        "display",
+        &[],
+        Dynamic("display.sides", |s| {
+            Some(json!({"on": !s.display.sides.on}))
+        }),
+    ));
+    v.push(cmd(
+        "display.sides:mesh",
+        "cmd-sides-mesh",
+        "display",
+        &[],
+        Dynamic("display.sides", |s| {
+            // a switch that would show nothing turns both on
+            let shows = s.display.sides.on && s.display.sides.mesh;
+            Some(if shows {
+                json!({"volume_mesh": false})
+            } else {
+                json!({"on": true, "volume_mesh": true})
+            })
+        }),
+    ));
+    v.push(cmd(
+        "display.sides:swap",
+        "cmd-sides-swap",
+        "selection",
+        &[],
+        Dynamic("display.sides", |s| {
+            let item = s
+                .display
+                .selection
+                .iter()
+                .rev()
+                .copied()
+                .find(|&i| murmel_engine::sides::Sides::takes(i))?;
+            let on = !s.display.sides.swapped.contains(&item);
+            Some(json!({"item": item.id(s.mesh_or_empty()), "swap": on}))
+        }),
+    ));
     v.push(cmd(
         "settings.patch_colors:forget_all",
         "cmd-forget-patch-colors",

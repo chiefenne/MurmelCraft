@@ -430,6 +430,9 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Switch patch colour off or on | `display.color_switch` (input from the session) |
 | palette | Colour off for all walls | `display.color_switch` (input from the session) |
 | palette | All patch colours on | `display.color_switch` (input from the session) |
+| palette | Inside colour on or off | `display.sides` (input from the session) |
+| palette | Inside colour on the volume mesh too | `display.sides` (input from the session) |
+| palette | Swap inside and outside of the selected item | `display.sides` (input from the session) |
 | palette | Forget remembered patch colours | `settings.patch_colors` `{"forget_all":true}` |
 | palette | Probe history | window, then `probe.history` |
 | palette | Delete all measurements and probes | `measure.remove` (input from the session) |

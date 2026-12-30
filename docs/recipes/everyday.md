@@ -408,6 +408,27 @@ For an STL in metres add `"scale": 1000` to its `geometry.add` beside a
 part in millimetres (1 beside a part in metres). In the window:
 + in the model tree, Scenery….
 
+<a id="inside-colour"></a>
+## Look into a housing: grey outside, red inside
+
+An STL cut open, its walls hollow and the inside in its own colour.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "housing.stl"}},
+  {"tool": "display.color_by", "input": {"by": "solid"}},
+  {"tool": "clip.set", "input": {"normal": [0, 0, 1], "mode": "flat"}},
+  {"tool": "view.standard", "input": {"view": "iso"}},
+  {"tool": "view.fit", "input": {}},
+  {"tool": "export.image", "input": {"path": "housing.png", "width": 1600, "height": 1000}}
+]
+```
+
+A file wound inwards is red outside: `{"tool": "display.sides", "input":
+{"item": "mesh", "swap": true}}` turns it. The walls of a volume mesh take
+the inside colour with `{"volume_mesh": true}`. In the window: right-click the
+name in the model tree, Inside colour.
+
 <a id="check-blocking"></a>
 ## Check a block topology for KoflCraft and see it
 
