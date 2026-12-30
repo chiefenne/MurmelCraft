@@ -917,7 +917,10 @@ fn display_for_new_mesh(
     d.region_cells = None;
     d.probe_findings = None;
     // A new mesh's geometry starts afresh, at the opacity chosen.
+    d.mesh_surface = d.mesh_surface.for_new_mesh(d.start_surface);
+    d.inner_faces = None;
     d.geometry = crate::geometry::Geometry {
+        shown: !d.start_surface,
         opacity: d.geometry.opacity,
         ..Default::default()
     };
@@ -1060,6 +1063,8 @@ fn prepare(
 ) -> (Display, Surface) {
     crate::block_boxes::ensure(&mut base, overview);
     base.surface_model = mesh.cell_count() == 0 && overview.is_none();
+    settle_surface(&mut base);
+    crate::mesh_surface::ensure(&mut base, mesh);
     crate::region::ensure(&mut base, mesh);
     ensure_quality(&mut base, mesh);
     crate::field::ensure_field(&mut base, mesh, fields);
@@ -1074,6 +1079,14 @@ fn prepare(
     let _t = murmel_mesh::profile::span("open.surface");
     let surface = Surface::build_with(mesh, Some(fields), tokens, &base);
     (base, surface)
+}
+
+/// An STL or STEP file is its own surface: when one opens in a session
+/// that starts meshes as their surface, it shows as itself.
+fn settle_surface(d: &mut Display) {
+    if d.surface_model && d.mesh_surface.shown {
+        d.show_mesh(true);
+    }
 }
 
 /// The size and modification time of a file, `None` when it is missing.
@@ -2466,6 +2479,8 @@ impl Session {
         self.display.color_off.clear();
         self.display.sides.forget_items();
         self.display.surface_model = false;
+        self.display.mesh_surface = self.display.mesh_surface.for_new_mesh(false);
+        self.display.inner_faces = None;
         self.display.clips.clear();
         self.display.threshold = None;
         self.display.quality = None;
@@ -2496,7 +2511,9 @@ impl Session {
         self.display.surfaces.clear();
         self.display.color_before = None;
         self.display.schlieren = None;
-        self.display.materials.retain(|&i, _| i == Item::Mesh);
+        self.display
+            .materials
+            .retain(|&i, _| matches!(i, Item::Mesh | Item::MeshSurface));
         self.display.opacity.retain(|&i, _| i == Item::Mesh);
         self.scene = None;
         self.scene_box = None;
@@ -2527,6 +2544,9 @@ impl Session {
         let on_results = self.display.mesh_look;
         self.display
             .geometry
+            .switch_for_results(results, on_results);
+        self.display
+            .mesh_surface
             .switch_for_results(results, on_results);
         self.redraw_surface();
         self.prefetch_grids();
@@ -2628,6 +2648,8 @@ impl Session {
         self.scene = None;
         crate::block_boxes::ensure(&mut self.display, m.overview.as_deref());
         self.display.surface_model = m.mesh.cell_count() == 0 && m.overview.is_none();
+        settle_surface(&mut self.display);
+        crate::mesh_surface::ensure(&mut self.display, &m.mesh);
         crate::features::ensure(
             &mut self.display,
             self.patches.as_ref(),
@@ -3848,7 +3870,13 @@ impl Session {
             let slot = out.table.len() as u8;
             let mut covers: Vec<std::ops::Range<u32>> = Vec::new();
             match *item {
-                Item::Mesh => out.mesh = slot,
+                // the mesh's faces and those of its surface: one is drawn
+                Item::Mesh | Item::MeshSurface => {
+                    if (*item == Item::MeshSurface) != self.display.mesh_surface_on() {
+                        continue;
+                    }
+                    out.mesh = slot;
+                }
                 Item::Slice(k) => covers.extend(
                     s.slice_parts
                         .iter()

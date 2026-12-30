@@ -810,6 +810,14 @@ impl Surface {
             view = all.cut_view(all.clip_mask(Item::Mesh));
             &view
         };
+        // The surface of a volume mesh is coloured by itself.
+        let surface_view;
+        let display = if all.mesh_surface_on() {
+            surface_view = display.surface_view(tokens);
+            &surface_view
+        } else {
+            display
+        };
         let cutter = Cutter::new(mesh, display);
         let shown = display.shown_cells(mesh);
         s.cells = shown.iter().filter(|&&v| v).count();
@@ -842,6 +850,9 @@ impl Surface {
             explosion.as_ref(),
             hue.as_ref(),
         );
+        if all.mesh_surface_on() {
+            s.value_origin = all.field_values().map_or(0.0, |f| f.origin);
+        }
         // the cap preview stands in for the facets it replaces
         crate::zones::append_faces(&mut s, mesh, tokens, all);
         s.extras_at.vertices = s.positions.len();
@@ -850,7 +861,12 @@ impl Surface {
         let sel = tokens.mesh.selection;
         let _phase = murmel_mesh::profile::span("surface.extras");
         if extras {
-            s.append_extras(mesh, fields, tokens, all, &shown);
+            // (the surface does not heed the mesh's quality threshold)
+            if all.mesh_surface_on() && all.thresholding() && all.clips_uniform() {
+                s.append_extras(mesh, fields, tokens, all, &all.shown_cells(mesh));
+            } else {
+                s.append_extras(mesh, fields, tokens, all, &shown);
+            }
         }
         crate::features::append(&mut s, mesh, tokens, all);
         s.outline_color = sel.linear();
@@ -896,6 +912,13 @@ impl Surface {
         } else {
             view = display.cut_view(display.clip_mask(Item::Mesh));
             &view
+        };
+        let surface_view;
+        let display = if display.mesh_surface_on() {
+            surface_view = display.surface_view(tokens);
+            &surface_view
+        } else {
+            display
         };
         let bounds = mesh.bounds();
         let mut s = Surface {
@@ -1033,7 +1056,7 @@ impl Surface {
                 }
             }
         }
-        if let Some(cutter) = flat {
+        if let Some(cutter) = flat.filter(|_| !display.mesh_surface_on()) {
             let sides = cutter.sides();
             let sliced: Vec<usize> = crossed
                 .iter()
@@ -1129,7 +1152,11 @@ impl Surface {
         // A see-through geometry keeps its feature edges (card of
         // 2026-12-01): every edge would cover what shows through.
         let features = (shown
-            && (display.render_mode == RenderMode::FeatureEdges || faint || display.see_through()))
+            && display.case_lines()
+            && (display.render_mode == RenderMode::FeatureEdges
+                || faint
+                || display.see_through()
+                || display.surface_features()))
         .then(|| {
             let runs = murmel_mesh::par::ranges(polys.len(), 1 << 12);
             feature_edges(polys, &normals, &runs, FEATURE_ANGLE_DEG.to_radians().cos())
@@ -1380,7 +1407,7 @@ impl Surface {
             features: features.as_ref(),
             explosion,
         };
-        let edges = if shown {
+        let edges = if shown && display.case_lines() {
             lines.draw(&ranges)
         } else {
             (Vec::new(), Vec::new())
@@ -1767,6 +1794,7 @@ impl Surface {
 pub fn opacity_only(old: &Display, new: &Display) -> bool {
     let added = |d: &Display| d.added.iter().map(|g| g.opacity).collect::<Vec<_>>();
     if old.geometry.opacity == new.geometry.opacity
+        && old.mesh_surface.opacity == new.mesh_surface.opacity
         && old.opacity == new.opacity
         && added(old) == added(new)
     {
@@ -1774,6 +1802,7 @@ pub fn opacity_only(old: &Display, new: &Display) -> bool {
     }
     let mut d = old.clone();
     d.geometry.opacity = new.geometry.opacity;
+    d.mesh_surface.opacity = new.mesh_surface.opacity;
     d.opacity = new.opacity.clone();
     if d.added.len() == new.added.len() {
         for (a, b) in d.added.iter_mut().zip(&new.added) {
@@ -1825,6 +1854,7 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
                 | Item::Surface(_)
                 | Item::Geometry(_)
                 | Item::Datum(_)
+                | Item::MeshSurface
         )
     };
     let mesh_items =
@@ -1863,8 +1893,12 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
         ..old.clone()
     };
     d.geometry.opacity = new.geometry.opacity;
+    d.mesh_surface.opacity = new.mesh_surface.opacity;
     // The inside colour of the added geometries is drawn with them.
-    if old.surface_model == new.surface_model && old.sides.same_mesh(&new.sides, new.surface_model)
+    if old.surface_model == new.surface_model
+        && old
+            .sides
+            .same_mesh(&new.sides, new.surface_model || new.mesh_surface_on())
     {
         d.sides = new.sides.clone();
     }
@@ -2250,6 +2284,7 @@ fn polygons(
     explosion: Option<&Explosion>,
 ) -> Vec<Poly> {
     let flat = cutter.filter(|c| c.slices());
+    let surface = display.mesh_surface_on();
     let mut polys: Vec<Poly> = Vec::new();
     let add = |polys: &mut Vec<Poly>,
                verts: Vec<V>,
@@ -2282,7 +2317,10 @@ fn polygons(
             continue;
         }
         let face = mesh.boundary.get(b);
-        if !display.face_visible(mesh, b) || cutter.is_some_and(|c| !c.keeps_some(face)) {
+        if !display.face_visible(mesh, b)
+            || mesh.cell_count() == 0 && surface && display.leaves_out(b)
+            || cutter.is_some_and(|c| !c.keeps_some(face))
+        {
             continue;
         }
         add(
@@ -2361,6 +2399,9 @@ fn polygons(
     for &item in &display.isolated {
         let Item::Face(u) = item else { continue };
         let u = u as usize;
+        if surface && mesh.face_neighbour.get(u) != Some(&NO_CELL) {
+            continue;
+        }
         let side = |c: Option<&u32>| c.is_some_and(|&c| c != NO_CELL && shown[c as usize]);
         if u >= mesh.unique_faces
             || side(mesh.face_owner.get(u))
@@ -2394,7 +2435,8 @@ fn polygons(
             ),
         }
     }
-    if let Some(cutter) = flat {
+    // The surface is cut open: nothing closes it.
+    if let Some(cutter) = flat.filter(|_| !surface) {
         // The cells a plane crosses, found on all threads: a thin layer
         // of the cells shown.
         let sides = cutter.sides();
@@ -2497,6 +2539,14 @@ fn face_polys(
     if o == NO_CELL {
         return;
     }
+    if display.mesh_surface_on()
+        && (n != NO_CELL
+            || display.leaves_out(u)
+            || display.reads_blocks(mesh)
+                && mesh.face_boundary.get(u).is_none_or(|&b| b == NO_CELL))
+    {
+        return;
+    }
     let so = shown(o);
     if n == NO_CELL {
         if !so {
@@ -2568,7 +2618,7 @@ fn face_polys(
 fn selected(mesh: &Mesh, display: &Display, poly: &Poly) -> bool {
     let cell = (poly.cell != NO_CELL).then_some(poly.cell as usize);
     display.selection.iter().any(|&item| match item {
-        Item::Mesh => false,
+        Item::Mesh | Item::MeshSurface => false,
         Item::Patch(p) => {
             poly.boundary != NO_CELL && mesh.boundary_patch.get(poly.boundary as usize) == Some(&p)
         }

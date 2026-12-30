@@ -161,6 +161,8 @@ impl MurmelApp {
                     (Kind::View, "projection") => Some("projection"),
                     (Kind::View, "mesh_look") => Some("mesh-look"),
                     (Kind::View, "color_by") => Some("color-by"),
+                    (Kind::View, "mesh_surface_lines") => Some("surface-lines"),
+                    (Kind::View, "mesh_surface_color") => Some("surface-color"),
                     (Kind::Export, "background") => Some("export-bg"),
                     (Kind::Export, "theme") => Some("export-theme"),
                     (Kind::Export, "legend_orientation") => Some("export-legend"),

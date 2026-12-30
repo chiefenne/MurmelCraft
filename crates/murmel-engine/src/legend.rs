@@ -116,6 +116,9 @@ impl Legend {
     pub fn of(s: &Session) -> Option<Legend> {
         let m = s.mesh.as_ref()?;
         let d = &s.display;
+        if d.mesh_surface_on() {
+            return surface_legend(s, &m.mesh);
+        }
         if d.color_by == ColorBy::Quality {
             return quality(d, &s.tokens);
         }
@@ -353,6 +356,23 @@ fn categories(mesh: &Mesh, d: &Display, t: &Tokens) -> Vec<Entry> {
     }
 }
 
+/// The legend while the surface stands for the mesh: the field its
+/// results show, else its patches; one colour needs no legend.
+fn surface_legend(s: &Session, mesh: &Mesh) -> Option<Legend> {
+    let d = &s.display;
+    if d.color_by == ColorBy::Field && d.extracts_shown() {
+        return field(s);
+    }
+    if d.mesh_surface.color != crate::mesh_surface::SurfacePaint::Patch {
+        return None;
+    }
+    let entries = categories(mesh, &d.surface_view(&s.tokens), &s.tokens);
+    (!entries.is_empty()).then(|| Legend {
+        title: Label::Key(format!("color-by-{}", ColorBy::Patch.key())),
+        body: Body::Categories(entries),
+    })
+}
+
 /// The values of the category field, one swatch each ("BlockId 3"), at
 /// most [`MAX_CATEGORIES`] of them.
 fn category(s: &Session) -> Option<Legend> {
@@ -382,6 +402,7 @@ pub const MAX_CATEGORIES: usize = 64;
 pub fn item_label(mesh: &Mesh, i: Item) -> Label {
     match i {
         Item::Mesh => Label::Key("props-area-mesh".into()),
+        Item::MeshSurface => Label::Key("tree-mesh-surface".into()),
         Item::Kind(k) => Label::Key(format!("kind-{}", k.name())),
         other => Label::Text(
             other

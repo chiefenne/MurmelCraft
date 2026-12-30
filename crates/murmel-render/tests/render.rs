@@ -2934,3 +2934,30 @@ fn a_volume_mesh_shows_its_inside_colour_when_asked() {
     let shut = red_and_grey(&s).0;
     assert!(open > 500 && shut == 0, "{open} red pixels, {shut} without");
 }
+
+/// Keep rule: the invariant is the picture of a volume mesh's surface
+/// (the maintainer's cards of 2026-12-30): grey outside, a flat cut open
+/// and red inside, without lines; the mesh cut the same way is closed
+/// and shows no red. `Display::surface_view` and the section left out reach
+/// the picture only here; the engine's tests count faces and see none.
+#[test]
+fn the_surface_of_a_volume_mesh_is_cut_hollow() {
+    let mut s = session(StandardView::ISO);
+    let b = s.mesh.as_ref().unwrap().mesh.bounds();
+    let at = |f: f64| [0, 1, 2].map(|k| b.min[k] + f * (b.max[k] - b.min[k]));
+    s.display.clips.push(murmel_engine::Clip {
+        origin: at(0.5),
+        normal: [0.0, 0.0, 1.0],
+        mode: murmel_engine::ClipMode::Flat,
+        enabled: true,
+        targets: Default::default(),
+    });
+    s.display.show_mesh_surface(true);
+    s.redraw();
+    let (red, grey) = red_and_grey(&s);
+    assert!(red > 2_000 && grey > 2_000, "{red} red, {grey} grey");
+    check_session("mesh-surface-cut", &s);
+    s.display.show_mesh(true);
+    s.redraw();
+    assert_eq!(red_and_grey(&s).0, 0, "the mesh is closed by its cells");
+}

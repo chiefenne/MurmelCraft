@@ -96,8 +96,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `display.mesh_look` | 2 | read | The look the case's geometry takes the first time results (slices, iso-surfaces, streamlines, parcels, devices, block boxes) show: see_through (the default: its faces at the geometry's opacity, 25 % unless changed, with its feature edges, blended without sorting), outline (its feature edges only, faint; a click then picks the results) or faces (as the render mode says). It switches the geometry once; after that only geometry.set changes it, also when the results go away. While results show, the geometry takes this look at once too. A view default (settings.set_default kind view). |
 | `slice.export` | 1 | write-files | Write a slice's values as CSV at path (slice: its number, the current slice when left out): a line per section of a cell shown (not hidden, kept by the clip planes) by each plane of the slice, with plane (1 to the series' count), cell, x, y, z (the section's centroid) and area, then a column per field and component (velocity_x, velocity_y, velocity_z) named "<field> [unit]" with the cell's value (node fields: the mean of its nodes); fields picks the columns. Values in full precision. Returns the rows and fields written. |
 | `display.handles` | 1 | read | Show or hide the dashed outline and the drag handles (slide arrow, tilt arcs) of the clip plane or slice that carries them: the one selected last, else the slice added last, else the current clip plane. plane (a slice or clip plane id, with show true) selects that plane first, so the handles move to it. One switch for all planes; the window's Shift + H and the lit handle icon in the model tree call it. Nothing in the picture changes (exports never show them). Returns whether they show and the plane (null when none is on). A view default (settings.set_default kind view, key hide_handles). |
-| `geometry.set` | 1 | read | Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's) or one added beside it (geometry:1 on, geometry.add). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: see_through (its faces at its opacity with its feature edges, so the results inside show), faces (as the render mode says) or outline (its feature edges, faint). opacity: how opaque its faces are while see-through, 0.05 to 1 (0.25 unless changed). scenery (an added geometry only): surroundings, drawn with its material, casting and taking shadows, but not picked, not cut by clip planes or cutouts and not part of Fit. scale (an added geometry only): a factor on its file's coordinates. A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye, look and opacity. |
-| `geometry.list` | 1 | read | List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces; then each geometry added beside it (geometry:1 on) with its name, file, eye, look, opacity, cells, boundary faces, triangles, feature edges and box. |
+| `geometry.set` | 1 | read | Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's), its surface (geometry:surface, geometry.surface) or one added beside it (geometry:1 on, geometry.add). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: see_through (its faces at its opacity with its feature edges, so the results inside show), faces (as the render mode says) or outline (its feature edges, faint). opacity: how opaque its faces are while see-through, 0.05 to 1 (0.25 unless changed). scenery (an added geometry only): surroundings, drawn with its material, casting and taking shadows, but not picked, not cut by clip planes or cutouts and not part of Fit. scale (an added geometry only): a factor on its file's coordinates. A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye, look and opacity. |
+| `geometry.surface` | 1 | read | Show the surface of the open volume mesh as a geometry of its own (geometry:surface), as an STL file of the case would look: the faces only one cell has, one colour outside and another inside, hollow where a clip plane cuts it. It takes the mesh's place: shown true hides the mesh, and geometry.set shown true on the mesh hides the surface; toggle true shows the other of the two. look: faces, see_through or outline; opacity: while see-through, 0.05 to 1. lines: none (unless changed), features (creases, patch borders and open borders) or mesh (every edge). outer_only: leave out the walls of holes and of bodies inside the mesh that do not touch its outside. color: solid (one colour: display.set_color on geometry:surface, else field colour geometry) or patch (the patches' colours). The inside colour and swapped sides are display.sides, its material render.material, both with item geometry:surface; hidden patches stay hidden. Its colours do not follow display.color_by, so a slice can show a field inside a plain shell. Works on the overview of a large mesh. An STL or STEP model is its own surface: GEOM008. Returns the display with geometries. View defaults (settings.set_default kind view): mesh_surface (open meshes as their surface), mesh_surface_lines, mesh_surface_outer_only, mesh_surface_color. |
+| `geometry.list` | 1 | read | List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces; then each geometry added beside it (geometry:1 on) with its name, file, eye, look, opacity, cells, boundary faces, triangles, feature edges and box; last the surface of a volume mesh (geometry:surface, geometry.surface). |
 | `geometry.add` | 1 | read | Add a geometry beside the case's, for display only: any mesh MurmelCraft reads (an STL, a surface .vtkhdf, a .vtu or .vtkhdf volume mesh, an OpenFOAM case), drawn by its boundary faces, lit, in its own colour (field colour geometry unless display.set_color gives it one), with its feature edges (faces meeting at more than 35 degrees, and open borders) while it is see-through or an outline or the render mode draws edges. Needs no open mesh; up to 8 geometries. look: faces (the default), see_through or outline; opacity: while see-through, 0.05 to 1 (0.25 unless given). It gives no results and no cells, but clicks and measurements land on it, and the clip planes cut it as they cut the case. Its id is geometry:<n> in the order added; the result's added lists it. Saved in session files (1.25) and read again on loading. A STEP file (.step, .stp) is read in metres and tessellated by KoflCraft's shared crate; CAD faces it cannot triangulate are warned about (GEOM006), an unreadable file is GEOM005. scale: a factor on the file's coordinates (1 unless given; 1000 puts a STEP file beside a model in millimetres, 0.001 a millimetre STL beside a model in metres; out of 1e-9 to 1e9 is GEOM007). scenery: true adds it as surroundings of the model (a room, a table or a duct round a part): drawn with its material and in the shadows, but not picked, not cut and not part of Fit. |
 | `porous.new` | 1 | read | Start a porous structure from KoflCraft's starter file (koflcraft.porous 1.0, docs/porous.md of KoflCraft) and show it: family tpms (a gyroid sheet, 5 mm cells, 0.4 mm wall; two cells each way) or honeycomb (square channels, 400 cpsi, 4 mil wall; four pitches across, one long). It is drawn live by a ray cast of its solid field on the GPU, from the WGSL KoflCraft's crate mesh-porous writes for it, so the picture is the field KoflCraft meshes; in the numbers of the file (a 5 mm cell spans 5 units), with or without a mesh (without one the view frames it). It replaces the structure shown; porous.save keeps it. The result's porous says what is shown (as porous.status). |
 | `porous.open` | 1 | read | Open a porous structure file (koflcraft.porous 1.0 to 1.2: TOML with [[zone]] entries, each a TPMS lattice or a honeycomb in its frame, from 1.1 a [housing] and from 1.2 gradings) and show its first zone as porous.new does, in its housing if it names one (beside the file); without the housing's file, or with one that has no inside, the plain cells show and porous.housing.problem says why. The file is checked as KoflCraft checks it; a file it refuses opens nothing, and PORO001 lists each problem with where it is (zone[0].generator.wall, say). |
@@ -5219,6 +5220,52 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "type": "boolean"
     },
     "shown": {
+      "type": "boolean"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `geometry.surface`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "color": {
+      "enum": [
+        "solid",
+        "patch"
+      ]
+    },
+    "lines": {
+      "enum": [
+        "none",
+        "features",
+        "mesh"
+      ]
+    },
+    "look": {
+      "enum": [
+        "see_through",
+        "outline",
+        "faces"
+      ]
+    },
+    "opacity": {
+      "maximum": 1.0,
+      "minimum": 0.05,
+      "type": "number"
+    },
+    "outer_only": {
+      "type": "boolean"
+    },
+    "shown": {
+      "type": "boolean"
+    },
+    "toggle": {
       "type": "boolean"
     }
   },
@@ -12222,6 +12269,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `GEOM005` | error | The STEP file could not be read. | Export it again from the CAD system as STEP AP214 or AP242. |
 | `GEOM006` | warning | Some CAD faces of a STEP file could not be read or triangulated and are not drawn. | Export the STEP file again, or give the geometry as an STL. |
 | `GEOM007` | error | The scale factor of an added geometry is out of range. | Give a factor between 1e-9 and 1e9, such as 0.001 or 1000. |
+| `GEOM008` | error | The open model is a surface already, so it has no other surface to show. | Use geometry.set for its look; geometry.surface is for a volume mesh. |
 | `GEOM004` | error | The case's geometry cannot be removed or made scenery: it is the open mesh. | Hide it with geometry.set shown false, or open another mesh. |
 | `ARROW001` | error | Arrows need a vector field (one with x, y and z components), and the field named or the open mesh has none. | Name a vector field (field.list shows each field's components), or open a result with velocity. |
 | `REGION001` | error | No region of interest has this number. | Regions count from 1 (region:1); region.list names them. |

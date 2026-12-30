@@ -48,6 +48,7 @@ mod i18n;
 mod lines_step;
 mod measure;
 mod menus;
+mod mesh_surface;
 mod movie_dialog;
 mod opening;
 mod openings;

@@ -70,7 +70,10 @@ pub const NONE: Inside = [0, 0, 0, ONE_SIDED];
 impl Sides {
     /// Whether an item can have an inside colour of its own.
     pub fn takes(item: Item) -> bool {
-        matches!(item, Item::Mesh | Item::Patch(_) | Item::Geometry(_))
+        matches!(
+            item,
+            Item::Mesh | Item::MeshSurface | Item::Patch(_) | Item::Geometry(_)
+        )
     }
 
     /// Forget the choices for single items (another mesh opens).
@@ -93,10 +96,11 @@ impl Sides {
     }
 
     /// Whether the mesh's own faces are drawn the same with `other`
-    /// (`surface_model`: they are an STL's or STEP file's), so that only
+    /// (`always`: they are those of an STL or STEP file or a
+    /// mesh's surface, which show an inside whatever `mesh` says), so that only
     /// the geometries beside it change.
-    pub(crate) fn same_mesh(&self, other: &Sides, surface_model: bool) -> bool {
-        let shows = |s: &Sides| s.on && (s.mesh || surface_model);
+    pub(crate) fn same_mesh(&self, other: &Sides, always: bool) -> bool {
+        let shows = |s: &Sides| s.on && (s.mesh || always);
         if !shows(self) && !shows(other) {
             return true;
         }

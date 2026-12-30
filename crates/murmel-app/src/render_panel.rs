@@ -113,6 +113,9 @@ impl MurmelApp {
         };
         if self.session.mesh.is_some() {
             out.push((Item::Mesh.id(mesh), tr("render-target-mesh")));
+            if !d.surface_model {
+                out.push((Item::MeshSurface.id(mesh), tr("tree-mesh-surface")));
+            }
         }
         for (k, g) in d.added.iter().enumerate() {
             let item = Item::Geometry(k as u32);

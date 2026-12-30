@@ -223,6 +223,10 @@ fn schlieren_look(l: murmel_engine::schlieren::Look) -> fn(&Session) -> Option<V
 /// else the one added last.
 fn geometry_now(s: &Session) -> Option<(String, bool, murmel_engine::MeshLook)> {
     let d = &s.display;
+    if s.mesh.is_some() && d.surface_stands() {
+        let g = &d.mesh_surface;
+        return Some(("geometry:surface".into(), g.shown, g.look));
+    }
     if s.mesh.is_some() {
         return Some(("geometry:case".into(), d.geometry.shown, d.geometry_look()));
     }
@@ -243,6 +247,29 @@ fn geometry_look(l: murmel_engine::MeshLook) -> fn(&Session) -> Option<Value> {
         MeshLook::Faces => |s| with(s, MeshLook::Faces),
         MeshLook::SeeThrough => |s| with(s, MeshLook::SeeThrough),
         MeshLook::Outline => |s| with(s, MeshLook::Outline),
+    }
+}
+
+/// Whether the open mesh has a surface to show in its place.
+fn has_surface(s: &Session) -> bool {
+    s.mesh.is_some() && !s.display.surface_model
+}
+
+/// The commands that give the mesh's surface its lines and its colours.
+fn surface_lines(l: murmel_engine::mesh_surface::SurfaceLines) -> fn(&Session) -> Option<Value> {
+    use murmel_engine::mesh_surface::SurfaceLines as L;
+    match l {
+        L::None => |s| has_surface(s).then(|| json!({"lines": "none"})),
+        L::Features => |s| has_surface(s).then(|| json!({"lines": "features"})),
+        L::Mesh => |s| has_surface(s).then(|| json!({"lines": "mesh"})),
+    }
+}
+
+fn surface_paint(c: murmel_engine::mesh_surface::SurfacePaint) -> fn(&Session) -> Option<Value> {
+    use murmel_engine::mesh_surface::SurfacePaint as P;
+    match c {
+        P::Solid => |s| has_surface(s).then(|| json!({"color": "solid"})),
+        P::Patch => |s| has_surface(s).then(|| json!({"color": "patch"})),
     }
 }
 
@@ -946,6 +973,44 @@ pub fn commands() -> Vec<Command> {
             Some(json!({ "geometry": id, "look": look, "shown": true }))
         }),
     ));
+    // Shift+T: the volume mesh, or its surface in its place (the
+    // maintainer's cards of 2026-12-30).
+    v.push(cmd(
+        "geometry.surface:toggle",
+        "cmd-mesh-surface-toggle",
+        "geometry",
+        &["Shift+T"],
+        Dynamic("geometry.surface", |s| {
+            has_surface(s).then(|| json!({"toggle": true}))
+        }),
+    ));
+    v.push(cmd(
+        "geometry.surface:outer_only",
+        "cmd-mesh-surface-outer",
+        "geometry",
+        &[],
+        Dynamic("geometry.surface", |s| {
+            has_surface(s).then(|| json!({"outer_only": !s.display.mesh_surface.outer_only}))
+        }),
+    ));
+    for l in murmel_engine::mesh_surface::SurfaceLines::ALL {
+        v.push(cmd(
+            format!("geometry.surface:lines-{}", l.key()),
+            format!("cmd-mesh-surface-lines-{}", l.key()),
+            "geometry",
+            &[],
+            Dynamic("geometry.surface", surface_lines(l)),
+        ));
+    }
+    for c in murmel_engine::mesh_surface::SurfacePaint::ALL {
+        v.push(cmd(
+            format!("geometry.surface:color-{}", c.key()),
+            format!("cmd-mesh-surface-color-{}", c.key()),
+            "geometry",
+            &[],
+            Dynamic("geometry.surface", surface_paint(c)),
+        ));
+    }
     // More geometries beside the case's (stage 4): add one from a file,
     // remove the one selected or all.
     v.push(cmd(

@@ -112,11 +112,24 @@ impl MurmelApp {
     /// The colour swatch of added geometry `k` in `rect`: outside on the
     /// left, inside on the right when it shows one.
     pub(crate) fn geometry_swatch(&self, ui: &Ui, rect: Rect, k: usize, outside: Rgb) {
+        let two = self.session.display.geometry_two_sided(k);
+        self.two_sided_swatch(ui, rect, Item::Geometry(k as u32), outside, two);
+    }
+
+    /// The swatch of `item` in `rect`: `outside`, and beside it its
+    /// inside while it is `two`-sided.
+    pub(crate) fn two_sided_swatch(
+        &self,
+        ui: &Ui,
+        rect: Rect,
+        item: Item,
+        outside: Rgb,
+        two: bool,
+    ) {
         let d = &self.session.display;
-        let item = Item::Geometry(k as u32);
         let painter = ui.painter();
         painter.rect_filled(rect, 2.0, color(outside));
-        if d.geometry_two_sided(k) {
+        if two {
             let inside = d.inside_color(&self.session.tokens, item);
             let half = if d.is_swapped(item) {
                 Rect::from_min_max(rect.min, rect.center_bottom())
