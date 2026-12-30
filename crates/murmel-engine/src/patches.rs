@@ -816,6 +816,9 @@ pub struct Look {
     color: Option<crate::Rgb>,
     start: Option<crate::Rgb>,
     off: bool,
+    /// Its inside colour, and whether its sides are swapped.
+    inside: Option<crate::Rgb>,
+    swapped: bool,
 }
 
 impl Editor {
@@ -1400,6 +1403,7 @@ fn remap(d: &mut crate::Display, moves: &[Option<u32>]) {
         .into_iter()
         .filter_map(to)
         .collect();
+    d.sides.rename(to);
 }
 
 impl Editor {
@@ -1555,6 +1559,8 @@ impl crate::Session {
                     color: d.colors.get(&item).copied(),
                     start: d.patch_colors.get(&item).copied(),
                     off: d.color_off.contains(&item),
+                    inside: d.sides.inside.get(&item).copied(),
+                    swapped: d.sides.swapped.contains(&item),
                 }
             })
             .collect();
@@ -1624,6 +1630,12 @@ impl crate::Session {
                 }
                 if l.off {
                     d.color_off.insert(item);
+                }
+                if let Some(c) = l.inside {
+                    d.sides.inside.insert(item, c);
+                }
+                if l.swapped {
+                    d.sides.swapped.insert(item);
                 }
             }
         }

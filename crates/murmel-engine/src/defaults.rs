@@ -174,6 +174,12 @@ impl Kind {
                 "show_blocks",
                 "color_by",
                 "hide_handles",
+                "two_sided",
+                "two_sided_mesh",
+                "mesh_surface",
+                "mesh_surface_lines",
+                "mesh_surface_outer_only",
+                "mesh_surface_color",
                 "environment",
                 "exposure",
                 "follow_view",
@@ -474,6 +480,22 @@ pub struct View {
     /// outline hidden (`display.handles`).
     #[serde(default)]
     pub hide_handles: bool,
+    /// Whether surfaces show another colour from inside, and whether a
+    /// volume mesh does too ([`crate::sides`]).
+    #[serde(default = "follows")]
+    pub two_sided: bool,
+    #[serde(default)]
+    pub two_sided_mesh: bool,
+    /// Whether a volume mesh opens as its surface, and how that is drawn
+    /// ([`crate::mesh_surface`]).
+    #[serde(default)]
+    pub mesh_surface: bool,
+    #[serde(default)]
+    pub mesh_surface_lines: crate::mesh_surface::SurfaceLines,
+    #[serde(default)]
+    pub mesh_surface_outer_only: bool,
+    #[serde(default)]
+    pub mesh_surface_color: crate::mesh_surface::SurfacePaint,
     /// The render settings the window starts with ([`crate::look`]).
     #[serde(default)]
     pub environment: crate::look::Environment,
@@ -513,6 +535,12 @@ impl Default for View {
             show_blocks: false,
             color_by: ColorBy::default(),
             hide_handles: false,
+            two_sided: true,
+            two_sided_mesh: false,
+            mesh_surface: false,
+            mesh_surface_lines: Default::default(),
+            mesh_surface_outer_only: false,
+            mesh_surface_color: Default::default(),
             environment: crate::look::Environment::default(),
             exposure: 0.0,
             follow_view: true,
@@ -549,6 +577,16 @@ impl View {
             projection: s.camera.projection,
             show_blocks: s.display.show_blocks,
             hide_handles: s.display.hide_handles,
+            two_sided: s.display.sides.on,
+            two_sided_mesh: s.display.sides.mesh,
+            // (without a mesh nothing shows: what meshes open as)
+            mesh_surface: match &s.mesh {
+                Some(_) => s.display.mesh_surface_on(),
+                None => s.display.start_surface,
+            },
+            mesh_surface_lines: s.display.mesh_surface.lines,
+            mesh_surface_outer_only: s.display.mesh_surface.outer_only,
+            mesh_surface_color: s.display.mesh_surface.color,
             environment: s.look.environment,
             exposure: s.look.exposure,
             follow_view: s.look.follow_view,
@@ -576,6 +614,12 @@ impl View {
         s.camera.projection = self.projection;
         s.display.show_blocks = self.show_blocks;
         s.display.hide_handles = self.hide_handles;
+        s.display.sides.on = self.two_sided;
+        s.display.sides.mesh = self.two_sided_mesh;
+        s.display.start_surface = self.mesh_surface;
+        s.display.mesh_surface.lines = self.mesh_surface_lines;
+        s.display.mesh_surface.outer_only = self.mesh_surface_outer_only;
+        s.display.mesh_surface.color = self.mesh_surface_color;
         s.look = crate::look::Look {
             environment: self.environment,
             exposure: self.exposure,

@@ -166,6 +166,9 @@ pub enum Item {
     /// The schlieren image (`schlieren`), when `Display::schlieren` is
     /// set.
     Schlieren,
+    /// The surface of the volume mesh ([`crate::mesh_surface`],
+    /// `geometry:surface`).
+    MeshSurface,
 }
 
 impl Item {
@@ -173,6 +176,7 @@ impl Item {
     pub fn id(self, mesh: &Mesh) -> String {
         match self {
             Item::Mesh => "mesh".into(),
+            Item::MeshSurface => format!("geometry:{}", crate::mesh_surface::SURFACE),
             Item::Zone(z) => format!(
                 "zone:{}",
                 mesh.zones.get(z as usize).map_or("?", String::as_str)
@@ -235,6 +239,7 @@ impl Item {
         match area {
             // The case's geometry (`geometry:case`) is the mesh.
             "geometry" if name == crate::geometry::CASE => Some(Item::Mesh),
+            "geometry" if name == crate::mesh_surface::SURFACE => Some(Item::MeshSurface),
             "geometry" => name
                 .parse::<u32>()
                 .ok()
@@ -400,6 +405,21 @@ pub struct Display {
     /// they are drawn in the plain mesh colour, so large patches such as
     /// the walls do not hide the small ones.
     pub color_off: BTreeSet<Item>,
+    /// Which surfaces show another colour from inside
+    /// ([`crate::sides`], `display.sides`).
+    pub sides: crate::sides::Sides,
+    /// Whether the open mesh is a surface model (an STL or STEP file: no
+    /// cells, and not the overview of a large mesh), which is drawn in
+    /// the geometries' colours. Told by the session when it opens.
+    pub surface_model: bool,
+    /// How the surface of the volume mesh is drawn, and whether it is
+    /// drawn in place of the mesh ([`crate::mesh_surface`]).
+    pub mesh_surface: crate::mesh_surface::MeshSurface,
+    /// The faces *Outer shell only* leaves out of it, once found.
+    pub inner_faces: Option<crate::mesh_surface::InnerFaces>,
+    /// Whether a mesh opens as its surface (the view default
+    /// `mesh_surface`).
+    pub start_surface: bool,
     /// The clip planes (`clip.set`), in the order they were added. A cell
     /// shows when every enabled plane keeps it; flat planes slice.
     pub clips: Vec<Clip>,
@@ -615,7 +635,18 @@ impl Display {
         self.colors
             .get(&Item::Mesh)
             .copied()
-            .unwrap_or(tokens.mesh.solid)
+            .unwrap_or_else(|| self.solid_color(tokens))
+    }
+
+    /// The solid colour of the open mesh when none is set on it: a
+    /// surface model's is the geometries' (the maintainer's card of
+    /// 2026-12-30, "Grey and red for all").
+    pub fn solid_color(&self, tokens: &Tokens) -> Rgb {
+        if self.surface_model {
+            tokens.mesh.field.geometry
+        } else {
+            tokens.mesh.solid
+        }
     }
 
     /// Whether `item`'s colour is switched off (`display.color_switch`).
@@ -685,7 +716,8 @@ impl Display {
             match (i, on) {
                 // The case's geometry: its eye, not its cells (hidden, its
                 // cells still give the results).
-                (Item::Mesh, Some(on)) => self.geometry.shown = on,
+                (Item::Mesh, Some(on)) => self.show_mesh(on),
+                (Item::MeshSurface, Some(on)) => self.show_mesh_surface(on),
                 (Item::Clip(k), Some(on)) => {
                     if let Some(c) = self.clips.get_mut(k as usize) {
                         c.enabled = on;
@@ -762,7 +794,8 @@ impl Display {
             }
         }
         if v == Visibility::ShowAll {
-            self.geometry.shown = true;
+            // the mesh and its surface cover each other: one shows
+            self.show_case();
             for m in &mut self.measurements {
                 m.visible = true;
             }
@@ -788,6 +821,7 @@ impl Display {
                             | Item::Blocks
                             | Item::Region(_)
                             | Item::Stream(_)
+                            | Item::MeshSurface
                     )
             })
             .collect();
@@ -934,8 +968,7 @@ impl Display {
                         .and_then(|c| mesh.cell_zone.get(c))
                         .and_then(|&z| set(Item::Zone(z)))
                 })
-                .or_else(|| set(Item::Mesh))
-                .unwrap_or(tokens.mesh.solid),
+                .unwrap_or_else(|| self.plain_color(tokens)),
             ColorBy::Patch if off => self.plain_color(tokens),
             ColorBy::Patch => self.patch_color(tokens, patch),
             ColorBy::Role => tokens.role_color(
@@ -1218,6 +1251,7 @@ impl Display {
             // An added geometry's opacity is its own (and counts only
             // while it is see-through).
             Item::Geometry(k) => self.added.get(k as usize).map_or(1.0, |g| g.alpha()),
+            Item::MeshSurface => self.mesh_surface.opacity,
             _ => self.opacity.get(&item).copied().unwrap_or(1.0),
         }
     }
@@ -1278,6 +1312,11 @@ impl Display {
             })
             .collect();
         self.colors = moved.into_iter().collect();
+        self.sides.rename(|i| match index(i) {
+            Some(j) if j == k => None,
+            Some(j) if j > k => Some(make(j - 1)),
+            _ => Some(i),
+        });
         // The lists of what planes and cutouts cut name it no more; the
         // items after it keep their place in them.
         let shift = |t: &mut crate::targets::Targets| {
@@ -1635,9 +1674,7 @@ impl Display {
     /// The look of the case's geometry now: its own, or until results
     /// first set it, the look results ask for while they show.
     pub fn geometry_look(&self) -> MeshLook {
-        let look = self
-            .geometry
-            .look_now(self.extracts_shown(), self.mesh_look);
+        let look = self.case().look_now(self.extracts_shown(), self.mesh_look);
         // a surface around its own slice would hide it
         match look {
             MeshLook::Faces if self.solid.is_some() => MeshLook::SeeThrough,
@@ -1647,17 +1684,17 @@ impl Display {
 
     /// Whether the case's geometry is drawn at all (its eye).
     pub fn geometry_shown(&self) -> bool {
-        self.geometry.shown
+        self.case().shown
     }
 
     /// Whether the mesh draws as its faint outline.
     pub fn outline_mesh(&self) -> bool {
-        self.geometry.shown && self.geometry_look() == MeshLook::Outline
+        self.case().shown && self.geometry_look() == MeshLook::Outline
     }
 
     /// Whether the mesh's own faces are drawn.
     pub fn mesh_faces(&self) -> bool {
-        self.geometry.shown && self.render_mode.faces() && !self.outline_mesh()
+        self.case().shown && self.render_mode.faces() && !self.outline_mesh()
     }
 
     /// Whether the mesh's faces are drawn see-through (with its feature
@@ -1670,7 +1707,7 @@ impl Display {
     /// when see-through, else 1.
     pub fn geometry_alpha(&self) -> f32 {
         if self.see_through() {
-            let own = crate::geometry::opacity(self.geometry.opacity);
+            let own = crate::geometry::opacity(self.case().opacity);
             match self.solid {
                 // a hint of the model that leaves the slice its colours
                 Some(_) => own.min(crate::solid::AROUND),
@@ -1696,6 +1733,7 @@ impl Display {
         // A see-through geometry keeps its feature edges in every render
         // mode, as the outline does.
         self.render_mode.edges()
+            || self.mesh_surface_on() && self.case_lines()
             || self.outline_mesh()
             || self.see_through()
             || self
@@ -1844,7 +1882,8 @@ impl Display {
     pub fn item_color(&self, mesh: &Mesh, tokens: &Tokens, item: Item) -> Option<Rgb> {
         let set = self.colors.get(&item).copied();
         match (self.color_by, item) {
-            (ColorBy::Solid, Item::Mesh) => Some(set.unwrap_or(tokens.mesh.solid)),
+            (ColorBy::Solid, Item::Mesh) => Some(self.plain_color(tokens)),
+            (_, Item::MeshSurface) => Some(self.mesh_surface_color(tokens)),
             (ColorBy::Solid, Item::Zone(_) | Item::Patch(_)) => set,
             (ColorBy::Patch, Item::Patch(p)) => Some(self.patch_color(tokens, p)),
             (ColorBy::Role, Item::Patch(p)) => mesh
@@ -1968,6 +2007,7 @@ impl Display {
             | Item::Geometry(_)
             | Item::Cutout(_)
             | Item::Datum(_)
+            | Item::MeshSurface
             | Item::Schlieren => false,
         }
     }

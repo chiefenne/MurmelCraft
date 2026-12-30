@@ -746,9 +746,11 @@ pub(crate) fn display_json(s: &Session) -> Value {
         "mesh_look": d.mesh_look,
         "geometry": {
             "shown": d.geometry.shown,
-            "look": d.geometry_look(),
+            "look": d.geometry.look_now(d.extracts_shown(), d.mesh_look),
             "opacity": d.geometry.opacity,
         },
+        "mesh_surface": crate::geometry::surface_json(s),
+        "sides": crate::sides::sides_json(s),
         "opacity": d.opacity.iter().map(|(i, a)| (i.id(mesh), json!(a))).collect::<serde_json::Map<String, Value>>(),
         "arrows": crate::extract::arrows_json(s),
         "regions": crate::region::regions_json(s),
@@ -1060,6 +1062,9 @@ fn display_opacity(input: Value, s: &mut Session) -> Run {
     let it = item(s, &i.item)?;
     match it {
         Item::Mesh => s.display.geometry.opacity = murmel_engine::geometry::opacity(i.opacity),
+        Item::MeshSurface => {
+            s.display.mesh_surface.opacity = murmel_engine::geometry::opacity(i.opacity);
+        }
         Item::Slice(_)
         | Item::Iso(_)
         | Item::Arrows
@@ -3160,6 +3165,7 @@ pub const JOURNALED: &[&str] = &[
     "display.mesh_look",
     "display.handles",
     "geometry.set",
+    "geometry.surface",
     "geometry.add",
     "geometry.remove",
     "cutout.set",
@@ -3171,6 +3177,7 @@ pub const JOURNALED: &[&str] = &[
     "render.set",
     "render.material",
     "display.color_switch",
+    "display.sides",
     "display.visibility",
     "clip.set",
     "clip.rotate",
@@ -4294,6 +4301,17 @@ pub static TOOLS: &[Tool] = &[
         run: display_color_switch,
     },
     Tool {
+        id: "display.sides",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-display-sides",
+        summary: "The inside colour of surfaces: a geometry (an STL or STEP file, opened or added) is drawn in its own colour from outside and in another from inside, so an open or cut one reads at a glance and faces wound the wrong way stand out. on switches it for everything (on unless changed); volume switches it for the outside faces of a volume mesh too (off unless changed), where inside is the side the cells are on. item (mesh, patch:<name> or geometry:<n>) with inside (#RRGGBB, null for the common colour) gives one item an inside colour of its own, with swap true exchanges its two colours, for a file wound the other way round. Scenery has one colour unless given an inside or swapped. Coloured by a field both sides show the field. The common colours are settings.set_colors, field, geometry and geometry_inside. Returns the switches, the colours, what shows an inside now and the items with choices of their own. View defaults (settings.set_default kind view): two_sided, two_sided_mesh.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::sides::sides_schema,
+        run: crate::sides::sides,
+    },
+    Tool {
         id: "display.visibility",
         version: 1,
         action: Action::Read,
@@ -4945,18 +4963,29 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-geometry-set",
-        summary: "Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's) or one added beside it (geometry:1 on, geometry.add). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: see_through (its faces at its opacity with its feature edges, so the results inside show), faces (as the render mode says) or outline (its feature edges, faint). opacity: how opaque its faces are while see-through, 0.05 to 1 (0.25 unless changed). scenery (an added geometry only): surroundings, drawn with its material, casting and taking shadows, but not picked, not cut by clip planes or cutouts and not part of Fit. scale (an added geometry only): a factor on its file's coordinates. A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye, look and opacity.",
+        summary: "Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's), its surface (geometry:surface, geometry.surface) or one added beside it (geometry:1 on, geometry.add). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: see_through (its faces at its opacity with its feature edges, so the results inside show), faces (as the render mode says) or outline (its feature edges, faint). opacity: how opaque its faces are while see-through, 0.05 to 1 (0.25 unless changed). scenery (an added geometry only): surroundings, drawn with its material, casting and taking shadows, but not picked, not cut by clip planes or cutouts and not part of Fit. scale (an added geometry only): a factor on its file's coordinates. A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye, look and opacity.",
         outputs: &[],
         reads: &[],
         input_schema: crate::geometry::geometry_set_schema,
         run: crate::geometry::geometry_set,
     },
     Tool {
+        id: "geometry.surface",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-geometry-surface",
+        summary: "Show the surface of the open volume mesh as a geometry of its own (geometry:surface), as an STL file of the case would look: the faces only one cell has, one colour outside and another inside, hollow where a clip plane cuts it. It takes the mesh's place: shown true hides the mesh, and geometry.set shown true on the mesh hides the surface; toggle true shows the other of the two. look: faces, see_through or outline; opacity: while see-through, 0.05 to 1. lines: none (unless changed), features (creases, patch borders and open borders) or mesh (every edge). outer_only: leave out the walls of holes and of bodies inside the mesh that do not touch its outside. color: solid (one colour: display.set_color on geometry:surface, else field colour geometry) or patch (the patches' colours). The inside colour and swapped sides are display.sides, its material render.material, both with item geometry:surface; hidden patches stay hidden. Its colours do not follow display.color_by, so a slice can show a field inside a plain shell. Works on the overview of a large mesh. An STL or STEP model is its own surface: GEOM008. Returns the display with geometries. View defaults (settings.set_default kind view): mesh_surface (open meshes as their surface), mesh_surface_lines, mesh_surface_outer_only, mesh_surface_color.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::geometry::geometry_surface_schema,
+        run: crate::geometry::geometry_surface,
+    },
+    Tool {
         id: "geometry.list",
         version: 1,
         action: Action::Read,
         label_key: "tool-geometry-list",
-        summary: "List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces; then each geometry added beside it (geometry:1 on) with its name, file, eye, look, opacity, cells, boundary faces, triangles, feature edges and box.",
+        summary: "List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces; then each geometry added beside it (geometry:1 on) with its name, file, eye, look, opacity, cells, boundary faces, triangles, feature edges and box; last the surface of a volume mesh (geometry:surface, geometry.surface).",
         outputs: &[],
         reads: &[],
         input_schema: crate::geometry::geometry_list_schema,
@@ -6075,7 +6104,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-settings-set-colors",
-        summary: "Set the user's mesh colours (#RRGGBB) that replace the built-in ones for every mesh: solid (the default mesh colour), the patch palette, role and cell-type colours, edge darkening, the quality ramp (good to bad), the clip handles per theme (gizmo.dark and gizmo.light: slide arrow, first and second tilt arc), the measurements per theme (measure.dark and measure.light: line, probe, halo); reset goes back to the built-in colours first. Writes settings.toml in the config folder.",
+        summary: "Set the user's mesh colours (#RRGGBB) that replace the built-in ones for every mesh: solid (the default mesh colour), the patch palette, role and cell-type colours, edge darkening, the quality ramp (good to bad), field (the colours of what is drawn beside the mesh, among them geometry and geometry_inside: an STL or STEP geometry from outside and from inside), the clip handles per theme (gizmo.dark and gizmo.light: slide arrow, first and second tilt arc), the measurements per theme (measure.dark and measure.light: line, probe, halo); reset goes back to the built-in colours first. Writes settings.toml in the config folder.",
         outputs: &[],
         reads: &[],
         input_schema: || {

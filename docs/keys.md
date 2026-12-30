@@ -60,6 +60,7 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | `4` | Feature edges | `display.render_mode` `{"mode":"feature_edges"}` |
 | `G` | Show or hide the geometry | `geometry.set` (input from the session) |
 | `Alt + T` | See through the geometry (on or off) | `geometry.set` (input from the session) |
+| `Shift + T` | Mesh or its surface | `geometry.surface` (input from the session) |
 | `Shift + G` | Add geometry… | window, then `geometry.add` |
 | `C` | Colour by… | window |
 | `B` | Field: next colouring (flat, smooth, banded) | `field.style` (input from the session) |
@@ -202,6 +203,12 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Geometry: see-through | `geometry.set` (input from the session) |
 | palette | Geometry: faint outline | `geometry.set` (input from the session) |
 | palette | Geometry: faces | `geometry.set` (input from the session) |
+| palette | Mesh surface: outer shell only (on or off) | `geometry.surface` (input from the session) |
+| palette | Mesh surface: no lines | `geometry.surface` (input from the session) |
+| palette | Mesh surface: feature lines | `geometry.surface` (input from the session) |
+| palette | Mesh surface: mesh lines | `geometry.surface` (input from the session) |
+| palette | Mesh surface: one colour | `geometry.surface` (input from the session) |
+| palette | Mesh surface: the patches' colours | `geometry.surface` (input from the session) |
 | palette | Add scenery… | window, then `geometry.add` |
 | palette | Remove the added geometry | `geometry.remove` (input from the session) |
 | palette | Remove all added geometries | `geometry.remove` (input from the session) |
@@ -430,6 +437,9 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Switch patch colour off or on | `display.color_switch` (input from the session) |
 | palette | Colour off for all walls | `display.color_switch` (input from the session) |
 | palette | All patch colours on | `display.color_switch` (input from the session) |
+| palette | Inside colour on or off | `display.sides` (input from the session) |
+| palette | Inside colour on the volume mesh too | `display.sides` (input from the session) |
+| palette | Swap inside and outside of the selected item | `display.sides` (input from the session) |
 | palette | Forget remembered patch colours | `settings.patch_colors` `{"forget_all":true}` |
 | palette | Probe history | window, then `probe.history` |
 | palette | Delete all measurements and probes | `measure.remove` (input from the session) |

@@ -844,6 +844,21 @@ fn rows_in_metres(open: &OpenMesh, display: &Display, item: Item) -> Vec<Row> {
                 row("faces_boundary", painted),
             ]
         }
+        Item::MeshSurface => {
+            let g = &display.mesh_surface;
+            let mut v = vec![
+                row("id", item.id(m)),
+                row("hidden", !display.mesh_surface_on()),
+                row("look", g.look.key()),
+            ];
+            if g.look == crate::extract::MeshLook::SeeThrough {
+                v.push(row("opacity", f64::from(g.opacity)));
+            }
+            if display.mesh_surface_on() {
+                v.push(row("faces_boundary", open.surface.faces));
+            }
+            v
+        }
         Item::Geometry(k) => {
             let Some(g) = display.added.get(k as usize) else {
                 return Vec::new();

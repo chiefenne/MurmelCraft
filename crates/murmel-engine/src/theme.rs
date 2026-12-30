@@ -132,8 +132,9 @@ pub struct FieldTokens {
     pub block: Rgb,
     /// The boxes of the blocks the regions read.
     pub block_read: Rgb,
-    /// Geometries added beside the case's.
+    /// Geometries (STL, STEP) from outside and from inside.
     pub geometry: Rgb,
+    pub geometry_inside: Rgb,
     /// Datum surfaces without a field to show.
     pub datum: Rgb,
     /// The walls of a porous structure's preview.
@@ -452,8 +453,8 @@ pub struct MeshColors {
     pub measure: UserGizmo,
     /// Field colouring and the colours of what draws inside the mesh
     /// (`none`, `edge`, `line`, `outline`, `arrow`, `stream`, `parcel`,
-    /// `particle`, `device`, `device_line`, `block`, `block_read`, `geometry`, `datum`,
-    /// `porous`, `edge_keep`, `edge_relax`, `edge_unmarked`, `edge_loose`,
+    /// `particle`, `device`, `device_line`, `block`, `block_read`, `geometry`,
+    /// `geometry_inside`, `datum`, `porous`, `edge_keep`, `edge_relax`, `edge_unmarked`, `edge_loose`,
     /// `zone_stop`, `zone_poor`, `zone_cap`, `zone_ghost`, `solid_inside`,
     /// `solid_open`, `solid_doubt`) to a colour.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -591,6 +592,7 @@ impl Tokens {
                 "block" => &mut f.block,
                 "block_read" => &mut f.block_read,
                 "geometry" => &mut f.geometry,
+                "geometry_inside" => &mut f.geometry_inside,
                 "datum" => &mut f.datum,
                 "porous" => &mut f.porous,
                 "edge_keep" => &mut f.edge_keep,

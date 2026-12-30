@@ -53,6 +53,8 @@ macro_rules! pages {
 pages!(
     "open",
     "import",
+    "inside-colour",
+    "mesh-surface",
     "sessions",
     "export",
     "print",

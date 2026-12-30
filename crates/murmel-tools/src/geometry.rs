@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use murmel_engine::extract::MeshLook;
 use murmel_engine::geometry::{Added, CASE, MAX_ADDED};
+use murmel_engine::mesh_surface::{SURFACE, SurfaceLines, SurfacePaint};
 use murmel_engine::{Item, Session};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -28,7 +29,7 @@ pub(crate) fn geometries_json(s: &Session) -> Value {
         "name": m.path.file_name().map(|n| n.to_string_lossy().into_owned()),
         "case": true,
         "shown": g.shown,
-        "look": d.geometry_look(),
+        "look": d.geometry.look_now(d.extracts_shown(), d.mesh_look),
         "look_set": g.switched,
         "look_on_results": d.mesh_look,
         "opacity": g.opacity,
@@ -36,7 +37,30 @@ pub(crate) fn geometries_json(s: &Session) -> Value {
         "faces": m.mesh.boundary.len(),
     })];
     all.extend((0..d.added.len()).map(|k| added_json(s, k)));
+    if !d.surface_model {
+        all.push(surface_json(s));
+    }
     json!(all)
+}
+
+/// The surface of the volume mesh as the result lists it.
+pub(crate) fn surface_json(s: &Session) -> Value {
+    let d = &s.display;
+    let g = &d.mesh_surface;
+    json!({
+        "id": format!("geometry:{SURFACE}"),
+        "case": true,
+        "shown": d.mesh_surface_on(),
+        "look": g.look,
+        "look_set": g.switched,
+        "opacity": g.opacity,
+        "lines": g.lines,
+        "outer_only": g.outer_only,
+        "color": g.color,
+        "outside": d.mesh_surface_color(&s.tokens).hex(),
+        "inside": d.inside_color(&s.tokens, Item::MeshSurface).hex(),
+        "faces": s.mesh.as_ref().filter(|_| d.mesh_surface_on()).map(|m| m.surface.faces),
+    })
 }
 
 /// Added geometry `k` as the result lists it.
@@ -67,6 +91,7 @@ pub(crate) fn added_json(s: &Session, k: usize) -> Value {
 #[derive(Clone, Copy, PartialEq)]
 enum Which {
     Case,
+    Surface,
     Added(usize),
 }
 
@@ -80,6 +105,9 @@ fn named(s: &Session, id: Option<&str>) -> Result<Which, Diagnostic> {
     if i == CASE || i == "mesh" || i == format!("geometry:{CASE}") {
         return Ok(Which::Case);
     }
+    if i == SURFACE || i == format!("geometry:{SURFACE}") {
+        return Ok(Which::Surface);
+    }
     let n = i
         .strip_prefix("geometry:")
         .unwrap_or(i)
@@ -90,7 +118,7 @@ fn named(s: &Session, id: Option<&str>) -> Result<Which, Diagnostic> {
         _ => Err(Diagnostic::new(
             "GEOM001",
             format!(
-                "no geometry {i}; geometry.list names them (the case's is geometry:case, {} added: geometry:1 on)",
+                "no geometry {i}; geometry.list names them (the case's is geometry:case, its surface geometry:surface, {} added: geometry:1 on)",
                 s.display.added.len()
             ),
         )),
@@ -120,6 +148,23 @@ pub(crate) fn geometry_set(input: Value, s: &mut Session) -> Run {
     // Only the case's own geometry is the mesh's.
     if which == Which::Case {
         need_mesh(s)?;
+    }
+    if which == Which::Surface {
+        if i.scale.is_some() || i.scenery.is_some() {
+            return Err(Diagnostic::new(
+                "GEOM004",
+                "the mesh's surface is the model: it keeps its size and is no scenery",
+            ));
+        }
+        return set_surface(
+            s,
+            SurfaceInput {
+                shown: i.shown,
+                look: i.look,
+                opacity: i.opacity,
+                ..Default::default()
+            },
+        );
     }
     let scale = scale_of(i.scale)?;
     let d = &mut s.display;
@@ -155,7 +200,7 @@ pub(crate) fn geometry_set(input: Value, s: &mut Session) -> Run {
         ));
     }
     if let Some(on) = i.shown {
-        d.geometry.shown = on;
+        d.show_mesh(on);
     }
     if let Some(x) = i.opacity {
         d.geometry.opacity = murmel_engine::geometry::opacity(x);
@@ -169,6 +214,72 @@ pub(crate) fn geometry_set(input: Value, s: &mut Session) -> Run {
         if d.extracts_shown() {
             d.mesh_look = look;
         }
+    }
+    done(s)
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SurfaceInput {
+    /// The surface for the mesh, or the mesh for the surface.
+    #[serde(default)]
+    toggle: bool,
+    #[serde(default)]
+    shown: Option<bool>,
+    #[serde(default)]
+    look: Option<MeshLook>,
+    #[serde(default)]
+    opacity: Option<f32>,
+    #[serde(default)]
+    lines: Option<SurfaceLines>,
+    #[serde(default)]
+    outer_only: Option<bool>,
+    #[serde(default)]
+    color: Option<SurfacePaint>,
+}
+
+/// `geometry.surface`: the surface of the volume mesh.
+pub(crate) fn geometry_surface(input: Value, s: &mut Session) -> Run {
+    let i: SurfaceInput = parse(input)?;
+    set_surface(s, i)
+}
+
+fn set_surface(s: &mut Session, i: SurfaceInput) -> Run {
+    need_mesh(s)?;
+    let d = &mut s.display;
+    if d.surface_model {
+        return Err(Diagnostic::new(
+            "GEOM008",
+            "the open model is a surface already (an STL or STEP file): only a volume mesh has another",
+        ));
+    }
+    if i.toggle {
+        if d.mesh_surface_on() {
+            d.show_mesh(true);
+        } else {
+            d.show_mesh_surface(true);
+        }
+    }
+    if let Some(on) = i.shown {
+        d.show_mesh_surface(on);
+    }
+    let g = &mut d.mesh_surface;
+    if let Some(x) = i.opacity {
+        g.opacity = murmel_engine::geometry::opacity(x);
+    }
+    if let Some(look) = i.look {
+        g.look = look;
+        // Chosen by you: the first results no longer change it.
+        g.switched = true;
+    }
+    if let Some(x) = i.lines {
+        g.lines = x;
+    }
+    if let Some(x) = i.outer_only {
+        g.outer_only = x;
+    }
+    if let Some(x) = i.color {
+        g.color = x;
     }
     done(s)
 }
@@ -299,7 +410,7 @@ pub(crate) fn geometry_remove(input: Value, s: &mut Session) -> Run {
             s.display.remove_added(k);
             done(s)
         }
-        Which::Case => Err(Diagnostic::new(
+        Which::Case | Which::Surface => Err(Diagnostic::new(
             "GEOM004",
             "the case's geometry stays with its mesh; hide it with geometry.set shown false",
         )),
@@ -337,6 +448,21 @@ pub(crate) fn geometry_set_schema() -> Value {
             "opacity": {"type": "number", "minimum": 0.05, "maximum": 1.0},
             "scenery": {"type": "boolean"},
             "scale": {"type": "number", "exclusiveMinimum": 0},
+        }),
+        &[],
+    )
+}
+
+pub(crate) fn geometry_surface_schema() -> Value {
+    object(
+        json!({
+            "toggle": {"type": "boolean"},
+            "shown": {"type": "boolean"},
+            "look": {"enum": ["see_through", "outline", "faces"]},
+            "opacity": {"type": "number", "minimum": 0.05, "maximum": 1.0},
+            "lines": {"enum": ["none", "features", "mesh"]},
+            "outer_only": {"type": "boolean"},
+            "color": {"enum": ["solid", "patch"]},
         }),
         &[],
     )

@@ -1711,6 +1711,8 @@ impl MurmelApp {
                         let (area, name) = id.split_once(':').unwrap_or(("mesh", ""));
                         let name = if area == "kind" {
                             self.i18n.tr(&format!("kind-{name}"))
+                        } else if id == "geometry:surface" {
+                            self.i18n.tr("tree-mesh-surface")
                         } else {
                             name.to_string()
                         };
@@ -1856,6 +1858,7 @@ impl MurmelApp {
                                 self.call("settings.set_colors", json!({ "solid": hex }));
                             }
                         });
+                        self.sides_settings(ui);
                         // The clip handles in the theme shown (the other
                         // theme's are set when it shows, or by the tool).
                         let dark = self.dark(ui.ctx());

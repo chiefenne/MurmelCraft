@@ -43,8 +43,9 @@
 //! assembly, their gaps and the names of its spaces (since 1.43), the open
 //! blocking of the Blocking editor with its look and pick filter (since
 //! 1.44), the unit said of a surface model's numbers (since 1.45), the
-//! colour mode surface values took the place of (since 1.46), the
-//! ride along a streamline with its stops (since 1.47), the
+//! colour mode surface values took the place of (since 1.46), the inside
+//! colours (since 1.47), the surface of the volume mesh (since 1.48), the
+//! ride along a streamline with its stops (since 1.49), the
 //! user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
@@ -71,6 +72,7 @@ use crate::extract::{Iso, MeshLook, Slice};
 use crate::field::{FieldChoice, FieldSet, FieldStyle, RangeMode};
 use crate::glyph::Arrows;
 use crate::measure::{Measurement, Probe};
+use crate::mesh_surface::MeshSurface;
 use crate::parcel::ParcelView;
 use crate::quality::Metric;
 use crate::region::Region;
@@ -79,7 +81,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.47";
+pub const SESSION_VERSION: &str = "1.49";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -183,6 +185,10 @@ pub struct DisplayState {
     /// The patches whose colour is switched off (1.21).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub color_off: Vec<String>,
+    /// Which surfaces show an inside colour, and the choices for single
+    /// items (1.47); an older file starts them as a new session does.
+    #[serde(default, skip_serializing_if = "SidesState::is_default")]
+    pub sides: SidesState,
     /// The one clip plane of format 1.0 and 1.1; read, never written.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clip: Option<Clip>,
@@ -215,6 +221,10 @@ pub struct DisplayState {
     /// as a new mesh does, which draws it as that file did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub geometry: Option<crate::geometry::Geometry>,
+    /// The surface of the volume mesh (1.48); an older file shows the
+    /// mesh.
+    #[serde(default, skip_serializing_if = "MeshSurface::is_default")]
+    pub mesh_surface: MeshSurface,
     /// The opacity of results drawn see-through, by item id (1.23).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub opacity: BTreeMap<String, f32>,
@@ -231,7 +241,7 @@ pub struct DisplayState {
     /// Sets of streamlines, in order (1.9).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub streams: Vec<Stream>,
-    /// The ride along a streamline and its stops (1.47).
+    /// The ride along a streamline and its stops (1.49).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ride: Option<crate::ride::Ride>,
     /// Surface values, in order (1.24).
@@ -278,6 +288,36 @@ pub struct DisplayState {
     /// The exploded view (1.18).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub explode: Option<Explode>,
+}
+
+/// [`crate::sides::Sides`], by item ids.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SidesState {
+    pub on: bool,
+    pub mesh: bool,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub inside: BTreeMap<String, Rgb>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub swapped: Vec<String>,
+}
+
+impl Default for SidesState {
+    fn default() -> Self {
+        let s = crate::sides::Sides::default();
+        SidesState {
+            on: s.on,
+            mesh: s.mesh,
+            inside: BTreeMap::new(),
+            swapped: Vec::new(),
+        }
+    }
+}
+
+impl SidesState {
+    fn is_default(&self) -> bool {
+        *self == SidesState::default()
+    }
 }
 
 fn is_false(b: &bool) -> bool {
@@ -434,6 +474,12 @@ impl SessionFile {
                 colors,
                 patch_colors: by_id(&d.patch_colors),
                 color_off: ids(&mut d.color_off.iter()),
+                sides: SidesState {
+                    on: d.sides.on,
+                    mesh: d.sides.mesh,
+                    inside: by_id(&d.sides.inside),
+                    swapped: ids(&mut d.sides.swapped.iter()),
+                },
                 clip: None,
                 clips: d.clips.clone(),
                 measurements: if s.mesh.is_some() {
@@ -462,6 +508,7 @@ impl SessionFile {
                 },
                 mesh_look: d.mesh_look,
                 geometry: s.mesh.is_some().then_some(d.geometry),
+                mesh_surface: d.mesh_surface,
                 opacity: d
                     .opacity
                     .iter()
@@ -1005,6 +1052,11 @@ impl Session {
         d.schlieren = None;
         d.mesh_look = s.mesh_look;
         d.geometry = s.geometry.unwrap_or_default();
+        d.mesh_surface = s.mesh_surface;
+        d.mesh_surface.opacity = crate::geometry::opacity(d.mesh_surface.opacity);
+        if d.mesh_surface.shown {
+            d.show_mesh_surface(true);
+        }
         d.show_blocks = s.show_blocks;
         d.hide_handles = s.hide_handles;
         d.category = s.category;
@@ -1060,6 +1112,24 @@ impl Session {
             .filter_map(&mut find)
             .filter(|i| matches!(i, Item::Patch(_)))
             .collect();
+        d.sides = crate::sides::Sides {
+            on: s.sides.on,
+            mesh: s.sides.mesh,
+            inside: s
+                .sides
+                .inside
+                .iter()
+                .filter_map(|(id, c)| find(id).map(|i| (i, *c)))
+                .filter(|(i, _)| crate::sides::Sides::takes(*i))
+                .collect(),
+            swapped: s
+                .sides
+                .swapped
+                .iter()
+                .filter_map(&mut find)
+                .filter(|&i| crate::sides::Sides::takes(i))
+                .collect(),
+        };
         d.clips = s.clips;
         // Clip planes the file selects but does not have.
         d.selection.retain(|&i| match i {

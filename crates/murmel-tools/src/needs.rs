@@ -43,6 +43,7 @@ pub const MESH: &[(&str, &str)] = &[
     ("schlieren.*", FIELDS),
     ("surface.*", FIELDS),
     ("region.*", CELLS),
+    ("geometry.surface", FACES),
     ("display.threshold", CELLS),
     ("display.explode", CELLS),
     ("display.color_switch", PATCHES),
@@ -69,6 +70,7 @@ pub const MESH: &[(&str, &str)] = &[
 const FIELDS: &str = "the fields are values on the mesh's cells";
 const CUT: &str = "it is cut through the mesh's cells";
 const CELLS: &str = "it picks from the mesh's cells";
+const FACES: &str = "it is the faces only one cell of the mesh has";
 const PATCHES: &str = "it works on the patches of the open surface or mesh";
 const CAD: &str = "it works on the CAD faces of the open STEP file";
 const WALL: &str = "a new blocking is built on the open geometry";
@@ -204,6 +206,7 @@ mod tests {
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures");
             let path = root.join("stl/box-named.stl");
             call("geometry.add", json!({ "path": path }), &mut s);
+            call("select.item", json!({"item": "geometry:1"}), &mut s);
             s
         }
         fn devices() -> Session {

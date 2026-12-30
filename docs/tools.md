@@ -48,6 +48,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `display.set_color` | 1 | read | Set the colour (#RRGGBB) of an item of the open mesh (mesh, zone:<name>, kind:<cell type>, patch:<name>, iso:<n>, arrows, stream:<n>, an added geometry:<n>), or null to go back to the colour mode's own; the mesh and zone colours show in solid, a zone colour also in zone, a patch colour in solid and patch, a cell-type colour in cell_type, an iso-surface's, the arrows' and a streamline set's colours when they are solid, an added geometry's always. |
 | `display.opacity` | 1 | read | Set how opaque a result is drawn, 0.05 to 1 (1 opaque, the default): slice:<n>, iso:<n>, surface:<n>, arrows, stream:<n> (its tubes and arrowheads; lines stay opaque), parcels or devices; geometry:case (or mesh) sets the geometry's see-through opacity (geometry.set). See-through results and the see-through geometry are blended without sorting (weighted blended order-independent transparency), so any number of them overlap. |
 | `display.color_switch` | 1 | read | Switch the colours of patches off or on, so large patches such as the walls do not hide the small ones: a patch whose colour is off is drawn in the plain mesh colour (the mesh's own colour, else the solid colour) in colour modes patch and solid, and leaves the legend. Name the patches one way: items (patch:<name> ids), role (wall, inlet, outlet, symmetry, interface, unspecified: every patch of that role) or all; on true switches them on, false off, left out each one flips. Returns the display with color_off (the patches switched off) and patch_colors (each patch's colour in colour mode patch: its own, else the one it started from, by name from the surface or remembered, else the palette's). |
+| `display.sides` | 1 | read | The inside colour of surfaces: a geometry (an STL or STEP file, opened or added) is drawn in its own colour from outside and in another from inside, so an open or cut one reads at a glance and faces wound the wrong way stand out. on switches it for everything (on unless changed); volume switches it for the outside faces of a volume mesh too (off unless changed), where inside is the side the cells are on. item (mesh, patch:<name> or geometry:<n>) with inside (#RRGGBB, null for the common colour) gives one item an inside colour of its own, with swap true exchanges its two colours, for a file wound the other way round. Scenery has one colour unless given an inside or swapped. Coloured by a field both sides show the field. The common colours are settings.set_colors, field, geometry and geometry_inside. Returns the switches, the colours, what shows an inside now and the items with choices of their own. View defaults (settings.set_default kind view): two_sided, two_sided_mesh. |
 | `display.visibility` | 1 | read | Show, hide or isolate items by id (mesh, zone:<name>, kind:<cell type>, patch:<name>, cell:<n>, face:<n>; on an overview, blocks: the boxes of its blocks), or show all; isolating cells or faces shows only them, and isolating results (slice:<n>, iso:<n>, stream:<n>, surface:<n>, datum:<n>, arrows, parcels, devices) switches the other results off while the geometry stays. Returns the hidden and isolated items and the visible counts. |
 | `clip.set` | 2 | read | Set a clip plane (plane: its number, clip:1 is the first; left out: the current plane, the one selected last or else added last; new: add one, up to 8): its normal by axis (x, y, z or view; the half nearer the eye is cut away, so the cut faces the camera) or as a vector, its place by origin or by offset along the normal from the centre of the mesh (without one, of what is shown), the mode (crinkle keeps whole cells, flat slices them), flip (swap the side cut away) and enabled, and what it cuts (targets: all, the default; geometry, the case's and the added geometries; results, slices, iso-surfaces, surface values, arrows, streamlines, parcels and devices; or a list of ids such as ["geometry:case", "slice:2"]; arrows on a slice are cut as the slice). The side the normal points to is cut away; fields left out keep their value (a new plane: x through the centre, crinkle). A cell shows when every enabled plane keeps it; flat planes slice in the order they were added. |
 | `clip.rotate` | 1 | read | Tilt a clip plane (plane: its number; left out: the current plane) by deg degrees about an axis through pivot (right-hand rule). The axis is a screen axis (x right, y up, z towards the viewer, as in view.rotate) or a world vector; the pivot defaults to the centre of the plane inside the box of the mesh (without one, of what is shown), so the plane stays in it. The window's tilt arcs and Alt + arrow keys call it. |
@@ -95,8 +96,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `display.mesh_look` | 2 | read | The look the case's geometry takes the first time results (slices, iso-surfaces, streamlines, parcels, devices, block boxes) show: see_through (the default: its faces at the geometry's opacity, 25 % unless changed, with its feature edges, blended without sorting), outline (its feature edges only, faint; a click then picks the results) or faces (as the render mode says). It switches the geometry once; after that only geometry.set changes it, also when the results go away. While results show, the geometry takes this look at once too. A view default (settings.set_default kind view). |
 | `slice.export` | 1 | write-files | Write a slice's values as CSV at path (slice: its number, the current slice when left out): a line per section of a cell shown (not hidden, kept by the clip planes) by each plane of the slice, with plane (1 to the series' count), cell, x, y, z (the section's centroid) and area, then a column per field and component (velocity_x, velocity_y, velocity_z) named "<field> [unit]" with the cell's value (node fields: the mean of its nodes); fields picks the columns. Values in full precision. Returns the rows and fields written. |
 | `display.handles` | 1 | read | Show or hide the dashed outline and the drag handles (slide arrow, tilt arcs) of the clip plane or slice that carries them: the one selected last, else the slice added last, else the current clip plane. plane (a slice or clip plane id, with show true) selects that plane first, so the handles move to it. One switch for all planes; the window's Shift + H and the lit handle icon in the model tree call it. Nothing in the picture changes (exports never show them). Returns whether they show and the plane (null when none is on). A view default (settings.set_default kind view, key hide_handles). |
-| `geometry.set` | 1 | read | Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's) or one added beside it (geometry:1 on, geometry.add). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: see_through (its faces at its opacity with its feature edges, so the results inside show), faces (as the render mode says) or outline (its feature edges, faint). opacity: how opaque its faces are while see-through, 0.05 to 1 (0.25 unless changed). scenery (an added geometry only): surroundings, drawn with its material, casting and taking shadows, but not picked, not cut by clip planes or cutouts and not part of Fit. scale (an added geometry only): a factor on its file's coordinates. A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye, look and opacity. |
-| `geometry.list` | 1 | read | List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces; then each geometry added beside it (geometry:1 on) with its name, file, eye, look, opacity, cells, boundary faces, triangles, feature edges and box. |
+| `geometry.set` | 1 | read | Show, hide or restyle a geometry: the case's mesh (geometry: case, geometry:case or mesh; left out, the case's), its surface (geometry:surface, geometry.surface) or one added beside it (geometry:1 on, geometry.add). shown: its eye; hidden, it draws no faces and no edges, but its cells still give the results, so slices, iso-surfaces and streamlines stay (hiding a zone or a cell type still leaves its cells out of the results). look: see_through (its faces at its opacity with its feature edges, so the results inside show), faces (as the render mode says) or outline (its feature edges, faint). opacity: how opaque its faces are while see-through, 0.05 to 1 (0.25 unless changed). scenery (an added geometry only): surroundings, drawn with its material, casting and taking shadows, but not picked, not cut by clip planes or cutouts and not part of Fit. scale (an added geometry only): a factor on its file's coordinates. A look you set stays: the first results no longer switch it (display.mesh_look). The result's geometries lists each with its eye, look and opacity. |
+| `geometry.surface` | 1 | read | Show the surface of the open volume mesh as a geometry of its own (geometry:surface), as an STL file of the case would look: the faces only one cell has, one colour outside and another inside, hollow where a clip plane cuts it. It takes the mesh's place: shown true hides the mesh, and geometry.set shown true on the mesh hides the surface; toggle true shows the other of the two. look: faces, see_through or outline; opacity: while see-through, 0.05 to 1. lines: none (unless changed), features (creases, patch borders and open borders) or mesh (every edge). outer_only: leave out the walls of holes and of bodies inside the mesh that do not touch its outside. color: solid (one colour: display.set_color on geometry:surface, else field colour geometry) or patch (the patches' colours). The inside colour and swapped sides are display.sides, its material render.material, both with item geometry:surface; hidden patches stay hidden. Its colours do not follow display.color_by, so a slice can show a field inside a plain shell. Works on the overview of a large mesh. An STL or STEP model is its own surface: GEOM008. Returns the display with geometries. View defaults (settings.set_default kind view): mesh_surface (open meshes as their surface), mesh_surface_lines, mesh_surface_outer_only, mesh_surface_color. |
+| `geometry.list` | 1 | read | List the geometries drawn with the results: the case's mesh (geometry:case) with its file name, eye (shown), look now, whether its look is set (look_set: by the first results or by geometry.set), the look results ask for (look_on_results), and its cells and boundary faces; then each geometry added beside it (geometry:1 on) with its name, file, eye, look, opacity, cells, boundary faces, triangles, feature edges and box; last the surface of a volume mesh (geometry:surface, geometry.surface). |
 | `geometry.add` | 1 | read | Add a geometry beside the case's, for display only: any mesh MurmelCraft reads (an STL, a surface .vtkhdf, a .vtu or .vtkhdf volume mesh, an OpenFOAM case), drawn by its boundary faces, lit, in its own colour (field colour geometry unless display.set_color gives it one), with its feature edges (faces meeting at more than 35 degrees, and open borders) while it is see-through or an outline or the render mode draws edges. Needs no open mesh; up to 8 geometries. look: faces (the default), see_through or outline; opacity: while see-through, 0.05 to 1 (0.25 unless given). It gives no results and no cells, but clicks and measurements land on it, and the clip planes cut it as they cut the case. Its id is geometry:<n> in the order added; the result's added lists it. Saved in session files (1.25) and read again on loading. A STEP file (.step, .stp) is read in metres and tessellated by KoflCraft's shared crate; CAD faces it cannot triangulate are warned about (GEOM006), an unreadable file is GEOM005. scale: a factor on the file's coordinates (1 unless given; 1000 puts a STEP file beside a model in millimetres, 0.001 a millimetre STL beside a model in metres; out of 1e-9 to 1e9 is GEOM007). scenery: true adds it as surroundings of the model (a room, a table or a duct round a part): drawn with its material and in the shadows, but not picked, not cut and not part of Fit. |
 | `porous.new` | 1 | read | Start a porous structure from KoflCraft's starter file (koflcraft.porous 1.0, docs/porous.md of KoflCraft) and show it: family tpms (a gyroid sheet, 5 mm cells, 0.4 mm wall; two cells each way) or honeycomb (square channels, 400 cpsi, 4 mil wall; four pitches across, one long). It is drawn live by a ray cast of its solid field on the GPU, from the WGSL KoflCraft's crate mesh-porous writes for it, so the picture is the field KoflCraft meshes; in the numbers of the file (a 5 mm cell spans 5 units), with or without a mesh (without one the view frames it). It replaces the structure shown; porous.save keeps it. The result's porous says what is shown (as porous.status). |
 | `porous.open` | 1 | read | Open a porous structure file (koflcraft.porous 1.0 to 1.2: TOML with [[zone]] entries, each a TPMS lattice or a honeycomb in its frame, from 1.1 a [housing] and from 1.2 gradings) and show its first zone as porous.new does, in its housing if it names one (beside the file); without the housing's file, or with one that has no inside, the plain cells show and porous.housing.problem says why. The file is checked as KoflCraft checks it; a file it refuses opens nothing, and PORO001 lists each problem with where it is (zone[0].generator.wall, say). |
@@ -188,7 +190,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `search.clear_history` | 1 | write-files | Forget what the window's search remembers: writes an empty search-history.toml in the config folder. |
 | `settings.get` | 1 | read | The theme, the mesh colours, the navigation bindings, the view cube placement, whether agents may drive the window, the presets, your defaults for new items (and which values of each kind can be defaults), your formulas and the config folder. |
 | `settings.set_theme` | 1 | write-files | Switch the theme live (dark, light, system) and write settings.toml in the config folder. |
-| `settings.set_colors` | 1 | write-files | Set the user's mesh colours (#RRGGBB) that replace the built-in ones for every mesh: solid (the default mesh colour), the patch palette, role and cell-type colours, edge darkening, the quality ramp (good to bad), the clip handles per theme (gizmo.dark and gizmo.light: slide arrow, first and second tilt arc), the measurements per theme (measure.dark and measure.light: line, probe, halo); reset goes back to the built-in colours first. Writes settings.toml in the config folder. |
+| `settings.set_colors` | 1 | write-files | Set the user's mesh colours (#RRGGBB) that replace the built-in ones for every mesh: solid (the default mesh colour), the patch palette, role and cell-type colours, edge darkening, the quality ramp (good to bad), field (the colours of what is drawn beside the mesh, among them geometry and geometry_inside: an STL or STEP geometry from outside and from inside), the clip handles per theme (gizmo.dark and gizmo.light: slide arrow, first and second tilt arc), the measurements per theme (measure.dark and measure.light: line, probe, halo); reset goes back to the built-in colours first. Writes settings.toml in the config folder. |
 | `settings.patch_colors` | 1 | write-files | List the patch colours remembered by patch name, which the patches of every mesh opened start from in colour mode patch (a surface model's patches and every colour set on a patch with display.set_color are remembered; a surface file carries its own and wins), and forget some (forget: names) or all (forget_all). The window keeps them in patch-colors.toml in the config folder; scripts and agents for the session only. Patches already open keep their colours. |
 | `settings.set_view_cube` | 1 | write-files | Place the view cube: a corner of the viewport (top_right, top_left, bottom_left, bottom_right), a floating panel dragged anywhere over it (position: top left in pixels from the viewport's top left), or hidden; auto_hide hides it while the pointer is farther than distance_px (0 to 2000) from it. Applied live; writes settings.toml in the config folder. |
 | `settings.set_agents` | 1 | write-files | Let agents drive the open window (murmel mcp --live) or stop them: off closes the window's socket and every agent's connection. Applied live; writes settings.toml in the config folder. |
@@ -3288,6 +3290,41 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `display.sides`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "inside": {
+      "oneOf": [
+        {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "item": {
+      "type": "string"
+    },
+    "on": {
+      "type": "boolean"
+    },
+    "swap": {
+      "type": "boolean"
+    },
+    "volume": {
+      "type": "boolean"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
 ### `display.visibility`
 
 ```json
@@ -5183,6 +5220,52 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "type": "boolean"
     },
     "shown": {
+      "type": "boolean"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `geometry.surface`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "color": {
+      "enum": [
+        "solid",
+        "patch"
+      ]
+    },
+    "lines": {
+      "enum": [
+        "none",
+        "features",
+        "mesh"
+      ]
+    },
+    "look": {
+      "enum": [
+        "see_through",
+        "outline",
+        "faces"
+      ]
+    },
+    "opacity": {
+      "maximum": 1.0,
+      "minimum": 0.05,
+      "type": "number"
+    },
+    "outer_only": {
+      "type": "boolean"
+    },
+    "shown": {
+      "type": "boolean"
+    },
+    "toggle": {
       "type": "boolean"
     }
   },
@@ -12186,6 +12269,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `GEOM005` | error | The STEP file could not be read. | Export it again from the CAD system as STEP AP214 or AP242. |
 | `GEOM006` | warning | Some CAD faces of a STEP file could not be read or triangulated and are not drawn. | Export the STEP file again, or give the geometry as an STL. |
 | `GEOM007` | error | The scale factor of an added geometry is out of range. | Give a factor between 1e-9 and 1e9, such as 0.001 or 1000. |
+| `GEOM008` | error | The open model is a surface already, so it has no other surface to show. | Use geometry.set for its look; geometry.surface is for a volume mesh. |
 | `GEOM004` | error | The case's geometry cannot be removed or made scenery: it is the open mesh. | Hide it with geometry.set shown false, or open another mesh. |
 | `ARROW001` | error | Arrows need a vector field (one with x, y and z components), and the field named or the open mesh has none. | Name a vector field (field.list shows each field's components), or open a result with velocity. |
 | `REGION001` | error | No region of interest has this number. | Regions count from 1 (region:1); region.list names them. |

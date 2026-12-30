@@ -956,7 +956,7 @@ mod tests {
         assert!(s.riding.is_none() && s.display.ride.is_none());
     }
 
-    /// Invariant (session format 1.47): a ride with its stops comes back
+    /// Invariant (session format 1.49): a ride with its stops comes back
     /// from a session file and gives the same views; new rides start from
     /// your defaults. Breaks when a value is not saved or a default not
     /// taken.

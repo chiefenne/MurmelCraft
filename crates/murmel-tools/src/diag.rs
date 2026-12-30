@@ -343,6 +343,12 @@ const OWN: &[Code] = &[
         fix: Some("Give a factor between 1e-9 and 1e9, such as 0.001 or 1000."),
     },
     Code {
+        code: "GEOM008",
+        severity: Severity::Error,
+        meaning: "The open model is a surface already, so it has no other surface to show.",
+        fix: Some("Use geometry.set for its look; geometry.surface is for a volume mesh."),
+    },
+    Code {
         code: "GEOM004",
         severity: Severity::Error,
         meaning: "The case's geometry cannot be removed or made scenery: it is the open mesh.",

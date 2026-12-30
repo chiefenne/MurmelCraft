@@ -383,7 +383,15 @@ pub fn read_shape_at(path: &Path, resolution: Resolution) -> Result<Shape, MeshE
 /// about its first corner, Newell's normal per face, and the edges
 /// between faces turned more than [`FEATURE_DEG`] or open.
 pub fn shape_of(mesh: &Mesh, path: &Path) -> Shape {
-    let mut shape = shape_from(path, &mesh.points, mesh.boundary.iter());
+    // A volume mesh's faces are turned to look out of their cells
+    // ([`crate::sides`]); a surface's stay as its file has them.
+    let turned = |f: usize, pts: &[[f64; 3]], n: [f64; 3]| {
+        let owner = mesh.boundary_owner.get(f).map(|&c| c as usize);
+        owner
+            .filter(|&c| c < mesh.cell_count())
+            .is_some_and(|c| crate::sides::looks_in(pts, n, crate::surface::cell_mean(mesh, c)))
+    };
+    let mut shape = shape_from(path, &mesh.points, mesh.boundary.iter(), &turned);
     shape.unit = murmel_mesh::units::unit_of(mesh);
     shape.cells = mesh.cell_count();
     shape.faces = mesh.boundary.len();
@@ -391,11 +399,16 @@ pub fn shape_of(mesh: &Mesh, path: &Path) -> Shape {
     shape
 }
 
+/// Whether polygon `k` with these corners and this normal is wound the
+/// wrong way round.
+type Turned<'a> = dyn Fn(usize, &[[f64; 3]], [f64; 3]) -> bool + 'a;
+
 /// The [`Shape`] of the polygons `faces` over `points`.
 fn shape_from<'a>(
     path: &Path,
     points: &[[f64; 3]],
     faces: impl Iterator<Item = &'a [u32]>,
+    turned: &Turned<'_>,
 ) -> Shape {
     let name = path.file_name().map_or_else(
         || path.display().to_string(),
@@ -410,7 +423,7 @@ fn shape_from<'a>(
     let mut count = 0;
     for (f, face) in faces.enumerate() {
         count += 1;
-        let pts: Vec<[f64; 3]> = face
+        let mut pts: Vec<[f64; 3]> = face
             .iter()
             .filter_map(|&i| points.get(i as usize).copied())
             .collect();
@@ -422,11 +435,15 @@ fn shape_from<'a>(
             n[2] += (a[0] - c[0]) * (a[1] + c[1]);
         }
         let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-        let n = if len > 0.0 {
+        let mut n = if len > 0.0 {
             n.map(|x| x / len)
         } else {
             [0.0, 0.0, 1.0]
         };
+        if turned(f, &pts, n) {
+            pts.reverse();
+            n = n.map(|x| -x);
+        }
         face_normal.push(n);
         if pts.len() != face.len() || pts.len() < 3 {
             continue;

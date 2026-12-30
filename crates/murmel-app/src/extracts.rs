@@ -38,7 +38,7 @@ impl MurmelApp {
             d.opacity_of(item)
         };
         let mut v = f64::from((now * 100.0).round());
-        let geometry = item == Item::Mesh;
+        let geometry = matches!(item, Item::Mesh | Item::MeshSurface);
         let name = self.i18n.tr(if geometry {
             "tree-geometry-opacity"
         } else {
