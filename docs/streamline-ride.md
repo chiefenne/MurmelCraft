@@ -66,7 +66,7 @@ how fast the view turns; even acceleration between two places.
 
 Decided by the maintainer on 2026-12-31 (one card): four kinds, built one
 after the other: points you set, ready-made shapes, a curve from a file, a
-recorded flight. The first two are here.
+recorded flight. The first three are here.
 
 - **The curve** goes through every point; between two of them it makes no
   loop and no cusp, and moving one bends it only as far as its second
@@ -104,8 +104,35 @@ recorded flight. The first two are here.
   it does without it, and the limit on how fast the view turns holds too,
   so a flight close past the place slows down there.
 
+### A path from a file
+
+- **For the same flight again.** `route.save` writes the points as CSV in
+  full precision, `route.load` reads them: through another design, or the
+  same one next month, the flight is the same to the last bit. A shape is
+  written as its points. Stops belong to the ride and are not in the file.
+- **A list of points** needs x, y and z in each row. Commas, semicolons,
+  tabs or blanks may stand between them, the decimals may have a comma, and
+  a row of names picks the columns, as ParaView, Fluent and spreadsheets
+  write them. MurmelCraft's own files say the rest in a TOML header, as the
+  run tables do.
+- **The unit** is the one you give, else the one the file says, else the
+  mesh's. A path of quite another size than the model, or far from it, is
+  loaded and told (ROUTE005), with the unit that would fit.
+- **A CAD curve** is a curve of a STEP file that belongs to no face: a
+  sketch or a wire of lines, arcs and splines. Pieces whose ends meet are
+  one curve; where three or more meet it ends, as nothing says which way
+  goes on. The longest is taken, or the one you choose. It is read exactly
+  and becomes points: its ends and corners, then the middle of each piece
+  until the path keeps within 0.02 % of its length (the refinement of
+  Douglas and Peucker, 1973, with the path's curve in place of the chord).
+  A corner of the drawing is rounded by no more than that.
+
 ## Limits
 
+- Where an assembly places its parts is not followed for the curves of a
+  STEP file: export the path from the part it is drawn in, or from an
+  assembly in which that part lies at the origin.
+- A curve that is an edge of a solid is not offered as a path.
 - The walls that are marked are those of the open mesh, not of geometries
   added beside it.
 - The line of the path is drawn over the picture in the window; pictures
@@ -184,7 +211,7 @@ fly-through of a model, editing a camera path, points picked on a surface.
 
 | Patent | State | What its independent claims need | Here |
 |---|---|---|---|
-| [US 7,933,395](https://patents.google.com/patent/US7933395B1/en), tours of paths on a map | active to 2029 | in a geographic information system: a path the user defines, thinned to points, the camera's azimuth set at each | no map; nothing is thinned, no azimuth is set at a point |
+| [US 7,933,395](https://patents.google.com/patent/US7933395B1/en), tours of paths on a map | active to 2029 | in a geographic information system: a path the user defines, thinned to points, the camera's azimuth set at each | no map; no azimuth is set at a point |
 | [US 11,057,609](https://patents.google.com/patent/US11057609B2/en), virtual viewpoint | active | key frames of a viewpoint made from the images of several real cameras, the way between chosen by a condition | no images of cameras |
 | [US 9,070,402](https://patents.google.com/patent/US9070402B2/en), 3D model presentation | active to 2030 | an author's shot along a path, and deciding whether a point another person selects is relevant to it | one person, no such decision |
 | [US 9,007,379](https://patents.google.com/patent/US9007379B1/en), preview of a camera path | active to 2032 | an analog device changes how fast images already shown along a path come, then they are rendered again | no such device |
@@ -212,8 +239,24 @@ Orbits and turntables are common in CAD and rendering programs, a circle
 and a helix are school geometry, and looking at a fixed point is the
 "look at" transform of every graphics library.
 
+Searched a sixth time on 2026-12-31 for paths from files: importing a
+camera path, a CAD curve as a camera path, one path flown through several
+designs.
+
+| Patent | State | What its independent claims need | Here |
+|---|---|---|---|
+| [US 11,622,099](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/11622099), camera path information | claims read in the Patent Office's copy | a camera path with the position, the view direction and the time of a moving image for each frame, made from its key frames and handed to another apparatus, or taken from one, for pictures of a virtual viewpoint | a list of places: no direction, no time, no frames, no key frames |
+| [US 8,350,848](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/8350848), lightweight 3D display | claims read in the Patent Office's copy | pictures of a model taken at points round it and stored, to be shown in turn | neither |
+
+A path from a file is common: Autodesk InfraWorks 2016 imports points
+[as a camera path](https://help.autodesk.com/cloudhelp/2016/ENU/InfraWorks-UserHelp/files/GUID-206B0288-4795-47B7-8F9A-2EC3DCB8788A.htm),
+and animation programs let a camera follow an imported curve. The file has
+places alone, on purpose: see the first row.
+
 US 7,623,900 above stays away as before: no path is searched for. US
-10,685,679 came up too and could not be opened, so its claims are not
-read. No claim read covers a curve through points a person sets, flown
+[10,685,679](https://patentimages.storage.googleapis.com/0d/cb/48/32a8dc321c5b9f/US10685679.pdf)
+came up in several searches: its claims need a template, chosen among
+several, of how the view changes its place about a target that itself moves
+along a path; here the place looked at stands still. No claim read covers a curve through points a person sets, flown
 with the ride above. The recorded flight needs a search of its own before
 it is built.

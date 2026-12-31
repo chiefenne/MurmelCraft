@@ -73,6 +73,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `route.set` | 1 | read | Make a flight path of your own, or change one: a smooth curve (centripetal Catmull-Rom) through points in order, which ride.set with route flies along. points: all of them at once; route.point adds, moves and removes single ones. closed joins the last to the first, for a flight that goes round without a seam. look: where the ride along it looks all the way: ahead, center, or a place. name, shown and height (how far off a wall a click on it puts a point) as described. Up to 16 paths of 10,000 points. A path may lead through a wall: that is allowed, and through_walls in the result lists the places (from and to as shares of its length, at the point), so that points can be moved or added there; inlets and outlets are no walls. The window's Flight path window sets the points by clicking and dragging. Paths are saved in session files, not in the mesh; another mesh starts without them. ROUTE001: no such path or point; ROUTE002: a value out of range. |
 | `route.point` | 1 | read | Add a point to a flight path, at its end or after another one, or move or remove one. The place: at (coordinates), ndc (what is drawn there in the view: on a slice, a cut, an inlet or an outlet exactly where it lands; on a wall or an added geometry a little off it, towards the eye, by the path's height, less in a narrow passage; what lies behind a see-through wall counts first, and with nothing there the point goes just inside that wall) or eye (where the view is looked at from now: fly there with view.*, then add it). Without a path one is made. A ride under way along the path follows the change. The result gives the path with its length and through_walls (route.set), and the point's number. ROUTE003: nothing is drawn at ndc. |
 | `route.shape` | 1 | read | Give a flight path a ready-made shape, or change the values of the one it has: a straight line (from and to: places, or patches by name such as an inlet and an outlet; or axis: right through the model along it; left out: from the first inlet to the first outlet, else along the longest side), a circle round center in the plane square to axis, or a spiral round axis (length, turns, end_radius). A new circle or spiral goes round everything that is there, far enough off to see all of it (settings.set_default kind route_shape: round, its radius in radii of the ball round the model, and turns), and the ride along it looks at its centre all the way; route.set look changes that. The points follow from the values, so route.point refuses such a path until free turns it into points. A path whose points were set by hand is not overwritten unless route names it. A straight line may lead through a wall: through_walls in the result lists the places. ROUTE001: no such path; ROUTE002: a value out of range, or one the shape does not have. |
+| `route.load` | 1 | read | Read a flight path from a file, exact and repeatable: the same flight through one design after another. A list of points (.csv, .txt, .dat): a row with x, y and z for each point, separated by commas, semicolons, tabs or blanks, with a decimal point or comma; a row of names may come first (x, y, z, X [mm], x-coordinate, Points:0, among other columns), lines that begin with # are comments; a file route.save wrote says its name, unit, closed and look itself. Its numbers are in unit, else in the unit it says, else in the mesh's; a last point equal to the first closes the path; of more than 10,000 points as many are kept as keep the path within 0.02 % of its length. A STEP file (.step, .stp): a curve that belongs to no face (a sketch, a wire, a wireframe edge: lines, arcs, splines, those whose ends meet joined), the longest or curve, which becomes points that keep the path within 0.02 % of its length; where an assembly places it is not followed. file in the result: unit, scale (the factor taken), as_they_are (a STEP file whose numbers fit the model though the units differ), points read, curve, curves (the length of each), skipped (curves not read); through_walls lists where it leads through a wall. Points set by hand and shapes are not overwritten unless route names the path. ROUTE004: not a path; the warning ROUTE005: far from the model or of another order of size. |
+| `route.save` | 1 | write-files | Write a flight path's points as CSV at path, in full precision, for route.load and for other programs: a TOML header behind # (format, version, name, unit, closed, look), a row of names and a row x,y,z for each point. A shape is written as the points it has; stops belong to the ride, not to the path. |
 | `route.clear` | 1 | read | Remove a flight path of your own (route; left out: the one the ride goes along, else the last), or all of them (all); those after it move up one. The ride along it goes with it, its stops too. |
 | `stream.clear` | 1 | read | Remove a set of streamlines (stream: its number; left out: the current set), or all of them (all); those after it move up one. |
 | `surface.set` | 1 | read | Add or change surface values (surface: its number, surface:1 is the first; left out: the current one, the one selected last or else added last; new: add one, up to 8): the field shown painted on the boundary patches named (patches: patch names; [] or left out on a new one: every patch), drawn whatever the geometry's eye and look, a hair outside its faces. Each face takes the file's own boundary value where it has one (wall temperature, y+, wall shear, heat flux) and the wall cell's value elsewhere, in the field's style and on its colour bar; field and component switch the field shown (colour mode field; left out while another colour mode shows, the field shown last or the file's first). Flat clip planes and regions cut it as they cut slices. enabled false keeps it and draws none. On a mesh open as an overview it draws from the boundary the overview holds. The result's surface gives its id, patches, faces and opacity (display.opacity). |
@@ -4545,6 +4547,70 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     }
   },
   "required": [],
+  "type": "object"
+}
+```
+
+### `route.load`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "curve": {
+      "description": "STEP: which of its curves, the longest being 1 (default 1)",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "new": {
+      "description": "Add a path",
+      "type": "boolean"
+    },
+    "path": {
+      "description": "The file: a list of points (.csv, .txt, .dat) or a CAD curve (.step, .stp)",
+      "type": "string"
+    },
+    "route": {
+      "description": "The path it goes into, from 1, instead of the points there (default: the current one when it has no points, else a new one)",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "unit": {
+      "description": "List of points: the unit of its numbers (default what the file says, else that of the mesh)",
+      "enum": [
+        "mm",
+        "cm",
+        "m",
+        "in"
+      ]
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `route.save`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "description": "The CSV file to write",
+      "type": "string"
+    },
+    "route": {
+      "description": "The path, from 1 (default the one the ride goes along, else the last)",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "path"
+  ],
   "type": "object"
 }
 ```
@@ -12994,6 +13060,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `ROUTE001` | error | There is no such flight path, or it has no such point. | display.state lists the paths and their points, counted from 1; route.point adds a point. |
 | `ROUTE002` | error | A value of a flight path is out of range (its points, its height, a value of its shape), its inputs contradict each other or do not fit its shape, or there are the most paths (16) or points (10,000) it holds. | The message gives the range or the count. |
 | `ROUTE003` | error | Nothing is drawn where the point of the flight path was to go. | Choose a place on the model, a slice or an opening, or give the coordinates (at). |
+| `ROUTE004` | error | The file cannot be read as a flight path: it is no list of points, a row lacks a number, or the STEP file is broken or has no curve of its own. | The message names the line or the reason. A list needs x, y and z in each row; from CAD, export the sketch or wire of the path as STEP, not only the solid. |
+| `ROUTE005` | warning | The flight path was read, but it lies far from the model or is of another order of size, as numbers in another unit are. | Load it again with the unit of its numbers (unit: mm, cm, m or in). |
+| `ROUTE006` | error | The flight path could not be written to the file given. | Give a path in a folder that exists and can be written. |
 | `MCP001` | error | The MCP server refused a path outside its read or write roots. | Use a path below a --read-root (files read) or a --write-root (files written), or start the server with more roots. |
 | `MCP002` | error | The MCP server could not resolve a path (it does not exist, or its folder does not). | Check the path; relative paths resolve from the first --write-root. |
 | `LIVE001` | error | No MurmelCraft window listens for agents (none is open, agents are switched off in its Settings, or the platform has no live bridge yet). | Open MurmelCraft and switch on Settings > Agents > Let agents drive this window, or start the MCP server without --live for a headless session. |

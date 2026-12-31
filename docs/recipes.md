@@ -33,6 +33,7 @@ workflows. Pictures are in the [gallery](gallery.md), every tool input in
 | [Fly along a streamline and look around at a stop](recipes/everyday.md#streamline-ride) | [Everyday work](recipes/everyday.md) |
 | [Fly along a path of your own](recipes/everyday.md#flight-path) | [Everyday work](recipes/everyday.md) |
 | [Fly once round the model](recipes/everyday.md#fly-round) | [Everyday work](recipes/everyday.md) |
+| [Fly the same way through two designs](recipes/everyday.md#fly-designs) | [Everyday work](recipes/everyday.md) |
 | [The particles of an SPH run: a picture, a slab, the liquid's surface, a movie](recipes/everyday.md#sph-particles) | [Everyday work](recipes/everyday.md) |
 | [Check a block topology for KoflCraft and see it](recipes/everyday.md#check-blocking) | [Everyday work](recipes/everyday.md) |
 | [Start a blocking on an STL: corners tied to the wall](recipes/everyday.md#blocking-corners) | [Everyday work](recipes/everyday.md) |

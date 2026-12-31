@@ -78,6 +78,7 @@ mod ride;
 #[cfg(test)]
 mod ride_pictures;
 mod route;
+mod route_file;
 mod run_monitor;
 mod shortcuts;
 mod sides;

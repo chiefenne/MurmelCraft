@@ -91,6 +91,8 @@ pub const SCENE: &[&str] = &[
     "window.print",
     "window.ride",
     "window.route",
+    "window.route_load",
+    "window.route_save",
 ];
 
 /// Whether `pattern` names the command: its id, its tool, or the start of

@@ -2568,6 +2568,56 @@ fn a_flight_path_takes_a_shape() {
     assert_eq!(problems(&h), Vec::<String>::new(), "points again");
 }
 
+/// Invariant: a path read from a file shows in the Flight path window with
+/// its file; another unit or curve chosen there reads it again into the
+/// same path; once its points are changed the row is gone, so a choice
+/// cannot undo the change. Breaks when a reading again adds a path or the
+/// row outlives a change.
+#[test]
+fn a_flight_path_comes_from_a_file() {
+    let mut h = ride_window();
+    let dir = std::env::temp_dir().join(format!("murmel-window-path-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let list = dir.join("tour.csv");
+    std::fs::write(&list, "x;y;z\n0,5;0;0\n1,5;0,5;0\n2,5;0;0\n").unwrap();
+    h.state_mut().load_route(&list);
+    h.run_steps(4);
+    assert!(h.state().route.open);
+    assert!(h.query_by_label_contains("From tour.csv").is_some());
+    assert_eq!(problems(&h), Vec::<String>::new(), "a list of points");
+    let first = |h: &Harness<'_, MurmelApp>| h.state().session.display.routes[0].points[0];
+    assert_eq!(first(&h), [0.5, 0.0, 0.0]);
+    h.get_by_label("Numbers in: the model's unit").click();
+    h.run_steps(3);
+    h.get_by_label("cm").click();
+    h.run_steps(4);
+    assert_eq!(h.state().session.display.routes.len(), 1);
+    assert!((first(&h)[0] - 0.005).abs() < 1e-15);
+
+    let step = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/step/path_rings_inch.step");
+    h.state_mut().load_route(&step);
+    h.run_steps(4);
+    assert_eq!(h.state().session.display.routes.len(), 2);
+    assert_eq!(h.state().route.which, 1);
+    assert_eq!(problems(&h), Vec::<String>::new(), "two curves");
+    let l = h.get_by_label_contains("Curve: 1 of 2");
+    l.click();
+    h.run_steps(3);
+    h.get_by_label_contains("2 of 2").click();
+    h.run_steps(4);
+    assert_eq!(h.state().session.display.routes.len(), 2);
+    assert!(
+        h.query_by_label_contains("Curve: 2 of 2, length 0.0628")
+            .is_some()
+    );
+    let input = serde_json::json!({"route": 2, "remove": true});
+    h.state_mut().call("route.point", input);
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("From path_rings_inch").is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Invariant: Alt + F opens the Flight path window; clicks in the view
 /// add points (over the model and over nothing), a click on the line adds
 /// one between, a drag of a dot moves that point alone and is one undo

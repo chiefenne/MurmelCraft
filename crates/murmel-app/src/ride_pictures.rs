@@ -94,6 +94,26 @@ fn route_shape_pictures() {
     shot(&mut h, "shape-flown");
 }
 
+/// A wire drawn in CAD beside its part, and a file with two curves.
+#[test]
+#[ignore = "pictures: needs MURMEL_RIDE_FILE, MURMEL_RIDE_OUT and a GPU or lavapipe"]
+fn route_file_pictures() {
+    let mut h = window();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures/step");
+    let part = dir.join("path_and_box.step");
+    call(&mut h, "mesh.open", json!({ "path": part }));
+    call(&mut h, "geometry.set", json!({"look": "see_through"}));
+    h.state_mut().load_route(&part);
+    shot(&mut h, "file-cad-wire");
+    h.state_mut().load_route(&dir.join("path_rings_inch.step"));
+    shot(&mut h, "file-two-curves");
+    // The window's, after the menu bar's.
+    if let Some(b) = h.get_all_by_label("File").last() {
+        b.click();
+    }
+    shot(&mut h, "file-menu");
+}
+
 #[test]
 #[ignore = "pictures: needs MURMEL_RIDE_FILE, MURMEL_RIDE_OUT and a GPU or lavapipe"]
 fn ride_pictures() {
