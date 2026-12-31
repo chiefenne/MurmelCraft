@@ -364,6 +364,15 @@ are listed there too. Size, colour and material are in the same menu; O
 shows or hides the object. It is only for show: never picked, measured or
 cut.
 
+The readout below the view tells the flow's speed, the distance come and
+the value of a field there: the one shown, or the pressure while the speed
+is shown, or the one you choose under *Ride settings*. N shows or hides it.
+
+*Ride settings*, *Movie of the ride…* opens the movie window with the
+motion *Along a streamline* and tells how long the movie gets: the flight
+and its stops, each with its seconds. The movie is the ride as you set it,
+with the object and the readout.
+
 The view stays inside the flow, because the line does, and stays off the
 walls: [how the ride works](streamline-ride.md).
 

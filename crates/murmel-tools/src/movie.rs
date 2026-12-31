@@ -262,7 +262,7 @@ enum Steps {
     /// The series entry of each frame.
     Series(Vec<usize>),
     /// The seconds after the start of the ride of each frame.
-    Ride(Way, Vec<f64>),
+    Ride(Box<Way>, Vec<f64>),
 }
 
 fn frames(i: &ExportMovie, s: &mut Session, fps: f64) -> Result<Frames, Diagnostic> {
@@ -315,7 +315,7 @@ fn ride_frames(s: &mut Session, fps: f64) -> Result<Frames, Diagnostic> {
             .collect::<Vec<_>>(),
         "object": ride.object.shown,
     });
-    Ok((frames, report, Steps::Ride(way, times)))
+    Ok((frames, report, Steps::Ride(Box::new(way), times)))
 }
 
 /// Each step of the open series from `from` to `to` (steps; default the

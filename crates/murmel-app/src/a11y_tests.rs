@@ -2455,6 +2455,37 @@ fn the_object_of_the_ride_is_chosen_in_its_bar() {
     assert_eq!(object(&h).own.unwrap().nose.key(), "-y");
 }
 
+/// Invariant: on the ride the readout is in view and told by the
+/// viewport's name, N hides it, the ride's settings choose its field and
+/// open the movie window with the ride as its motion and its length told.
+/// Breaks when the readout is only painted, or the movie window starts
+/// with a turn around while you ride.
+#[test]
+fn the_ride_has_a_readout_and_a_movie() {
+    let mut h = ride_window();
+    h.state_mut().call("ride.set", serde_json::json!({}));
+    h.state_mut()
+        .call("ride.go", serde_json::json!({"share": 0.5}));
+    h.run_steps(2);
+    let told = |h: &Harness<'_, MurmelApp>| h.query_by_label_contains("Distance ").is_some();
+    assert!(told(&h));
+    h.key_press(egui::Key::N);
+    h.run_steps(3);
+    assert!(!told(&h), "N hides it");
+    h.key_press(egui::Key::N);
+    h.run_steps(3);
+    h.get_by_label("Ride settings").click();
+    h.run_steps(3);
+    assert_eq!(problems(&h), Vec::<String>::new(), "the ride's settings");
+    assert!(named(&h, "Value shown: Automatic"));
+    h.get_by_label("Movie of the ride…").click();
+    h.run_steps(3);
+    assert!(h.state().movie.open);
+    assert_eq!(h.state().movie.motion, murmel_tools::movie::Motion::Ride);
+    assert_eq!(problems(&h), Vec::<String>::new(), "the movie window");
+    assert!(h.query_by_label_contains("s of flight, no stops").is_some());
+}
+
 /// The window with a flow result in a duct, for the ride.
 fn ride_window() -> Harness<'static, MurmelApp> {
     let mut h = harness();

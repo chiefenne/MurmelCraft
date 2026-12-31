@@ -108,7 +108,9 @@ window, `murmel` and the MCP server.
   and shows the views you kept there or turns once all round, and you
   look around yourself at any time; a jet, a propeller plane, a paper
   plane, a dart, a submarine or an STL or STEP file of your own flies in
-  front (`ride.object`), sized to the passage ([how](streamline-ride.md)).
+  front (`ride.object`), sized to the passage; a readout tells the
+  speed, the distance and a field's value on the way, and the whole ride
+  with its stops becomes a movie ([how](streamline-ride.md)).
 - Spray parcels (`parcels.open`, `parcels.set`): the droplets of a
   FoehnCraft spray (`spray/parcels_<step>.vtkhdf`, or any VTKHDF PolyData
   of points) shown with the mesh and its fields as small shaded spheres,
@@ -355,8 +357,9 @@ window, `murmel` and the MCP server.
   each optional, transparent background, dpi for print
   ([export.md](export.md)).
 - Movies (`export.movie`, "Export movie…", Ctrl + Shift + M): the camera
-  turning around, a clip plane sweeping through the mesh, or a flight
-  through saved views, as an MP4 (with the ffmpeg installed on the
+  turning around, a clip plane sweeping through the mesh, a flight
+  through saved views, the steps of a time series, or a ride along a
+  streamline with its stops, as an MP4 (with the ffmpeg installed on the
   machine), a GIF or PNG frames, made in the background with a progress
   bar and Cancel.
 - A chat in the window (Shift + S, Window ▸ Chat, [chat.md](chat.md)):

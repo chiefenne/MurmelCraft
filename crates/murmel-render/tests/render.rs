@@ -1116,6 +1116,7 @@ fn on_a_ride(object: murmel_engine::rider::Rider) -> Session {
         how: Default::default(),
         stops: Vec::new(),
         object,
+        value: None,
     });
     s.redraw();
     let way = s.ride_start().unwrap();

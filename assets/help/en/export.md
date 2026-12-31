@@ -19,7 +19,7 @@ Turn the view into a picture or a movie. **Export image…** writes a PNG at any
 - **Preview and frame guide**: while Export image is open, a thumbnail shows the picture with its background, overlays, texts and logo, and the viewport outlines the part of the view the picture shows (the rest dimmed).
 - **Export again** (Ctrl + Alt + E) writes the last picture once more with the window's look, beside the last file (name-2.png, name-3.png, never over it). **Copy the view with the export look** (Ctrl + Alt + C) puts that picture on the clipboard. Both keys can be changed in Shortcuts.
 - **Presets**: pick a preset to fill the window with its look, or type a name and **Save preset** to keep the window's look. Right-click any value and choose **Save as default** so new exports start from it.
-- **Export movie…**: an orbit, a flight between saved views, or the steps of a time series. GIF is built in. MP4 needs `ffmpeg` on your system.
+- **Export movie…**: an orbit, a clip plane's sweep, a flight between saved views, the steps of a time series, or the ride along a streamline with its stops. GIF is built in. MP4 needs `ffmpeg` on your system.
 - **Save a screenshot…** writes the view as it is, at the window's size.
 - **Copy the view as an image** renders the view at the viewport's size in pixels and puts it on the clipboard, ready to paste into a report.
 

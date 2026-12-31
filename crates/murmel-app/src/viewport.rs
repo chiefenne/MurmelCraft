@@ -302,7 +302,7 @@ impl MurmelApp {
             Some(v) => self.i18n.tr(&format!("view-{}", v.name())),
             None => self.i18n.tr("viewport-view-custom"),
         };
-        let mut out = self.i18n.tr_args(
+        let out = self.i18n.tr_args(
             "viewport-description",
             &[
                 ("view", view.into()),
@@ -311,11 +311,10 @@ impl MurmelApp {
                 ("colour", self.color_by_name().into()),
             ],
         );
-        if let Some(text) = murmel_tools::ride::readout_text(&self.session, &self.i18n) {
-            out.push_str(" · ");
-            out.push_str(&text);
+        match murmel_tools::ride::readout_text(&self.session, &self.i18n) {
+            Some(text) => format!("{out} · {text}"),
+            None => out,
         }
-        out
     }
 
     /// Mouse to view tools, through the bindings. A press that moves less

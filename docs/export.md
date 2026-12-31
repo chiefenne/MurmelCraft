@@ -227,7 +227,7 @@ were; the movie is no undo step.
 |---|---|---|
 | `path` | (required) | A `.mp4` or `.gif` file, or a folder for PNG frames (`frame-00001.png`, …), made if missing. |
 | `format` | from the path | `mp4`, `gif` or `png`. |
-| `motion` | (required) | `orbit`: the camera turns about the vertical axis through its target. `clip`: a clip plane sweeps through the mesh. `views`: the camera flies through saved views. `series`: the steps of the open time series one after the other (`series.open`), the camera still; the step shown before the movie is shown again after it. |
+| `motion` | (required) | `orbit`: the camera turns about the vertical axis through its target. `clip`: a clip plane sweeps through the mesh. `views`: the camera flies through saved views. `series`: the steps of the open time series one after the other (`series.open`), the camera still; the step shown before the movie is shown again after it. `ride`: the ride along a streamline as `ride.set`, `ride.stop`, `ride.keep` and `ride.object` say ([streamline-ride.md](streamline-ride.md)), from its start to its end, each stop for its seconds; without a ride `RIDE001`. Its length is the ride's own (`seconds_total` of `ride.set`). |
 | `fps` | 30 | Frames a second, 1 to 60. A GIF times frames in hundredths of a second, so it plays at most 50 (the result says the rate it plays at). |
 | `seconds` | 6 | `orbit` and `clip`: the length. At most 36000 frames (20 minutes at 30). |
 | `degrees` | 360 | `orbit`: the angle. A whole turn leaves out the last frame, which equals the first, so a looping movie does not stutter. |
@@ -236,6 +236,7 @@ were; the movie is no undo step.
 | `views` | all, in the order they were saved | `views`: the names of two saved views or more. |
 | `hold` | 0.5 | `views`: seconds at each view (at least one frame). `series`: seconds each step shows, default one step at the player's rate (4 steps a second: 0.25 s). |
 | `travel` | 2 | `views`: seconds of each flight; it eases out of one view and into the next (smoothstep in time, shortest-arc rotation, as the window's view flights). |
+| `readout` | as the ride says | `ride`: draw the speed, the distance come and the field's value there, bottom centre. |
 
 The fields of another motion are refused (`TOOL002`), so a mistyped call
 is not silently another movie.

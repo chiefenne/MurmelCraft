@@ -319,7 +319,7 @@ the Porous structure panel, Grading, where the curves are dragged.
 
 Along the longest line from a seed line across the inlet, with a stop
 half way: two seconds to the left, then once all round. The two pictures
-show the way ahead and the view at the stop.
+show the way ahead and the view at the stop, the movie the whole ride.
 
 ```json
 [
@@ -335,17 +335,20 @@ show the way ahead and the view at the stop.
   {"tool": "view.screenshot", "input": {"path": "ahead.png"}},
   {"tool": "ride.go", "input": {"stop": 1}},
   {"tool": "ride.go", "input": {"by": 2}},
-  {"tool": "view.screenshot", "input": {"path": "stop.png"}}
+  {"tool": "view.screenshot", "input": {"path": "stop.png"}},
+  {"tool": "export.movie", "input": {"path": "ride.mp4", "motion": "ride", "width": 1280, "height": 720}}
 ]
 ```
 
-`ride.set` with `stream` and `line`, or with a `point`, rides another
+The last call writes the whole ride with its stop as a movie, with the
+speed, the distance and the pressure on the way (`"readout": false` leaves
+them out; `value` of `ride.set` names another field). An MP4 needs ffmpeg;
+a path that ends in `.gif` does not. `ride.set` with `stream` and `line`, or with a `point`, rides another
 line. `ride.object` puts another object in front, or with `path` an STL or
 STEP file of your own (`nose` and `top` say how it lies in the file);
 `{"shown": false}` flies without one. Each call answers with the ride's
-length, its seconds and the times
-of its stops, and where it is now; `ride.end` brings the view before it
-back. In the window press Shift + F
+length, its seconds and the times of its stops, and where it is now;
+`ride.end` brings the view before it back. In the window press Shift + F
 ([how it works](../streamline-ride.md)).
 
 <a id="sph-particles"></a>

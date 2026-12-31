@@ -81,4 +81,9 @@ fn ride_pictures() {
     }
     h.get_by_label("Object").click();
     shot(&mut h, "ride-object-menu");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    call(&mut h, "ride.go", json!({"share": 0.25}));
+    h.state_mut().open_movie();
+    shot(&mut h, "ride-movie");
 }

@@ -1241,8 +1241,8 @@ movie-motion-ride = Along a streamline
 movie-ride = Ride
 movie-ride-seconds = { $total } s: { $moving } s of flight{ $n ->
     [0] , no stops
-    [one] {""} and one stop of { $stood } s
-   *[other] {""} and { $n } stops of { $stood } s in all
+    [one] , { $stood } s at one stop
+   *[other] , { $stood } s at { $n } stops
 }
 movie-no-ride = No ride is set yet
 movie-ride-set = Set up a ride
@@ -2282,8 +2282,8 @@ ride-leave = Leave the ride
 ride-readout-speed = Speed { $value }
 ride-readout-distance = Distance { $value }
 ride-readout-value = { $name } { $value }
-ride-readout-field = Its field
-ride-readout-field-auto = By itself
+ride-readout-field = Value shown
+ride-readout-field-auto = Automatic
 ride-movie = Movie of the ride…
 ride-object = Object
 ride-object-none = None
