@@ -52,6 +52,7 @@ mod prepare;
 pub mod probe;
 mod region;
 pub mod ride;
+pub mod route;
 pub mod runs;
 mod schlieren;
 pub mod search;

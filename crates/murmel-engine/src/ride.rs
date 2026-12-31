@@ -27,7 +27,7 @@
 //! - **The stops** ([`Stop`]): the views kept, each held for its seconds,
 //!   the head turning between them; full turns; and back to the way.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use glam::{DQuat, DVec3};
 use murmel_mesh::{Location, Mesh, PatchRole};
@@ -1469,6 +1469,13 @@ impl Walls {
     }
 }
 
+/// A mesh of no cells and no results, always the same one: what a path of
+/// your own is flown through while no mesh is open.
+fn nothing() -> (Arc<Mesh>, Arc<FieldSet>) {
+    static NOTHING: OnceLock<(Arc<Mesh>, Arc<FieldSet>)> = OnceLock::new();
+    NOTHING.get_or_init(Default::default).clone()
+}
+
 /// The index of the longest line.
 pub fn longest(lines: &[crate::stream::Line]) -> Option<usize> {
     let length = |l: &crate::stream::Line| -> f64 {
@@ -1501,9 +1508,15 @@ impl Session {
         let Some(ride) = self.display.ride.clone() else {
             return Err("no ride is set (ride.set)".into());
         };
-        let Some(m) = &self.mesh else {
-            return Err("no mesh is open".into());
+        // A path of your own needs no mesh: without one it leads round the
+        // geometries that show.
+        let own = matches!(ride.track, Track::Route { .. });
+        let m = match &self.mesh {
+            Some(m) => Some(m),
+            None if own && self.has_scene() => None,
+            None => return Err("no mesh is open".into()),
         };
+        let (mesh, fields) = m.map_or_else(nothing, |m| (m.mesh.clone(), m.fields.clone()));
         let source = match &ride.track {
             Track::Line { stream, .. } => {
                 let k = *stream as usize - 1;
@@ -1523,7 +1536,7 @@ impl Session {
                     format!("streamline set {stream} is not traced (switched off, or still being traced)")
                 })?)
             }
-            Track::Through { .. } => Source::Fields(m.fields.clone()),
+            Track::Through { .. } => Source::Fields(fields.clone()),
             Track::Route { route, .. } => {
                 let Some(r) = self.display.routes.get(*route as usize - 1) else {
                     return Err(format!(
@@ -1534,8 +1547,8 @@ impl Session {
                 Source::Own {
                     points: r.points.clone(),
                     closed: r.loops(),
-                    mesh: m.mesh.clone(),
-                    fields: m.fields.clone(),
+                    mesh: mesh.clone(),
+                    fields: fields.clone(),
                 }
             }
         };
@@ -1557,7 +1570,7 @@ impl Session {
                         } else {
                             longest(&t.lines).ok_or("the streamline set has no line")?
                         };
-                        let speed = crate::stream::speeds(&m.mesh, &m.fields, t, n);
+                        let speed = crate::stream::speeds(&mesh, &fields, t, n);
                         (
                             t.lines[n].points.clone(),
                             speed,
@@ -1566,11 +1579,11 @@ impl Session {
                         )
                     }
                     (_, Track::Through { field, point }) => {
-                        if m.overview.is_some() && m.blocks.is_none() {
+                        if m.is_some_and(|m| m.overview.is_some() && m.blocks.is_none()) {
                             return Err("on an overview a ride takes a line of a streamline set; a line through a point needs the cells of a region".into());
                         }
-                        let t = crate::stream::through(&m.mesh, &m.fields, field, *point)?;
-                        let speed = crate::stream::speeds(&m.mesh, &m.fields, &t, 0);
+                        let t = crate::stream::through(&mesh, &fields, field, *point)?;
+                        let speed = crate::stream::speeds(&mesh, &fields, &t, 0);
                         let points = t.lines.first().map(|l| l.points.clone());
                         (points.unwrap_or_default(), speed, None, (Arc::new(t), 0))
                     }
@@ -1589,20 +1602,17 @@ impl Session {
                         kind = Along::Own { closed: *closed };
                         let line = crate::route::even(&line, SAMPLES);
                         // An overview has no cells to read values in.
-                        let cells = m.overview.is_none() || m.blocks.is_some();
-                        let t = crate::stream::placed(
-                            &m.mesh,
-                            &m.fields,
-                            field.as_deref(),
-                            line,
-                            cells,
-                        );
-                        let speed = crate::stream::speeds(&m.mesh, &m.fields, &t, 0);
+                        let cells = m.is_some_and(|m| m.overview.is_none() || m.blocks.is_some());
+                        let t =
+                            crate::stream::placed(&mesh, &fields, field.as_deref(), line, cells);
+                        let speed = crate::stream::speeds(&mesh, &fields, &t, 0);
                         (t.lines[0].points.clone(), speed, None, (Arc::new(t), 0))
                     }
                     _ => return Err("the line is not traced".into()),
                 };
-                let span = 2.0 * m.domain().bounds().radius();
+                let span = 2.0
+                    * m.map_or_else(|| self.scene_bounds(), |m| m.domain().bounds())
+                        .radius();
                 let walls = self.walls();
                 let room = |p: [f64; 3]| walls.as_ref().map_or(f64::INFINITY, |w| w.distance(p));
                 let path = Path::new(kind, &points, &speed, &room, span, ride.how.follow)
@@ -1732,15 +1742,15 @@ impl Session {
             return None;
         }
         let share = way.timeline.at(r.time).share;
-        let fields = &self.mesh.as_ref()?.fields;
-        let unit = |n: &str| fields.get(n).and_then(|f| f.unit.clone());
+        let fields = self.mesh.as_ref().map(|m| &m.fields);
+        let unit = |n: &str| fields?.get(n).and_then(|f| f.unit.clone());
         let value = self
             .ride_profile
             .as_ref()
             .filter(|p| Arc::ptr_eq(&p.path, &way.path) && !p.values.is_empty())
             .and_then(|p| {
                 let f = p.field.as_ref()?;
-                let vector = fields.get(&f.name)?.is_vector();
+                let vector = fields?.get(&f.name)?.is_vector();
                 let v = at_f(&p.values, way.path.index(share));
                 v.is_finite().then(|| (f.title(vector), v, unit(&f.name)))
             });

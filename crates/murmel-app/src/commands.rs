@@ -134,6 +134,7 @@ impl MurmelApp {
                 "window.scenery_add" => self.geometry_add_dialog(true),
                 "window.series_open" => self.series_open_dialog(),
                 "window.ride" => self.toggle_ride(),
+                "window.route" => self.toggle_route(),
                 "window.charts_open" => self.charts_open_dialog(),
                 "window.charts_export" => self.charts_export_dialog(),
                 "window.run_monitor" => self.toggle_run_monitor(),
@@ -288,7 +289,15 @@ impl MurmelApp {
             ctx.request_repaint();
             return;
         }
-        if let Some((tool, input)) = c.input(&self.session) {
+        if let Some((tool, mut input)) = c.input(&self.session) {
+            // The flight paths' commands take the path the window shows,
+            // and the point added where you are is seen in it.
+            if tool.starts_with("route.") {
+                if c.id == "route.point:eye" && !self.route.open {
+                    self.open_route();
+                }
+                input = self.of_route(input);
+            }
             self.call(tool, input);
         }
     }
@@ -506,6 +515,15 @@ impl MurmelApp {
         {
             self.measuring = None;
             self.snap_hover = None;
+        }
+        // Esc closes the Flight path window, which takes the clicks.
+        if self.routing()
+            && !typing
+            && self.palette.is_none()
+            && !egui::Popup::is_any_open(ctx)
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.route.open = false;
         }
         // A widget the keyboard reached keeps the arrows (tree rows,
         // sliders, the next button) and Esc (leave it); the viewport and

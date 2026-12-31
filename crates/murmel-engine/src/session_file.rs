@@ -545,13 +545,20 @@ impl SessionFile {
                 } else {
                     Vec::new()
                 },
-                ride: d.ride.clone().filter(|_| s.mesh.is_some()).map(|mut r| {
-                    if let Some(o) = &mut r.object.own {
-                        let abs = absolute(&o.path);
-                        o.path = relative(&dir, &abs).unwrap_or(abs);
-                    }
-                    r
-                }),
+                ride: d
+                    .ride
+                    .clone()
+                    .filter(|r| {
+                        let own = matches!(r.track, crate::ride::Track::Route { .. });
+                        own || s.mesh.is_some()
+                    })
+                    .map(|mut r| {
+                        if let Some(o) = &mut r.object.own {
+                            let abs = absolute(&o.path);
+                            o.path = relative(&dir, &abs).unwrap_or(abs);
+                        }
+                        r
+                    }),
                 routes: d.routes.clone(),
                 ride_object_absolute: d
                     .ride

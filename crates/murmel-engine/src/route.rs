@@ -20,7 +20,7 @@
 use std::sync::Arc;
 
 use glam::DVec3;
-use murmel_mesh::Mesh;
+use murmel_mesh::{Mesh, PatchRole};
 use serde::{Deserialize, Serialize};
 
 use crate::ride::Walls;
@@ -219,6 +219,25 @@ pub fn length(line: &[[f64; 3]]) -> f64 {
         .sum()
 }
 
+/// How far the next wall is from the point `from` of a wall, straight
+/// ahead along `n`; `None` when none comes within `most`. It goes on in
+/// steps of the room round the place (J. C. Hart, "Sphere tracing", The
+/// Visual Computer 12, 1996), once it is clear of the wall it starts on.
+fn across(from: DVec3, n: DVec3, most: f64, room: &dyn Fn(DVec3) -> f64) -> Option<f64> {
+    let least = 1e-3 * most;
+    let mut s = least;
+    let mut clear = false;
+    while s < most {
+        let d = room(from + n * s);
+        clear |= d > 0.5 * s && d > 2.0 * least;
+        if clear && d <= least {
+            return Some(s);
+        }
+        s += d.max(least);
+    }
+    None
+}
+
 /// Where a path touches or goes through a wall of the mesh.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Marks {
@@ -268,7 +287,94 @@ pub(crate) struct Marked {
     marks: Arc<Marks>,
 }
 
+/// Where a click puts a point ([`Session::route_place`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub at: [f64; 3],
+    /// How far it was put off the wall it was clicked on; 0 on a slice, a
+    /// cut or an opening, where it lies exactly.
+    pub off: f64,
+}
+
 impl Session {
+    /// The place for a point clicked at `ndc` (-1..1, y up): on a slice, a
+    /// cut, an inlet or an outlet where the click lands; on a wall or an
+    /// added geometry `height` (a share of the size of what is there) off
+    /// it, towards the eye, and in a narrow passage no further than two
+    /// fifths of the way across. A see-through wall is no obstacle: what
+    /// is behind it is taken, and with nothing there the point goes just
+    /// behind the wall, into the flow. `None` where nothing is.
+    pub fn route_place(&mut self, ndc: [f64; 2], height: f64) -> Option<Place> {
+        let aspect = self.aspect();
+        let surface = self.surface()?;
+        let faint = |t: u32| {
+            if 3 * (t as usize) < surface.extras_at.indices {
+                return self.display.geometry_alpha() < 1.0;
+            }
+            let own = surface.geometry_at(t);
+            own.is_some_and(|g| self.display.opacity_of(g) < 1.0)
+        };
+        let solid = |t| !faint(t);
+        let hit = crate::pick::pick_of(surface, &self.camera, ndc, aspect, &solid)
+            .or_else(|| crate::pick::pick(surface, &self.camera, ndc, aspect))?;
+        let there = Place {
+            at: hit.point,
+            off: 0.0,
+        };
+        if !self.is_wall(&hit) {
+            return Some(there);
+        }
+        let corner = |k: u32| {
+            let i = *surface.indices.get((3 * hit.triangle + k) as usize)?;
+            let p = surface.positions.get(i as usize)?;
+            Some(DVec3::from(p.map(f64::from)))
+        };
+        let (a, b, c) = (corner(0)?, corner(1)?, corner(2)?);
+        let n = (b - a).cross(c - a).normalize_or_zero();
+        let (_, dir) = self.camera.ray(ndc, aspect);
+        // Towards the eye, or behind a wall the eye sees through.
+        let n = if (n.dot(dir) > 0.0) != faint(hit.triangle) {
+            -n
+        } else {
+            n
+        };
+        let far = height * 2.0 * self.scene_bounds().radius();
+        if n == DVec3::ZERO || far <= 0.0 {
+            return Some(there);
+        }
+        let from = DVec3::from(hit.point);
+        let across = self
+            .walls()
+            .and_then(|w| across(from, n, far / 0.4, &|p| w.distance(p.into())));
+        let off = across.map_or(far, |d| far.min(0.4 * d));
+        Some(Place {
+            at: (from + n * off).into(),
+            off,
+        })
+    }
+
+    /// Whether what was hit is a wall: a face of a boundary patch that is
+    /// no inlet or outlet, or an added geometry; not a slice, another
+    /// result or a cut through the cells.
+    fn is_wall(&self, hit: &crate::pick::Hit) -> bool {
+        let Some(surface) = self.surface() else {
+            return false;
+        };
+        if surface.geometry_at(hit.triangle).is_some() {
+            return true;
+        }
+        let i = 3 * hit.triangle;
+        if surface.item_faces.iter().any(|(_, r)| r.contains(&i)) {
+            return false;
+        }
+        let mesh = self.mesh_or_empty();
+        mesh.face_boundary
+            .get(hit.face as usize)
+            .and_then(|b| mesh.boundary_patch.get(*b as usize))
+            .and_then(|p| mesh.patches.get(*p as usize))
+            .is_some_and(|p| !matches!(p.role, PatchRole::Inlet | PatchRole::Outlet))
+    }
+
     /// Where path `k` (from 0) touches or goes through a wall; empty
     /// without a mesh.
     pub fn route_marks(&mut self, k: usize) -> Arc<Marks> {
@@ -389,6 +495,21 @@ mod tests {
             assert_eq!(a, b);
         }
         assert_ne!(was, now);
+    }
+
+    /// Invariant: the other side of a passage is found from a wall of it,
+    /// and none where it is too far or there is none. Breaks when the
+    /// wall it starts on is taken for the other one; then a clicked
+    /// point would stay on the wall.
+    #[test]
+    fn the_other_side_of_a_passage() {
+        let gap = |p: DVec3| p.z.abs().min((1.0 - p.z).abs());
+        let d = across(DVec3::ZERO, DVec3::Z, 5.0, &gap).unwrap();
+        assert!((d - 1.0).abs() < 0.02, "{d}");
+        assert_eq!(across(DVec3::ZERO, DVec3::Z, 0.5, &gap), None);
+        let one = |p: DVec3| p.z.abs();
+        assert_eq!(across(DVec3::ZERO, DVec3::Z, 5.0, &one), None);
+        assert_eq!(across(DVec3::ZERO, DVec3::Z, 5.0, &|_| f64::INFINITY), None);
     }
 
     /// Invariant: even steps are equally long and keep the ends.

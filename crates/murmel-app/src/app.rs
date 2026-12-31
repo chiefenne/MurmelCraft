@@ -85,6 +85,7 @@ pub struct MurmelApp {
     pub(crate) played_at: Option<f64>,
     /// The ride along a streamline (crates/murmel-app/src/ride.rs).
     pub(crate) ride: crate::ride::RideView,
+    pub(crate) route: crate::route::RouteView,
     /// The next step of the playing series, read on its own thread.
     pub(crate) ahead: Option<crate::player::Ahead>,
     /// The edges hidden while the view moves when frames with them are
@@ -426,6 +427,7 @@ impl MurmelApp {
             flight: None,
             played_at: None,
             ride: Default::default(),
+            route: Default::default(),
             ahead: None,
             now: 0.0,
             moving_edges: Default::default(),
@@ -593,6 +595,9 @@ impl MurmelApp {
                 None => before.clone(),
             };
             self.flight = Some((from, self.now));
+        }
+        if e.ok() {
+            self.route_called(id, &e.result);
         }
         // A new or opened porous structure shows its window.
         if e.ok() && matches!(id, "porous.new" | "porous.open" | "porous.house") {
@@ -1557,6 +1562,9 @@ impl MurmelApp {
         if let Some(h) = self.ride_hint() {
             return h;
         }
+        if let Some(h) = self.route_hint() {
+            return h;
+        }
         if let Some(h) = self.patch_hint() {
             return h;
         }
@@ -2303,6 +2311,7 @@ impl eframe::App for MurmelApp {
         self.color_window(&ctx);
         self.export_window(&ctx);
         self.derived_window(&ctx);
+        self.route_window(&ctx);
         self.porous_window(&ctx);
         self.render_window(&ctx);
         self.convert_window(&ctx);

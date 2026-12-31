@@ -1,0 +1,565 @@
+//! The tools of flight paths of your own ([`murmel_engine::route`],
+//! docs/streamline-ride.md): `route.set` makes a path or changes it,
+//! `route.point` adds, moves and removes its points, `route.clear`
+//! removes it. `ride.set` with `route` flies along it.
+
+use murmel_engine::Session;
+use murmel_engine::defaults::Kind;
+use murmel_engine::ride::Track;
+use murmel_engine::route::{MAX_HEIGHT, MAX_POINTS, MAX_ROUTES, Route, length};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::ride::given;
+use crate::tools::{finite, need_view, object, parse};
+use crate::{Diagnostic, Run};
+
+fn bad(m: impl Into<String>) -> Diagnostic {
+    Diagnostic::new("ROUTE002", m)
+}
+
+/// The path that is meant when none is named: the one the ride goes
+/// along, else the last.
+pub fn current(s: &Session) -> Option<usize> {
+    let n = s.display.routes.len();
+    match s.display.ride.as_ref().map(|r| &r.track) {
+        Some(Track::Route { route, .. }) if (*route as usize) <= n => Some(*route as usize - 1),
+        _ => n.checked_sub(1),
+    }
+}
+
+/// The path `n` names (from 1), else the current one.
+fn index(s: &Session, n: Option<u32>) -> Result<Option<usize>, Diagnostic> {
+    let have = s.display.routes.len();
+    match n {
+        Some(n) if n >= 1 && n as usize <= have => Ok(Some(n as usize - 1)),
+        Some(n) => Err(Diagnostic::new(
+            "ROUTE001",
+            format!("no flight path {n}; there are {have}"),
+        )),
+        None => Ok(current(s)),
+    }
+}
+
+/// Path `k` as the results list it.
+pub(crate) fn route_json(s: &mut Session, k: usize) -> Value {
+    let marks = s.route_marks(k);
+    let Some(r) = s.display.routes.get(k) else {
+        return Value::Null;
+    };
+    json!({
+        "route": k + 1,
+        "name": r.name,
+        "points": r.points,
+        "closed": r.closed,
+        "shown": r.shown,
+        "height": r.height,
+        "length": length(&r.curve().0),
+        "through_walls": marks
+            .parts
+            .iter()
+            .zip(&marks.at)
+            .map(|(p, at)| json!({"from": p[0], "to": p[1], "at": at}))
+            .collect::<Vec<_>>(),
+    })
+}
+
+fn result(s: &mut Session, k: usize) -> Value {
+    json!({"route": route_json(s, k), "routes": s.display.routes.len()})
+}
+
+/// A new path of your defaults, without points; refused beyond the most.
+fn fresh(s: &Session) -> Result<Route, Diagnostic> {
+    if s.display.routes.len() >= MAX_ROUTES {
+        return Err(bad(format!("there are {MAX_ROUTES} flight paths already")));
+    }
+    Ok(crate::defaults::fresh(s, Kind::Route, Route::default()))
+}
+
+/// Put `r` in place of path `k` (a new one when there is none). A ride
+/// under way follows it once the tool is done ([`crate::call`]).
+fn put(s: &mut Session, k: usize, r: Route) -> Run {
+    if let Some(m) = r.problem() {
+        return Err(bad(m));
+    }
+    match s.display.routes.get_mut(k) {
+        Some(x) => *x = r,
+        None => s.display.routes.push(r),
+    }
+    Ok(result(s, k))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetInput {
+    route: Option<u32>,
+    #[serde(default)]
+    new: bool,
+    /// `null`: none.
+    #[serde(default, deserialize_with = "given")]
+    name: Option<Option<String>>,
+    points: Option<Vec<[f64; 3]>>,
+    closed: Option<bool>,
+    shown: Option<bool>,
+    height: Option<f64>,
+}
+
+pub(crate) fn route_set(input: Value, s: &mut Session) -> Run {
+    let i: SetInput = parse(input)?;
+    need_view(s)?;
+    if i.new && i.route.is_some() {
+        return Err(bad("give new, or the path to change, not both"));
+    }
+    let k = if i.new { None } else { index(s, i.route)? };
+    let (k, mut r) = match k {
+        Some(k) => (k, s.display.routes[k].clone()),
+        None => (s.display.routes.len(), fresh(s)?),
+    };
+    if let Some(name) = i.name {
+        r.name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    }
+    r.points = i.points.unwrap_or(r.points);
+    r.closed = i.closed.unwrap_or(r.closed);
+    r.shown = i.shown.unwrap_or(r.shown);
+    r.height = i.height.unwrap_or(r.height);
+    put(s, k, r)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PointInput {
+    route: Option<u32>,
+    point: Option<u32>,
+    at: Option<[f64; 3]>,
+    ndc: Option<[f64; 2]>,
+    #[serde(default)]
+    eye: bool,
+    after: Option<u32>,
+    #[serde(default)]
+    remove: bool,
+}
+
+pub(crate) fn route_point(input: Value, s: &mut Session) -> Run {
+    let i: PointInput = parse(input)?;
+    need_view(s)?;
+    let places = [i.at.is_some(), i.ndc.is_some(), i.eye];
+    let places = places.iter().filter(|g| **g).count();
+    if i.remove {
+        if places > 0 || i.after.is_some() {
+            return Err(bad("remove takes the point and nothing else"));
+        }
+    } else if places != 1 {
+        return Err(bad("give the place: one of at, ndc and eye"));
+    }
+    if i.point.is_some() && i.after.is_some() {
+        return Err(bad("give point to move one, or after to add one, not both"));
+    }
+    let (k, mut r) = match index(s, i.route)? {
+        Some(k) => (k, s.display.routes[k].clone()),
+        None if i.remove || i.point.is_some() => {
+            return Err(Diagnostic::new("ROUTE001", "there is no flight path"));
+        }
+        None => (0, fresh(s)?),
+    };
+    let have = r.points.len();
+    let mine = |n: u32| match n as usize {
+        n if n >= 1 && n <= have => Ok(n - 1),
+        _ => Err(Diagnostic::new(
+            "ROUTE001",
+            format!("flight path {} has no point {n}; it has {have}", k + 1),
+        )),
+    };
+    let moved = i.point.map(mine).transpose()?;
+    if i.remove {
+        // Left out: the last one, as a click too many.
+        let n = match moved {
+            Some(n) => n,
+            None => have
+                .checked_sub(1)
+                .ok_or_else(|| Diagnostic::new("ROUTE001", "the flight path has no point"))?,
+        };
+        r.points.remove(n);
+        return put(s, k, r);
+    }
+    let at = if let Some(p) = i.at {
+        p
+    } else if let Some(ndc) = i.ndc {
+        for v in ndc {
+            finite(v, "ndc")?;
+        }
+        s.route_place(ndc, r.height)
+            .ok_or_else(|| {
+                Diagnostic::new(
+                    "ROUTE003",
+                    "nothing is drawn at that place of the view; give the coordinates (at)",
+                )
+            })?
+            .at
+    } else {
+        s.camera.eye().into()
+    };
+    let n = match (moved, i.after) {
+        (Some(n), _) => {
+            r.points[n] = at;
+            n
+        }
+        (None, after) => {
+            if have >= MAX_POINTS {
+                return Err(bad(format!("a path has at most {MAX_POINTS} points")));
+            }
+            let n = match after {
+                Some(0) => 0,
+                Some(a) => mine(a)? + 1,
+                None => have,
+            };
+            r.points.insert(n, at);
+            n
+        }
+    };
+    let mut v = put(s, k, r)?;
+    v["point"] = json!(n + 1);
+    Ok(v)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClearInput {
+    route: Option<u32>,
+    #[serde(default)]
+    all: bool,
+}
+
+pub(crate) fn route_clear(input: Value, s: &mut Session) -> Run {
+    let i: ClearInput = parse(input)?;
+    need_view(s)?;
+    if i.all && i.route.is_some() {
+        return Err(bad("give either all or route, not both"));
+    }
+    let k = index(s, i.route)?
+        .ok_or_else(|| Diagnostic::new("ROUTE001", "there is no flight path to remove"))?;
+    if i.all {
+        while !s.display.routes.is_empty() {
+            s.display.remove_route(s.display.routes.len() - 1);
+        }
+    } else {
+        s.display.remove_route(k);
+    }
+    // One that was being flown is gone: back to the view before it.
+    if s.display.ride.is_none() {
+        s.ride_end(true);
+    }
+    Ok(json!({"routes": s.display.routes.len()}))
+}
+
+// ---- schemas ------------------------------------------------------------
+
+fn vec3() -> Value {
+    json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3})
+}
+
+fn with(mut v: Value, what: &str) -> Value {
+    v["description"] = json!(what);
+    v
+}
+
+pub(crate) fn route_set_schema() -> Value {
+    object(
+        json!({
+            "route": {"type": "integer", "minimum": 1, "description": "The path to change, from 1 (default the one the ride goes along, else the last; without any, a new one)"},
+            "new": {"type": "boolean", "description": "Add a path"},
+            "name": {"type": ["string", "null"], "description": "What the window calls it"},
+            "points": {"type": "array", "items": vec3(), "maxItems": MAX_POINTS, "description": "All its points in order, instead of those it has"},
+            "closed": {"type": "boolean", "description": "Join the last point to the first (from three points on)"},
+            "shown": {"type": "boolean", "description": "Draw it in the window (default true)"},
+            "height": {"type": "number", "minimum": 0, "maximum": MAX_HEIGHT, "description": "How far off a wall a click on it puts a point, as a share of the size of the mesh (default 0.03)"}
+        }),
+        &[],
+    )
+}
+
+pub(crate) fn route_point_schema() -> Value {
+    object(
+        json!({
+            "route": {"type": "integer", "minimum": 1, "description": "The path, from 1 (default the one the ride goes along, else the last; without any, a new one)"},
+            "point": {"type": "integer", "minimum": 1, "description": "The point to move or remove (default: add one)"},
+            "at": with(vec3(), "The place, in the mesh's coordinates"),
+            "ndc": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "Instead: what is drawn at this place of the view (-1..1, y up)"},
+            "eye": {"type": "boolean", "description": "Instead: where the view is looked at from now"},
+            "after": {"type": "integer", "minimum": 0, "description": "Add it after this point (0: before the first; default: at the end)"},
+            "remove": {"type": "boolean", "description": "Remove the point (default the last)"}
+        }),
+        &[],
+    )
+}
+
+pub(crate) fn route_clear_schema() -> Value {
+    object(
+        json!({
+            "route": {"type": "integer", "minimum": 1, "description": "The path to remove (default the one the ride goes along, else the last)"},
+            "all": {"type": "boolean", "description": "Remove every path"}
+        }),
+        &[],
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use murmel_engine::{Session, Tokens};
+    use serde_json::{Value, json};
+
+    use crate::{Envelope, call};
+
+    fn open(tool: &str, file: &str) -> Session {
+        let mut s = Session::new(Tokens::builtin().unwrap());
+        s.config_dir = None;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures");
+        ok(call(tool, json!({"path": root.join(file)}), &mut s));
+        s
+    }
+
+    fn channel() -> Session {
+        open("mesh.open", "vtkhdf/channel_fields.vtkhdf")
+    }
+
+    fn ok(e: Envelope) -> Value {
+        assert!(e.ok(), "{}: {:?}", e.tool, e.diagnostics);
+        e.result
+    }
+
+    fn code(e: &Envelope) -> String {
+        e.diagnostics
+            .first()
+            .map(|d| d.code.to_string())
+            .unwrap_or_default()
+    }
+
+    fn point(v: &Value) -> [f64; 3] {
+        serde_json::from_value(v.clone()).unwrap()
+    }
+
+    fn apart(a: [f64; 3], b: [f64; 3]) -> f64 {
+        (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt()
+    }
+
+    /// Invariant: points are added at the end, after another one and
+    /// before the first, moved and removed; each is one undo step; what is
+    /// not there or contradicts itself is refused with its code and
+    /// changes nothing. Breaks when an index is counted from the wrong
+    /// end or a refused call leaves a path behind.
+    #[test]
+    fn points_are_added_moved_and_removed() {
+        let mut s = channel();
+        for (input, want) in [
+            (json!({}), "ROUTE002"),
+            (json!({"at": [0, 0, 0], "eye": true}), "ROUTE002"),
+            (json!({"at": [0, 0, 0], "point": 1}), "ROUTE001"),
+            (json!({"at": [0, 0, 0], "after": 1}), "ROUTE001"),
+            (json!({"remove": true}), "ROUTE001"),
+            (json!({"ndc": [0.99, 0.99]}), "ROUTE003"),
+        ] {
+            let e = call("route.point", input.clone(), &mut s);
+            assert_eq!(code(&e), want, "{input}");
+            assert!(s.display.routes.is_empty(), "{input}");
+        }
+        for (input, n) in [
+            (json!({"at": [1, 0, 0]}), 1),
+            (json!({"at": [3, 0, 0]}), 2),
+            (json!({"at": [2, 0, 0], "after": 1}), 2),
+            (json!({"at": [0, 0, 0], "after": 0}), 1),
+            (json!({"at": [4, 0, 0], "point": 4}), 4),
+        ] {
+            let r = ok(call("route.point", input.clone(), &mut s));
+            assert_eq!(r["point"], n, "{input}");
+        }
+        let xs =
+            |s: &Session| -> Vec<f64> { s.display.routes[0].points.iter().map(|p| p[0]).collect() };
+        assert_eq!(xs(&s), [0.0, 1.0, 2.0, 4.0]);
+        ok(call("journal.undo", json!({}), &mut s));
+        assert_eq!(xs(&s), [0.0, 1.0, 2.0, 3.0]);
+        ok(call(
+            "route.point",
+            json!({"point": 2, "remove": true}),
+            &mut s,
+        ));
+        ok(call("route.point", json!({"remove": true}), &mut s));
+        assert_eq!(xs(&s), [0.0, 2.0]);
+        ok(call("route.point", json!({"eye": true}), &mut s));
+        let eye: [f64; 3] = s.camera.eye().into();
+        assert_eq!(s.display.routes[0].points[2], eye);
+
+        let long = vec![[0.0; 3]; murmel_engine::route::MAX_POINTS + 1];
+        for (input, want) in [
+            (json!({"route": 2}), "ROUTE001"),
+            (json!({"route": 1, "new": true}), "ROUTE002"),
+            (json!({"height": 2}), "ROUTE002"),
+            (json!({ "points": long }), "ROUTE002"),
+        ] {
+            assert_eq!(code(&call("route.set", input, &mut s)), want);
+        }
+        let named = json!({"new": true, "name": " Round trip ", "closed": true});
+        let r = ok(call("route.set", named, &mut s));
+        assert_eq!(r["route"]["name"], "Round trip");
+        assert_eq!(
+            (r["route"]["route"].clone(), r["routes"].clone()),
+            (json!(2), json!(2))
+        );
+        ok(call("route.clear", json!({"all": true}), &mut s));
+        assert!(s.display.routes.is_empty());
+        assert_eq!(code(&call("route.clear", json!({}), &mut s)), "ROUTE001");
+    }
+
+    /// Invariant: a click on a wall puts the point off it towards the
+    /// eye by the path's height; from the inside never through the wall
+    /// opposite, however large the height; on a slice it lies exactly
+    /// where the click landed, also behind a see-through wall, and with
+    /// nothing behind that wall just inside it. Breaks when the wall's
+    /// direction is taken from its winding, the height is not limited by
+    /// the passage, or a slice is taken for a wall.
+    #[test]
+    fn a_click_lands_off_the_walls_and_on_the_slices() {
+        let mut s = channel();
+        let size = 2.0 * s.scene_bounds().radius();
+        let view = |s: &mut Session, v: &str| ok(call("view.standard", json!({ "view": v }), s));
+        let click = |s: &mut Session| {
+            let at = json!({"ndc": [0.02, 0.03]});
+            let hit = ok(call("inspect.at", at.clone(), s))["hit"].clone();
+            let r = ok(call("route.point", at, s));
+            let new = r["route"]["points"].as_array().unwrap().last().unwrap();
+            (hit.clone(), point(&hit["point"]), point(new))
+        };
+        let inside = |s: &Session, p: [f64; 3]| s.mesh.as_ref().unwrap().locate(p).is_some();
+        ok(call("geometry.set", json!({"look": "faces"}), &mut s));
+        view(&mut s, "top");
+        let (hit, on, at) = click(&mut s);
+        assert_eq!(hit["role"], "wall", "{hit}");
+        assert!((apart(on, at) - 0.03 * size).abs() < 1e-5 * size);
+        let eye: [f64; 3] = s.camera.eye().into();
+        assert!(apart(at, eye) < apart(on, eye));
+
+        // See-through with nothing behind: into the passage.
+        ok(call("geometry.set", json!({"look": "see_through"}), &mut s));
+        let (_, on, at) = click(&mut s);
+        assert!(inside(&s, at) && apart(on, at) > 0.01 * size, "{at:?}");
+
+        // The hollow surface cut open: the wall from its inside.
+        ok(call("geometry.set", json!({"look": "faces"}), &mut s));
+        ok(call("route.set", json!({"height": 1}), &mut s));
+        ok(call("geometry.surface", json!({"shown": true}), &mut s));
+        let mut c = s.scene_bounds().center();
+        ok(call(
+            "clip.set",
+            json!({"normal": [0, 0, 1], "origin": c}),
+            &mut s,
+        ));
+        let (mut hit, mut on, mut at) = click(&mut s);
+        if on[2] > c[2] {
+            ok(call("clip.set", json!({"flip": true}), &mut s));
+            (hit, on, at) = click(&mut s);
+        }
+        assert_eq!(hit["role"], "wall", "{hit}");
+        assert!(on[2] < c[2] && inside(&s, at), "{on:?} {at:?}");
+        ok(call("clip.clear", json!({"all": true}), &mut s));
+        ok(call("geometry.surface", json!({"shown": false}), &mut s));
+
+        // A slice behind the see-through wall.
+        ok(call("geometry.set", json!({"look": "see_through"}), &mut s));
+        ok(call("slice.set", json!({"axis": "z"}), &mut s));
+        c = s.scene_bounds().center();
+        let (_, _, at) = click(&mut s);
+        assert!((at[2] - c[2]).abs() < 1e-5 * size, "{at:?} {c:?}");
+    }
+
+    /// Invariant: a path is ridden from its first point to its last with
+    /// the flow's speed where it is inside, its walls are found, and a
+    /// change of its points while it is flown changes the ride; removing
+    /// it gives the view back. Without streamlines the ride takes the
+    /// path by itself. Breaks when the ride keeps the way it had, or the
+    /// walls are looked for along the points instead of the curve.
+    #[test]
+    fn a_path_is_flown() {
+        let mut s = channel();
+        let b = s.mesh.as_ref().unwrap().mesh.bounds();
+        let c = b.center();
+        let size = 2.0 * b.radius();
+        let line = [[b.min[0], c[1], c[2]], c, [b.max[0], c[1], c[2]]];
+        let before = s.camera.clone();
+        let r = ok(call("route.set", json!({ "points": line }), &mut s));
+        assert_eq!(r["route"]["through_walls"], json!([]), "{r}");
+        let r = ok(call("ride.set", json!({"view": "nose"}), &mut s));
+        assert_eq!(r["ride"]["track"]["route"]["route"], 1, "{r}");
+        assert!(s.display.streams.is_empty());
+        assert_eq!(r["ride"]["speed_known"], true);
+        let r = ok(call("ride.go", json!({"to": "end"}), &mut s));
+        let there = point(&r["riding"]["place"]);
+        assert!(apart(there, line[2]) < 1e-3 * size, "{there:?}");
+
+        // Up and out through the wall: flown all the same, and marked.
+        let out = [c[0], c[1] + size, c[2]];
+        let r = ok(call("route.point", json!({"point": 3, "at": out}), &mut s));
+        let through = r["route"]["through_walls"].as_array().unwrap();
+        assert_eq!(through.len(), 1, "{r}");
+        let at = point(&through[0]["at"]);
+        assert!((at[1] - b.max[1]).abs() < 0.01 * size, "{at:?}");
+        let r = ok(call("ride.go", json!({}), &mut s));
+        assert!(
+            apart(point(&r["riding"]["place"]), out) < 1e-3 * size,
+            "{r}"
+        );
+        assert!(r["riding"]["speed"].is_null(), "outside there is no flow");
+
+        for (input, want) in [
+            (json!({"route": 2}), "RIDE003"),
+            (json!({"route": 1, "line": 1}), "RIDE002"),
+            (json!({"route": 1, "field": "p"}), "RIDE003"),
+        ] {
+            assert_eq!(code(&call("ride.set", input, &mut s)), want);
+        }
+        ok(call("route.clear", json!({}), &mut s));
+        assert!(s.riding.is_none() && s.display.ride.is_none());
+        assert_eq!(s.camera, before);
+        let one = json!({"new": true, "points": [c]});
+        ok(call("route.set", one, &mut s));
+        assert_eq!(
+            code(&call("ride.set", json!({"route": 1}), &mut s)),
+            "RIDE003"
+        );
+    }
+
+    /// Invariant: without a mesh a path leads round an added geometry: it
+    /// is clicked off its surface, flown, stopped on, and saved and
+    /// loaded with the session. Breaks when any step asks for the mesh.
+    #[test]
+    fn a_path_needs_no_mesh() {
+        let mut s = open("geometry.add", "stl/box-named.stl");
+        let size = 2.0 * s.scene_bounds().radius();
+        for (x, y) in [(0.0, 0.0), (0.1, 0.0), (0.1, 0.1)] {
+            let e = json!({"ndc": [x, y]});
+            let hit = ok(call("inspect.at", e.clone(), &mut s));
+            let on = point(&hit["hit"]["point"]);
+            let r = ok(call("route.point", e, &mut s));
+            let at = point(r["route"]["points"].as_array().unwrap().last().unwrap());
+            assert!((apart(on, at) - 0.03 * size).abs() < 1e-5 * size);
+        }
+        ok(call("ride.set", json!({}), &mut s));
+        ok(call("ride.go", json!({"share": 0.5}), &mut s));
+        ok(call("ride.stop", json!({}), &mut s));
+        let read = s.ride_reading().unwrap();
+        assert!(read.distance > 0.0 && read.speed.is_none() && read.value.is_none());
+        assert_eq!(
+            code(&call("ride.set", json!({"line": 1}), &mut s)),
+            "VIEW001"
+        );
+
+        let dir = std::env::temp_dir().join(format!("murmel-route-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("path.murmel");
+        ok(call("session.save", json!({ "path": path }), &mut s));
+        let (routes, ride) = (s.display.routes.clone(), s.display.ride.clone());
+        ok(call("route.clear", json!({"all": true}), &mut s));
+        ok(call("session.load", json!({ "path": path }), &mut s));
+        assert_eq!((&s.display.routes, &s.display.ride), (&routes, &ride));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

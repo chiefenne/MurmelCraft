@@ -418,6 +418,19 @@ pub fn menus() -> Vec<Menu> {
                     ],
                 ),
                 Sub(
+                    "menu-route",
+                    vec![
+                        C("window.route"),
+                        C("route.point:eye"),
+                        C("route.set:new"),
+                        C("route.set:closed"),
+                        C("route.set:shown"),
+                        S,
+                        C("route.clear"),
+                        C("route.clear:all"),
+                    ],
+                ),
+                Sub(
                     "menu-parcels",
                     vec![
                         C("parcels.set:toggle"),

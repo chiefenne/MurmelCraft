@@ -307,6 +307,14 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Ride: add a full turn to the stop `U` → `ride.keep`
   - Ride: leave `Escape`, `Shift + F` → `ride.end`
   - Ride: remove it → `ride.clear`
+- **Flight path** ▸
+  - Flight path `Alt + F` → `route.set`
+  - Flight path: add a point where you are `A` → `route.point`
+  - Flight path: new one → `route.set`
+  - Flight path: join its end to its start, or not → `route.set`
+  - Flight path: show or hide the line → `route.set`
+  - Flight path: remove it → `route.clear`
+  - Flight path: remove all of them → `route.clear`
 - **Spray parcels** ▸
   - Spray parcels: show or hide → `parcels.set`
   - Spray parcels: size by diameter, or all the same → `parcels.set`

@@ -2486,6 +2486,119 @@ fn the_ride_has_a_readout_and_a_movie() {
     assert!(h.query_by_label_contains("s of flight, no stops").is_some());
 }
 
+/// Invariant: Alt + F opens the Flight path window; clicks in the view
+/// add points (over the model and over nothing), a click on the line adds
+/// one between, a drag of a dot moves that point alone and is one undo
+/// step, its menu removes it, A adds one at the eye, and Shift + F flies
+/// along the path, which hides the points; every control has a name; Esc
+/// closes the window, and then a click picks again. Breaks if the view's
+/// click goes elsewhere, a dot's drag turns the view, or each frame of a
+/// drag is a step of its own.
+#[test]
+fn a_flight_path_is_clicked_dragged_and_flown() {
+    let mut h = ride_window();
+    h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::F);
+    h.run_steps(3);
+    assert!(h.state().route.open);
+    assert_eq!(problems(&h), Vec::<String>::new(), "without a path");
+    let points = |h: &Harness<'_, MurmelApp>| {
+        let r = h.state().session.display.routes.first();
+        r.map(|r| r.points.clone()).unwrap_or_default()
+    };
+    let view = h.state().viewport_rect;
+    let camera = h.state().session.camera.clone();
+    let click = |h: &mut Harness<'_, MurmelApp>, at: egui::Pos2| {
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerMoved(at));
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(1);
+        }
+        // Past the time of a double click.
+        h.run_steps(4);
+    };
+    let at = |x: f32, y: f32| view.min + egui::vec2(x * view.width(), y * view.height());
+    click(&mut h, at(0.5, 0.5));
+    click(&mut h, at(0.3, 0.6));
+    click(&mut h, at(0.05, 0.95));
+    assert_eq!(points(&h).len(), 3, "two on the model, one over nothing");
+    let spots = h.state().route.spots.clone();
+    assert!(spots[2].1.distance(at(0.05, 0.95)) < 2.0, "{spots:?}");
+    assert_eq!(problems(&h), Vec::<String>::new(), "with a path");
+
+    // On the line between the first two: a point between them.
+    let was = points(&h);
+    let line = h.state().session.display.routes[0].curve().0;
+    let (origin, radius) = h.state().session.frame();
+    let aspect = f64::from(view.width() / view.height());
+    let q = line[24];
+    let [x, y] = camera.project(origin, radius, aspect, q).unwrap();
+    let mid = at(0.5 * (x as f32 + 1.0), 0.5 * (1.0 - y as f32));
+    click(&mut h, mid);
+    let now = points(&h);
+    assert_eq!((now.len(), now[0], now[2]), (4, was[0], was[1]));
+
+    let dot = h.state().route.spots[1].1;
+    drag(&mut h, dot, egui::vec2(40.0, 30.0), 5);
+    h.run_steps(3);
+    let moved = points(&h);
+    assert_eq!((moved[0], moved[2], moved[3]), (now[0], now[2], now[3]));
+    assert_ne!(moved[1], now[1]);
+    let to = h.state().route.spots[1].1;
+    assert!(to.distance(dot + egui::vec2(40.0, 30.0)) < 8.0, "{to:?}");
+    assert_eq!(h.state().session.camera, camera, "the view stays");
+    h.state_mut().call("journal.undo", serde_json::json!({}));
+    assert_eq!(points(&h), now, "the drag is one step");
+    h.state_mut().call("journal.redo", serde_json::json!({}));
+    h.run_steps(2);
+
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerMoved(to));
+        h.event(egui::Event::PointerButton {
+            pos: to,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+    // The window has a button of that name too: the menu's comes last.
+    h.query_all_by_label("Remove point 2")
+        .last()
+        .unwrap()
+        .click();
+    h.run_steps(3);
+    assert_eq!(points(&h).len(), 3);
+    h.key_press(egui::Key::A);
+    h.run_steps(2);
+    let eye: [f64; 3] = camera.eye().into();
+    assert_eq!(points(&h)[3], eye);
+
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F);
+    h.run_steps(3);
+    let track = h.state().session.display.ride.clone().unwrap().track;
+    assert!(
+        matches!(track, murmel_engine::ride::Track::Route { route: 1, .. }),
+        "{track:?}"
+    );
+    assert!(h.state().session.riding.is_some());
+    assert!(h.state().route.spots.is_empty());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().session.riding.is_none() && h.state().route.open);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().route.open);
+    click(&mut h, at(0.5, 0.5));
+    assert_eq!(points(&h).len(), 4);
+    assert!(!h.state().session.display.selection.is_empty());
+}
+
 /// The window with a flow result in a duct, for the ride.
 fn ride_window() -> Harness<'static, MurmelApp> {
     let mut h = harness();

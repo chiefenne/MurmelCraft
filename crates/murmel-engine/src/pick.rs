@@ -38,6 +38,18 @@ pub struct Hit {
 /// The nearest triangle of `surface` under `ndc` (-1..1, y up) seen
 /// through `camera` in a viewport of `aspect`.
 pub fn pick(surface: &Surface, camera: &Camera, ndc: [f64; 2], aspect: f64) -> Option<Hit> {
+    pick_of(surface, camera, ndc, aspect, &|_| true)
+}
+
+/// [`pick`] among the triangles `of` takes (by their place in the
+/// surface's indices, over 3).
+pub fn pick_of(
+    surface: &Surface,
+    camera: &Camera,
+    ndc: [f64; 2],
+    aspect: f64,
+    of: &dyn Fn(u32) -> bool,
+) -> Option<Hit> {
     let (start, dir) = camera.ray(ndc, aspect);
     let o = DVec3::from(surface.origin);
     // Relative to the surface origin, and from far enough back that an
@@ -63,6 +75,7 @@ pub fn pick(surface: &Surface, camera: &Camera, ndc: [f64; 2], aspect: f64) -> O
             && best.is_none_or(|(bd, _)| d < bd)
             && kept(t, d)
             && !surface.is_scenery(t as u32)
+            && of(t as u32)
         {
             *best = Some((d, t));
         }

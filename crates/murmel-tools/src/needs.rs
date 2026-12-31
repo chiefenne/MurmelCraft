@@ -38,8 +38,6 @@ pub const MESH: &[(&str, &str)] = &[
     ("datum.*", CUT),
     ("arrows.*", FIELDS),
     ("stream.*", FIELDS),
-    ("ride.*", FIELDS),
-    ("window.ride", FIELDS),
     ("schlieren.*", FIELDS),
     ("surface.*", FIELDS),
     ("region.*", CELLS),
@@ -91,6 +89,8 @@ pub const SCENE: &[&str] = &[
     "window.copy_export_look",
     "window.export_pdf",
     "window.print",
+    "window.ride",
+    "window.route",
 ];
 
 /// Whether `pattern` names the command: its id, its tool, or the start of
@@ -164,6 +164,12 @@ mod tests {
             call("cutout.set", json!({"new": true}), &mut s);
             call("views.save", json!({}), &mut s);
         }
+        // A flight path, a ride along it under way, standing at a stop.
+        let line = json!({"points": [[0, 0, 0], [1, 0, 0], [1, 1, 0]]});
+        call("route.set", line, &mut s);
+        call("ride.set", json!({}), &mut s);
+        call("ride.go", json!({"share": 0.5}), &mut s);
+        call("ride.stop", json!({}), &mut s);
         call("select.item", json!({"item": "clip:1"}), &mut s);
         s
     }

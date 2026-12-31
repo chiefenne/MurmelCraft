@@ -157,6 +157,7 @@ impl MurmelApp {
             self.clip_handles(ui, rect, &cam, dark);
             self.stream_handles(ui, rect, &cam, dark);
         }
+        self.routes_overlay(ui, rect, &cam, dark);
         // a flat view does not turn
         if self.flat().is_none() {
             self.view_cube(ui, rect, &cam, dark);
@@ -164,7 +165,7 @@ impl MurmelApp {
         self.draw_band(ui);
         // The pick mode shows a crosshair, so it is plain whether Shift + B
         // turned it on or off.
-        let picking = self.patching.is_some() || self.flow_picking().is_some();
+        let picking = self.patching.is_some() || self.flow_picking().is_some() || self.routing();
         let placing = matches!(
             self.block_tool(),
             Some(
@@ -193,6 +194,7 @@ impl MurmelApp {
             let at = resp.interact_pointer_pos();
             self.flat_menu_at(at.unwrap_or_default(), resp.rect);
             self.ride_menu_at(at, rect);
+            self.route_menu_at(at);
         }
         resp.context_menu(|ui| {
             if let Some((block, at)) = self.flat_menu {
@@ -229,6 +231,9 @@ impl MurmelApp {
                 if let Some((tool, input)) = picked {
                     self.picked_call(tool, input);
                 }
+                ui.separator();
+            }
+            if self.route_entries(ui) {
                 ui.separator();
             }
             if self.ride_entries(ui) {
@@ -553,6 +558,8 @@ impl MurmelApp {
                 self.patch_click(p, rect);
             } else if self.flow_picking().is_some() {
                 self.flow_click(p, rect, m.shift);
+            } else if self.routing() {
+                self.route_click(p, rect);
             } else if self.edges_active() {
                 self.edge_click(p, rect, m.shift, m.ctrl || m.cmd);
             } else if self.show_blocking && self.session.has_blocking() {
@@ -671,6 +678,7 @@ impl MurmelApp {
                 && self.measuring.is_none()
                 && self.patching.is_none()
                 && self.flow_picking().is_none()
+                && !self.routing()
                 && self.session.preview.is_none()
         }) else {
             self.hover = None;

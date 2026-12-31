@@ -115,7 +115,7 @@ fn dot(a: V3, b: V3) -> f64 {
 
 /// Where the pointer's ray at `ndc` meets the plane through `through`
 /// square to the view.
-fn view_plane_hit(cam: &Camera, ndc: [f64; 2], aspect: f64, through: V3) -> Option<V3> {
+pub(crate) fn view_plane_hit(cam: &Camera, ndc: [f64; 2], aspect: f64, through: V3) -> Option<V3> {
     let (o, d) = cam.ray(ndc, aspect);
     let (o, d) = (o.to_array(), d.to_array());
     let n = cam.to_eye().to_array();
