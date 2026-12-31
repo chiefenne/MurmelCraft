@@ -64,6 +64,8 @@ impl MurmelApp {
     pub(crate) fn toggle_ride(&mut self) {
         if self.session.riding.is_some() {
             self.call("ride.end", json!({}));
+        } else if self.route.open && self.route_is_new_way() {
+            self.fly_route();
         } else if self.session.display.ride.is_some() {
             self.call("ride.play", json!({"playing": true}));
         } else {
@@ -72,7 +74,7 @@ impl MurmelApp {
     }
 
     /// Set the ride and fly.
-    fn fly(&mut self, track: Value) {
+    pub(crate) fn fly(&mut self, track: Value) {
         self.call_then("ride.set", track, |app, e| {
             if e.ok() {
                 app.call("ride.play", json!({"playing": true}));

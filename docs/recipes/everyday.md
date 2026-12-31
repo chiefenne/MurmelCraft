@@ -351,6 +351,31 @@ length, its seconds and the times of its stops, and where it is now;
 `ride.end` brings the view before it back. In the window press Shift + F
 ([how it works](../streamline-ride.md)).
 
+<a id="flight-path"></a>
+## Fly along a path of your own
+
+A path through four points, a fifth added between the second and the
+third, and the flight along it from the nose. The coordinates are those of
+your mesh; here a duct from x = 0 to 6 and y, z = 0 to 1.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "fields.vtkhdf"}},
+  {"tool": "route.set", "input": {"name": "Through the duct", "points": [[0.1, 0.5, 0.5], [1.5, 0.3, 0.6], [4, 0.7, 0.4], [5.9, 0.5, 0.5]]}},
+  {"tool": "route.point", "input": {"at": [2.8, 0.5, 0.7], "after": 2}},
+  {"tool": "ride.set", "input": {"route": 1, "seconds": 15, "view": "nose"}},
+  {"tool": "ride.go", "input": {"share": 0.5}},
+  {"tool": "view.screenshot", "input": {"path": "half-way.png"}},
+  {"tool": "export.movie", "input": {"path": "path.gif", "motion": "ride", "width": 640, "height": 360, "fps": 10}}
+]
+```
+
+`route.point` with `ndc` puts a point on what is drawn there in the view,
+and with `eye` where the view is looked at from. `through_walls` in the
+result lists the places where the path goes through a wall. `closed` makes
+a loop. In the window press Alt + F
+([how it works](../streamline-ride.md#a-path-of-your-own)).
+
 <a id="sph-particles"></a>
 ## The particles of an SPH run: a picture, a slab, the liquid's surface, a movie
 

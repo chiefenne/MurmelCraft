@@ -168,6 +168,7 @@ struct SetInput {
     stream: Option<u32>,
     line: Option<u32>,
     point: Option<[f64; 3]>,
+    route: Option<u32>,
     field: Option<String>,
     view: Option<View>,
     horizon: Option<Horizon>,
@@ -234,12 +235,26 @@ fn longest_of(s: &Session, stream: u32) -> Result<Track, Diagnostic> {
 
 pub(crate) fn ride_set(input: Value, s: &mut Session) -> Run {
     let i: SetInput = parse(input)?;
-    need_fields(s)?;
-    if i.point.is_some() && (i.stream.is_some() || i.line.is_some()) {
-        return Err(bad("give a line of a streamline set, or a point, not both"));
+    let of_a_set = i.stream.is_some() || i.line.is_some();
+    let ways = [of_a_set, i.point.is_some(), i.route.is_some()];
+    if ways.iter().filter(|g| **g).count() > 1 {
+        return Err(bad(
+            "give one of: a line of a streamline set, a point, a flight path (route)",
+        ));
     }
-    if i.field.is_some() && i.point.is_none() {
-        return Err(bad("field goes with a point"));
+    if i.field.is_some() && i.point.is_none() && i.route.is_none() {
+        return Err(bad("field goes with a point or a flight path"));
+    }
+    // With nothing named and no streamlines, a flight path of your own is
+    // what there is to ride along.
+    let route = i.route.or_else(|| {
+        let own = s.display.ride.is_none() && !of_a_set && i.point.is_none();
+        let own = own && s.display.streams.is_empty();
+        let k = crate::route::current(s).filter(|_| own)?;
+        (s.display.routes[k].points.len() > 1).then_some(k as u32 + 1)
+    });
+    if route.is_none() && s.display.ride.is_none() {
+        need_fields(s)?;
     }
     if let Some(Some(n)) = &i.value
         && !need_fields(s)?
@@ -251,7 +266,13 @@ pub(crate) fn ride_set(input: Value, s: &mut Session) -> Run {
         )));
     }
     let old = s.display.clone();
-    let track = if let Some(point) = i.point {
+    let track = if let Some(route) = route {
+        let field = match i.field {
+            Some(n) => Some(vector(s, Some(n))?),
+            None => None,
+        };
+        Some(Track::Route { route, field })
+    } else if let Some(point) = i.point {
         Some(Track::Through {
             field: vector(s, i.field)?,
             point,
@@ -753,7 +774,7 @@ struct ObjectInput {
 }
 
 /// A value given, `null` too.
-fn given<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+pub(crate) fn given<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
 ) -> Result<Option<Option<T>>, D::Error> {
     Option::<T>::deserialize(d).map(Some)
@@ -859,7 +880,8 @@ pub(crate) fn ride_set_schema() -> Value {
             "stream": {"type": "integer", "minimum": 1, "description": "The streamline set (stream:1 is the first; default the current one; without any, one is added on a seed line)"},
             "line": {"type": "integer", "minimum": 1, "description": "The line of the set, from 1 (default its longest)"},
             "point": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Instead: ride the line through this point, traced both ways"},
-            "field": {"type": "string", "description": "The vector field of the line through the point (default the current set's, else the field shown, else the file's first)"},
+            "route": {"type": "integer", "minimum": 1, "description": "Instead: ride along this flight path of your own (route.set, route.point), from 1"},
+            "field": {"type": "string", "description": "The vector field of the line through the point (default the current set's, else the field shown, else the file's first), or the one whose speed a flight path has (default the file's first)"},
             "view": {"enum": ["behind", "nose"], "description": "From behind the place the ride has come to (default), or from it looking ahead"},
             "horizon": {"enum": ["level", "bank"], "description": "Keep the horizon level (default), or lean into the bends"},
             "pace": {"enum": ["flow", "constant"], "description": "As fast as the flow, at least 30 % of its mean along the line (default), or even"},

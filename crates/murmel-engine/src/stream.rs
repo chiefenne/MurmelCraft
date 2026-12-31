@@ -1382,8 +1382,11 @@ pub(crate) fn along(
     if t.color.as_ref() == Some(field) {
         return line.values.clone();
     }
-    if line.cells.len() != line.points.len() || line.cells.contains(&NO_CELL) {
+    if line.cells.len() != line.points.len() || line.cells.iter().all(|c| *c == NO_CELL) {
         return Vec::new();
+    }
+    if line.cells.contains(&NO_CELL) || t.key.field.is_empty() {
+        return values_at(mesh, fields, line, field);
     }
     let one = Traced {
         lines: vec![line.clone()],
@@ -1391,6 +1394,102 @@ pub(crate) fn along(
     };
     let mut one = recolor(one, mesh, fields, &Some(field.clone()));
     one.lines.pop().map(|l| l.values).unwrap_or_default()
+}
+
+/// The values of `field` at the points of a line that is not all in the
+/// mesh; not a number outside.
+fn values_at(mesh: &Mesh, fields: &FieldSet, line: &Line, field: &FieldChoice) -> Vec<f64> {
+    let Some(values) = fields.values_cached(mesh, field) else {
+        return Vec::new();
+    };
+    let v = &*values;
+    let whole = Whole(Part {
+        mesh,
+        fields,
+        v: [v, v, v],
+        color: Some(v),
+        halo: None,
+    });
+    let tracer = Tracer {
+        parts: &whole,
+        region: None,
+    };
+    murmel_mesh::par::map(line.points.len(), 128, |r| {
+        r.map(|i| match line.cells[i] {
+            NO_CELL => f64::NAN,
+            c => tracer
+                .in_cell(At::whole(c), line.points[i])
+                .map_or(f64::NAN, |s| tracer.value(Of::Color, &s.hit.clamped())),
+        })
+        .collect::<Vec<_>>()
+    })
+    .concat()
+}
+
+/// `points` as a line that was not traced (a path of your own): each
+/// names the cell it lies in, or none outside the mesh and when `cells`
+/// is false. Its speed is the magnitude of the vector field `field`, else
+/// of the file's first.
+pub(crate) fn placed(
+    mesh: &Mesh,
+    fields: &FieldSet,
+    field: Option<&str>,
+    points: Vec<[f64; 3]>,
+    cells: bool,
+) -> Traced {
+    let names = fields.names();
+    let vector = |n: &&str| fields.get(n).is_some_and(|f| f.is_vector());
+    let speed = field
+        .filter(vector)
+        .or_else(|| names.iter().copied().find(vector))
+        .unwrap_or_default();
+    // The walk reads no values, but a part has some.
+    let any = names.iter().find_map(|n| {
+        let choice = FieldChoice {
+            name: n.to_string(),
+            component: Component::Magnitude,
+        };
+        fields.values_cached(mesh, &choice)
+    });
+    let found = match any.filter(|_| cells && mesh.cell_count() > 0) {
+        Some(any) => {
+            let v = &*any;
+            let whole = Whole(Part {
+                mesh,
+                fields,
+                v: [v, v, v],
+                color: None,
+                halo: None,
+            });
+            let tracer = Tracer {
+                parts: &whole,
+                region: None,
+            };
+            let grid = fields.cell_grid(mesh);
+            murmel_mesh::par::map(points.len(), 64, |r| {
+                r.map(|i| {
+                    grid.nearest(points[i])
+                        .and_then(|c| tracer.locate_from(points[i], At::whole(c)).ok())
+                        .map_or(NO_CELL, |h| h.at.cell)
+                })
+                .collect::<Vec<_>>()
+            })
+            .concat()
+        }
+        None => vec![NO_CELL; points.len()],
+    };
+    let point = Seed::Sphere {
+        centre: [0.0; 3],
+        radius: 1.0,
+    };
+    let mut t = empty(Key::of(&Stream::new(speed, point), None), None, None);
+    t.points = points.len();
+    t.lines = vec![Line {
+        points,
+        cells: found,
+        ..Line::default()
+    }];
+    t
 }
 
 /// Trace the streamlines of `s` through the parts of `tracer`, seeded on

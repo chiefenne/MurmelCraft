@@ -61,7 +61,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `arrows.set` | 1 | read | Show or change the vector arrows: shaded 3D arrows of a vector field (field: left out, their own, else the field shown if it is a vector, else the file's first vector) on every slice shown, on an even square grid anchored at the mesh's centre, and on the mesh surface shown when surface is true (one boundary face per cube of the grid). density is the arrows across the mesh's largest extent (4 to 200, 25 by default); the length follows the magnitude, the field's largest being 0.9 of a spacing times scale (above 0, up to 100). in_plane draws only the part of the vector in each slice's plane, the longest of those then 0.9 of a spacing. color solid gives them a colour of their own (display.set_color on arrows), field the colour of the field on the colour bar there. enabled false keeps the settings and draws none. At most 10 000 are drawn (capped in the result). |
 | `arrows.clear` | 1 | read | Remove the vector arrows and their settings. |
 | `stream.set` | 1 | read | Add or change a set of streamlines (stream: its number, stream:1 is the first; left out: the current set, the one selected last or else added last; new: add one, up to 8). The lines follow a vector field (field: left out, the set's own, else the field shown if it is a vector, else the file's first vector) through the cells' tetrahedra (the field slices show) by fourth-order Runge-Kutta in arc length, a quarter of a cell per step, forward, backward or both ways from each seed (direction, both by default), and stop where they leave the mesh (or the regions shown), where the speed falls below 0.1 % of the field's largest, at max_length (a length, or null for three mesh diagonals) or after 10 000 steps. seed: line (from, to: count seeds evenly, ends included; a new line lies across the mesh near the low end of its longest side), sphere (centre, radius: its centre and Halton points through the ball), patch (patch: a boundary patch's name, its faces thinned evenly to about count; a new one takes the first inlet), plane (origin, normal: an even grid of about count points inside the mesh). Values of another shape than the set's are refused unless seed names that shape. count: seeds wanted, 1 to 1000 (50 by default); seeds outside the mesh are left out. look: lines (thin lines, the default) or tubes (shaded, tube_radius a length or null for 1/400 of the mesh diagonal); arrowheads: cones pointing downstream along the lines. color: field (the default: color_field and component, left out the traced field's magnitude, with a colour bar of its own in that field's style, field.style) or solid (display.set_color on stream:<n>). enabled false keeps the settings and draws none. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). On a mesh open as an overview (no region's cells shown) the lines are traced through the blocks of the file, each read with its halo the first time a line reaches it, at most as many as a quarter of the memory budget holds (a line reaching another ends there, ended.unread, BLOCK006); the blocks gone through stay for the next trace (traced.blocks), and in the window the lines are traced on a thread of their own (tracing true meanwhile). The result's stream says how many seeds were placed and how the lines ended. |
-| `ride.set` | 1 | read | Set the ride along a streamline, or change it: the view flies through the mesh along a line the flow takes (ride.go, ride.play). The line: one of a streamline set (stream, line; left out, the longest of the current set; without a set one is added on a seed line), or the one through a point (point, field), traced both ways. Another line takes the stops away with the one before. view: behind (the view follows the place it has come to, along the same line) or nose (from that place, looking ahead). horizon: level, or bank (leans into the bends); in a vertical passage the view keeps the frame it came with. pace: flow (the flow's speed, at least 30 % of its mean along the line, stretched to seconds) or constant; where the view would turn faster than 90 degrees a second it slows down. follow, fov_deg, wait and hold as described. New rides start from your defaults (settings.set_default kind ride). The view stays off the walls: the line is smoothed and the view lifted by no more than the room to the nearest wall. The result gives the line's length, the passage width found, the seconds it moves and in all, and the stops with their times. On an overview a line of a set can be ridden, a line through a point cannot. Refused with RIDE002 (a value out of range) or RIDE003 (the line cannot be ridden, and why). |
+| `ride.set` | 1 | read | Set the ride along a streamline or a path of your own, or change it: the view flies through the mesh along a line the flow takes, or along the points you set (ride.go, ride.play). The line: one of a streamline set (stream, line; left out, the longest of the current set; without a set your flight path, else one is added on a seed line), the one through a point (point, field), traced both ways, or a flight path (route; route.point sets its points), which is taken as it is, through a wall too, and goes round without an end when it is closed. Another line takes the stops away with the one before. view: behind (the view follows the place it has come to, along the same line) or nose (from that place, looking ahead). horizon: level, or bank (leans into the bends); in a vertical passage the view keeps the frame it came with. pace: flow (the flow's speed, at least 30 % of its mean along the line, stretched to seconds) or constant; where the view would turn faster than 90 degrees a second it slows down. follow, fov_deg, wait and hold as described. New rides start from your defaults (settings.set_default kind ride). The view stays off the walls: the line is smoothed and the view lifted by no more than the room to the nearest wall. The result gives the line's length, the passage width found, the seconds it moves and in all, and the stops with their times. On an overview a line of a set or a flight path can be ridden, a line through a point cannot. Along a flight path the flow's speed and values are those at its places, none outside the mesh; it also works without results and without a mesh. Refused with RIDE002 (a value out of range) or RIDE003 (the line cannot be ridden, and why). |
 | `ride.go` | 1 | read | Go to a place of the ride, or on by some seconds, and show the view there; gets on the ride if it is not under way. Give at most one of seconds (after the start, stops included), share (of the line's length), by (seconds on, negative back), stop (its begin) and to (start, end, next or previous stop); none: where it is, or the start. The result's riding gives the time, the place, the flow's speed there, the stop it stands at and where the head looks. Another tool that moves the view (view.*, views.go) ends the ride and keeps its own view. While the ride is under way the line ridden is not drawn and tubes are thin. |
 | `ride.play` | 1 | read | Fly the ride in the window (playing true) or stand (false); at the end it starts again from the beginning. It stands at each stop for its seconds and goes on by itself, or, with the ride's wait, once you play it again. On the command line nothing moves by itself: go on with ride.go. |
 | `ride.look` | 1 | read | Turn the head during the ride: yaw_deg to the left and pitch_deg up from the way ahead, or on by [yaw, pitch]; the place stays. held: whether it stays turned while the ride goes on; let go, it turns back within a second. While the ride stands it stays as it is. ride.keep keeps the view at a stop. |
@@ -70,6 +70,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `ride.object` | 1 | read | The object that flies in front of the ride, at the place it has come to, its nose along the way: shape (jet, propeller_plane, paper_plane, dart or submarine), or a file of your own by path (STL or STEP, up to 500,000 triangles) with nose and top, the directions of the file's coordinates its nose and its top point in; left out they are as said before for this file, else guessed (guessed in the result: check the picture). It leans into the bends, also while the horizon stays level, is drawn from behind only (ride.set view), and is only for show: never picked, measured, cut or part of Fit; it throws no shadow. size: a factor on the size that suits the passage, 0.2 to 4; where the passage is narrow it gets smaller, so that it reaches no wall. color and material (as render.material; null: as the object comes; a metal shows with lights other than the head light, render.set). shown false flies without it. New rides start from your defaults (settings.set_default kind ride_object). files lists the files offered: those in the folder riders of the settings folder and those used before. Saved with the ride in session files. A file that cannot be read or drawn is RIDE004; one gone later leaves the shape flying, and problem says so. |
 | `ride.end` | 1 | read | Leave the ride under way: the view before it comes back, or with stay the one it has come to stays. The ride and its stops are kept (ride.clear removes them). |
 | `ride.clear` | 1 | read | Remove the ride and its stops; one under way ends and the view before it comes back. |
+| `route.set` | 1 | read | Make a flight path of your own, or change one: a smooth curve (centripetal Catmull-Rom) through points in order, which ride.set with route flies along. points: all of them at once; route.point adds, moves and removes single ones. closed joins the last to the first, for a flight that goes round without a seam. name, shown and height (how far off a wall a click on it puts a point) as described. Up to 16 paths of 10,000 points. A path may lead through a wall: that is allowed, and through_walls in the result lists the places (from and to as shares of its length, at the point), so that points can be moved or added there; inlets and outlets are no walls. The window's Flight path window sets the points by clicking and dragging. Paths are saved in session files, not in the mesh; another mesh starts without them. ROUTE001: no such path or point; ROUTE002: a value out of range. |
+| `route.point` | 1 | read | Add a point to a flight path, at its end or after another one, or move or remove one. The place: at (coordinates), ndc (what is drawn there in the view: on a slice, a cut, an inlet or an outlet exactly where it lands; on a wall or an added geometry a little off it, towards the eye, by the path's height, less in a narrow passage; what lies behind a see-through wall counts first, and with nothing there the point goes just inside that wall) or eye (where the view is looked at from now: fly there with view.*, then add it). Without a path one is made. A ride under way along the path follows the change. The result gives the path with its length and through_walls (route.set), and the point's number. ROUTE003: nothing is drawn at ndc. |
+| `route.clear` | 1 | read | Remove a flight path of your own (route; left out: the one the ride goes along, else the last), or all of them (all); those after it move up one. The ride along it goes with it, its stops too. |
 | `stream.clear` | 1 | read | Remove a set of streamlines (stream: its number; left out: the current set), or all of them (all); those after it move up one. |
 | `surface.set` | 1 | read | Add or change surface values (surface: its number, surface:1 is the first; left out: the current one, the one selected last or else added last; new: add one, up to 8): the field shown painted on the boundary patches named (patches: patch names; [] or left out on a new one: every patch), drawn whatever the geometry's eye and look, a hair outside its faces. Each face takes the file's own boundary value where it has one (wall temperature, y+, wall shear, heat flux) and the wall cell's value elsewhere, in the field's style and on its colour bar; field and component switch the field shown (colour mode field; left out while another colour mode shows, the field shown last or the file's first). Flat clip planes and regions cut it as they cut slices. enabled false keeps it and draws none. On a mesh open as an overview it draws from the boundary the overview holds. The result's surface gives its id, patches, faces and opacity (display.opacity). |
 | `surface.clear` | 1 | read | Remove surface values (surface: its number; left out: the current one), or all of them (all); those after it move up one. The colour mode they took the place of comes back once nothing else shows the field. |
@@ -3910,7 +3913,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
   "additionalProperties": false,
   "properties": {
     "field": {
-      "description": "The vector field of the line through the point (default the current set's, else the field shown, else the file's first)",
+      "description": "The vector field of the line through the point (default the current set's, else the field shown, else the file's first), or the one whose speed a flight path has (default the file's first)",
       "type": "string"
     },
     "follow": {
@@ -3962,6 +3965,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     "readout": {
       "description": "Show the speed, the distance come and a field's value there, in the window and in movies (default true)",
       "type": "boolean"
+    },
+    "route": {
+      "description": "Instead: ride along this flight path of your own (route.set, route.point), from 1",
+      "minimum": 1,
+      "type": "integer"
     },
     "seconds": {
       "description": "How long the ride moves (default 30); stops come on top, tight bends can make it longer",
@@ -4285,6 +4293,135 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 {
   "additionalProperties": false,
   "properties": {},
+  "required": [],
+  "type": "object"
+}
+```
+
+### `route.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "closed": {
+      "description": "Join the last point to the first (from three points on)",
+      "type": "boolean"
+    },
+    "height": {
+      "description": "How far off a wall a click on it puts a point, as a share of the size of the mesh (default 0.03)",
+      "maximum": 1.0,
+      "minimum": 0,
+      "type": "number"
+    },
+    "name": {
+      "description": "What the window calls it",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "new": {
+      "description": "Add a path",
+      "type": "boolean"
+    },
+    "points": {
+      "description": "All its points in order, instead of those it has",
+      "items": {
+        "items": {
+          "type": "number"
+        },
+        "maxItems": 3,
+        "minItems": 3,
+        "type": "array"
+      },
+      "maxItems": 10000,
+      "type": "array"
+    },
+    "route": {
+      "description": "The path to change, from 1 (default the one the ride goes along, else the last; without any, a new one)",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "shown": {
+      "description": "Draw it in the window (default true)",
+      "type": "boolean"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `route.point`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "Add it after this point (0: before the first; default: at the end)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "at": {
+      "description": "The place, in the mesh's coordinates",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "eye": {
+      "description": "Instead: where the view is looked at from now",
+      "type": "boolean"
+    },
+    "ndc": {
+      "description": "Instead: what is drawn at this place of the view (-1..1, y up)",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "point": {
+      "description": "The point to move or remove (default: add one)",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "remove": {
+      "description": "Remove the point (default the last)",
+      "type": "boolean"
+    },
+    "route": {
+      "description": "The path, from 1 (default the one the ride goes along, else the last; without any, a new one)",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `route.clear`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "all": {
+      "description": "Remove every path",
+      "type": "boolean"
+    },
+    "route": {
+      "description": "The path to remove (default the one the ride goes along, else the last)",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
   "required": [],
   "type": "object"
 }
@@ -9164,7 +9301,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "step",
         "blocking",
         "ride",
-        "ride_object"
+        "ride_object",
+        "route"
       ]
     },
     "values": {
@@ -9208,7 +9346,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "step",
         "blocking",
         "ride",
-        "ride_object"
+        "ride_object",
+        "route"
       ]
     }
   },
@@ -12705,8 +12844,11 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `STREAM003` | error | Streamlines follow a vector field (one with x, y and z components), and the field named or the open mesh has none. | Name a vector field (field.list shows each field's components), or open a result with velocity. |
 | `RIDE001` | error | No ride is set, or it is not under way. | Set one with ride.set, get on it with ride.go or ride.play. |
 | `RIDE002` | error | A value of the ride is out of range (seconds, field of view, distance behind, a stop's place or seconds, a view's angles, the object's size, or its nose and top along one line), it has no such stop, view or line, or it has the most stops (64) or views of a stop (32) it holds. | The message gives the range or the count; ride.set's result lists the stops. |
-| `RIDE003` | error | The line cannot be ridden: the point is outside the mesh or the flow stands still there, the set is not traced, the mesh has no vector field, or the mesh is an overview and the ride goes through a point. | Choose a line of a streamline set that shows (stream.set), or a point inside the flow. |
+| `RIDE003` | error | The line cannot be ridden: the point is outside the mesh or the flow stands still there, the set is not traced, the mesh has no vector field, the mesh is an overview and the ride goes through a point, or the flight path is not there or has fewer than two points. | Choose a line of a streamline set that shows (stream.set), a point inside the flow, or a flight path of two points or more (route.point). |
 | `RIDE004` | error | The file of the object in front of the ride cannot be read, has nothing to draw, or has more than 500,000 triangles. | Choose an STL or a STEP file, a coarser one, or one of the built-in shapes (ride.object). |
+| `ROUTE001` | error | There is no such flight path, or it has no such point. | display.state lists the paths and their points, counted from 1; route.point adds a point. |
+| `ROUTE002` | error | A value of a flight path is out of range (its points, its height), its inputs contradict each other, or there are the most paths (16) or points (10,000) it holds. | The message gives the range or the count. |
+| `ROUTE003` | error | Nothing is drawn where the point of the flight path was to go. | Choose a place on the model, a slice or an opening, or give the coordinates (at). |
 | `MCP001` | error | The MCP server refused a path outside its read or write roots. | Use a path below a --read-root (files read) or a --write-root (files written), or start the server with more roots. |
 | `MCP002` | error | The MCP server could not resolve a path (it does not exist, or its folder does not). | Check the path; relative paths resolve from the first --write-root. |
 | `LIVE001` | error | No MurmelCraft window listens for agents (none is open, agents are switched off in its Settings, or the platform has no live bridge yet). | Open MurmelCraft and switch on Settings > Agents > Let agents drive this window, or start the MCP server without --live for a headless session. |

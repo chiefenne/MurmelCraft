@@ -162,7 +162,7 @@ fn same_things(a: &Value, b: &Value) -> bool {
     let named = |k: &str| {
         matches!(
             k,
-            "stream" | "iso" | "slice" | "region" | "geometry" | "field"
+            "stream" | "iso" | "slice" | "region" | "geometry" | "field" | "route" | "point"
         )
     };
     !a.contains_key("new")
@@ -211,6 +211,8 @@ impl MurmelApp {
             && last.tool == tool
             && matches!((&last.reply, &reply), (Reply::Nobody, Reply::Nobody))
             && same_things(&last.input, input)
+            // Each click adds a point; only a drag of one is a slider.
+            && (tool != "route.point" || input["point"].is_number())
         {
             last.input = input.clone();
             return Ok(());

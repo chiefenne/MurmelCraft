@@ -77,6 +77,7 @@ mod render_panel;
 mod ride;
 #[cfg(test)]
 mod ride_pictures;
+mod route;
 mod run_monitor;
 mod shortcuts;
 mod sides;

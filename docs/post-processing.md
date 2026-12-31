@@ -376,6 +376,27 @@ with the object and the readout.
 The view stays inside the flow, because the line does, and stays off the
 walls: [how the ride works](streamline-ride.md).
 
+### A flight path of your own
+
+Alt + F opens the *Flight path* window. While it is open, each click in the
+view adds a point, and a smooth curve runs through them all. On a slice, a
+cut, an inlet or an outlet the point lies where you click; on a wall it is
+put off it by *Distance from a wall you click*, less in a narrow passage.
+What lies behind a see-through wall counts first; with nothing there the
+point goes just inside the wall. Over empty space it goes as deep as the
+point before. A adds a point where the view is looked at from: fly there,
+press A, fly on.
+
+Drag a point to move it in the plane that faces you, click the line to add
+one between two others, right-click a point to remove it, or type the
+coordinates in the table. *Closed loop* joins the end to the start.
+
+A path may go through a wall. The window tells at how many places and the
+view marks them. *Fly along it*, or Shift + F while the window is open,
+starts the ride along the path, with its stops, its object, its readout
+and its movie as on a streamline. The path needs no result, and no mesh
+either: it can lead round an added geometry.
+
 ## 8. Derived fields
 
 Quantities computed from the result's fields, then used like any field of

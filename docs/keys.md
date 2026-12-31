@@ -104,6 +104,8 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | `Up` | Ride: look up | `ride.look` (input from the session) |
 | `Down` | Ride: look down | `ride.look` (input from the session) |
 | `Escape`, `Shift + F` | Ride: leave | `ride.end` (input from the session) |
+| `Alt + F` | Flight path | window, then `route.set` |
+| `A` | Flight path: add a point where you are | `route.point` (input from the session) |
 | `Space` | Play or pause the time series | `series.play` (input from the session) |
 | `Period` | Next time step | `series.go` (input from the session) |
 | `Comma` | Previous time step | `series.go` (input from the session) |
@@ -411,6 +413,11 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Ride: wait at every stop | `ride.set` (input from the session) |
 | palette | Ride: remove all stops | `ride.stop` (input from the session) |
 | palette | Ride: remove it | `ride.clear` (input from the session) |
+| palette | Flight path: new one | `route.set` (input from the session) |
+| palette | Flight path: join its end to its start, or not | `route.set` (input from the session) |
+| palette | Flight path: show or hide the line | `route.set` (input from the session) |
+| palette | Flight path: remove it | `route.clear` (input from the session) |
+| palette | Flight path: remove all of them | `route.clear` (input from the session) |
 | palette | Open time series… | window, then `series.open` |
 | palette | First time step | `series.go` (input from the session) |
 | palette | Last time step | `series.go` (input from the session) |

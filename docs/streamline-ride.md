@@ -15,6 +15,9 @@ Published work only:
 | Tours through a flow that stop at views | J. Ma, J. Walker, C. Wang, S. Kuhl, C.-K. Shene, *FlowTour: An Automatic Guide for Exploring Internal Flow Features*, IEEE PacificVis 2014: <https://www3.nd.edu/~cwang11/research/pvis14-flowtour.pdf> |
 | The frame carried along the way without twist | W. Wang, B. Jüttler, D. Zheng, Y. Liu, *Computation of Rotation Minimizing Frames*, ACM Transactions on Graphics 27(1), 2008 |
 | The line | our own streamlines ([post-processing](post-processing.md)) |
+| The curve through your own points | E. Catmull, R. Rom, *A class of local interpolating splines*, Computer Aided Geometric Design, 1974; P. J. Barry, R. N. Goldman, *A recursive evaluation algorithm for a class of Catmull-Rom splines*, SIGGRAPH 1988; the centripetal parameter: C. Yuksel, S. Schaefer, J. Keyser, *Parameterization and applications of Catmull-Rom curves*, Computer-Aided Design 43(7), 2011 |
+| A camera flown along a spline through set points | NAG, IRIS Explorer reference, 1996 (key cameras as control points, a Catmull-Rom spline between): <https://sites.cc.gatech.edu/scivis/iris/doc/ref/stan/x1622x.htm>; ParaView's camera animation *Follow Path*: <https://docs.paraview.org/en/v5.11.0/Tutorials/ClassroomTutorials/advancedAnimations.html> |
+| How far the wall opposite is | J. C. Hart, *Sphere tracing*, The Visual Computer 12, 1996 |
 
 The rest is arithmetic of our own: a Gaussian over the line, held within
 the room to the nearest wall; the flow's speed with a floor and a limit on
@@ -59,7 +62,37 @@ how fast the view turns; even acceleration between two places.
   you at the stops in the window. It uses the same timeline as the window,
   so the movie shows what you flew.
 
+## A path of your own
+
+Decided by the maintainer on 2026-12-31 (one card): four kinds, built one
+after the other: points you set, ready-made shapes, a curve from a file, a
+recorded flight. The first is here.
+
+- **The curve** goes through every point; between two of them it makes no
+  loop and no cusp, and moving one bends it only as far as its second
+  neighbours. A closed one has no seam. It is flown as it is: nothing
+  smooths it, and nothing moves it away from a wall.
+- **A click** on a slice, a cut, an inlet or an outlet puts the point
+  there. On a wall it goes off it at a right angle, by the share of the
+  mesh's size you set, at most two fifths of the way to the wall straight
+  opposite. Behind a see-through wall the next solid thing counts; with
+  none the point goes just inside the wall.
+- **Walls.** The places where the path touches or goes through a wall are
+  found at 2000 even steps and marked; nothing is changed for you.
+  Nothing proposes a way through a passage either.
+- **The pace** is the flow's speed at each place, read in the cells there.
+  Outside the mesh, on an overview and without a result the ride goes on
+  at the mean, and the readout tells no speed there.
+- **The view** follows as on a streamline. The width that sets how far
+  behind it is and how large the object gets is the room round the path,
+  at most 15 % of the path's length.
+
 ## Limits
+
+- The walls that are marked are those of the open mesh, not of geometries
+  added beside it.
+- The line of the path is drawn over the picture in the window; pictures
+  and movies leave it out.
 
 - The movie keeps the time step shown: it flies through the flow of one
   moment, and does not play a time series meanwhile.
@@ -126,6 +159,30 @@ and [US 11,417,043](https://patents.google.com/patent/US11417043B2/en)
 the map patents above. The readout is a line of text over the picture and
 the movie the ride's own frames, so neither brings a method of its own.
 
-No claim read covers a view that moves along a computed streamline. A
-path of the user's own (a possible next stage) needs a search of its own
-before it is built.
+No claim read covers a view that moves along a computed streamline.
+
+Searched a fourth time on 2026-12-31 for paths of your own through points:
+camera path from control points, spline through key cameras, user-defined
+fly-through of a model, editing a camera path, points picked on a surface.
+
+| Patent | State | What its independent claims need | Here |
+|---|---|---|---|
+| [US 7,933,395](https://patents.google.com/patent/US7933395B1/en), tours of paths on a map | active to 2029 | in a geographic information system: a path the user defines, thinned to points, the camera's azimuth set at each | no map; nothing is thinned, no azimuth is set at a point |
+| [US 11,057,609](https://patents.google.com/patent/US11057609B2/en), virtual viewpoint | active | key frames of a viewpoint made from the images of several real cameras, the way between chosen by a condition | no images of cameras |
+| [US 9,070,402](https://patents.google.com/patent/US9070402B2/en), 3D model presentation | active to 2030 | an author's shot along a path, and deciding whether a point another person selects is relevant to it | one person, no such decision |
+| [US 9,007,379](https://patents.google.com/patent/US9007379B1/en), preview of a camera path | active to 2032 | an analog device changes how fast images already shown along a path come, then they are rendered again | no such device |
+| [US 10,217,282](https://patents.google.com/patent/US10217282B2/en), path on a sphere | active to 2029 | segmented image data, a path on a virtual sphere round it | neither |
+| [US 11,250,617](https://patents.google.com/patent/US11250617B1/en), virtual camera device | active to 2039 | the physical place and path of a device you hold | no tracked device |
+| [US 10,902,676](https://patents.google.com/patent/US10902676B2/en), path in a video scene | active | control points from events in the video of several cameras | none |
+| [US 11,831,852](https://patents.google.com/patent/US11831852B2/en), virtual viewpoint | active | telling how fast the view changes between key frames at different times | no key frames in time |
+| [US 10,063,790](https://patents.google.com/patent/US10063790B2/en), cameras along a track | active to 2036 | a row of real cameras | none |
+| [US 8,098,245](https://patents.google.com/patent/US8098245B2/en), guided traversal | active to 2030 | a potential field that leads the way | nothing leads: you set the points |
+| [US 11,494,984](https://patents.google.com/patent/US11494984B2/en), anatomical atlas | active to 2036 | a flight path in an atlas of the body | none |
+| [US 8,902,233](https://patents.google.com/patent/US8902233B1/en), animation splines | active to 2029 | knots of coupled animation variables | none |
+| [US 10,373,376](https://patents.google.com/patent/US10373376B2/en), [US 6,154,723](https://patents.google.com/patent/US6154723A/en) | expired | | |
+
+US 7,623,900 above stays away as before: no path is searched for. US
+10,685,679 came up too and could not be opened, so its claims are not
+read. No claim read covers a curve through points a person sets, flown
+with the ride above. The recorded flight needs a search of its own before
+it is built.

@@ -306,6 +306,12 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   on loading; while it is missing the `shape` flies, and the loading says so.
   `how.readout` (format 1.51) shows or hides the readout, and `value` names
   its field, left out while it is chosen by itself.
+- **Flight paths of your own** (format 1.52) are `display.routes`, left
+  out while there are none: each with its `points`, `closed`, `shown`,
+  `height` (how far off a wall a click puts a point, a share of the size of
+  the mesh) and its `name`, if it has one. The `track` of a ride along one
+  is `{"route": {"route": 1}}`, counted from 1, with the `field` whose
+  speed it has if you chose one.
 - **The flow space of a CAD part** (format 1.42) is `mesh.flow_space`,
   `{"choices": "…", "used": true}`: the openings, ducts and named walls
   as the text of the file `flow.save` writes (`koflcraft.flow-space`),

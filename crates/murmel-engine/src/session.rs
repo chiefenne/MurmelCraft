@@ -388,6 +388,8 @@ pub(crate) fn same_display(a: &Display, b: &Display) -> bool {
         block_cuts: None,
         // The ride moves the camera, not what is drawn (`ride_draw`).
         ride: None,
+        // Your own paths are painted by the window over the picture.
+        routes: Vec::new(),
         // The plane handles are painted by the window over the picture.
         hide_handles: false,
         ..d.clone()
@@ -906,6 +908,7 @@ fn display_for_new_mesh(
     d.stream_traces = None;
     d.ride = None;
     d.ride_draw = None;
+    d.routes.clear();
     d.surfaces.clear();
     d.added.clear();
     d.cutouts.clear();
@@ -1551,6 +1554,8 @@ pub struct Session {
     pub riding: Option<crate::ride::Riding>,
     pub(crate) ride_kept: Option<crate::ride::Way>,
     pub(crate) ride_walls: Option<crate::ride::Walls>,
+    /// Where each path of your own touches a wall.
+    pub(crate) route_marked: Vec<Option<crate::route::Marked>>,
     /// The readout's field along the way.
     pub(crate) ride_profile: Option<crate::ride::Profile>,
     /// The file of its object, read once.
@@ -1980,6 +1985,7 @@ impl Session {
             riding: None,
             ride_kept: None,
             ride_walls: None,
+            route_marked: Vec::new(),
             ride_profile: None,
             ride_own: None,
             journal: Journal::default(),
@@ -2484,6 +2490,7 @@ impl Session {
         self.riding = None;
         self.ride_kept = None;
         self.ride_walls = None;
+        self.route_marked.clear();
         self.ride_profile = None;
         self.ride_own = None;
     }
@@ -2522,6 +2529,7 @@ impl Session {
         self.display.stream_traces = None;
         self.display.ride = None;
         self.display.ride_draw = None;
+        self.display.routes.clear();
         self.forget_ride();
         self.display.field_values = None;
         self.display.regions.clear();

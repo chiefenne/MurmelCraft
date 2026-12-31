@@ -549,9 +549,9 @@ const OWN: &[Code] = &[
     Code {
         code: "RIDE003",
         severity: Severity::Error,
-        meaning: "The line cannot be ridden: the point is outside the mesh or the flow stands still there, the set is not traced, the mesh has no vector field, or the mesh is an overview and the ride goes through a point.",
+        meaning: "The line cannot be ridden: the point is outside the mesh or the flow stands still there, the set is not traced, the mesh has no vector field, the mesh is an overview and the ride goes through a point, or the flight path is not there or has fewer than two points.",
         fix: Some(
-            "Choose a line of a streamline set that shows (stream.set), or a point inside the flow.",
+            "Choose a line of a streamline set that shows (stream.set), a point inside the flow, or a flight path of two points or more (route.point).",
         ),
     },
     Code {
@@ -560,6 +560,28 @@ const OWN: &[Code] = &[
         meaning: "The file of the object in front of the ride cannot be read, has nothing to draw, or has more than 500,000 triangles.",
         fix: Some(
             "Choose an STL or a STEP file, a coarser one, or one of the built-in shapes (ride.object).",
+        ),
+    },
+    Code {
+        code: "ROUTE001",
+        severity: Severity::Error,
+        meaning: "There is no such flight path, or it has no such point.",
+        fix: Some(
+            "display.state lists the paths and their points, counted from 1; route.point adds a point.",
+        ),
+    },
+    Code {
+        code: "ROUTE002",
+        severity: Severity::Error,
+        meaning: "A value of a flight path is out of range (its points, its height), its inputs contradict each other, or there are the most paths (16) or points (10,000) it holds.",
+        fix: Some("The message gives the range or the count."),
+    },
+    Code {
+        code: "ROUTE003",
+        severity: Severity::Error,
+        meaning: "Nothing is drawn where the point of the flight path was to go.",
+        fix: Some(
+            "Choose a place on the model, a slice or an opening, or give the coordinates (at).",
         ),
     },
     Code {

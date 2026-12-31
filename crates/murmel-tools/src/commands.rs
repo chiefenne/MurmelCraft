@@ -2427,6 +2427,77 @@ pub fn commands() -> Vec<Command> {
     for (id, key, group, keys, tool, input) in riding {
         v.push(cmd(id, key, group, keys, Dynamic(tool, input)));
     }
+    // Flight paths of your own: Alt + F opens their window, where clicks
+    // set the points; A adds one where the view is looked at from.
+    v.push(cmd(
+        "window.route",
+        "cmd-route",
+        "ride",
+        &["Alt+F"],
+        Window(Some("route.set")),
+    ));
+    let paths: [Row; 6] = [
+        (
+            "route.point:eye",
+            "cmd-route-eye",
+            "ride",
+            &["A"],
+            "route.point",
+            |s| s.has_scene().then(|| json!({"eye": true})),
+        ),
+        (
+            "route.set:new",
+            "cmd-route-new",
+            "ride",
+            &[],
+            "route.set",
+            |s| {
+                let more = s.display.routes.len() < murmel_engine::route::MAX_ROUTES;
+                (more && s.has_scene()).then(|| json!({"new": true}))
+            },
+        ),
+        (
+            "route.set:closed",
+            "cmd-route-closed",
+            "ride",
+            &[],
+            "route.set",
+            |s| {
+                let r = &s.display.routes[crate::route::current(s)?];
+                Some(json!({"closed": !r.closed}))
+            },
+        ),
+        (
+            "route.set:shown",
+            "cmd-route-shown",
+            "ride",
+            &[],
+            "route.set",
+            |s| {
+                let r = &s.display.routes[crate::route::current(s)?];
+                Some(json!({"shown": !r.shown}))
+            },
+        ),
+        (
+            "route.clear",
+            "cmd-route-clear",
+            "ride",
+            &[],
+            "route.clear",
+            |s| crate::route::current(s).map(|_| json!({})),
+        ),
+        (
+            "route.clear:all",
+            "cmd-route-clear-all",
+            "ride",
+            &[],
+            "route.clear",
+            |s| crate::route::current(s).map(|_| json!({"all": true})),
+        ),
+    ];
+    for (id, key, group, keys, tool, input) in paths {
+        v.push(cmd(id, key, group, keys, Dynamic(tool, input)));
+    }
     // Time series (D268): open one, play or pause it (Space), step on
     // and back (. and ,), go to the first or the last step.
     v.push(cmd(
@@ -4784,6 +4855,11 @@ mod tests {
                 // Something to take away.
                 let twice = json!({"thickness": {"z": {"kind": "constant", "value": 2}}});
                 assert!(crate::call("porous.grade", twice, &mut s).ok());
+            }
+            if c.id.starts_with("route.") {
+                // A path to change.
+                let e = crate::call("route.set", json!({"new": true}), &mut s);
+                assert!(e.ok(), "{}: {:?}", c.id, e.diagnostics);
             }
             if c.id.starts_with("ride.") {
                 // A ride under way, standing at a stop.

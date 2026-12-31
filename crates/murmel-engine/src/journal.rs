@@ -65,6 +65,7 @@ impl Snapshot {
         now.measurements.clone_from(&self.display.measurements);
         now.probes.clone_from(&self.display.probes);
         now.ride.clone_from(&self.display.ride);
+        now.routes.clone_from(&self.display.routes);
         let redraw = now != self.display;
         // A ride under way keeps the view; the step's is there after it.
         match &mut s.riding {

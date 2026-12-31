@@ -92,10 +92,12 @@ pub enum Kind {
     Ride,
     /// The object in front of a new ride ([`crate::rider::Rider`]).
     RideObject,
+    /// A new flight path of your own ([`crate::route::Route`]).
+    Route,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 22] = [
+    pub const ALL: [Kind; 23] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -118,6 +120,7 @@ impl Kind {
         Kind::Blocking,
         Kind::Ride,
         Kind::RideObject,
+        Kind::Route,
     ];
 
     pub fn key(self) -> &'static str {
@@ -144,6 +147,7 @@ impl Kind {
             Kind::Blocking => "blocking",
             Kind::Ride => "ride",
             Kind::RideObject => "ride_object",
+            Kind::Route => "route",
         }
     }
 
@@ -208,6 +212,7 @@ impl Kind {
             Kind::Blocking => &crate::blocking::LOOK_KEYS,
             Kind::Ride => &crate::ride::KEYS,
             Kind::RideObject => &crate::rider::KEYS,
+            Kind::Route => &crate::route::KEYS,
         }
     }
 
@@ -271,6 +276,7 @@ impl Kind {
             Kind::Blocking => serde_json::to_value(crate::blocking::Look::default()),
             Kind::Ride => serde_json::to_value(crate::ride::How::default()),
             Kind::RideObject => serde_json::to_value(crate::rider::Rider::default()),
+            Kind::Route => serde_json::to_value(crate::route::Route::default()),
         };
         v.unwrap_or(Value::Null)
     }
@@ -346,6 +352,10 @@ impl Kind {
                 .and_then(|h| h.problem().map_or(Ok(()), Err))
                 .map_err(serde::de::Error::custom),
             Kind::RideObject => serde_json::from_value::<crate::rider::Rider>(item)
+                .map_err(|e| e.to_string())
+                .and_then(|r| r.problem().map_or(Ok(()), Err))
+                .map_err(serde::de::Error::custom),
+            Kind::Route => serde_json::from_value::<crate::route::Route>(item)
                 .map_err(|e| e.to_string())
                 .and_then(|r| r.problem().map_or(Ok(()), Err))
                 .map_err(serde::de::Error::custom),

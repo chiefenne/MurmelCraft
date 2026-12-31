@@ -55,6 +55,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | draw vector arrows | Alt + V | `arrows.set` |
 | trace streamlines | Alt + L | `stream.set` |
 | fly through the mesh along a streamline, stop and look around | Shift + F, or right-click a line or a point | `ride.set`, `ride.go`, `ride.stop`, `ride.keep` |
+| fly along a path of your own instead | Flight path (Alt + F): click the points, or press A where you are | `route.point`, `ride.set` `route` |
 | make a movie of that ride, with its stops | Ride settings, Movie of the ride… | `export.movie` `motion: ride` |
 | change what flies in front of that ride, or use an STL or STEP file of your own | Object, in the ride's bar; O shows or hides it | `ride.object` |
 | show the field on the walls | Alt + U | `surface.set` |
@@ -170,6 +171,7 @@ values), smooth (the default) or banded, contour lines, nine colour maps
 | vector arrows | Alt + V | `arrows.set` | stand on slices (or `surface`); at most 10 000 |
 | streamlines (up to 8 sets) | Alt + L | `stream.set` | seeds on a line, ball, patch or plane; lines or tubes |
 | a ride along a streamline, with stops to look around | Shift + F; right-click a line or a point; X stop here, K keep this view, V behind or nose, B level or leaning, O the object in front, N the readout (speed, distance, a field's value), Esc leave | `ride.set`, `ride.play`, `ride.go`, `ride.look`, `ride.stop`, `ride.keep`, `ride.object`, `ride.end` | as fast as the flow, stretched to the seconds set; the view stays off the walls ([how](streamline-ride.md)) |
+| a flight path of your own: a smooth curve through your points, open or a closed loop | Alt + F: click to add a point, click the line to add one between, drag to move, right-click to remove, type the coordinates; A adds one where you look from | `route.set`, `route.point`, `route.clear`; `ride.set` `route` flies it | up to 16 paths; one may go through a wall, the places are marked |
 | surface values (field on the walls) | Alt + U | `surface.set` | the file's own wall values (y+, wall shear) where written |
 | datum surface (box, sphere, cylinder, added geometry) | Alt + D | `datum.set` | cut like a slice |
 | derived fields | Derived fields… | `field.derive` | vorticity, Q, λ₂, helicity, total pressure, Cp, density gradient, turbomachinery, turbulence, wall distance, statistics |
@@ -754,6 +756,7 @@ Overview: a blocked VTKHDF file beyond the memory budget, no region read.
 | arrows | yes | limited | yes | overview: they stay on the preview grid |
 | streamlines | yes | limited | yes | overview: traced through the blocks, at most a quarter of the budget (BLOCK006) |
 | ride along a streamline | yes | limited | yes | overview: along a line of a set, at an even pace when the set is not coloured by the speed; a line through a point needs a region's cells (RIDE003) |
+| flight path of your own | yes | yes | yes | also on a surface, and without a mesh round an added geometry; on an overview at an even pace, without the flow's speed |
 | surface values | yes | yes | yes | |
 | datum surfaces | yes | no | yes | overview: accepted but not drawn yet |
 | derived fields (`field.derive`) | yes | no | yes | overview: refused (FIELD005, no cell velocity or pressure) |
@@ -861,6 +864,7 @@ that list alone, and a test holds every command against it.
 | first look at a result | `mesh.open fields.vtkhdf` → `display.color_by` field → `slice.set` → `arrows.set` → `export.image` |
 | vortex picture | `field.derive q-criterion` → `iso.set q_criterion` above 0 → `display.color_by` speed → `geometry.set see_through` → `export.image` |
 | inside a closed duct | `slice.set` series → `cutout.set` → `stream.set` seed patch inlet, tubes → `export.movie` orbit |
+| the same flight along your own way | `route.set` with `points` → `ride.set` with `route` → `ride.stop`, `ride.keep` → `export.movie` ride |
 | flight through a passage | `stream.set` → `ride.set` → `ride.stop`, `ride.keep` per place to look around → `export.movie` ride |
 | wall values | `surface.set` → `display.color_by` `y_plus` or `wall_shear_stress` (`field.foehn_derive` when the file has none) |
 | compressible flow | `mesh.open` → `schlieren.set` look knife_edge → (3-D) `line_of_sight` → `export.image` |
@@ -983,6 +987,7 @@ murmel info                               # version and platform
 | Alt + I | iso-surface | Alt + R | region |
 | Alt + V | arrows | Alt + O | cutout |
 | Alt + L | streamlines | Alt + T, G | see-through, hide geometry |
+| Alt + F | flight path of your own | A | add a point where you look from |
 | Shift + F | ride along a streamline | Space, comma, full stop (on a ride) | fly or stand, previous stop, next stop |
 | Alt + U | surface values | Shift + B | Prepare for meshing (STL patches) |
 | Ctrl + S (Blocking panel open) | save the blocking | Q, X, E, B, S, V (Blocking panel open) | Corners, Section, Extrude, Connect, Split, Move |
