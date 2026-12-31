@@ -72,6 +72,7 @@ fn ride_json(s: &Session, r: &Ride, w: &Way) -> Value {
         "how": r.how,
         "stops": stops,
         "object": object_json(s, &r.object),
+        "value": r.value,
         "length": w.path.length,
         "first": w.path.first(),
         "passage_width": w.path.width,
@@ -108,6 +109,11 @@ fn riding_json(s: &Session, w: &Way) -> Value {
         "speed": w.path.speed(m.share),
         "stop": m.stop.map(|k| k + 1),
         "looks": r.looks(&m),
+        "readout": s.ride_reading().map(|r| json!({
+            "speed": r.speed.map(|(v, unit)| json!({"value": v, "unit": unit})),
+            "distance": {"value": r.distance, "unit": s.unit().name()},
+            "value": r.value.map(|(name, v, unit)| json!({"name": name, "value": v, "unit": unit})),
+        })),
         "object": s.rider_drawn().map(|d| json!({
             "at": d.at,
             "nose": d.axes[0],
@@ -115,6 +121,45 @@ fn riding_json(s: &Session, w: &Way) -> Value {
             "length": d.model.length * d.scale,
         })),
     })
+}
+
+/// `x` with three significant digits, its zeros kept, so a value that
+/// runs does not change its width all the time.
+fn three(x: f64) -> String {
+    let a = x.abs();
+    if x == 0.0 || !x.is_finite() {
+        return "0.00".into();
+    }
+    if !(1e-3..1e6).contains(&a) {
+        return format!("{x:.2e}").replace('-', "\u{2212}");
+    }
+    let digits = (2 - a.log10().floor() as i32).clamp(0, 5) as usize;
+    format!("{x:.digits$}").replace('-', "\u{2212}")
+}
+
+/// The readout of the ride where it is now, as the window and the movies
+/// show it; `None` when none is under way or it is switched off.
+pub fn readout_text(s: &Session, i18n: &murmel_engine::i18n::I18n) -> Option<String> {
+    let r = s.ride_reading()?;
+    let with = |v: f64, unit: Option<&str>| match unit.filter(|u| !u.is_empty() && *u != "1") {
+        Some(u) => format!("{} {u}", three(v)),
+        None => three(v),
+    };
+    let mut parts = Vec::new();
+    if let Some((v, unit)) = &r.speed {
+        let v = with(*v, unit.as_deref());
+        parts.push(i18n.tr_args("ride-readout-speed", &[("value", v.into())]));
+    }
+    let v = with(r.distance, Some(s.unit().name()));
+    parts.push(i18n.tr_args("ride-readout-distance", &[("value", v.into())]));
+    if let Some((name, v, unit)) = &r.value {
+        let v = with(*v, unit.as_deref());
+        parts.push(i18n.tr_args(
+            "ride-readout-value",
+            &[("name", name.clone().into()), ("value", v.into())],
+        ));
+    }
+    Some(parts.join(" \u{b7} "))
 }
 
 #[derive(Deserialize)]
@@ -132,6 +177,10 @@ struct SetInput {
     follow: Option<f64>,
     wait: Option<bool>,
     hold: Option<f64>,
+    readout: Option<bool>,
+    /// `null`: chosen by itself.
+    #[serde(default, deserialize_with = "given")]
+    value: Option<Option<String>>,
 }
 
 /// The vector field a line through a point follows: the one named, else
@@ -192,6 +241,15 @@ pub(crate) fn ride_set(input: Value, s: &mut Session) -> Run {
     if i.field.is_some() && i.point.is_none() {
         return Err(bad("field goes with a point"));
     }
+    if let Some(Some(n)) = &i.value
+        && !need_fields(s)?
+            .get(n)
+            .is_some_and(|f| f.location != murmel_engine::field::Location::Boundary)
+    {
+        return Err(cannot(format!(
+            "the open mesh has no field {n} with values inside; field.list names them"
+        )));
+    }
     let old = s.display.clone();
     let track = if let Some(point) = i.point {
         Some(Track::Through {
@@ -239,12 +297,14 @@ pub(crate) fn ride_set(input: Value, s: &mut Session) -> Run {
             how: r.how,
             stops: Vec::new(),
             object: r.object,
+            value: r.value,
         },
         (None, Some(track)) => Ride {
             track,
             how: crate::defaults::fresh(s, Kind::Ride, How::default()),
             stops: Vec::new(),
             object: crate::defaults::fresh(s, Kind::RideObject, Rider::default()),
+            value: None,
         },
         (None, None) => return Err(none()),
     };
@@ -257,6 +317,10 @@ pub(crate) fn ride_set(input: Value, s: &mut Session) -> Run {
     h.follow = i.follow.unwrap_or(h.follow);
     h.wait = i.wait.unwrap_or(h.wait);
     h.hold = i.hold.unwrap_or(h.hold);
+    h.readout = i.readout.unwrap_or(h.readout);
+    if let Some(v) = i.value {
+        ride.value = v;
+    }
     let refused = ride.problem().map(bad);
     s.display.ride = Some(ride);
     let refused = refused.or_else(|| s.ride_way().err().map(cannot));
@@ -803,7 +867,9 @@ pub(crate) fn ride_set_schema() -> Value {
             "fov_deg": {"type": "number", "minimum": MIN_FOV_DEG, "maximum": MAX_FOV_DEG, "description": "Vertical field of view (default 65)"},
             "follow": {"type": "number", "minimum": MIN_FOLLOW, "maximum": MAX_FOLLOW, "description": "How far behind the view follows, in passage widths (default 0.75)"},
             "wait": {"type": "boolean", "description": "In the window: stand at every stop until you go on (default false: the stops' seconds)"},
-            "hold": {"type": "number", "minimum": 0, "maximum": MAX_HOLD, "description": "Seconds a new stop and a newly kept view are held (default 2)"}
+            "hold": {"type": "number", "minimum": 0, "maximum": MAX_HOLD, "description": "Seconds a new stop and a newly kept view are held (default 2)"},
+            "readout": {"type": "boolean", "description": "Show the speed, the distance come and a field's value there, in the window and in movies (default true)"},
+            "value": {"type": ["string", "null"], "description": "The field of the readout, a vector's magnitude; null (default): the one shown, else the pressure, else the file's first scalar"}
         }),
         &[],
     )

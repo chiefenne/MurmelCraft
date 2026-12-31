@@ -1551,6 +1551,8 @@ pub struct Session {
     pub riding: Option<crate::ride::Riding>,
     pub(crate) ride_kept: Option<crate::ride::Way>,
     pub(crate) ride_walls: Option<crate::ride::Walls>,
+    /// The readout's field along the way.
+    pub(crate) ride_profile: Option<crate::ride::Profile>,
     /// The file of its object, read once.
     pub(crate) ride_own: Option<crate::rider::OwnRead>,
     /// The undo and redo steps of the open mesh.
@@ -1978,6 +1980,7 @@ impl Session {
             riding: None,
             ride_kept: None,
             ride_walls: None,
+            ride_profile: None,
             ride_own: None,
             journal: Journal::default(),
             preloaded: None,
@@ -2481,6 +2484,7 @@ impl Session {
         self.riding = None;
         self.ride_kept = None;
         self.ride_walls = None;
+        self.ride_profile = None;
         self.ride_own = None;
     }
 

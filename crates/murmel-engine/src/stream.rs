@@ -745,6 +745,14 @@ impl std::fmt::Debug for Traced {
 }
 
 impl Traced {
+    /// The magnitude of the field traced.
+    pub(crate) fn speed(&self) -> FieldChoice {
+        FieldChoice {
+            name: self.key.field.clone(),
+            component: Component::Magnitude,
+        }
+    }
+
     /// Whether it was made for `s` as it is now (the region aside).
     pub fn fits(&self, s: &Stream) -> bool {
         self.key.field == s.field
@@ -1356,14 +1364,22 @@ pub fn through(
 /// when it is not known (an overview's lines name no cells, unless they
 /// are coloured by it).
 pub fn speeds(mesh: &Mesh, fields: &FieldSet, t: &Traced, n: usize) -> Vec<f64> {
+    along(mesh, fields, t, n, &t.speed())
+}
+
+/// The values of `field` at each point of line `n` of `t`; empty when
+/// they are not known, as [`speeds`].
+pub(crate) fn along(
+    mesh: &Mesh,
+    fields: &FieldSet,
+    t: &Traced,
+    n: usize,
+    field: &FieldChoice,
+) -> Vec<f64> {
     let Some(line) = t.lines.get(n) else {
         return Vec::new();
     };
-    let speed = FieldChoice {
-        name: t.key.field.clone(),
-        component: Component::Magnitude,
-    };
-    if t.color.as_ref() == Some(&speed) {
+    if t.color.as_ref() == Some(field) {
         return line.values.clone();
     }
     if line.cells.len() != line.points.len() || line.cells.contains(&NO_CELL) {
@@ -1373,7 +1389,7 @@ pub fn speeds(mesh: &Mesh, fields: &FieldSet, t: &Traced, n: usize) -> Vec<f64> 
         lines: vec![line.clone()],
         ..t.clone()
     };
-    let mut one = recolor(one, mesh, fields, &Some(speed));
+    let mut one = recolor(one, mesh, fields, &Some(field.clone()));
     one.lines.pop().map(|l| l.values).unwrap_or_default()
 }
 

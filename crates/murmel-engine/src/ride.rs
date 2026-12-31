@@ -27,11 +27,12 @@
 use std::sync::Arc;
 
 use glam::{DQuat, DVec3};
-use murmel_mesh::{Mesh, PatchRole};
+use murmel_mesh::{Location, Mesh, PatchRole};
 use serde::{Deserialize, Serialize};
 
 use crate::camera::{Camera, Projection};
-use crate::field::FieldSet;
+use crate::display::ColorBy;
+use crate::field::{Component, FieldChoice, FieldSet};
 use crate::rider::Rider;
 use crate::session::Session;
 use crate::stream::Traced;
@@ -196,6 +197,10 @@ pub struct Ride {
     /// What flies in front ([`crate::rider`]).
     #[serde(default)]
     pub object: Rider,
+    /// The field the readout gives beside the speed (a vector's
+    /// magnitude); `None` chooses by itself ([`Session::ride_field`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
 }
 
 /// How a ride goes; each value can be your default
@@ -216,6 +221,8 @@ pub struct How {
     pub wait: bool,
     /// What a new stop and a new kept view are held for.
     pub hold: f64,
+    /// Show the speed, the distance come and a value of the field there.
+    pub readout: bool,
 }
 
 impl Default for How {
@@ -229,13 +236,14 @@ impl Default for How {
             follow: FOLLOW,
             wait: false,
             hold: HOLD,
+            readout: true,
         }
     }
 }
 
 /// The values of [`How`] by name.
-pub const KEYS: [&str; 8] = [
-    "view", "horizon", "pace", "seconds", "fov_deg", "follow", "wait", "hold",
+pub const KEYS: [&str; 9] = [
+    "view", "horizon", "pace", "seconds", "fov_deg", "follow", "wait", "hold", "readout",
 ];
 
 impl How {
@@ -1238,6 +1246,56 @@ pub struct Way {
     pub timeline: Arc<Timeline>,
     /// The set and the line of it that is ridden, both from 0.
     pub line: Option<(usize, usize)>,
+    /// What was traced, and which of its lines is ridden.
+    traced: (Arc<Traced>, usize),
+}
+
+/// What the readout says at one place of the ride.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reading {
+    /// The flow's speed and its unit, when it is known.
+    pub speed: Option<(f64, Option<String>)>,
+    /// The distance come from the start of the line, in the mesh's unit.
+    pub distance: f64,
+    /// The field's title, its value and its unit.
+    pub value: Option<(String, f64, Option<String>)>,
+}
+
+/// The readout's field along the whole way, made when the way, the
+/// results or the field change.
+#[derive(Clone, Debug)]
+pub(crate) struct Profile {
+    path: Arc<Path>,
+    fields: Arc<FieldSet>,
+    field: Option<FieldChoice>,
+    /// At the samples of the path; empty when not known.
+    values: Vec<f64>,
+}
+
+/// `values` at the points of a line, at [`SAMPLES`] places spread evenly
+/// over its length; empty when one is missing.
+fn spread(points: &[[f64; 3]], values: &[f64]) -> Vec<f64> {
+    if values.len() != points.len() || points.len() < 2 || !values.iter().all(|v| v.is_finite()) {
+        return Vec::new();
+    }
+    let mut along = vec![0.0];
+    let mut length = 0.0;
+    for w in points.windows(2) {
+        length += DVec3::from(w[0]).distance(DVec3::from(w[1]));
+        along.push(length);
+    }
+    let mut j = 0;
+    (0..SAMPLES)
+        .map(|i| {
+            let s = length * i as f64 / (SAMPLES - 1) as f64;
+            while j + 2 < along.len() && along[j + 1] < s {
+                j += 1;
+            }
+            let d = along[j + 1] - along[j];
+            let t = if d > 0.0 { (s - along[j]) / d } else { 0.0 };
+            values[j] + (values[j + 1] - values[j]) * t.clamp(0.0, 1.0)
+        })
+        .collect()
 }
 
 /// The walls of the open mesh in a search tree, for the room round the
@@ -1321,11 +1379,11 @@ impl Session {
                 && w.ride.track == ride.track
                 && w.ride.how.follow == ride.how.follow
         });
-        let (path, line) = match kept {
+        let (path, line, traced) = match kept {
             Some(w) if w.ride == ride => return Ok(w.clone()),
-            Some(w) => (w.path.clone(), w.line),
+            Some(w) => (w.path.clone(), w.line, w.traced.clone()),
             None => {
-                let (points, speed, line) = match (&source, &ride.track) {
+                let (points, speed, line, traced) = match (&source, &ride.track) {
                     (Source::Trace(t), Track::Line { stream, line }) => {
                         let n = *line as usize - 1;
                         let n = if n < t.lines.len() {
@@ -1338,6 +1396,7 @@ impl Session {
                             t.lines[n].points.clone(),
                             speed,
                             Some((*stream as usize - 1, n)),
+                            (t.clone(), n),
                         )
                     }
                     (_, Track::Through { field, point }) => {
@@ -1346,8 +1405,8 @@ impl Session {
                         }
                         let t = crate::stream::through(&m.mesh, &m.fields, field, *point)?;
                         let speed = crate::stream::speeds(&m.mesh, &m.fields, &t, 0);
-                        let line = t.lines.into_iter().next().unwrap_or_default();
-                        (line.points, speed, None)
+                        let points = t.lines.first().map(|l| l.points.clone());
+                        (points.unwrap_or_default(), speed, None, (Arc::new(t), 0))
                     }
                     _ => return Err("the line is not traced".into()),
                 };
@@ -1363,7 +1422,7 @@ impl Session {
                 let span = 2.0 * m.domain().bounds().radius();
                 let path = Path::new(&points, &speed, &room, span, ride.how.follow)
                     .ok_or("the line has no length to ride")?;
-                (Arc::new(path), line)
+                (Arc::new(path), line, traced)
             }
         };
         let way = Way {
@@ -1372,6 +1431,7 @@ impl Session {
             source,
             path,
             line,
+            traced,
         };
         self.ride_kept = Some(way.clone());
         Ok(way)
@@ -1403,9 +1463,110 @@ impl Session {
     /// Put the camera where the ride is.
     pub fn ride_look(&mut self, way: &Way) {
         self.rider_read();
+        self.ride_read(way);
         if let (Some(r), Some(ride)) = (&self.riding, &self.display.ride) {
             self.camera = r.camera(&way.path, &way.timeline, &ride.how);
         }
+    }
+
+    /// The field the readout gives beside the speed: the one chosen for
+    /// the ride; else the one the mesh or the line ridden is coloured by,
+    /// unless that is the speed; else the pressure; else the file's first
+    /// scalar that is no label.
+    pub fn ride_field(&self, way: &Way) -> Option<FieldChoice> {
+        let fields = &self.mesh.as_ref()?.fields;
+        let named = |n: &str| FieldChoice {
+            name: n.to_string(),
+            component: Component::Magnitude,
+        };
+        let ride = self.display.ride.as_ref()?;
+        if let Some(n) = &ride.value {
+            return fields.get(n).map(|_| named(n));
+        }
+        let speed = way.traced.0.speed();
+        let shown = (self.display.color_by == ColorBy::Field)
+            .then(|| self.display.field.clone())
+            .flatten();
+        let line = way
+            .line
+            .and_then(|(k, _)| self.display.streams.get(k)?.color.clone());
+        let is = |n: &str| {
+            fields
+                .get(n)
+                .is_some_and(|f| !f.is_vector() && f.location != Location::Boundary)
+        };
+        let names = fields.names_by_kind().0;
+        shown
+            .into_iter()
+            .chain(line)
+            .find(|c| *c != speed && fields.get(&c.name).is_some())
+            .or_else(|| {
+                let pressure = ["pressure", "p", "static_pressure"];
+                let find = |p: &str| names.iter().find(|n| n.eq_ignore_ascii_case(p) && is(n));
+                pressure.into_iter().find_map(find).map(|n| named(n))
+            })
+            .or_else(|| {
+                let other = |n: &&&str| is(n) && !n.eq_ignore_ascii_case("speed");
+                names.iter().find(other).map(|n| named(n))
+            })
+    }
+
+    /// Work out the readout's field along the way, when it changed.
+    fn ride_read(&mut self, way: &Way) {
+        let on = self.display.ride.as_ref().is_some_and(|r| r.how.readout);
+        let (true, Some(m)) = (on, &self.mesh) else {
+            return;
+        };
+        let field = self.ride_field(way);
+        if self.ride_profile.as_ref().is_some_and(|p| {
+            Arc::ptr_eq(&p.path, &way.path) && Arc::ptr_eq(&p.fields, &m.fields) && p.field == field
+        }) {
+            return;
+        }
+        let (traced, n) = &way.traced;
+        let values = match (&field, traced.lines.get(*n)) {
+            (Some(f), Some(l)) => spread(
+                &l.points,
+                &crate::stream::along(&m.mesh, &m.fields, traced, *n, f),
+            ),
+            _ => Vec::new(),
+        };
+        self.ride_profile = Some(Profile {
+            path: way.path.clone(),
+            fields: m.fields.clone(),
+            field,
+            values,
+        });
+    }
+
+    /// What the readout says where the ride is now; `None` when no ride is
+    /// under way or its readout is switched off.
+    pub fn ride_reading(&self) -> Option<Reading> {
+        let (r, way) = (self.riding.as_ref()?, self.ride_kept.as_ref()?);
+        if !self.display.ride.as_ref()?.how.readout {
+            return None;
+        }
+        let share = way.timeline.at(r.time).share;
+        let fields = &self.mesh.as_ref()?.fields;
+        let unit = |n: &str| fields.get(n).and_then(|f| f.unit.clone());
+        let value = self
+            .ride_profile
+            .as_ref()
+            .filter(|p| Arc::ptr_eq(&p.path, &way.path) && !p.values.is_empty())
+            .and_then(|p| {
+                let f = p.field.as_ref()?;
+                let vector = fields.get(&f.name)?.is_vector();
+                let v = at_f(&p.values, way.path.index(share));
+                Some((f.title(vector), v, unit(&f.name)))
+            });
+        Some(Reading {
+            speed: way
+                .path
+                .speed(share)
+                .map(|v| (v, unit(&way.traced.0.speed().name))),
+            distance: share * way.path.length,
+            value,
+        })
     }
 
     fn ride_drawn(&mut self, way: &Way) {
@@ -1555,6 +1716,7 @@ mod tests {
             how,
             stops,
             object: Rider::default(),
+            value: None,
         }
     }
 

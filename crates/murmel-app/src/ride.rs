@@ -342,6 +342,10 @@ impl MurmelApp {
             });
         });
         for (id, input) in calls {
+            if id == "window.export_movie" {
+                self.open_movie();
+                continue;
+            }
             if id == "window.color" {
                 let label = self.i18n.tr("ride-object-colored");
                 self.open_color_edit(crate::color_edit::RIDE_OBJECT, &label, false);
@@ -616,7 +620,38 @@ impl MurmelApp {
         {
             set(json!({ "wait": wait }));
         }
+        let mut readout = how.readout;
+        if ui
+            .checkbox(&mut readout, self.i18n.tr("default-ride-readout"))
+            .changed()
+        {
+            set(json!({ "readout": readout }));
+        }
+        if readout {
+            ui.horizontal(|ui| {
+                let name = self.i18n.tr("ride-readout-field");
+                ui.label(&name);
+                let auto = self.i18n.tr("ride-readout-field-auto");
+                let now = ride.value.clone().unwrap_or_else(|| auto.clone());
+                pick(ui, "ride-readout-field", &name, &now, |ui| {
+                    if ui.selectable_label(ride.value.is_none(), &auto).clicked() {
+                        set(json!({ "value": null }));
+                    }
+                    let fields = self.session.mesh.as_ref().map(|m| &m.fields);
+                    for f in fields.into_iter().flat_map(|s| s.names_by_kind().0) {
+                        let on = ride.value.as_deref() == Some(f);
+                        if ui.selectable_label(on, f).clicked() {
+                            set(json!({ "value": f }));
+                        }
+                    }
+                });
+            });
+        }
         ui.separator();
+        if ui.button(self.i18n.tr("ride-movie")).clicked() {
+            picked = Some(("window.export_movie", Value::Null));
+            ui.close();
+        }
         if let Some(c) = self.kind_all_default_entries(ui, Kind::Ride, json!({"kind": "ride"})) {
             picked = Some(c);
         }

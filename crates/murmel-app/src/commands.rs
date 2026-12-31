@@ -144,7 +144,7 @@ impl MurmelApp {
                 "window.export_image" => self.export.open = true,
                 "window.restore_view" => self.restore_view_dialog(),
                 "window.export_again" => self.export_again(),
-                "window.export_movie" => self.movie.open = true,
+                "window.export_movie" => self.open_movie(),
                 "window.derived" => self.open_derived(),
                 "window.porous" => self.open_porous(),
                 "window.particles" => self.show_particles = !self.show_particles,

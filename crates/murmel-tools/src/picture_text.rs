@@ -127,6 +127,18 @@ pub fn stamp_now(pattern: &str) -> Result<String, Diagnostic> {
     stamp(pattern, &ZonedDateTime::now())
 }
 
+/// One line in a panel, in the theme's colour at the usual size.
+pub fn note(text: String, at: murmel_engine::export_look::Anchor) -> TextBlock {
+    TextBlock {
+        text,
+        at,
+        pt: TEXT_PT as f32,
+        color: None,
+        opacity: 1.0,
+        panel: true,
+    }
+}
+
 /// The texts `look` puts over a picture of `s` at `now`: the title, your
 /// lines, then the timestamp, in the order they stack at one anchor.
 pub fn blocks(
@@ -167,14 +179,7 @@ pub fn blocks(
     }
     if look.timestamp {
         let pattern = look.timestamp_format.pattern(&look.timestamp_pattern);
-        out.push(TextBlock {
-            text: stamp(&pattern, now)?,
-            at: look.timestamp_at,
-            pt: TEXT_PT as f32,
-            color: None,
-            opacity: 1.0,
-            panel: true,
-        });
+        out.push(note(stamp(&pattern, now)?, look.timestamp_at));
     }
     Ok(out)
 }

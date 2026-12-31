@@ -51,7 +51,7 @@ pub mod porous;
 mod prepare;
 pub mod probe;
 mod region;
-mod ride;
+pub mod ride;
 pub mod runs;
 mod schlieren;
 pub mod search;
