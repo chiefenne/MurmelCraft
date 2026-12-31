@@ -79,6 +79,7 @@ mod ride;
 mod ride_pictures;
 mod route;
 mod route_file;
+mod route_record;
 mod run_monitor;
 mod shortcuts;
 mod sides;

@@ -2,8 +2,9 @@
 //! docs/streamline-ride.md): `route.set` makes a path or changes it,
 //! `route.point` adds, moves and removes its points, `route.shape` sets
 //! them as a line, a circle or a spiral, `route.load` reads them from a
-//! file and `route.save` writes one, `route.clear` removes it. `ride.set`
-//! with `route` flies along it.
+//! file and `route.save` writes one, `route.record` takes over a flight you
+//! flew yourself, `route.clear` removes it. `ride.set` with `route` flies
+//! along it.
 
 use std::path::PathBuf;
 
@@ -13,6 +14,7 @@ use murmel_engine::geometry::{OwnScale, scale_into};
 use murmel_engine::ride::Track;
 use murmel_engine::route::{Look, MAX_HEIGHT, MAX_POINTS, MAX_ROUTES, Route, Shape, length};
 use murmel_engine::route_file;
+use murmel_engine::route_record::{MAX_PLACES, MAX_SECONDS, MAX_SMOOTH, Recording, path_of};
 use murmel_engine::route_shape::{MAX_TURNS, Sizes, openings, patch_middle};
 use murmel_mesh::units::Units;
 use murmel_mesh::{Bounds, PatchRole};
@@ -66,6 +68,7 @@ pub(crate) fn route_json(s: &mut Session, k: usize) -> Value {
         "shape": r.shape,
         "look": look_json(r.look),
         "looks_at": r.target(),
+        "aims": r.aims,
         "length": length(&r.curve().0),
         "through_walls": marks
             .parts
@@ -81,6 +84,7 @@ fn look_json(l: Look) -> Value {
         Look::Ahead => json!("ahead"),
         Look::Center => json!("center"),
         Look::At(p) => json!(p),
+        Look::Flown => json!("flown"),
     }
 }
 
@@ -99,8 +103,9 @@ impl LookInput {
             LookInput::Word(w) => match w.as_str() {
                 "ahead" => Ok(Look::Ahead),
                 "center" => Ok(Look::Center),
+                "flown" => Ok(Look::Flown),
                 _ => Err(bad(format!(
-                    "look {w}: say ahead, center or a place [x, y, z]"
+                    "look {w}: say ahead, center, flown or a place [x, y, z]"
                 ))),
             },
         }
@@ -117,6 +122,21 @@ fn fresh(s: &Session) -> Result<Route, Diagnostic> {
         return Err(bad(format!("there are {MAX_ROUTES} flight paths already")));
     }
     Ok(crate::defaults::fresh(s, Kind::Route, Route::default()))
+}
+
+/// The path that points from elsewhere go into: the one named, else the
+/// current one when it is empty, else a new one. Points set by hand and
+/// shapes are left alone unless their path is named.
+fn own_place(s: &Session, new: bool, route: Option<u32>) -> Result<(usize, Route), Diagnostic> {
+    let k = match (new, route) {
+        (true, _) => None,
+        (_, Some(_)) => index(s, route)?,
+        _ => current(s).filter(|k| s.display.routes[*k].points.is_empty()),
+    };
+    Ok(match k {
+        Some(k) => (k, s.display.routes[k].clone()),
+        None => (s.display.routes.len(), fresh(s)?),
+    })
 }
 
 /// Put `r` in place of path `k` (a new one when there is none). A ride
@@ -164,6 +184,7 @@ pub(crate) fn route_set(input: Value, s: &mut Session) -> Run {
     }
     if i.points.is_some() {
         r.free();
+        r.forget_aims();
     } else if i.closed.is_some_and(|c| c != r.closed)
         && let Some(shape) = &r.shape
     {
@@ -242,7 +263,8 @@ pub(crate) fn route_point(input: Value, s: &mut Session) -> Run {
                 .checked_sub(1)
                 .ok_or_else(|| Diagnostic::new("ROUTE001", "the flight path has no point"))?,
         };
-        r.points.remove(n);
+        r.remove(n);
+        r.settle();
         return put(s, k, r);
     }
     let at = if let Some(p) = i.at {
@@ -276,7 +298,11 @@ pub(crate) fn route_point(input: Value, s: &mut Session) -> Run {
                 Some(a) => mine(a)? + 1,
                 None => have,
             };
-            r.points.insert(n, at);
+            r.insert(n, at);
+            // The view's own way, where it is the view's own place.
+            if i.eye && !r.aims.is_empty() {
+                r.aims[n] = (-s.camera.to_eye()).into();
+            }
             n
         }
     };
@@ -639,17 +665,7 @@ pub(crate) fn route_load(input: Value, s: &mut Session) -> Run {
         Some(0) => return Err(bad("curves count from 1")),
         c => c.map(|c| c as usize - 1),
     };
-    // Points set by hand and shapes are left alone unless the path is
-    // named.
-    let k = match (i.new, i.route) {
-        (true, _) => None,
-        (_, Some(_)) => index(s, i.route)?,
-        _ => current(s).filter(|k| s.display.routes[*k].points.is_empty()),
-    };
-    let (k, was) = match k {
-        Some(k) => (k, s.display.routes[k].clone()),
-        None => (s.display.routes.len(), fresh(s)?),
-    };
+    let (k, was) = own_place(s, i.new, i.route)?;
     let f = route_file::read(&i.path, curve)
         .map_err(|e| Diagnostic::new("ROUTE004", format!("{}: {e}", i.path.display())))?;
     let model = s.scene_bounds();
@@ -676,6 +692,7 @@ pub(crate) fn route_load(input: Value, s: &mut Session) -> Run {
             l => l,
         },
         shape: None,
+        aims: Vec::new(),
         ..was
     };
     let bounds = Bounds::of(&r.points);
@@ -696,6 +713,50 @@ pub(crate) fn route_load(input: Value, s: &mut Session) -> Run {
         "skipped": f.skipped,
     });
     v["warnings"] = json!(warnings);
+    Ok(v)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecordInput {
+    places: Vec<[f64; 3]>,
+    #[serde(default)]
+    aims: Vec<[f64; 3]>,
+    #[serde(default)]
+    seconds: Vec<f64>,
+    smooth_s: Option<f64>,
+    route: Option<u32>,
+    #[serde(default)]
+    new: bool,
+}
+
+pub(crate) fn route_record(input: Value, s: &mut Session) -> Run {
+    let i: RecordInput = parse(input)?;
+    need_view(s)?;
+    if i.new && i.route.is_some() {
+        return Err(bad("give new, or the path to change, not both"));
+    }
+    let (k, was) = own_place(s, i.new, i.route)?;
+    let mut how = crate::defaults::fresh(s, Kind::RouteRecord, Recording::default());
+    how.smooth_s = i.smooth_s.unwrap_or(how.smooth_s);
+    let (points, aims) = path_of(&i.places, &i.aims, &i.seconds, how).map_err(bad)?;
+    // One recorded before, smoothed otherwise now, goes on looking where
+    // it was told to.
+    let look = match was.look {
+        l if !was.aims.is_empty() && !aims.is_empty() => l,
+        _ if aims.is_empty() => Look::Ahead,
+        _ => Look::Flown,
+    };
+    let r = Route {
+        points,
+        aims,
+        look,
+        closed: false,
+        shape: None,
+        ..was
+    };
+    let mut v = put(s, k, r)?;
+    v["recording"] = json!({"places": i.places.len(), "smooth_s": how.smooth_s});
     Ok(v)
 }
 
@@ -750,7 +811,7 @@ pub(crate) fn route_set_schema() -> Value {
             "closed": {"type": "boolean", "description": "Join the last point to the first (from three points on)"},
             "shown": {"type": "boolean", "description": "Draw it in the window (default true)"},
             "height": {"type": "number", "minimum": 0, "maximum": MAX_HEIGHT, "description": "How far off a wall a click on it puts a point, as a share of the size of the mesh (default 0.03)"},
-            "look": {"anyOf": [{"enum": ["ahead", "center"]}, vec3()], "description": "Where a ride along it looks: ahead (default), center (the centre of its shape, else the middle of its points) or a place [x, y, z]"}
+            "look": {"anyOf": [{"enum": ["ahead", "center", "flown"]}, vec3()], "description": "Where a ride along it looks: ahead (default), center (the centre of its shape, else the middle of its points), flown (a recorded path alone: as you looked when you flew it) or a place [x, y, z]"}
         }),
         &[],
     )
@@ -803,6 +864,20 @@ pub(crate) fn route_load_schema() -> Value {
             "unit": {"enum": Units::ALL.map(Units::name), "description": "List of points: the unit of its numbers (default what the file says, else that of the mesh)"}
         }),
         &["path"],
+    )
+}
+
+pub(crate) fn route_record_schema() -> Value {
+    object(
+        json!({
+            "places": {"type": "array", "items": vec3(), "minItems": 2, "maxItems": MAX_PLACES, "description": "Where the view was looked at from, one place after another, in the mesh's coordinates"},
+            "aims": {"type": "array", "items": vec3(), "maxItems": MAX_PLACES, "description": "The direction looked in at each place (default: not recorded, the ride looks ahead)"},
+            "seconds": {"type": "array", "items": {"type": "number"}, "maxItems": MAX_PLACES, "description": format!("When it was at each place, growing, up to {MAX_SECONDS} s after the first (default: 30 places in a second)")},
+            "smooth_s": {"type": "number", "minimum": 0, "maximum": MAX_SMOOTH, "description": "How many seconds the smoothing reaches over, 0 for none (default 0.4 or your default)"},
+            "route": {"type": "integer", "minimum": 1, "description": "The path it goes into, from 1, instead of the points there (default: the current one when it has no points, else a new one)"},
+            "new": {"type": "boolean", "description": "Add a path"}
+        }),
+        &["places"],
     )
 }
 
@@ -1340,5 +1415,116 @@ mod tests {
             assert!((0..3).all(|k| b.min[k] < p[k] && p[k] < b.max[k]), "{p:?}");
         }
         ok(call("ride.set", json!({"route": 1}), &mut s));
+    }
+
+    /// Invariant: a recorded flight is a path of its own that the ride
+    /// looks along as it was flown, points can still be moved, added and
+    /// removed with their aims, a session keeps it, and new points or a
+    /// shape look ahead again. Breaks when aims and points part ways or
+    /// the ride is not made again for another look.
+    #[test]
+    fn a_recorded_flight_is_a_path_that_looks_as_it_was_flown() {
+        let mut s = channel();
+        ok(call(
+            "route.set",
+            json!({"points": [[0, 0, 0], [1, 0, 0]]}),
+            &mut s,
+        ));
+        let b = s.scene_bounds();
+        let c = b.center();
+        // Along x and always looking up a little to the side.
+        let places: Vec<[f64; 3]> = (0..=90)
+            .map(|i| {
+                [
+                    b.min[0] + (b.max[0] - b.min[0]) * f64::from(i) / 90.0,
+                    c[1],
+                    c[2],
+                ]
+            })
+            .collect();
+        let aims = vec![[0.6, 0.0, 0.8]; 91];
+        let input = json!({"places": places, "aims": aims, "smooth_s": 0.2});
+        let r = ok(call("route.record", input, &mut s));
+        assert_eq!(r["route"]["route"], 2, "points set by hand stay");
+        assert_eq!(r["route"]["look"], "flown");
+        assert_eq!(r["recording"]["places"], 91);
+        let n = r["route"]["points"].as_array().unwrap().len();
+        assert_eq!(r["route"]["aims"].as_array().unwrap().len(), n);
+
+        ok(call(
+            "ride.set",
+            json!({"route": 2, "view": "nose"}),
+            &mut s,
+        ));
+        ok(call("ride.go", json!({"share": 0.5}), &mut s));
+        let looks = |s: &Session| -s.camera.to_eye();
+        assert!((looks(&s).z - 0.8).abs() < 0.02, "{:?}", looks(&s));
+        ok(call(
+            "route.set",
+            json!({"route": 2, "look": "ahead"}),
+            &mut s,
+        ));
+        assert!(looks(&s).x > 0.99, "{:?}", looks(&s));
+        ok(call(
+            "route.set",
+            json!({"route": 2, "look": "flown"}),
+            &mut s,
+        ));
+        assert!((looks(&s).z - 0.8).abs() < 0.02, "{:?}", looks(&s));
+        ok(call("ride.end", json!({}), &mut s));
+
+        let dir = std::env::temp_dir().join(format!("murmel-recorded-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("flown.murmel");
+        ok(call("session.save", json!({ "path": path }), &mut s));
+        let routes = s.display.routes.clone();
+        ok(call("route.clear", json!({"all": true}), &mut s));
+        ok(call("session.load", json!({ "path": path }), &mut s));
+        assert_eq!(s.display.routes, routes);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let r = ok(call(
+            "route.point",
+            json!({"route": 2, "at": c, "after": 1}),
+            &mut s,
+        ));
+        assert_eq!(r["route"]["aims"].as_array().unwrap().len(), n + 1);
+        let r = ok(call(
+            "route.point",
+            json!({"route": 2, "eye": true}),
+            &mut s,
+        ));
+        let last = r["route"]["aims"].as_array().unwrap().last().unwrap();
+        assert!((last[0].as_f64().unwrap() - looks(&s).x).abs() < 1e-12);
+        ok(call(
+            "route.point",
+            json!({"route": 2, "remove": true}),
+            &mut s,
+        ));
+        let r = ok(call(
+            "route.point",
+            json!({"route": 2, "point": 2, "remove": true}),
+            &mut s,
+        ));
+        assert_eq!(r["route"]["aims"].as_array().unwrap().len(), n);
+
+        let r = ok(call(
+            "route.set",
+            json!({"route": 2, "points": [[0, 0, 0], [1, 0, 0]]}),
+            &mut s,
+        ));
+        assert_eq!(
+            (&r["route"]["look"], &r["route"]["aims"]),
+            (&json!("ahead"), &json!([]))
+        );
+        let e = call("route.set", json!({"route": 2, "look": "flown"}), &mut s);
+        assert_eq!(e.diagnostics[0].code, "ROUTE002");
+        let e = call(
+            "route.record",
+            json!({"places": [[1, 1, 1], [1, 1, 1]]}),
+            &mut s,
+        );
+        assert_eq!(e.diagnostics[0].code, "ROUTE002");
+        assert_eq!(s.display.routes.len(), 2);
     }
 }

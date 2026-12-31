@@ -425,6 +425,30 @@ in CAD (`.step`; `curve` when the file has several). In the window:
 Alt + F, *File*
 ([how it works](../streamline-ride.md#a-path-from-a-file)).
 
+<a id="fly-recorded"></a>
+## Fly along a recorded flight
+
+Places the view was at one after another, with the way it looked at each:
+from a flight of your own in the window, or from another program. The path
+is smoothed over half a second and the ride looks as recorded.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "fields.vtkhdf"}},
+  {"tool": "route.record", "input": {
+    "places": [[0.1, 0.1, 0.05], [0.5, 0.12, 0.05], [1.0, 0.09, 0.05], [1.5, 0.1, 0.05], [1.9, 0.1, 0.05]],
+    "aims": [[1, 0, 0], [1, 0.3, 0], [1, 0, 0], [1, -0.3, 0], [1, 0, 0]],
+    "seconds": [0, 2, 4, 6, 8],
+    "smooth_s": 0.5}},
+  {"tool": "ride.set", "input": {"route": 1, "seconds": 8, "view": "nose", "pace": "constant", "readout": false}},
+  {"tool": "export.movie", "input": {"path": "flown.gif", "motion": "ride", "width": 640, "height": 360, "fps": 10}}
+]
+```
+
+The places are in the mesh's coordinates. In the window nothing is typed:
+Shift + R, fly, Shift + R
+([how it works](../streamline-ride.md#a-recorded-flight)).
+
 <a id="sph-particles"></a>
 ## The particles of an SPH run: a picture, a slab, the liquid's surface, a movie
 

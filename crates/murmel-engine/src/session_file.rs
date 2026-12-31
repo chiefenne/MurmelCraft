@@ -48,7 +48,7 @@
 //! ride along a streamline with its stops (since 1.49), the object in
 //! front of it, its own file read again on loading (since 1.50), and its readout (1.51), the
 //! flight paths of your own (since 1.52), their shapes and where
-//! they look (since 1.53), the
+//! they look (since 1.53), the ways a recorded one looks (since 1.54), the
 //! user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
@@ -84,7 +84,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.53";
+pub const SESSION_VERSION: &str = "1.54";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 

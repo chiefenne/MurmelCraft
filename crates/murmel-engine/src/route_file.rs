@@ -47,6 +47,8 @@ pub const OFF: f64 = 2e-4;
 /// A turn of the line from one of its pieces to the next, in degrees, that
 /// is a corner.
 const CORNER: f64 = 20.0;
+/// How far the way you look may be off a recorded one, in degrees.
+const AIM_OFF: f64 = 3.0;
 /// Places along a line the path is compared with it at, at the least.
 const FILL: usize = 2000;
 
@@ -365,24 +367,45 @@ pub fn to_csv(r: &Route, unit: Option<Units>) -> String {
 /// Points of `line` whose smooth curve ([`Route::curve`]) keeps within
 /// `off` of it, at most as many as a path has.
 pub fn fit(line: &[[f64; 3]], closed: bool, off: f64) -> Vec<[f64; 3]> {
-    let mut ends = line.to_vec();
+    choose(line, &[], closed, off).0
+}
+
+/// As [`fit`], for a line with the way you look at each of its points
+/// (`aims`, or none): the points chosen also carry that way within
+/// [`AIM_OFF`] degrees, turning evenly from one to the next.
+pub(crate) fn choose(
+    line: &[[f64; 3]],
+    aims: &[DVec3],
+    closed: bool,
+    off: f64,
+) -> (Vec<[f64; 3]>, Vec<DVec3>) {
+    let aimed = aims.len() == line.len();
+    let mut ends: Vec<([f64; 3], DVec3)> = line
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (*p, if aimed { aims[i] } else { DVec3::ZERO }))
+        .collect();
     // Once more round to the first point, so each piece of a closed one
     // has an end.
     if closed {
-        ends.extend(line.first());
+        ends.extend(ends.first().copied());
     }
-    ends.dedup();
+    ends.dedup_by_key(|e| e.0);
+    let (ends, ways): (Vec<_>, Vec<_>) = ends.into_iter().unzip();
     if ends.len() < 2 {
-        return ends;
+        return (ends, if aimed { ways } else { Vec::new() });
     }
     // A long straight piece gets places of its own to compare at.
     let step = length(&ends) / FILL as f64;
     let mut line = vec![ends[0]];
-    for w in ends.windows(2) {
+    let mut aims = vec![ways[0]];
+    for (w, u) in ends.windows(2).zip(ways.windows(2)) {
         let n = (length(w) / step).round().max(1.0) as usize;
         let [a, b] = [w[0], w[1]].map(DVec3::from);
         line.extend((1..n).map(|i| <[f64; 3]>::from(a.lerp(b, i as f64 / n as f64))));
+        aims.extend((1..n).map(|i| turned(u[0], u[1], i as f64 / n as f64)));
         line.push(w[1]);
+        aims.push(u[1]);
     }
     let last = line.len() - 1;
     let mut along = vec![0.0];
@@ -440,6 +463,13 @@ pub fn fit(line: &[[f64; 3]], closed: bool, off: f64) -> Vec<[f64; 3]> {
                     break;
                 }
             }
+            if near && aimed {
+                near = (a + 1..b).all(|i| {
+                    let t = (along[i] - along[a]) / (along[b] - along[a]);
+                    let d = turned(aims[a], aims[b], t);
+                    d.angle_between(aims[i]).to_degrees() <= AIM_OFF
+                });
+            }
             if !near {
                 let half = 0.5 * (along[a] + along[b]);
                 more.push(at(half).clamp(a + 1, b - 1));
@@ -447,11 +477,17 @@ pub fn fit(line: &[[f64; 3]], closed: bool, off: f64) -> Vec<[f64; 3]> {
         }
         more.truncate(MAX_POINTS - chosen.len().min(MAX_POINTS));
         if more.is_empty() {
-            return r.points;
+            let ways = chosen.iter().map(|k| aims[*k]);
+            return (r.points, ways.filter(|_| aimed).collect());
         }
         chosen.extend(more);
         chosen.sort_unstable();
     }
+}
+
+/// The way between `a` and `b` at `t`.
+pub(crate) fn turned(a: DVec3, b: DVec3, t: f64) -> DVec3 {
+    a.lerp(b, t).try_normalize().unwrap_or(a)
 }
 
 /// How far `p` is from the piece `a`–`b`.

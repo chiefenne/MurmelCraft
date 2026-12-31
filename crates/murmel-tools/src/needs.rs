@@ -92,6 +92,7 @@ pub const SCENE: &[&str] = &[
     "window.ride",
     "window.route",
     "window.route_load",
+    "window.route_record",
     "window.route_save",
 ];
 

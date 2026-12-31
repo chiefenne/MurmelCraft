@@ -1566,6 +1566,9 @@ impl MurmelApp {
         if let Some(h) = self.ride_hint() {
             return h;
         }
+        if let Some(h) = self.record_hint() {
+            return h;
+        }
         if let Some(h) = self.route_hint() {
             return h;
         }
@@ -2316,6 +2319,7 @@ impl eframe::App for MurmelApp {
         self.export_window(&ctx);
         self.derived_window(&ctx);
         self.route_window(&ctx);
+        self.record_badge(&ctx);
         self.porous_window(&ctx);
         self.render_window(&ctx);
         self.convert_window(&ctx);

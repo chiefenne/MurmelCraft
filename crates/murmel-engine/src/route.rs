@@ -64,6 +64,10 @@ pub struct Route {
     /// Where the ride along it looks (since 1.53).
     #[serde(default, skip_serializing_if = "Look::is_ahead")]
     pub look: Look,
+    /// The way you looked at each point, of unit length: of a recorded
+    /// flight alone, else none (since 1.54).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aims: Vec<[f64; 3]>,
 }
 
 /// Where a ride along a path looks all the way.
@@ -77,6 +81,8 @@ pub enum Look {
     /// are set by hand.
     Center,
     At([f64; 3]),
+    /// The way you looked when you flew it ([`crate::route_record`]).
+    Flown,
 }
 
 impl Look {
@@ -107,6 +113,7 @@ impl Default for Route {
             height: HEIGHT,
             shape: None,
             look: Look::Ahead,
+            aims: Vec::new(),
         }
     }
 }
@@ -126,12 +133,90 @@ impl Route {
         r
     }
 
-    /// Set the points a shape gives.
+    /// Set the points a shape gives; ways to look that do not belong to
+    /// the points are dropped.
     pub fn settle(&mut self) {
         if let Some(s) = self.shape.filter(|s| s.problem().is_none()) {
             self.points = s.points();
             self.closed = s.closed();
         }
+        if self.shape.is_some() || self.aims.len() != self.points.len() {
+            self.aims.clear();
+        }
+        if self.look == Look::Flown && self.aims.is_empty() {
+            self.look = Look::Ahead;
+        }
+    }
+
+    /// Look ahead again, as a path that was not recorded does.
+    pub fn forget_aims(&mut self) {
+        self.aims.clear();
+        self.settle();
+    }
+
+    /// Put a point at `n`; on a recorded flight it looks the way its
+    /// neighbours do.
+    pub fn insert(&mut self, n: usize, at: [f64; 3]) {
+        if !self.aims.is_empty() {
+            let way = |k: usize| self.aims.get(k).map(|a| DVec3::from(*a));
+            let aim = match (n.checked_sub(1).and_then(way), way(n)) {
+                (Some(a), Some(b)) => crate::route_file::turned(a, b, 0.5),
+                (a, b) => a.or(b).unwrap_or(DVec3::X),
+            };
+            self.aims.insert(n, aim.into());
+        }
+        self.points.insert(n, at);
+    }
+
+    /// Take point `n` away.
+    pub fn remove(&mut self, n: usize) {
+        self.points.remove(n);
+        if n < self.aims.len() {
+            self.aims.remove(n);
+        }
+    }
+
+    /// The way to look at `n` even steps of the curve, when it is flown
+    /// as it was recorded.
+    pub(crate) fn ways(&self, n: usize) -> Vec<DVec3> {
+        if self.look != Look::Flown || self.aims.len() != self.points.len() {
+            return Vec::new();
+        }
+        let (line, of) = self.curve();
+        let mut each = Vec::with_capacity(line.len());
+        let mut i = 0;
+        while i < line.len() {
+            let own = of[i] as usize;
+            let run = of[i..].iter().take_while(|o| **o as usize == own).count();
+            let last = i + run == line.len();
+            // The last point of the line counts to the run before it.
+            let steps = if last { run - 1 } else { run }.max(1);
+            let next = of.get(i + run).map_or_else(
+                || if self.loops() { 0 } else { self.aims.len() - 1 },
+                |o| *o as usize,
+            );
+            let [a, b] = [own, next].map(|k| DVec3::from(self.aims[k]));
+            each.extend((0..run).map(|j| crate::route_file::turned(a, b, j as f64 / steps as f64)));
+            i += run;
+        }
+        let mut along = vec![0.0];
+        for w in line.windows(2) {
+            along.push(along[along.len() - 1] + length(w));
+        }
+        let whole = along[along.len() - 1];
+        let mut j = 0;
+        (0..n)
+            .map(|i| {
+                let s = whole * i as f64 / (n - 1).max(1) as f64;
+                while j + 2 < along.len() && along[j + 1] < s {
+                    j += 1;
+                }
+                let k = (j + 1).min(line.len() - 1);
+                let d = along[k] - along[j];
+                let t = if d > 0.0 { (s - along[j]) / d } else { 0.0 };
+                crate::route_file::turned(each[j], each[k], t.clamp(0.0, 1.0))
+            })
+            .collect()
     }
 
     /// Keep the points and forget the shape; a look at its centre stays
@@ -147,7 +232,7 @@ impl Route {
     /// The place looked at all the way, or `None` for the way ahead.
     pub fn target(&self) -> Option<[f64; 3]> {
         match self.look {
-            Look::Ahead => None,
+            Look::Ahead | Look::Flown => None,
             Look::At(p) => Some(p),
             Look::Center => match &self.shape {
                 Some(s) => Some(s.center()),
@@ -179,6 +264,13 @@ impl Route {
             && p.iter().any(|x| !x.is_finite())
         {
             return Some("the place looked at must be finite".into());
+        }
+        let way = |a: &[f64; 3]| (DVec3::from(*a).length() - 1.0).abs() < 1e-3;
+        if !self.aims.iter().all(way) {
+            return Some("the ways to look must be of length 1".into());
+        }
+        if self.look == Look::Flown && self.aims.is_empty() {
+            return Some("only a recorded flight can look as it was flown".into());
         }
         self.shape.as_ref().and_then(Shape::problem)
     }

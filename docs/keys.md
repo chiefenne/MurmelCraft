@@ -105,6 +105,7 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | `Down` | Ride: look down | `ride.look` (input from the session) |
 | `Escape`, `Shift + F` | Ride: leave | `ride.end` (input from the session) |
 | `Alt + F` | Flight path | window, then `route.set` |
+| `Shift + R` | Flight path: record your own flight, or end the recording | window, then `route.record` |
 | `A` | Flight path: add a point where you are | `route.point` (input from the session) |
 | `Space` | Play or pause the time series | `series.play` (input from the session) |
 | `Period` | Next time step | `series.go` (input from the session) |

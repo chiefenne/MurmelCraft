@@ -157,6 +157,7 @@ impl MurmelApp {
             self.clip_handles(ui, rect, &cam, dark);
             self.stream_handles(ui, rect, &cam, dark);
         }
+        self.record_view(ui, &cam);
         self.routes_overlay(ui, rect, &cam, dark);
         // a flat view does not turn
         if self.flat().is_none() {

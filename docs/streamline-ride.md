@@ -66,7 +66,7 @@ how fast the view turns; even acceleration between two places.
 
 Decided by the maintainer on 2026-12-31 (one card): four kinds, built one
 after the other: points you set, ready-made shapes, a curve from a file, a
-recorded flight. The first three are here.
+recorded flight. All four are here.
 
 - **The curve** goes through every point; between two of them it makes no
   loop and no cusp, and moving one bends it only as far as its second
@@ -127,8 +127,42 @@ recorded flight. The first three are here.
   Douglas and Peucker, 1973, with the path's curve in place of the chord).
   A corner of the drawing is rounded by no more than that.
 
+### A recorded flight
+
+- **What is recorded** is where the view is looked at from and the way it
+  looks, 30 times a second at most, for up to 10 minutes. You fly as you
+  always turn, move and zoom the view: mouse, keys, SpaceMouse, or a click
+  on the view cube.
+- **The unsteady hand** is taken out of both by a Gaussian over time (0.4
+  seconds, a setting; 0 leaves it out), as noise is taken out of any
+  measured curve. Towards the start and the end it reaches less far, so
+  both stay where they were. More smoothing cuts a tight turn; the flight
+  as it was flown is kept in the window until its points change, so another
+  value starts from it, not from the smoothed one.
+- **Points** are then chosen as for a CAD curve above: the ends and the
+  corners, and the middle of each piece until the path keeps within 0.1 %
+  of its length. A piece is also halved while the way you looked is more
+  than 3 degrees off an even turn from its one end to its other. So a long
+  straight flight has few points, and each can be moved like any other.
+- **The ride looks as you did.** Each point keeps the way you looked there,
+  and between two points it turns evenly. The limit on how fast the view
+  turns holds here too. *Look at* changes to the way ahead, the centre or a
+  place, and back. A point added later looks as its neighbours do, one
+  added with A as the view does.
+
 ## Limits
 
+- Of a recorded flight the way is kept, not the time: the ride flies it at
+  the flow's pace or evenly, and slows down at a stop, not where you did.
+- Turning on the spot leaves one point, with the way you looked last. A
+  stop with kept views looks around there.
+- The field of view is the ride's, 65 degrees at first and so wider than
+  the window's 30: everything looks smaller than when you flew it. *Ride
+  settings* changes it.
+- The tilt of the horizon is not recorded: it is level or banks, as the
+  ride is set.
+- A CSV file has places alone, so a recorded flight read back from one
+  looks ahead. The session file keeps the ways you looked.
 - Where an assembly places its parts is not followed for the curves of a
   STEP file: export the path from the part it is drawn in, or from an
   assembly in which that part lies at the origin.
@@ -258,5 +292,28 @@ US 7,623,900 above stays away as before: no path is searched for. US
 came up in several searches: its claims need a template, chosen among
 several, of how the view changes its place about a target that itself moves
 along a path; here the place looked at stands still. No claim read covers a curve through points a person sets, flown
-with the ride above. The recorded flight needs a search of its own before
-it is built.
+with the ride above.
+
+Searched a seventh time on 2026-12-31 for the recorded flight: recording a
+walk or flight through a model and playing it back, smoothing a recorded
+camera path, a camera path from the movement of the view.
+
+| Patent | State | What its independent claims need | Here |
+|---|---|---|---|
+| [US 6,480,191](https://patents.google.com/patent/US6480191B1/en), [RE39,830](https://patents.google.com/patent/USRE39830E1/en), recorded walkthrough narratives | expired | electronic documents shown in a three-dimensional environment and a recorded narrative of them, stored for playback | |
+| [US 10,289,289](https://patents.google.com/patent/US10289289B2/en), authoring of views and paths | active to 2036 | an authoring panel with indicators and a navigation panel with thumbnails beside the main window, an authored view made automatically | neither panel, no thumbnails |
+| [US 10,030,979](https://patents.google.com/patent/US10030979B2/en), [US 10,655,969](https://patents.google.com/patent/US10655969B2/en), navigation path | active to 2036 | a way through a captured model of a building, determined between two places from waypoints and their views | nothing is found: the way is the one you flew |
+| [US 9,786,097](https://patents.google.com/patent/US9786097B2/en), modes of navigation | active to 2033 | orbit, floor plan and walking, and a transition between them that speeds up and slows down | no such modes |
+| [EP 2 391 990](https://patents.google.com/patent/EP2391990A2/en), model from a portable device | ceased | a 3D model made from what a carried device recorded | the model is there already |
+| [US 11,622,099](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/11622099), camera path information | see above | position, direction and time for each frame, made from key frames and handed to another apparatus | no time and no frames are kept, there are no key frames, and the file written has places alone |
+
+[US 9,007,379](https://patents.google.com/patent/US9007379B1/en) (new times
+for images already shown, set with an analog device) and
+[US 11,250,617](https://patents.google.com/patent/US11250617B1/en) (the
+physical path of a device you hold) came up again and stay away for the
+reasons above: nothing is timed anew, and a SpaceMouse does not travel.
+Recording how the view moves is old and common: Autodesk Navisworks
+[records navigation in real time](https://help.autodesk.com/cloudhelp/2015/ENU/Navisworks/files/GUID-CDD4DCEF-AE0B-4727-A24A-03A9C662F1AE.htm),
+Cinema 4D [records a virtual walkthrough](https://help.maxon.net/c4d/r21/us/html/TOOLVW-VW_RECORD.html).
+A Gaussian over time is textbook signal processing. No claim read covers a
+smoothed recording of the view's own movement.

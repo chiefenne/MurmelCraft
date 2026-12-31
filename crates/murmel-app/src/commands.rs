@@ -137,6 +137,7 @@ impl MurmelApp {
                 "window.route" => self.toggle_route(),
                 "window.route_load" => self.route_load_dialog(),
                 "window.route_save" => self.route_save_dialog(),
+                "window.route_record" => self.toggle_record(),
                 "window.charts_open" => self.charts_open_dialog(),
                 "window.charts_export" => self.charts_export_dialog(),
                 "window.run_monitor" => self.toggle_run_monitor(),
@@ -519,6 +520,15 @@ impl MurmelApp {
         {
             self.measuring = None;
             self.snap_hover = None;
+        }
+        // Esc ends a recording, which keeps what was flown.
+        if self.route.recorder.is_some()
+            && !typing
+            && self.palette.is_none()
+            && !egui::Popup::is_any_open(ctx)
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.end_record();
         }
         // Esc closes the Flight path window, which takes the clicks.
         if self.routing()
