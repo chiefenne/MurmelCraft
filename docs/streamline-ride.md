@@ -48,8 +48,22 @@ how fast the view turns; even acceleration between two places.
   built again while it flies. The five objects are ours, made from
   formulas (`assets/riders/models.py`).
 
+- **The readout.** The flow's speed, the distance come from the start of
+  the line and the value of a field at the place the ride has come to,
+  read along the line as its colours are. The field is the one the mesh or
+  the line is coloured by; when that is the speed, the pressure, else the
+  file's first scalar; or the one you choose. Units are the file's.
+- **The movie.** `export.movie` with motion `ride` draws the ride as it is
+  set, from its start to its end, the first frame at the one and the last
+  at the other. Each stop takes its seconds, also when the ride waits for
+  you at the stops in the window. It uses the same timeline as the window,
+  so the movie shows what you flew.
+
 ## Limits
 
+- The movie keeps the time step shown: it flies through the flow of one
+  moment, and does not play a time series meanwhile.
+- Pictures (`export.image`, `view.screenshot`) have no readout.
 - The object is only for show: it is not picked, measured, cut or part of
   Fit, gives no result and throws no shadow. A file of your own has at
   most 500,000 triangles.
@@ -102,6 +116,15 @@ an aircraft, an object sized by the room round it.
 | [US 9,508,002](https://patents.google.com/patent/US9508002B2/en), flyby of GPS tracks | expired (fee) | a moving object placed by GPS data on a map | |
 | [US 9,684,993](https://patents.google.com/patent/US9684993B2/en), flight path correction | expired (fee) | a second motion path for an object whose direction is off its first | the object lies along the line as it is |
 | [US 12,114,099](https://patents.google.com/patent/US12114099B2/en), camera views in a virtual environment | active to 2042 | a video conference with a camera for each person | |
+
+Searched a third time on 2026-12-31 for the movie and the readout: a
+camera's flight along a streamline written as a video, values shown at the
+place of the view, a recorded tour that pauses to look round. Two hits
+name fluids and animation, [US 11,270,490](https://patents.google.com/patent/US11270490B2/en)
+and [US 11,417,043](https://patents.google.com/patent/US11417043B2/en)
+(their claims simulate thin films of fluid on an object); the tours are
+the map patents above. The readout is a line of text over the picture and
+the movie the ride's own frames, so neither brings a method of its own.
 
 No claim read covers a view that moves along a computed streamline. A
 path of the user's own (a possible next stage) needs a search of its own

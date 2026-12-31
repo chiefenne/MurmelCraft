@@ -302,7 +302,7 @@ impl MurmelApp {
             Some(v) => self.i18n.tr(&format!("view-{}", v.name())),
             None => self.i18n.tr("viewport-view-custom"),
         };
-        self.i18n.tr_args(
+        let out = self.i18n.tr_args(
             "viewport-description",
             &[
                 ("view", view.into()),
@@ -310,7 +310,11 @@ impl MurmelApp {
                 ("faces", count(faces).into()),
                 ("colour", self.color_by_name().into()),
             ],
-        )
+        );
+        match murmel_tools::ride::readout_text(&self.session, &self.i18n) {
+            Some(text) => format!("{out} · {text}"),
+            None => out,
+        }
     }
 
     /// Mouse to view tools, through the bindings. A press that moves less
@@ -996,6 +1000,17 @@ impl MurmelApp {
         let bg = Rect::from_min_size(at, galley.size() + egui::vec2(20.0, 10.0));
         painter.rect_filled(bg, 6.0, color(p.bg_panel).gamma_multiply(0.92));
         painter.galley(at + egui::vec2(10.0, 5.0), galley, Color32::WHITE);
+
+        // The readout of a ride, bottom centre as in its movies.
+        if let Some(text) = murmel_tools::ride::readout_text(&self.session, &self.i18n) {
+            let font = egui::FontId::monospace(13.0);
+            let galley = painter.layout_no_wrap(text, font, color(p.text_primary));
+            let size = galley.size() + egui::vec2(20.0, 10.0);
+            let at = rect.center_bottom() - egui::vec2(0.5 * size.x, 16.0 + size.y);
+            let bg = Rect::from_min_size(at, size);
+            painter.rect_filled(bg, 6.0, color(p.bg_panel).gamma_multiply(0.92));
+            painter.galley(at + egui::vec2(10.0, 5.0), galley, Color32::WHITE);
+        }
 
         // Axis triad, bottom left: X red, Y green, Z blue.
         let t = &self.session.tokens.mesh;

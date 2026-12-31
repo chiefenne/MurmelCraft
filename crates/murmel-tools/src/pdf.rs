@@ -111,6 +111,7 @@ pub fn export_pdf(input: Value, s: &mut Session) -> Run {
         legend: i.legend,
         axes: i.axes,
         time: s.series.is_some(),
+        readout: false,
         line_width: (dpi / 72.0).max(1.0),
         place: Placement::default(),
         overlay_scale: 1.0,

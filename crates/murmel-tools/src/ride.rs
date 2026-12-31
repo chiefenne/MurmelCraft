@@ -72,6 +72,7 @@ fn ride_json(s: &Session, r: &Ride, w: &Way) -> Value {
         "how": r.how,
         "stops": stops,
         "object": object_json(s, &r.object),
+        "value": r.value,
         "length": w.path.length,
         "first": w.path.first(),
         "passage_width": w.path.width,
@@ -108,6 +109,11 @@ fn riding_json(s: &Session, w: &Way) -> Value {
         "speed": w.path.speed(m.share),
         "stop": m.stop.map(|k| k + 1),
         "looks": r.looks(&m),
+        "readout": s.ride_reading().map(|r| json!({
+            "speed": r.speed.map(|(v, unit)| json!({"value": v, "unit": unit})),
+            "distance": {"value": r.distance, "unit": s.unit().name()},
+            "value": r.value.map(|(name, v, unit)| json!({"name": name, "value": v, "unit": unit})),
+        })),
         "object": s.rider_drawn().map(|d| json!({
             "at": d.at,
             "nose": d.axes[0],
@@ -115,6 +121,45 @@ fn riding_json(s: &Session, w: &Way) -> Value {
             "length": d.model.length * d.scale,
         })),
     })
+}
+
+/// `x` with three significant digits, its zeros kept, so a value that
+/// runs does not change its width all the time.
+fn three(x: f64) -> String {
+    let a = x.abs();
+    if x == 0.0 || !x.is_finite() {
+        return "0.00".into();
+    }
+    if !(1e-3..1e6).contains(&a) {
+        return format!("{x:.2e}").replace('-', "\u{2212}");
+    }
+    let digits = (2 - a.log10().floor() as i32).clamp(0, 5) as usize;
+    format!("{x:.digits$}").replace('-', "\u{2212}")
+}
+
+/// The readout of the ride where it is now, as the window and the movies
+/// show it; `None` when none is under way or it is switched off.
+pub fn readout_text(s: &Session, i18n: &murmel_engine::i18n::I18n) -> Option<String> {
+    let r = s.ride_reading()?;
+    let with = |v: f64, unit: Option<&str>| match unit.filter(|u| !u.is_empty() && *u != "1") {
+        Some(u) => format!("{} {u}", three(v)),
+        None => three(v),
+    };
+    let mut parts = Vec::new();
+    if let Some((v, unit)) = &r.speed {
+        let v = with(*v, unit.as_deref());
+        parts.push(i18n.tr_args("ride-readout-speed", &[("value", v.into())]));
+    }
+    let v = with(r.distance, Some(s.unit().name()));
+    parts.push(i18n.tr_args("ride-readout-distance", &[("value", v.into())]));
+    if let Some((name, v, unit)) = &r.value {
+        let v = with(*v, unit.as_deref());
+        parts.push(i18n.tr_args(
+            "ride-readout-value",
+            &[("name", name.clone().into()), ("value", v.into())],
+        ));
+    }
+    Some(parts.join(" \u{b7} "))
 }
 
 #[derive(Deserialize)]
@@ -132,6 +177,10 @@ struct SetInput {
     follow: Option<f64>,
     wait: Option<bool>,
     hold: Option<f64>,
+    readout: Option<bool>,
+    /// `null`: chosen by itself.
+    #[serde(default, deserialize_with = "given")]
+    value: Option<Option<String>>,
 }
 
 /// The vector field a line through a point follows: the one named, else
@@ -192,6 +241,15 @@ pub(crate) fn ride_set(input: Value, s: &mut Session) -> Run {
     if i.field.is_some() && i.point.is_none() {
         return Err(bad("field goes with a point"));
     }
+    if let Some(Some(n)) = &i.value
+        && !need_fields(s)?
+            .get(n)
+            .is_some_and(|f| f.location != murmel_engine::field::Location::Boundary)
+    {
+        return Err(cannot(format!(
+            "the open mesh has no field {n} with values inside; field.list names them"
+        )));
+    }
     let old = s.display.clone();
     let track = if let Some(point) = i.point {
         Some(Track::Through {
@@ -239,12 +297,14 @@ pub(crate) fn ride_set(input: Value, s: &mut Session) -> Run {
             how: r.how,
             stops: Vec::new(),
             object: r.object,
+            value: r.value,
         },
         (None, Some(track)) => Ride {
             track,
             how: crate::defaults::fresh(s, Kind::Ride, How::default()),
             stops: Vec::new(),
             object: crate::defaults::fresh(s, Kind::RideObject, Rider::default()),
+            value: None,
         },
         (None, None) => return Err(none()),
     };
@@ -257,6 +317,10 @@ pub(crate) fn ride_set(input: Value, s: &mut Session) -> Run {
     h.follow = i.follow.unwrap_or(h.follow);
     h.wait = i.wait.unwrap_or(h.wait);
     h.hold = i.hold.unwrap_or(h.hold);
+    h.readout = i.readout.unwrap_or(h.readout);
+    if let Some(v) = i.value {
+        ride.value = v;
+    }
     let refused = ride.problem().map(bad);
     s.display.ride = Some(ride);
     let refused = refused.or_else(|| s.ride_way().err().map(cannot));
@@ -803,7 +867,9 @@ pub(crate) fn ride_set_schema() -> Value {
             "fov_deg": {"type": "number", "minimum": MIN_FOV_DEG, "maximum": MAX_FOV_DEG, "description": "Vertical field of view (default 65)"},
             "follow": {"type": "number", "minimum": MIN_FOLLOW, "maximum": MAX_FOLLOW, "description": "How far behind the view follows, in passage widths (default 0.75)"},
             "wait": {"type": "boolean", "description": "In the window: stand at every stop until you go on (default false: the stops' seconds)"},
-            "hold": {"type": "number", "minimum": 0, "maximum": MAX_HOLD, "description": "Seconds a new stop and a newly kept view are held (default 2)"}
+            "hold": {"type": "number", "minimum": 0, "maximum": MAX_HOLD, "description": "Seconds a new stop and a newly kept view are held (default 2)"},
+            "readout": {"type": "boolean", "description": "Show the speed, the distance come and a field's value there, in the window and in movies (default true)"},
+            "value": {"type": ["string", "null"], "description": "The field of the readout, a vector's magnitude; null (default): the one shown, else the pressure, else the file's first scalar"}
         }),
         &[],
     )
@@ -900,6 +966,7 @@ pub(crate) fn ride_clear_schema() -> Value {
 
 #[cfg(test)]
 mod tests {
+    use super::{readout_text, three};
     use std::path::Path;
 
     use murmel_engine::{Session, Tokens};
@@ -1180,6 +1247,138 @@ mod tests {
         assert!(t.rider_problem().is_some());
         let instead = t.rider_drawn().unwrap().model.positions.len();
         assert!(instead > drawn, "the dart flies instead");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Invariant: the readout gives the flow's speed, the distance come and
+    /// the field at the place of the ride, by itself the pressure when
+    /// only the speed is shown, else the field shown or named; it is
+    /// switched off by `readout`. Breaks when the values of another line
+    /// or place are read, or an old field stays after a change.
+    #[test]
+    fn the_readout_tells_the_values_at_the_place() {
+        let mut s = channel();
+        ok(call("ride.set", json!({}), &mut s));
+        let r = ok(call("ride.go", json!({"share": 0.6}), &mut s));
+        let (now, out) = (&r["riding"], &r["riding"]["readout"]);
+        assert_eq!(out["speed"]["value"], now["speed"]);
+        assert_eq!(out["distance"]["value"], now["distance"]);
+        assert_eq!(out["value"]["name"], "pressure");
+        // What a probe reads there; the way is a smoothed line.
+        let place: [f64; 3] = serde_json::from_value(now["place"].clone()).unwrap();
+        let m = s.mesh.as_ref().unwrap();
+        let cell = murmel_engine::measure::locate(&m.mesh, place).unwrap() as usize;
+        let of = |s: &Session, name: &str| {
+            let m = s.mesh.as_ref().unwrap();
+            let c = murmel_engine::field::Component::Magnitude;
+            m.fields.probe_value(&m.mesh, name, c, cell, place).unwrap()
+        };
+        let (lo, hi) = m
+            .fields
+            .get("pressure")
+            .unwrap()
+            .range(Default::default())
+            .unwrap();
+        let near = (out["value"]["value"].as_f64().unwrap() - of(&s, "pressure")).abs();
+        assert!(near < 0.05 * (hi - lo), "{near} of {lo} to {hi}");
+        let i18n = crate::export::i18n().unwrap();
+        let text = readout_text(&s, &i18n).unwrap();
+        assert!(
+            text.contains("Speed") && text.contains("Distance"),
+            "{text}"
+        );
+        assert!(text.contains("pressure"), "{text}");
+
+        let r = ok(call("ride.set", json!({"value": "velocity"}), &mut s));
+        let named = &r["riding"]["readout"]["value"];
+        assert_eq!(named["name"], "|velocity|");
+        assert_eq!(named["value"], r["riding"]["speed"]);
+        assert_eq!(
+            code(&call("ride.set", json!({"value": "none"}), &mut s)),
+            "RIDE003"
+        );
+        ok(call(
+            "ride.set",
+            json!({"value": null, "readout": false}),
+            &mut s,
+        ));
+        assert!(s.ride_reading().is_none() && readout_text(&s, &i18n).is_none());
+        assert_eq!(three(0.012345), "0.0123");
+        assert_eq!(three(101973.6), "101974");
+        assert_eq!(three(-2.0), "\u{2212}2.00");
+    }
+
+    /// Invariant: a movie of the ride goes from its start to its end, each
+    /// stop for its seconds, looking round there and not moving, also when
+    /// the ride waits at its stops in the window; the readout is drawn;
+    /// and nothing of the session changes, neither off the ride nor on it.
+    /// Breaks when a movie waits, leaves the head turned or the ride
+    /// where the movie ended.
+    #[test]
+    fn a_movie_of_the_ride_stops_and_looks_around() {
+        let dir = std::env::temp_dir().join(format!("murmel-ride-movie-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut s = channel();
+        let movie = |name: &str, more: Value| {
+            let mut v = json!({"path": dir.join(name), "motion": "ride", "fps": 4,
+                               "width": 160, "height": 90, "legend": false, "axes": false});
+            for (k, x) in more.as_object().unwrap() {
+                v[k] = x.clone();
+            }
+            v
+        };
+        let none = call("export.movie", movie("none", json!({})), &mut s);
+        assert_eq!(code(&none), "RIDE001");
+        ok(call(
+            "ride.set",
+            json!({"seconds": 2, "wait": true, "pace": "constant"}),
+            &mut s,
+        ));
+        ok(call("ride.stop", json!({"at": 0.5}), &mut s));
+        ok(call(
+            "ride.keep",
+            json!({"stop": 1, "yaw_deg": 90, "seconds": 2}),
+            &mut s,
+        ));
+        let bad = call("export.movie", movie("bad", json!({"seconds": 3})), &mut s);
+        assert_eq!(code(&bad), "TOOL002");
+
+        let (camera, display) = (s.camera.clone(), s.display.clone());
+        let r = ok(call("export.movie", movie("a", json!({})), &mut s));
+        let total = r["motion"]["seconds"].as_f64().unwrap();
+        let frames = r["frames"].as_u64().unwrap() as usize;
+        assert_eq!(frames, (total * 4.0).round() as usize);
+        assert_eq!(r["readout"], true);
+        assert!(s.riding.is_none());
+        assert_eq!((&s.camera, &s.display.ride), (&camera, &display.ride));
+        assert_eq!(s.display.ride_draw, display.ride_draw);
+        let png = |name: &str, k: usize| {
+            std::fs::read(dir.join(format!("{name}/frame-{:05}.png", k + 1))).unwrap()
+        };
+        let stop = &r["motion"]["stops"][0];
+        let (from, long) = (
+            stop["time"].as_f64().unwrap(),
+            stop["seconds"].as_f64().unwrap(),
+        );
+        // In the middle of the view kept: two frames alike, and neither
+        // the view on the way in.
+        let at = |t: f64| (t / total * (frames - 1) as f64).round() as usize;
+        let mid = at(from + 0.5 * long);
+        assert_eq!(png("a", mid), png("a", mid + 1), "it stands and looks");
+        assert_ne!(png("a", at(from)), png("a", mid), "with the head turned");
+
+        // On the ride: it stays where it is, and without the readout.
+        ok(call("ride.go", json!({"share": 0.3}), &mut s));
+        let (riding, camera) = (s.riding.clone(), s.camera.clone());
+        let r = ok(call(
+            "export.movie",
+            movie("b", json!({"readout": false})),
+            &mut s,
+        ));
+        assert_eq!(r["readout"], false);
+        assert_eq!((&s.riding, &s.camera), (&riding, &camera));
+        assert_eq!(s.display.ride, display.ride, "the readout stays on");
+        assert_ne!(png("a", mid), png("b", mid), "the readout was drawn");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

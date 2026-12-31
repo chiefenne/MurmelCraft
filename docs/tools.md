@@ -2401,12 +2401,13 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "type": "number"
     },
     "motion": {
-      "description": "orbit: the camera turns about the vertical axis through its target; clip: a clip plane sweeps through the mesh; views: the camera flies through saved views, easing into each; series: the steps of the open time series (series.open) one after the other, the camera still",
+      "description": "orbit: the camera turns about the vertical axis through its target; clip: a clip plane sweeps through the mesh; views: the camera flies through saved views, easing into each; series: the steps of the open time series (series.open) one after the other, the camera still; ride: along a streamline as ride.set, ride.stop, ride.keep and ride.object say, from its start to its end, each stop for its seconds",
       "enum": [
         "orbit",
         "clip",
         "views",
-        "series"
+        "series",
+        "ride"
       ]
     },
     "overlay_scale": {
@@ -2456,6 +2457,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     "print_width": {
       "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
       "type": "number"
+    },
+    "readout": {
+      "description": "ride: draw the speed, the distance come and the field's value, bottom centre (default: as ride.set says)",
+      "type": "boolean"
     },
     "recipe": {
       "default": true,
@@ -3954,6 +3959,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "minItems": 3,
       "type": "array"
     },
+    "readout": {
+      "description": "Show the speed, the distance come and a field's value there, in the window and in movies (default true)",
+      "type": "boolean"
+    },
     "seconds": {
       "description": "How long the ride moves (default 30); stops come on top, tight bends can make it longer",
       "maximum": 1200.0,
@@ -3964,6 +3973,13 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "The streamline set (stream:1 is the first; default the current one; without any, one is added on a seed line)",
       "minimum": 1,
       "type": "integer"
+    },
+    "value": {
+      "description": "The field of the readout, a vector's magnitude; null (default): the one shown, else the pressure, else the file's first scalar",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "view": {
       "description": "From behind the place the ride has come to (default), or from it looking ahead",

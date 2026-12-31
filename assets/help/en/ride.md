@@ -34,6 +34,11 @@ A small jet flies ahead of you. **Object** in the bar changes it: another of the
 
 Files in the folder `riders` of the settings folder are listed by themselves.
 
+## Readout and movie
+
+- The line below the view tells the speed of the flow, the distance come and a field's value there. **N** shows or hides it; **Ride settings** chooses the field.
+- **Ride settings ▸ Movie of the ride…** opens the movie window with the motion **Along a streamline**. The movie flies the whole ride with its stops, each for its seconds, and the window tells how long it gets.
+
 ## Good to know
 
 - The object fits the passage: it gets smaller where the walls come close. It is only for show, so it is never picked, measured or cut, and it throws no shadow.

@@ -1237,6 +1237,16 @@ movie-motion-orbit = Turn around
 movie-motion-clip = Sweep a clip plane
 movie-motion-views = Fly through saved views
 movie-motion-series = Play the time series
+movie-motion-ride = Along a streamline
+movie-ride = Ride
+movie-ride-seconds = { $total } s: { $moving } s of flight{ $n ->
+    [0] , no stops
+    [one] , { $stood } s at one stop
+   *[other] , { $stood } s at { $n } stops
+}
+movie-no-ride = No ride is set yet
+movie-ride-set = Set up a ride
+movie-readout = Speed, distance and value
 movie-steps = Steps
 movie-steps-n = { $n } steps of the series
 movie-no-series = No time series is open (File, Open time series…)
@@ -2084,6 +2094,7 @@ cmd-ride-start = Ride: back to the start
 cmd-ride-view = Ride: from behind or from the nose
 cmd-ride-horizon = Ride: level horizon or leaning into the bends
 cmd-ride-object = Ride: show or hide the object in front
+cmd-ride-readout = Ride: show or hide the readout
 cmd-ride-stop = Ride: stop here
 cmd-ride-keep = Ride: keep this view at the stop
 cmd-ride-turn = Ride: add a full turn to the stop
@@ -2268,6 +2279,12 @@ ride-pace-flow = With the flow
 ride-pace-constant = Even
 ride-wait-tip = Stand at every stop until you press Space; movies always use the stops' seconds
 ride-leave = Leave the ride
+ride-readout-speed = Speed { $value }
+ride-readout-distance = Distance { $value }
+ride-readout-value = { $name } { $value }
+ride-readout-field = Value shown
+ride-readout-field-auto = Automatic
+ride-movie = Movie of the ride…
 ride-object = Object
 ride-object-none = None
 ride-object-jet = Jet
@@ -2299,6 +2316,7 @@ default-ride-fov_deg = Field of view
 default-ride-follow = Distance behind
 default-ride-wait = Wait at every stop
 default-ride-hold = Seconds a stop is held
+default-ride-readout = Show speed, distance and value
 default-slice-count = Planes
 default-iso-color = Colour
 default-stream-count = Seeds

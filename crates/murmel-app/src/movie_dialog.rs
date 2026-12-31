@@ -1,7 +1,7 @@
 //! The movie window (File, "Export movie…", Ctrl + Shift + M): what moves
 //! (the camera turning about its target, a clip plane sweeping through the
-//! mesh, a flight through the saved views, or the steps of the open time
-//! series), how long, the frame rate,
+//! mesh, a flight through the saved views, the steps of the open time
+//! series, or the ride along a streamline), how long, the frame rate,
 //! the format (MP4, GIF or PNG frames), the size and the overlays.
 //! "Export…" asks for the file and calls `export.movie` on a copy of the
 //! session on a thread of its own, so the window stays live: a progress
@@ -44,6 +44,8 @@ pub struct MovieDialog {
     pub travel: f64,
     /// Series: seconds each step shows.
     pub step_hold: f64,
+    /// Ride: draw its readout; `None` as the ride says.
+    pub readout: Option<bool>,
     pub fps: u32,
     pub format: Format,
     pub size: SizeChoice,
@@ -77,6 +79,7 @@ impl Default for MovieDialog {
             hold: murmel_tools::movie::HOLD,
             travel: murmel_tools::movie::TRAVEL,
             step_hold: 1.0 / murmel_engine::series::RATE,
+            readout: None,
             fps: 30,
             format: Format::Mp4,
             size: SizeChoice::FullHd,
@@ -121,6 +124,11 @@ impl MovieDialog {
             Motion::Series => {
                 v["hold"] = json!(self.step_hold);
             }
+            Motion::Ride => {
+                if let Some(on) = self.readout {
+                    v["readout"] = json!(on);
+                }
+            }
         }
         self.look.put(&mut v, self.format != Format::Mp4);
         self.size.put(&mut v, self.custom);
@@ -149,14 +157,15 @@ impl MovieDialog {
         self.look.apply(m);
     }
 
-    /// Frames of the movie with `views` saved views and `steps` steps of
-    /// the series.
-    pub fn frames(&self, views: usize, steps: usize) -> usize {
+    /// Frames of the movie with `views` saved views, `steps` steps of the
+    /// series and a ride of `ride` seconds.
+    pub fn frames(&self, views: usize, steps: usize, ride: f64) -> usize {
         let fps = self.fps as f64;
         match self.motion {
             Motion::Orbit | Motion::Clip => animation::frame_count(self.seconds, fps),
             Motion::Views => animation::flight_count(views, self.hold, self.travel, fps),
             Motion::Series => steps * animation::frame_count(self.step_hold, fps),
+            Motion::Ride => animation::frame_count(ride, fps),
         }
     }
 }
@@ -177,7 +186,16 @@ impl MurmelApp {
             Motion::Clip => "movie-motion-clip",
             Motion::Views => "movie-motion-views",
             Motion::Series => "movie-motion-series",
+            Motion::Ride => "movie-motion-ride",
         })
+    }
+
+    /// Open the movie window; on a ride it starts with the ride's movie.
+    pub(crate) fn open_movie(&mut self) {
+        if !self.movie.open && self.session.riding.is_some() {
+            self.movie.motion = Motion::Ride;
+        }
+        self.movie.open = true;
     }
 
     fn format_name(&self, f: Format) -> String {
@@ -294,7 +312,20 @@ impl MurmelApp {
         md.plane = md.plane.clamp(1, clips.max(1));
         let input = md.input();
         let pixels = SizeChoice::pixels(&input, self.session.viewport);
-        let frames = md.frames(views, steps);
+        // The ride's seconds: in all, of flight, and its stops.
+        let ride = match md.motion {
+            Motion::Ride => self.session.ride_way().map(|w| w.timeline),
+            _ => Err(String::new()),
+        };
+        let set = self.session.display.ride.as_ref();
+        let stops = set.map_or(0, |r| r.stops.len());
+        let readout = set.is_none_or(|r| r.how.readout);
+        let results = self
+            .session
+            .mesh
+            .as_ref()
+            .is_some_and(|m| m.fields.fields().iter().any(|f| f.is_vector()));
+        let frames = md.frames(views, steps, ride.as_ref().map_or(0.0, |t| t.total));
         let running = self
             .movie_job
             .as_ref()
@@ -427,6 +458,42 @@ impl MurmelApp {
                                 .labelled_by(label.id);
                                 ui.end_row();
                             }
+                            Motion::Ride => {
+                                ui.label(self.i18n.tr("movie-ride"));
+                                let one = |x: f64| format!("{x:.1}");
+                                match &ride {
+                                    Ok(t) => {
+                                        let note = self.i18n.tr_args(
+                                            "movie-ride-seconds",
+                                            &[
+                                                ("total", one(t.total).into()),
+                                                ("moving", one(t.moving).into()),
+                                                ("n", (stops as i64).into()),
+                                                ("stood", one(t.total - t.moving).into()),
+                                            ],
+                                        );
+                                        ui.label(
+                                            RichText::new(note).color(color(p.text_secondary)),
+                                        );
+                                    }
+                                    Err(_) if set.is_none() && results => {
+                                        if ui.button(self.i18n.tr("movie-ride-set")).clicked() {
+                                            calls.push(("ride.set", json!({})));
+                                        }
+                                    }
+                                    Err(why) => {
+                                        let note = if set.is_none() {
+                                            self.i18n.tr("movie-no-ride")
+                                        } else {
+                                            why.clone()
+                                        };
+                                        ui.label(
+                                            RichText::new(note).color(color(p.text_secondary)),
+                                        );
+                                    }
+                                }
+                                ui.end_row();
+                            }
                         }
                         let label = ui.label(self.i18n.tr("movie-fps"));
                         let rate = |n: u32| {
@@ -507,6 +574,15 @@ impl MurmelApp {
                 if self.session.series.is_some() {
                     ui.checkbox(&mut md.time, self.i18n.tr("export-time"));
                 }
+                if md.motion == Motion::Ride {
+                    let mut on = md.readout.unwrap_or(readout);
+                    if ui
+                        .checkbox(&mut on, self.i18n.tr("movie-readout"))
+                        .changed()
+                    {
+                        md.readout = Some(on);
+                    }
+                }
                 // Right-click a look value: keep the window's look as your
                 // default for pictures and movies (the card of 2026-12-13).
                 let mut values = md.input();
@@ -540,6 +616,7 @@ impl MurmelApp {
                                 Motion::Clip => clips > 0,
                                 Motion::Views => views >= 2,
                                 Motion::Series => steps > 0,
+                                Motion::Ride => ride.is_ok(),
                             };
                         if ui
                             .add_enabled(ready, egui::Button::new(self.i18n.tr("export-save")))
@@ -634,7 +711,7 @@ mod tests {
             (json!(1920), json!(30))
         );
         assert!(v.get("hold").is_none() && v.get("plane").is_none());
-        assert_eq!(d.frames(0, 0), 180);
+        assert_eq!(d.frames(0, 0, 0.0), 180);
         d.motion = Motion::Views;
         d.look.background = murmel_engine::export_look::Background::Transparent;
         let v = d.input();
@@ -642,13 +719,18 @@ mod tests {
         assert_eq!(v["background"], "theme", "no transparent MP4");
         d.format = Format::Gif;
         assert_eq!(d.input()["background"], "transparent");
-        assert_eq!(d.frames(3, 0), 3 * 15 + 2 * 59);
+        assert_eq!(d.frames(3, 0, 0.0), 3 * 15 + 2 * 59);
         d.motion = Motion::Clip;
         assert_eq!(d.input()["plane"], 1);
         d.motion = Motion::Series;
         let v = d.input();
         assert_eq!(v["hold"], 0.25);
         assert!(v.get("travel").is_none() && v.get("seconds").is_none());
-        assert_eq!(d.frames(0, 60), 60 * 8);
+        assert_eq!(d.frames(0, 60, 0.0), 60 * 8);
+        d.motion = Motion::Ride;
+        let v = d.input();
+        assert!(v.get("seconds").is_none() && v.get("hold").is_none());
+        assert!(v.get("readout").is_none(), "as the ride says");
+        assert_eq!(d.frames(0, 0, 34.0), 34 * 30);
     }
 }

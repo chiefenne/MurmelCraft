@@ -46,7 +46,7 @@
 //! colour mode surface values took the place of (since 1.46), the inside
 //! colours (since 1.47), the surface of the volume mesh (since 1.48), the
 //! ride along a streamline with its stops (since 1.49), the object in
-//! front of it, its own file read again on loading (since 1.50), the
+//! front of it, its own file read again on loading (since 1.50), and its readout (1.51), the
 //! user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
@@ -82,7 +82,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.50";
+pub const SESSION_VERSION: &str = "1.51";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 

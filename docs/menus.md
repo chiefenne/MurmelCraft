@@ -299,6 +299,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Ride: from behind or from the nose `V` → `ride.set`
   - Ride: level horizon or leaning into the bends `B` → `ride.set`
   - Ride: show or hide the object in front `O` → `ride.object`
+  - Ride: show or hide the readout `N` → `ride.set`
   - Ride: with the flow or at an even pace → `ride.set`
   - Ride: wait at every stop → `ride.set`
   - Ride: stop here `X` → `ride.stop`

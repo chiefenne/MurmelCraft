@@ -238,6 +238,8 @@ pub struct Look {
     pub axes: bool,
     /// The time and step of the open series, bottom right.
     pub time: bool,
+    /// The readout of a ride (its movies only).
+    pub readout: bool,
     pub line_width: f64,
     /// Where the legend, the triad and the time sit.
     pub place: Placement,
@@ -284,6 +286,7 @@ impl Look {
             legend: look.legend,
             axes: look.axes,
             time: look.time,
+            readout: false,
             line_width,
             place: placement(look),
             overlay_scale: look.overlay_scale,
@@ -335,7 +338,12 @@ pub fn draw_overlays_tile(
         Vec::new()
     };
     let caption = look.time.then(|| crate::series::caption(s, i18n)).flatten();
-    let texts = crate::picture_text::blocks(&look.words, s, i18n, &look.now)?;
+    let mut texts = crate::picture_text::blocks(&look.words, s, i18n, &look.now)?;
+    if look.readout
+        && let Some(text) = crate::ride::readout_text(s, i18n)
+    {
+        texts.push(crate::picture_text::note(text, export_look::Anchor::Bottom));
+    }
     let w = &look.words;
     let mark_text = crate::picture_text::watermark(w, s, i18n, &look.now);
     let mark = match (&look.logo, w.watermark_logo) {

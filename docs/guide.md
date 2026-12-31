@@ -55,6 +55,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | draw vector arrows | Alt + V | `arrows.set` |
 | trace streamlines | Alt + L | `stream.set` |
 | fly through the mesh along a streamline, stop and look around | Shift + F, or right-click a line or a point | `ride.set`, `ride.go`, `ride.stop`, `ride.keep` |
+| make a movie of that ride, with its stops | Ride settings, Movie of the ride… | `export.movie` `motion: ride` |
 | change what flies in front of that ride, or use an STL or STEP file of your own | Object, in the ride's bar; O shows or hides it | `ride.object` |
 | show the field on the walls | Alt + U | `surface.set` |
 | compute vorticity, Q, λ₂, Cp, … | Derived fields… (search or Colour by) | `field.derive`, `field.foehn_derive` |
@@ -168,7 +169,7 @@ values), smooth (the default) or banded, contour lines, nine colour maps
 | iso-surface (up to 8) | Alt + I, click the colour bar | `iso.set` | smooth (least-squares gradients), solid or coloured |
 | vector arrows | Alt + V | `arrows.set` | stand on slices (or `surface`); at most 10 000 |
 | streamlines (up to 8 sets) | Alt + L | `stream.set` | seeds on a line, ball, patch or plane; lines or tubes |
-| a ride along a streamline, with stops to look around | Shift + F; right-click a line or a point; X stop here, K keep this view, V behind or nose, B level or leaning, O the object in front, Esc leave | `ride.set`, `ride.play`, `ride.go`, `ride.look`, `ride.stop`, `ride.keep`, `ride.object`, `ride.end` | as fast as the flow, stretched to the seconds set; the view stays off the walls ([how](streamline-ride.md)) |
+| a ride along a streamline, with stops to look around | Shift + F; right-click a line or a point; X stop here, K keep this view, V behind or nose, B level or leaning, O the object in front, N the readout (speed, distance, a field's value), Esc leave | `ride.set`, `ride.play`, `ride.go`, `ride.look`, `ride.stop`, `ride.keep`, `ride.object`, `ride.end` | as fast as the flow, stretched to the seconds set; the view stays off the walls ([how](streamline-ride.md)) |
 | surface values (field on the walls) | Alt + U | `surface.set` | the file's own wall values (y+, wall shear) where written |
 | datum surface (box, sphere, cylinder, added geometry) | Alt + D | `datum.set` | cut like a slice |
 | derived fields | Derived fields… | `field.derive` | vorticity, Q, λ₂, helicity, total pressure, Cp, density gradient, turbomachinery, turbulence, wall distance, statistics |
@@ -476,7 +477,7 @@ files open as an overview without a conversion.
 | see the picture before exporting; export the last picture again; copy the view with the export look | Export image (thumbnail, frame guide in the viewport); File ▸ Export ▸ Export again (Ctrl + Alt + E); Edit ▸ Copy the view with the export look (Ctrl + Alt + C) | `export.preview`; `export.image` |
 | keep an export look: your default, named presets | right-click a value in Export image or Export movie: Save as default; Preset, Save preset | `settings.set_default` kind `export`, `export.preset_save`, `export.preset_list`, `export.preset_delete`, `export.image` `preset` |
 | a quick screenshot of a file | | `view.screenshot` (`mesh`, `view`, `path`) |
-| a movie: orbit, clip sweep, flight through saved views, the time series | File ▸ Export movie… (Ctrl + Shift + M) | `export.movie` `motion` |
+| a movie: orbit, clip sweep, flight through saved views, the time series, a ride along a streamline with its stops | File ▸ Export movie… (Ctrl + Shift + M) | `export.movie` `motion` |
 | a printed page, a PDF page | Ctrl + P; File ▸ Export ▸ Export PDF page… | `export.pdf`, `settings.set_page` |
 | a chart, the run monitor's plots | Save… in the panel | `charts.export`, `runs.export` |
 
@@ -781,6 +782,7 @@ Overview: a blocked VTKHDF file beyond the memory budget, no region read.
 | SPH particles | yes | yes | no | yes | planes and cutouts that cut results leave out the particles whose centre is cut away, each drawn whole or not at all; their own slab works without a mesh; the liquid's surface and section are cut smoothly at a plane; a region does not cut them |
 | schlieren along the line of sight | no | no | yes | ? | the image sums the whole volume; clip planes do not cut it |
 | movie, clip sweep | yes | yes | ? | ? | `export.movie` `motion: clip` |
+| movie of a ride along a streamline | yes | yes | yes | yes | `export.movie` `motion: ride`; as the ride itself |
 | porous structure preview | cut flat | cut flat | no | yes | planes and cutouts that cut geometries show the walls' section; a region does not cut it; its exact surface is a geometry, cut as one |
 
 A plane or cutout cuts everything unless its targets say otherwise
@@ -859,6 +861,7 @@ that list alone, and a test holds every command against it.
 | first look at a result | `mesh.open fields.vtkhdf` → `display.color_by` field → `slice.set` → `arrows.set` → `export.image` |
 | vortex picture | `field.derive q-criterion` → `iso.set q_criterion` above 0 → `display.color_by` speed → `geometry.set see_through` → `export.image` |
 | inside a closed duct | `slice.set` series → `cutout.set` → `stream.set` seed patch inlet, tubes → `export.movie` orbit |
+| flight through a passage | `stream.set` → `ride.set` → `ride.stop`, `ride.keep` per place to look around → `export.movie` ride |
 | wall values | `surface.set` → `display.color_by` `y_plus` or `wall_shear_stress` (`field.foehn_derive` when the file has none) |
 | compressible flow | `mesh.open` → `schlieren.set` look knife_edge → (3-D) `line_of_sight` → `export.image` |
 | spray run | `series.open` folder → `parcels.set` colour by diameter → `charts.show` → `export.movie` series |

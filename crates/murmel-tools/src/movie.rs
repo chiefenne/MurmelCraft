@@ -25,6 +25,7 @@ use std::thread::JoinHandle;
 
 use murmel_engine::Session;
 use murmel_engine::animation::{self, Frame, MAX_FRAMES};
+use murmel_engine::ride::Way;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -115,10 +116,19 @@ pub enum Motion {
     Views,
     /// The steps of the open time series, one after the other.
     Series,
+    /// The ride along a streamline as it is set, stops included
+    /// (docs/streamline-ride.md).
+    Ride,
 }
 
 impl Motion {
-    pub const ALL: [Motion; 4] = [Motion::Orbit, Motion::Clip, Motion::Views, Motion::Series];
+    pub const ALL: [Motion; 5] = [
+        Motion::Orbit,
+        Motion::Clip,
+        Motion::Views,
+        Motion::Series,
+        Motion::Ride,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -126,6 +136,7 @@ impl Motion {
             Motion::Clip => "clip",
             Motion::Views => "views",
             Motion::Series => "series",
+            Motion::Ride => "ride",
         }
     }
 }
@@ -186,6 +197,7 @@ struct ExportMovie {
     views: Option<Vec<String>>,
     hold: Option<f64>,
     travel: Option<f64>,
+    readout: Option<bool>,
 }
 
 /// `x` when it lies in `lo..=hi` (above `lo` when `open`), else EXPORT001.
@@ -205,8 +217,8 @@ fn within(x: f64, lo: f64, hi: f64, open: bool, what: &str) -> Result<f64, Diagn
 /// Refuse the fields of another motion, so a mistyped call is not
 /// silently a different movie.
 fn only_for(i: &ExportMovie) -> Result<(), Diagnostic> {
-    use Motion::{Clip, Orbit, Series, Views};
-    let given: [(&str, bool, &[Motion]); 8] = [
+    use Motion::{Clip, Orbit, Ride, Series, Views};
+    let given: [(&str, bool, &[Motion]); 9] = [
         ("seconds", i.seconds.is_some(), &[Orbit, Clip]),
         ("degrees", i.degrees.is_some(), &[Orbit]),
         ("plane", i.plane.is_some(), &[Clip]),
@@ -215,6 +227,7 @@ fn only_for(i: &ExportMovie) -> Result<(), Diagnostic> {
         ("views", i.views.is_some(), &[Views]),
         ("hold", i.hold.is_some(), &[Views, Series]),
         ("travel", i.travel.is_some(), &[Views]),
+        ("readout", i.readout.is_some(), &[Ride]),
     ];
     for (name, set, motions) in given {
         if set && !motions.contains(&i.motion) {
@@ -240,15 +253,69 @@ fn too_long(n: usize) -> Result<(), Diagnostic> {
 }
 
 /// The frames of the movie `i` asks for, and the motion as the result
-/// reports it; for motion series also the series entry of each frame.
-type Frames = (Vec<Frame>, Value, Vec<usize>);
+/// reports it; what changes beside the camera and the clip plane.
+type Frames = (Vec<Frame>, Value, Steps);
 
-fn frames(i: &ExportMovie, s: &Session, fps: f64) -> Result<Frames, Diagnostic> {
-    if i.motion == Motion::Series {
-        return series_frames(i, s, fps);
+/// What a frame shows beside its camera and clip plane.
+enum Steps {
+    Still,
+    /// The series entry of each frame.
+    Series(Vec<usize>),
+    /// The seconds after the start of the ride of each frame.
+    Ride(Box<Way>, Vec<f64>),
+}
+
+fn frames(i: &ExportMovie, s: &mut Session, fps: f64) -> Result<Frames, Diagnostic> {
+    match i.motion {
+        Motion::Series => return series_frames(i, s, fps),
+        Motion::Ride => return ride_frames(s, fps),
+        _ => {}
     }
     let (f, v) = moves(i, s, fps)?;
-    Ok((f, v, Vec::new()))
+    Ok((f, v, Steps::Still))
+}
+
+/// The ride as it is set, from its start to its end. The stops take their
+/// seconds, also those of a ride that waits at them in the window.
+fn ride_frames(s: &mut Session, fps: f64) -> Result<Frames, Diagnostic> {
+    let Some(ride) = s.display.ride.clone() else {
+        return Err(Diagnostic::new(
+            "RIDE001",
+            "motion ride needs a ride; set one with ride.set",
+        ));
+    };
+    let way = s.ride_way().map_err(|e| Diagnostic::new("RIDE003", e))?;
+    let line = way.timeline.clone();
+    let n = animation::frame_count(line.total, fps);
+    too_long(n)?;
+    // The first frame is the start and the last the end.
+    let step = line.total / (n.max(2) - 1) as f64;
+    let times: Vec<f64> = (0..n).map(|k| k as f64 * step).collect();
+    let frames = times
+        .iter()
+        .map(|t| {
+            let m = line.at(*t);
+            Frame {
+                camera: way.path.camera(m.share, &ride.how, m.turn, m.circle),
+                clip: None,
+            }
+        })
+        .collect();
+    let report = json!({
+        "kind": "ride",
+        "seconds": line.total,
+        "seconds_moving": line.moving,
+        "length": way.path.length,
+        "stops": (0..ride.stops.len())
+            .map(|k| json!({
+                "stop": k + 1,
+                "time": line.stop_from(k),
+                "seconds": line.stop_seconds(k),
+            }))
+            .collect::<Vec<_>>(),
+        "object": ride.object.shown,
+    });
+    Ok((frames, report, Steps::Ride(Box::new(way), times)))
 }
 
 /// Each step of the open series from `from` to `to` (steps; default the
@@ -307,7 +374,7 @@ fn series_frames(i: &ExportMovie, s: &Session, fps: f64) -> Result<Frames, Diagn
     Ok((
         vec![still; entries.len()],
         json!({"kind": "series", "from": r.entries[from].step, "to": r.entries[to].step, "steps": order.len(), "hold": hold}),
-        entries,
+        Steps::Series(entries),
     ))
 }
 
@@ -395,9 +462,9 @@ fn moves(i: &ExportMovie, s: &Session, fps: f64) -> Result<(Vec<Frame>, Value), 
                 json!({"kind": "views", "views": names, "hold": hold, "travel": travel}),
             ))
         }
-        Motion::Series => Err(Diagnostic::new(
+        Motion::Series | Motion::Ride => Err(Diagnostic::new(
             "TOOL002",
-            "motion series has frames of its own",
+            format!("motion {} has frames of its own", i.motion.name()),
         )),
     }
 }
@@ -772,7 +839,7 @@ impl Sink for Ffmpeg {
 fn render(
     s: &mut Session,
     frames: &[Frame],
-    entries: &[usize],
+    steps: &Steps,
     look: &Look,
     sink: &mut dyn Sink,
     p: &Progress,
@@ -793,7 +860,15 @@ fn render(
                 ));
             }
             s.camera = f.camera.clone();
-            if let Some(&e) = entries.get(k)
+            if let Steps::Ride(way, times) = steps
+                && let (Some(r), Some(t)) = (&mut s.riding, times.get(k))
+            {
+                // The object in front and the readout follow the ride.
+                r.time = *t;
+                s.ride_look(way);
+            }
+            if let Steps::Series(entries) = steps
+                && let Some(&e) = entries.get(k)
                 && s.series.as_ref().is_some_and(|r| r.current != e)
             {
                 crate::series::go_to(s, e)?;
@@ -824,7 +899,7 @@ pub fn export_movie(input: Value, s: &mut Session) -> Run {
     crate::series::ensure_steps_range(s)?;
     let format = i.format.unwrap_or_else(|| Format::of(&i.path));
     let fps = within(i.fps, 1.0, 60.0, false, "fps")?;
-    let (frames, motion, entries) = frames(&i, s, fps)?;
+    let (frames, motion, steps) = frames(&i, s, fps)?;
     let keep = (s.camera.clone(), s.display.clips.clone(), s.theme);
     if let Some(t) = x.theme {
         s.theme = t;
@@ -869,6 +944,8 @@ pub fn export_movie(input: Value, s: &mut Session) -> Run {
     } else {
         i.motion == Motion::Series
     };
+    let readout = s.display.ride.as_ref().is_some_and(|r| r.how.readout);
+    look.readout = i.motion == Motion::Ride && i.readout.unwrap_or(readout);
     let p = progress();
     p.done.store(0, Ordering::Relaxed);
     p.total.store(frames.len(), Ordering::Relaxed);
@@ -884,7 +961,33 @@ pub fn export_movie(input: Value, s: &mut Session) -> Run {
     if let Some(t) = x.theme {
         s.theme = t;
     }
-    let made = render(s, &frames, &entries, &look, sink.as_mut(), &p);
+    let riding = s.riding.clone();
+    let started = if matches!(steps, Steps::Ride(..)) {
+        if let Some(r) = s.display.ride.as_mut() {
+            r.how.readout = look.readout;
+        }
+        s.ride_start()
+            .map(|_| ())
+            .map_err(|e| Diagnostic::new("RIDE003", e))
+    } else {
+        Ok(())
+    };
+    let made = started.and_then(|_| render(s, &frames, &steps, &look, sink.as_mut(), &p));
+    if let Steps::Ride(way, _) = &steps {
+        if let Some(r) = s.display.ride.as_mut() {
+            r.how.readout = readout;
+        }
+        // On the ride where it was, or off it.
+        match riding {
+            Some(_) => {
+                s.riding = riding;
+                s.ride_look(way);
+            }
+            None => {
+                s.ride_end(true);
+            }
+        }
+    }
     // The movie changes nothing: the camera, the planes and the theme go
     // back as they were.
     s.camera = keep.0;
@@ -941,6 +1044,7 @@ pub fn export_movie(input: Value, s: &mut Session) -> Run {
         "legend": look.legend,
         "axes": look.axes,
         "time": look.time && s.series.is_some(),
+        "readout": look.readout,
         "adapter": adapter,
         "camera": camera_json(s),
     }))
@@ -950,7 +1054,7 @@ pub fn export_movie_schema() -> Value {
     let own = json!({
             "path": {"type": "string", "description": "The movie to write: a .mp4 or .gif file, or a folder for PNG frames (frame-00001.png, …)"},
             "format": {"enum": ["mp4", "gif", "png"], "description": "Default: from the path (.mp4, .gif), else PNG frames. MP4 needs ffmpeg installed (brew install ffmpeg)"},
-            "motion": {"enum": ["orbit", "clip", "views", "series"], "description": "orbit: the camera turns about the vertical axis through its target; clip: a clip plane sweeps through the mesh; views: the camera flies through saved views, easing into each; series: the steps of the open time series (series.open) one after the other, the camera still"},
+            "motion": {"enum": Motion::ALL.map(Motion::name), "description": "orbit: the camera turns about the vertical axis through its target; clip: a clip plane sweeps through the mesh; views: the camera flies through saved views, easing into each; series: the steps of the open time series (series.open) one after the other, the camera still; ride: along a streamline as ride.set, ride.stop, ride.keep and ride.object say, from its start to its end, each stop for its seconds"},
             "seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": MAX_SECONDS, "default": SECONDS, "description": "orbit and clip: the length of the movie"},
             "fps": {"type": "number", "minimum": 1, "maximum": 60, "default": 30, "description": "Frames a second (a GIF plays at most 50)"},
             "degrees": {"type": "number", "minimum": -3600, "maximum": 3600, "default": 360, "description": "orbit: the angle to turn; a whole turn loops without a stutter"},
@@ -960,6 +1064,7 @@ pub fn export_movie_schema() -> Value {
             "views": {"type": "array", "items": {"type": "string"}, "minItems": 2, "description": "views: the saved views to fly through, in order (default: all, in the order they were saved)"},
             "hold": {"type": "number", "minimum": 0, "maximum": MAX_STEP, "default": HOLD, "description": "views: seconds the camera stays at each view; series: seconds each step shows (above 0; default one step at the player's rate, 0.25 s)"},
             "travel": {"type": "number", "exclusiveMinimum": 0, "maximum": MAX_STEP, "default": TRAVEL, "description": "views: seconds of each flight from one view to the next"},
+            "readout": {"type": "boolean", "description": "ride: draw the speed, the distance come and the field's value, bottom centre (default: as ride.set says)"},
     });
     let mut m = export::look_schema();
     export::look_extras(&mut m);
