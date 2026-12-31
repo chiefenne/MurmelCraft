@@ -1094,6 +1094,41 @@ fn field_streamlines_tubes() {
     check_session("field-streamlines-tubes", &s);
 }
 
+/// The view of a ride along a streamline: inside the duct, looking down
+/// it from behind, the line ridden left out and the other lines as thin
+/// tubes. Breaks if the ridden line fills the middle of the view, the
+/// tubes keep the width they have from outside, or the camera leaves the
+/// duct; the tests without a picture see none of the drawing.
+#[test]
+fn ride_along_a_streamline() {
+    let mut s = field_session("pressure", murmel_mesh::Component::Magnitude);
+    let mesh = s.mesh.as_ref().unwrap().mesh.clone();
+    let mut st = murmel_engine::Stream::new(
+        "velocity",
+        murmel_engine::Seed::default_for("sphere", &mesh).unwrap(),
+    );
+    st.count = 12;
+    st.look = murmel_engine::Look::Tubes;
+    st.radius = Some(0.015 * mesh.bounds().radius());
+    st.arrowheads = true;
+    st.color = None;
+    s.display.streams = vec![st];
+    s.redraw();
+    s.display.geometry.look = murmel_engine::MeshLook::Faces;
+    s.display.ride = Some(murmel_engine::ride::Ride {
+        track: murmel_engine::ride::Track::Line { stream: 1, line: 1 },
+        how: Default::default(),
+        stops: Vec::new(),
+    });
+    s.redraw();
+    let way = s.ride_start().unwrap();
+    if let Some(r) = &mut s.riding {
+        r.time = 0.4 * way.timeline.total;
+    }
+    s.ride_look(&way);
+    check_session("ride-along-a-streamline", &s);
+}
+
 /// Spray parcels (D268): 300 parcels of a jet that enters the duct from
 /// its upper wall and bends downstream, as shaded spheres sized by their
 /// diameter and coloured by it on inferno with a colour bar of their

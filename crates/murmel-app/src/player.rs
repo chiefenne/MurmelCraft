@@ -53,7 +53,7 @@ pub(crate) struct Ahead {
 
 /// What a painted button of the bar shows.
 #[derive(Clone, Copy)]
-enum Glyph {
+pub(crate) enum Glyph {
     First,
     Previous,
     Play,
@@ -105,7 +105,13 @@ fn paint(ui: &Ui, r: Rect, g: Glyph, c: Color32) {
 
 impl MurmelApp {
     /// A painted button with an accessible name and a tooltip.
-    fn glyph_button(&self, ui: &mut Ui, g: Glyph, key: &str, enabled: bool) -> egui::Response {
+    pub(crate) fn glyph_button(
+        &self,
+        ui: &mut Ui,
+        g: Glyph,
+        key: &str,
+        enabled: bool,
+    ) -> egui::Response {
         let name = self.i18n.tr(key);
         let b = ui
             .add_enabled(enabled, egui::Button::new("").min_size(vec2(30.0, 24.0)))

@@ -1,0 +1,81 @@
+# The ride along a streamline
+
+The view flies through the mesh along a line the flow takes, stops where
+you say and looks around there. Decided by the maintainer on 2026-12-30
+(eleven cards); built in three stages: the ride in the window, an object
+in front, the movie with a readout.
+
+## Where the method comes from
+
+Published work only:
+
+| Part | Source |
+|---|---|
+| The eye moves along a streamline and looks at a point further on | MathWorks, *Moving the Camera Through a Scene* ("fly-through" along a stream line of the wind data), in the MATLAB documentation since release 6: <https://www.mathworks.com/help/matlab/creating_plots/example-moving-the-camera-through-a-scene.html>, 2005 copy: <https://atmos.washington.edu/~brodzik/for_yuter/20050614_opt/matlab6/help/techdoc/visualize/chview8.html> |
+| Tours through a flow that stop at views | J. Ma, J. Walker, C. Wang, S. Kuhl, C.-K. Shene, *FlowTour: An Automatic Guide for Exploring Internal Flow Features*, IEEE PacificVis 2014: <https://www3.nd.edu/~cwang11/research/pvis14-flowtour.pdf> |
+| The frame carried along the way without twist | W. Wang, B. Jüttler, D. Zheng, Y. Liu, *Computation of Rotation Minimizing Frames*, ACM Transactions on Graphics 27(1), 2008 |
+| The line | our own streamlines ([post-processing](post-processing.md)) |
+
+The rest is arithmetic of our own: a Gaussian over the line, held within
+the room to the nearest wall; the flow's speed with a floor and a limit on
+how fast the view turns; even acceleration between two places.
+
+## What it does
+
+- **The way.** The line at 2000 even steps, smoothed over part of the
+  passage width (twice the median distance to the nearest wall). Smoothing
+  and the lift of the eye move no point further than 80 % of the way to
+  the nearest wall, so the eye stays in the ball round the line that holds
+  no wall. Nothing searches the passage for a way: the flow gives it.
+- **The pace.** The flow's speed, at least 30 % of the line's mean,
+  stretched to the seconds asked for. Where the view would turn faster
+  than 90 degrees a second it slows down; a line with many tight bends
+  then takes longer than asked for, and the ride says so.
+- **The horizon.** Level (the start) or banking. In a vertical passage
+  there is no level: the view keeps the frame it came with, carried along
+  without twist, and is drawn level again after it.
+- **Stops.** A place on the line, the views kept there, each with its
+  seconds, and full turns. The head turns, the eye stays; or, a switch of
+  each stop, the eye goes round the place.
+
+## Limits
+
+- In a time series the ride follows the line of the step shown (a
+  streamline, not the path of a particle through time).
+- The room is measured to the wall patches of the mesh, not to geometries
+  added beside it.
+- On a mesh open as an overview, a line of a streamline set can be ridden,
+  a line through a point cannot; the flow's speed is known there only when
+  the set is coloured by its own magnitude.
+
+## Patent search (2026-12-30)
+
+Rule: AGENTS.md, "no patented methods". Searched with a web search and
+Google Patents; the independent claims were read there to see what is
+taken, never for a design. This is an engineer's search, not a legal
+opinion. The states are Google Patents' own on that day.
+
+Searches: camera along a streamline; flow visualisation, viewpoint moving
+with a particle; virtual endoscopy and vessel fly-through, with flow;
+third-person camera following an object with a limit on its turn; tours
+with waypoints, stop times and saved views; leaving a camera path to look
+round and coming back; flight simulator views, bank and horizon.
+
+| Patent | State | What its independent claims need | Here |
+|---|---|---|---|
+| [US 7,623,900](https://patents.google.com/patent/US7623900B2/en), camera along a lumen | active to 2028 | a way of segments, each pointed along the group of rays cast to the wall with the largest mean length | no rays, no search for a way: the line of the flow is the way |
+| [US 7,853,058](https://patents.google.com/patent/US7853058B2/en), viewpoint in a lumen | expired (fee) | in an endoscopy image of a body: the camera's first direction from the shape of the lumen, turned towards a set direction by a part of the angle between them that varies with the first direction | no body, no image data, no direction from the passage's shape: the direction is the flow's; the horizon alone is levelled, about the view's own axis |
+| [US 7,933,395](https://patents.google.com/patent/US7933395B1/en), tours of paths on a map | active to 2029 | in a geographic information system: a path the user defines, thinned to points, the camera's azimuth set at each | no map, no user's path, nothing thinned |
+| [US 9,230,365](https://patents.google.com/patent/US9230365B2/en), tours on a map | active to 2031 | in a geographic information system: a geographic markup file parsed into fly-to actions, each with its own time | no map, no markup file |
+| [US 8,302,007](https://patents.google.com/patent/US8302007B2/en), its parent | expired | the same with KML | |
+| [US 10,564,798](https://patents.google.com/patent/US10564798B2/en), [US 2009/0079731](https://patents.google.com/patent/US20090079731A1/en), navigation wheels | active to 2031 and 2032 | an up/down slider with a rewind control; a round tracking menu with a rewind tool | neither |
+| [US 2004/0085335](https://patents.google.com/patent/US20040085335A1/en), spatial and temporal navigation | expired | one drag that leaves a camera surface and then drives a transition | |
+| [US 2015/0170403](https://patents.google.com/patent/US20150170403A1/en), flyby of GPS tracks | expired | a moving object placed by GPS data on a map | |
+| [US 10,066,956](https://patents.google.com/patent/US10066956B2/en), city navigation | expired | an interest value of buildings | |
+| [US 7,470,195](https://patents.google.com/patent/US7470195B1/en), third-person game camera | expired | switching views on game events | |
+| [US 2018/0204343](https://patents.google.com/patent/US20180204343A1/en), trajectory in a scene | abandoned | points of free space chosen by the pose of an object in the image | |
+| [WO 2020/097343](https://patents.google.com/patent/WO2020097343A1/en), simulation data in VR | ceased | surface textures and a grid for queries | |
+
+No claim read covers a view that moves along a computed streamline. A
+path of the user's own (a possible next stage) needs a search of its own
+before it is built.

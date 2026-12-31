@@ -61,6 +61,14 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `arrows.set` | 1 | read | Show or change the vector arrows: shaded 3D arrows of a vector field (field: left out, their own, else the field shown if it is a vector, else the file's first vector) on every slice shown, on an even square grid anchored at the mesh's centre, and on the mesh surface shown when surface is true (one boundary face per cube of the grid). density is the arrows across the mesh's largest extent (4 to 200, 25 by default); the length follows the magnitude, the field's largest being 0.9 of a spacing times scale (above 0, up to 100). in_plane draws only the part of the vector in each slice's plane, the longest of those then 0.9 of a spacing. color solid gives them a colour of their own (display.set_color on arrows), field the colour of the field on the colour bar there. enabled false keeps the settings and draws none. At most 10 000 are drawn (capped in the result). |
 | `arrows.clear` | 1 | read | Remove the vector arrows and their settings. |
 | `stream.set` | 1 | read | Add or change a set of streamlines (stream: its number, stream:1 is the first; left out: the current set, the one selected last or else added last; new: add one, up to 8). The lines follow a vector field (field: left out, the set's own, else the field shown if it is a vector, else the file's first vector) through the cells' tetrahedra (the field slices show) by fourth-order Runge-Kutta in arc length, a quarter of a cell per step, forward, backward or both ways from each seed (direction, both by default), and stop where they leave the mesh (or the regions shown), where the speed falls below 0.1 % of the field's largest, at max_length (a length, or null for three mesh diagonals) or after 10 000 steps. seed: line (from, to: count seeds evenly, ends included; a new line lies across the mesh near the low end of its longest side), sphere (centre, radius: its centre and Halton points through the ball), patch (patch: a boundary patch's name, its faces thinned evenly to about count; a new one takes the first inlet), plane (origin, normal: an even grid of about count points inside the mesh). Values of another shape than the set's are refused unless seed names that shape. count: seeds wanted, 1 to 1000 (50 by default); seeds outside the mesh are left out. look: lines (thin lines, the default) or tubes (shaded, tube_radius a length or null for 1/400 of the mesh diagonal); arrowheads: cones pointing downstream along the lines. color: field (the default: color_field and component, left out the traced field's magnitude, with a colour bar of its own in that field's style, field.style) or solid (display.set_color on stream:<n>). enabled false keeps the settings and draws none. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). On a mesh open as an overview (no region's cells shown) the lines are traced through the blocks of the file, each read with its halo the first time a line reaches it, at most as many as a quarter of the memory budget holds (a line reaching another ends there, ended.unread, BLOCK006); the blocks gone through stay for the next trace (traced.blocks), and in the window the lines are traced on a thread of their own (tracing true meanwhile). The result's stream says how many seeds were placed and how the lines ended. |
+| `ride.set` | 1 | read | Set the ride along a streamline, or change it: the view flies through the mesh along a line the flow takes (ride.go, ride.play). The line: one of a streamline set (stream, line; left out, the longest of the current set; without a set one is added on a seed line), or the one through a point (point, field), traced both ways. Another line takes the stops away with the one before. view: behind (the view follows the place it has come to, along the same line) or nose (from that place, looking ahead). horizon: level, or bank (leans into the bends); in a vertical passage the view keeps the frame it came with. pace: flow (the flow's speed, at least 30 % of its mean along the line, stretched to seconds) or constant; where the view would turn faster than 90 degrees a second it slows down. follow, fov_deg, wait and hold as described. New rides start from your defaults (settings.set_default kind ride). The view stays off the walls: the line is smoothed and the view lifted by no more than the room to the nearest wall. The result gives the line's length, the passage width found, the seconds it moves and in all, and the stops with their times. On an overview a line of a set can be ridden, a line through a point cannot. Refused with RIDE002 (a value out of range) or RIDE003 (the line cannot be ridden, and why). |
+| `ride.go` | 1 | read | Go to a place of the ride, or on by some seconds, and show the view there; gets on the ride if it is not under way. Give at most one of seconds (after the start, stops included), share (of the line's length), by (seconds on, negative back), stop (its begin) and to (start, end, next or previous stop); none: where it is, or the start. The result's riding gives the time, the place, the flow's speed there, the stop it stands at and where the head looks. Another tool that moves the view (view.*, views.go) ends the ride and keeps its own view. While the ride is under way the line ridden is not drawn and tubes are thin. |
+| `ride.play` | 1 | read | Fly the ride in the window (playing true) or stand (false); at the end it starts again from the beginning. It stands at each stop for its seconds and goes on by itself, or, with the ride's wait, once you play it again. On the command line nothing moves by itself: go on with ride.go. |
+| `ride.look` | 1 | read | Turn the head during the ride: yaw_deg to the left and pitch_deg up from the way ahead, or on by [yaw, pitch]; the place stays. held: whether it stays turned while the ride goes on; let go, it turns back within a second. While the ride stands it stays as it is. ride.keep keeps the view at a stop. |
+| `ride.stop` | 1 | read | Add, change or remove a stop of the ride, up to 64: at (a share of the line's length; a new stop without it stands where the ride is, and the ride stands there), hold (its seconds while it has no views), circle (the view goes round the place, coming nearer where the walls are close, instead of turning on the spot). remove: the stop, the one the ride stands at, or all. The stops count in the order of the way. ride.keep gives a stop its views. |
+| `ride.keep` | 1 | read | Keep a view at a stop of the ride, up to 32: where the head looks now, or yaw_deg and pitch_deg from the way ahead, held for seconds; turn: all the way round once in seconds instead. Between stops a new one is made where the ride is. view changes one of the stop's views (or with remove takes it away; remove alone takes all). The ride turns from view to view at most 90 degrees a second and back to the way ahead before it goes on. |
+| `ride.end` | 1 | read | Leave the ride under way: the view before it comes back, or with stay the one it has come to stays. The ride and its stops are kept (ride.clear removes them). |
+| `ride.clear` | 1 | read | Remove the ride and its stops; one under way ends and the view before it comes back. |
 | `stream.clear` | 1 | read | Remove a set of streamlines (stream: its number; left out: the current set), or all of them (all); those after it move up one. |
 | `surface.set` | 1 | read | Add or change surface values (surface: its number, surface:1 is the first; left out: the current one, the one selected last or else added last; new: add one, up to 8): the field shown painted on the boundary patches named (patches: patch names; [] or left out on a new one: every patch), drawn whatever the geometry's eye and look, a hair outside its faces. Each face takes the file's own boundary value where it has one (wall temperature, y+, wall shear, heat flux) and the wall cell's value elsewhere, in the field's style and on its colour bar; field and component switch the field shown (colour mode field; left out while another colour mode shows, the field shown last or the file's first). Flat clip planes and regions cut it as they cut slices. enabled false keeps it and draws none. On a mesh open as an overview it draws from the boundary the overview holds. The result's surface gives its id, patches, faces and opacity (display.opacity). |
 | `surface.clear` | 1 | read | Remove surface values (surface: its number; left out: the current one), or all of them (all); those after it move up one. The colour mode they took the place of comes back once nothing else shows the field. |
@@ -3884,6 +3892,297 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       ]
     }
   },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `ride.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "field": {
+      "description": "The vector field of the line through the point (default the current set's, else the field shown, else the file's first)",
+      "type": "string"
+    },
+    "follow": {
+      "description": "How far behind the view follows, in passage widths (default 0.75)",
+      "maximum": 4.0,
+      "minimum": 0.1,
+      "type": "number"
+    },
+    "fov_deg": {
+      "description": "Vertical field of view (default 65)",
+      "maximum": 110.0,
+      "minimum": 20.0,
+      "type": "number"
+    },
+    "hold": {
+      "description": "Seconds a new stop and a newly kept view are held (default 2)",
+      "maximum": 600.0,
+      "minimum": 0,
+      "type": "number"
+    },
+    "horizon": {
+      "description": "Keep the horizon level (default), or lean into the bends",
+      "enum": [
+        "level",
+        "bank"
+      ]
+    },
+    "line": {
+      "description": "The line of the set, from 1 (default its longest)",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "pace": {
+      "description": "As fast as the flow, at least 30 % of its mean along the line (default), or even",
+      "enum": [
+        "flow",
+        "constant"
+      ]
+    },
+    "point": {
+      "description": "Instead: ride the line through this point, traced both ways",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "seconds": {
+      "description": "How long the ride moves (default 30); stops come on top, tight bends can make it longer",
+      "maximum": 1200.0,
+      "minimum": 2.0,
+      "type": "number"
+    },
+    "stream": {
+      "description": "The streamline set (stream:1 is the first; default the current one; without any, one is added on a seed line)",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "view": {
+      "description": "From behind the place the ride has come to (default), or from it looking ahead",
+      "enum": [
+        "behind",
+        "nose"
+      ]
+    },
+    "wait": {
+      "description": "In the window: stand at every stop until you go on (default false: the stops' seconds)",
+      "type": "boolean"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `ride.go`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "by": {
+      "description": "Seconds on (negative: back)",
+      "type": "number"
+    },
+    "seconds": {
+      "description": "Seconds after the start, stops included",
+      "type": "number"
+    },
+    "share": {
+      "description": "A place, as a share of the line's length",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "stop": {
+      "description": "The begin of this stop",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "to": {
+      "description": "The start, the end, or the next or previous stop",
+      "enum": [
+        "start",
+        "end",
+        "next",
+        "previous"
+      ]
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `ride.play`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "playing": {
+      "description": "Fly or stand (the window flies; the command line moves with ride.go)",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "playing"
+  ],
+  "type": "object"
+}
+```
+
+### `ride.look`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "by": {
+      "description": "Turn on by [yaw, pitch]",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "held": {
+      "description": "Hold the head there while the ride goes on; false lets it turn back",
+      "type": "boolean"
+    },
+    "pitch_deg": {
+      "description": "Up from the way ahead",
+      "maximum": 85.0,
+      "minimum": -85.0,
+      "type": "number"
+    },
+    "yaw_deg": {
+      "description": "Turn from the way ahead, to the left",
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `ride.stop`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "all": {
+      "description": "With remove: every stop",
+      "type": "boolean"
+    },
+    "at": {
+      "description": "Its place, as a share of the line's length (a new stop: default where the ride is)",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "circle": {
+      "description": "The view goes round the place instead of turning on the spot",
+      "type": "boolean"
+    },
+    "hold": {
+      "description": "Seconds it stands when it has no views",
+      "maximum": 600.0,
+      "minimum": 0,
+      "type": "number"
+    },
+    "remove": {
+      "description": "Remove the stop (default the one the ride stands at)",
+      "type": "boolean"
+    },
+    "stop": {
+      "description": "The stop to change (default: a new one)",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `ride.keep`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "pitch_deg": {
+      "description": "Up from the way ahead (default where the head looks now)",
+      "maximum": 85.0,
+      "minimum": -85.0,
+      "type": "number"
+    },
+    "remove": {
+      "description": "Remove the view, or every view of the stop",
+      "type": "boolean"
+    },
+    "seconds": {
+      "description": "How long the view is held (default the ride's hold), or the turn takes (from 1, default 8)",
+      "maximum": 600.0,
+      "minimum": 0,
+      "type": "number"
+    },
+    "stop": {
+      "description": "The stop (default the one the ride stands at; between stops a new one is made there)",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "turn": {
+      "description": "All the way round once instead of a view",
+      "type": "boolean"
+    },
+    "view": {
+      "description": "The view of the stop to change or remove (default: a new one)",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "yaw_deg": {
+      "description": "Turn from the way ahead, to the left (default where the head looks now)",
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `ride.end`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "stay": {
+      "description": "Keep the view where the ride is (default: back to the view before)",
+      "type": "boolean"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `ride.clear`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
   "required": [],
   "type": "object"
 }
@@ -8761,7 +9060,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "schlieren",
         "export",
         "step",
-        "blocking"
+        "blocking",
+        "ride"
       ]
     },
     "values": {
@@ -8803,7 +9103,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "schlieren",
         "export",
         "step",
-        "blocking"
+        "blocking",
+        "ride"
       ]
     }
   },
@@ -12298,6 +12599,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `STREAM001` | error | No streamline set has this number, or the display has the most it holds (8). | Sets count from 1 (stream:1); the streams list of the result names them. Remove one with stream.clear to add another. |
 | `STREAM002` | error | A streamline setting is out of range (count outside 1 to 1000, a length or radius not above 0, a line of one point, a zero normal), names a patch the mesh does not have, or belongs to another seed shape than the set's. | Give count 1 to 1000 and positive lengths; mesh.info lists the patches; name the shape with seed to change it (line: from, to; sphere: centre, radius; patch: patch; plane: origin, normal). |
 | `STREAM003` | error | Streamlines follow a vector field (one with x, y and z components), and the field named or the open mesh has none. | Name a vector field (field.list shows each field's components), or open a result with velocity. |
+| `RIDE001` | error | No ride is set, or it is not under way. | Set one with ride.set, get on it with ride.go or ride.play. |
+| `RIDE002` | error | A value of the ride is out of range (seconds, field of view, distance behind, a stop's place or seconds, a view's angles), it has no such stop, view or line, or it has the most stops (64) or views of a stop (32) it holds. | The message gives the range or the count; ride.set's result lists the stops. |
+| `RIDE003` | error | The line cannot be ridden: the point is outside the mesh or the flow stands still there, the set is not traced, the mesh has no vector field, or the mesh is an overview and the ride goes through a point. | Choose a line of a streamline set that shows (stream.set), or a point inside the flow. |
 | `MCP001` | error | The MCP server refused a path outside its read or write roots. | Use a path below a --read-root (files read) or a --write-root (files written), or start the server with more roots. |
 | `MCP002` | error | The MCP server could not resolve a path (it does not exist, or its folder does not). | Check the path; relative paths resolve from the first --write-root. |
 | `LIVE001` | error | No MurmelCraft window listens for agents (none is open, agents are switched off in its Settings, or the platform has no live bridge yet). | Open MurmelCraft and switch on Settings > Agents > Let agents drive this window, or start the MCP server without --live for a headless session. |

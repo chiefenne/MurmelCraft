@@ -386,6 +386,8 @@ pub(crate) fn same_display(a: &Display, b: &Display) -> bool {
         parcel_data: None,
         device_data: None,
         block_cuts: None,
+        // The ride moves the camera, not what is drawn (`ride_draw`).
+        ride: None,
         // The plane handles are painted by the window over the picture.
         hide_handles: false,
         ..d.clone()
@@ -902,6 +904,8 @@ fn display_for_new_mesh(
     d.arrows = None;
     d.streams.clear();
     d.stream_traces = None;
+    d.ride = None;
+    d.ride_draw = None;
     d.surfaces.clear();
     d.added.clear();
     d.cutouts.clear();
@@ -1542,6 +1546,11 @@ pub struct Session {
     pub spacemouse_reconnect: bool,
     /// How the window's link to the SpaceMouse went (`spacemouse.status`).
     pub spacemouse_link: crate::spacemouse::Link,
+    /// The ride under way (`ride.go`, [`crate::ride`]), and the way of
+    /// the ride set, made once.
+    pub riding: Option<crate::ride::Riding>,
+    pub(crate) ride_kept: Option<crate::ride::Way>,
+    pub(crate) ride_walls: Option<crate::ride::Walls>,
     /// The undo and redo steps of the open mesh.
     pub journal: Journal,
     /// A mesh read in advance (the window reads a large one on a thread
@@ -1964,6 +1973,9 @@ impl Session {
             tree: crate::settings::Tree::default(),
             busy: crate::settings::BusySettings::default(),
             page: crate::settings::PageSetup::default(),
+            riding: None,
+            ride_kept: None,
+            ride_walls: None,
             journal: Journal::default(),
             preloaded: None,
             recut: None,
@@ -2374,6 +2386,7 @@ impl Session {
             self.camera.projection = p;
         }
         self.display = display;
+        self.forget_ride();
         if let Some(b) = &surface.bounds {
             self.camera.fit(b, self.aspect());
         }
@@ -2460,6 +2473,13 @@ impl Session {
         crate::patch_colors::save(dir, &self.patch_memory).ok()
     }
 
+    /// The mesh the ride goes through is gone.
+    fn forget_ride(&mut self) {
+        self.riding = None;
+        self.ride_kept = None;
+        self.ride_walls = None;
+    }
+
     pub fn close(&mut self) {
         self.mesh = None;
         self.patches = None;
@@ -2492,6 +2512,9 @@ impl Session {
         self.display.arrows = None;
         self.display.streams.clear();
         self.display.stream_traces = None;
+        self.display.ride = None;
+        self.display.ride_draw = None;
+        self.forget_ride();
         self.display.field_values = None;
         self.display.regions.clear();
         self.display.region_cells = None;

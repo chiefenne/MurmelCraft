@@ -152,8 +152,11 @@ impl MurmelApp {
             }
         };
         self.own_legends(ui, rect, dark, free);
-        self.clip_handles(ui, rect, &cam, dark);
-        self.stream_handles(ui, rect, &cam, dark);
+        // During a ride they would hang in the middle of the view.
+        if self.session.riding.is_none() {
+            self.clip_handles(ui, rect, &cam, dark);
+            self.stream_handles(ui, rect, &cam, dark);
+        }
         // a flat view does not turn
         if self.flat().is_none() {
             self.view_cube(ui, rect, &cam, dark);
@@ -189,6 +192,7 @@ impl MurmelApp {
                 .map(|(t, _)| t);
             let at = resp.interact_pointer_pos();
             self.flat_menu_at(at.unwrap_or_default(), resp.rect);
+            self.ride_menu_at(at, rect);
         }
         resp.context_menu(|ui| {
             if let Some((block, at)) = self.flat_menu {
@@ -225,6 +229,9 @@ impl MurmelApp {
                 if let Some((tool, input)) = picked {
                     self.picked_call(tool, input);
                 }
+                ui.separator();
+            }
+            if self.ride_entries(ui) {
                 ui.separator();
             }
             if self.patching.is_some() {
@@ -472,6 +479,10 @@ impl MurmelApp {
             let d = resp.drag_delta();
             let (dx, dy) = (d.x as f64, d.y as f64);
             match self.drag {
+                // During a ride every drag of the view turns the head.
+                Some(a) if self.session.riding.is_some() && a != Action::ZoomBox => {
+                    self.look_by_drag(dx, dy, rect.height());
+                }
                 Some(Action::Orbit) => self.orbit_by_drag(dx, dy),
                 Some(Action::Roll) => {
                     // Turn about the view direction as the pointer turns
@@ -518,6 +529,7 @@ impl MurmelApp {
             if self.drag == Some(Action::ZoomBox) {
                 self.finish_band(rect, nav.click_slop_px);
             }
+            self.look_let_go();
             self.drag = None;
             self.orbit_pivot = None;
             self.orbit_upside = None;
@@ -567,11 +579,16 @@ impl MurmelApp {
         }
         let cursor = hover.filter(|_| nav.zoom_to_cursor).map(|p| ndc(p, rect));
         let sign = if nav.invert_zoom { -1.0 } else { 1.0 };
-        if scroll != 0.0 && nav.scroll(m) == Some(Action::Zoom) {
+        if scroll != 0.0 && self.session.riding.is_some() {
+            self.ride_by_wheel(scroll);
+        } else if scroll != 0.0 && nav.scroll(m) == Some(Action::Zoom) {
             let f = (-sign * scroll as f64 * nav.zoom_speed).exp();
             self.call("view.zoom", json!({"factor": f, "cursor_ndc": cursor}));
         }
-        if (pinch - 1.0).abs() > 1e-4 && nav.pinch(Mods::NONE) == Some(Action::Zoom) {
+        if self.session.riding.is_none()
+            && (pinch - 1.0).abs() > 1e-4
+            && nav.pinch(Mods::NONE) == Some(Action::Zoom)
+        {
             let f = 1.0 / pinch as f64;
             self.call("view.zoom", json!({"factor": f, "cursor_ndc": cursor}));
         }

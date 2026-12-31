@@ -1875,6 +1875,8 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
         arrows: new.arrows.clone(),
         streams: new.streams.clone(),
         stream_traces: new.stream_traces.clone(),
+        ride: new.ride.clone(),
+        ride_draw: new.ride_draw,
         surfaces: new.surfaces.clone(),
         added: new.added.clone(),
         datums: new.datums.clone(),

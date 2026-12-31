@@ -83,6 +83,8 @@ pub struct MurmelApp {
     pub(crate) now: f64,
     /// When the player last showed a step (while a series plays).
     pub(crate) played_at: Option<f64>,
+    /// The ride along a streamline (crates/murmel-app/src/ride.rs).
+    pub(crate) ride: crate::ride::RideView,
     /// The next step of the playing series, read on its own thread.
     pub(crate) ahead: Option<crate::player::Ahead>,
     /// The edges hidden while the view moves when frames with them are
@@ -423,6 +425,7 @@ impl MurmelApp {
             help_view: None,
             flight: None,
             played_at: None,
+            ride: Default::default(),
             ahead: None,
             now: 0.0,
             moving_edges: Default::default(),
@@ -1551,6 +1554,9 @@ impl MurmelApp {
         if let Some(h) = self.measure_hint() {
             return h;
         }
+        if let Some(h) = self.ride_hint() {
+            return h;
+        }
         if let Some(h) = self.patch_hint() {
             return h;
         }
@@ -2093,6 +2099,15 @@ impl eframe::App for MurmelApp {
                     self.player_bar(ui)
                 });
         }
+        if self.session.riding.is_some() {
+            egui::Panel::bottom("ride")
+                .exact_size(38.0)
+                .frame(bar(p.bg_panel))
+                .show(ui, |ui| {
+                    self.region(ui, Region::Ride);
+                    self.ride_bar(ui)
+                });
+        }
         if self.session.charts.as_ref().is_some_and(|c| c.visible) {
             egui::Panel::bottom("charts")
                 .default_size(300.0)
@@ -2301,6 +2316,7 @@ impl eframe::App for MurmelApp {
             self.poll_probe_history(&ctx);
             self.follow_runs(&ctx);
             self.play_series(&ctx);
+            self.play_ride(&ctx);
             self.read_steps_range(&ctx);
             self.poll_opening(&ctx);
             self.poll_cutting(&ctx);

@@ -38,6 +38,8 @@ pub const MESH: &[(&str, &str)] = &[
     ("datum.*", CUT),
     ("arrows.*", FIELDS),
     ("stream.*", FIELDS),
+    ("ride.*", FIELDS),
+    ("window.ride", FIELDS),
     ("schlieren.*", FIELDS),
     ("surface.*", FIELDS),
     ("region.*", CELLS),

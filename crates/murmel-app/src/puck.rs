@@ -287,6 +287,7 @@ impl MurmelApp {
             && self.burrow.show.is_none()
             && self.session.spacemouse.shape(self.puck.axes) != [0.0; 6];
         if !moving {
+            self.ride_by_puck(None, 0.0);
             self.puck.last_step = None;
             // A rest shorter than the undo step's pause is the same gesture.
             if self.now > self.puck.until {
@@ -299,6 +300,11 @@ impl MurmelApp {
             .last_step
             .map_or(1.0 / 60.0, |t| (self.now - t).clamp(1e-3, 0.1));
         self.puck.last_step = Some(self.now);
+        if self.session.riding.is_some() {
+            self.ride_by_puck(Some(self.puck.axes), dt);
+            ctx.request_repaint();
+            return;
+        }
         self.puck.until = self.now + PUCK_PAUSE;
         // The gesture is one undo step from its first frame on.
         if !self.session.journal.group_open() {

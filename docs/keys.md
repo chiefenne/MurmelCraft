@@ -87,6 +87,21 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | `Alt + V` | Vector arrows: show or hide | `arrows.set` (input from the session) |
 | `Alt + K` | Schlieren image: show or hide | `schlieren.set` (input from the session) |
 | `Alt + Shift + K` | Schlieren image: along the line of sight or on the planes | `schlieren.set` (input from the session) |
+| `Shift + F` | Ride along a streamline | window, then `ride.play` |
+| `Space` | Ride: fly or stand | `ride.play` (input from the session) |
+| `Period` | Ride: next stop | `ride.go` (input from the session) |
+| `Comma` | Ride: previous stop | `ride.go` (input from the session) |
+| `Home` | Ride: back to the start | `ride.go` (input from the session) |
+| `V` | Ride: from behind or from the nose | `ride.set` (input from the session) |
+| `B` | Ride: level horizon or leaning into the bends | `ride.set` (input from the session) |
+| `X` | Ride: stop here | `ride.stop` (input from the session) |
+| `K` | Ride: keep this view at the stop | `ride.keep` (input from the session) |
+| `U` | Ride: add a full turn to the stop | `ride.keep` (input from the session) |
+| `Left` | Ride: look left | `ride.look` (input from the session) |
+| `Right` | Ride: look right | `ride.look` (input from the session) |
+| `Up` | Ride: look up | `ride.look` (input from the session) |
+| `Down` | Ride: look down | `ride.look` (input from the session) |
+| `Escape`, `Shift + F` | Ride: leave | `ride.end` (input from the session) |
 | `Space` | Play or pause the time series | `series.play` (input from the session) |
 | `Period` | Next time step | `series.go` (input from the session) |
 | `Comma` | Previous time step | `series.go` (input from the session) |
@@ -390,6 +405,10 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Injector devices: tip surface on or off | `devices.set` (input from the session) |
 | palette | Injector devices: hole axes and cones on or off | `devices.set` (input from the session) |
 | palette | Remove the injector devices | `devices.clear` (input from the session) |
+| palette | Ride: with the flow or at an even pace | `ride.set` (input from the session) |
+| palette | Ride: wait at every stop | `ride.set` (input from the session) |
+| palette | Ride: remove all stops | `ride.stop` (input from the session) |
+| palette | Ride: remove it | `ride.clear` (input from the session) |
 | palette | Open time series… | window, then `series.open` |
 | palette | First time step | `series.go` (input from the session) |
 | palette | Last time step | `series.go` (input from the session) |

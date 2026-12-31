@@ -495,6 +495,11 @@ pub struct Display {
     /// Their traces, made when their seeds, field or limits change
     /// (`Session::redraw`); `None` while there are none.
     pub stream_traces: Option<Arc<Traces>>,
+    /// The ride along a streamline (`ride.set`, [`crate::ride`]).
+    pub ride: Option<crate::ride::Ride>,
+    /// How the streamlines are drawn while it goes on; not part of a
+    /// journal step or a session file.
+    pub ride_draw: Option<crate::ride::RideDraw>,
     /// The spray parcels shown (`parcels.open`, `parcels.set`).
     pub parcels: Option<crate::parcel::ParcelView>,
     /// The parcels of its file, read once and shared by every copy of
@@ -1163,6 +1168,16 @@ impl Display {
                 v.remove(k);
             }
             self.stream_traces = Some(Arc::new(Traces(v)));
+        }
+        // The ride goes with its set, and follows it to its new number.
+        if let Some(crate::ride::Track::Line { stream, .. }) =
+            self.ride.as_mut().map(|r| &mut r.track)
+        {
+            match (*stream as usize - 1).cmp(&k) {
+                std::cmp::Ordering::Equal => self.ride = None,
+                std::cmp::Ordering::Greater => *stream -= 1,
+                std::cmp::Ordering::Less => {}
+            }
         }
         self.forget(
             k as u32,

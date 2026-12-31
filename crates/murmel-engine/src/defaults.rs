@@ -88,10 +88,12 @@ pub enum Kind {
     /// The look of the Blocking editor: its depth cues, the wall's
     /// opacity while it is open, the widths of edges and corner marks.
     Blocking,
+    /// How a new ride along a streamline goes ([`crate::ride::How`]).
+    Ride,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 20] = [
+    pub const ALL: [Kind; 21] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -112,6 +114,7 @@ impl Kind {
         Kind::Export,
         Kind::Step,
         Kind::Blocking,
+        Kind::Ride,
     ];
 
     pub fn key(self) -> &'static str {
@@ -136,6 +139,7 @@ impl Kind {
             Kind::Export => "export",
             Kind::Step => "step",
             Kind::Blocking => "blocking",
+            Kind::Ride => "ride",
         }
     }
 
@@ -198,6 +202,7 @@ impl Kind {
             Kind::Export => &crate::export_look::KEYS,
             Kind::Step => &["preset", "angle_deg", "wall_per_part"],
             Kind::Blocking => &crate::blocking::LOOK_KEYS,
+            Kind::Ride => &crate::ride::KEYS,
         }
     }
 
@@ -259,6 +264,7 @@ impl Kind {
             Kind::Export => serde_json::to_value(crate::export_look::ExportLook::default()),
             Kind::Step => serde_json::to_value(crate::step::StepSettings::default()),
             Kind::Blocking => serde_json::to_value(crate::blocking::Look::default()),
+            Kind::Ride => serde_json::to_value(crate::ride::How::default()),
         };
         v.unwrap_or(Value::Null)
     }
@@ -328,6 +334,10 @@ impl Kind {
             Kind::Blocking => serde_json::from_value::<crate::blocking::Look>(item)
                 .map_err(|e| e.to_string())
                 .and_then(|l| l.check())
+                .map_err(serde::de::Error::custom),
+            Kind::Ride => serde_json::from_value::<crate::ride::How>(item)
+                .map_err(|e| e.to_string())
+                .and_then(|h| h.problem().map_or(Ok(()), Err))
                 .map_err(serde::de::Error::custom),
         };
         typed.map_err(|e| format!("{}.{key} = {value}: {e}", self.key()))?;

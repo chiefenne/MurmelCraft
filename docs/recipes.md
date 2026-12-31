@@ -12,7 +12,7 @@ workflows. Pictures are in the [gallery](gallery.md), every tool input in
 
 | Page | What it covers |
 |---|---|
-| [Everyday work](recipes/everyday.md) | a picture of a result, name the patches of an STL for KoflCraft, the flow space of a part drawn as metal or of an assembly, a large result through a region, compare solver runs, a porous structure for KoflCraft, a part on a table (scenery), the particles of an SPH run, check a block topology, start a blocking on an STL, block a duct, connect blocks |
+| [Everyday work](recipes/everyday.md) | a picture of a result, name the patches of an STL for KoflCraft, a ride along a streamline, the flow space of a part drawn as metal or of an assembly, a large result through a region, compare solver runs, a porous structure for KoflCraft, a part on a table (scenery), the particles of an SPH run, check a block topology, start a blocking on an STL, block a duct, connect blocks |
 
 ## All recipes
 
@@ -30,6 +30,7 @@ workflows. Pictures are in the [gallery](gallery.md), every tool input in
 | [A part on a table: scenery from an STL or STEP](recipes/everyday.md#scenery) | [Everyday work](recipes/everyday.md) |
 | [Look into a housing: grey outside, red inside](recipes/everyday.md#inside-colour) | [Everyday work](recipes/everyday.md) |
 | [Show only the surface of a volume mesh](recipes/everyday.md#mesh-surface) | [Everyday work](recipes/everyday.md) |
+| [Fly along a streamline and look around at a stop](recipes/everyday.md#streamline-ride) | [Everyday work](recipes/everyday.md) |
 | [The particles of an SPH run: a picture, a slab, the liquid's surface, a movie](recipes/everyday.md#sph-particles) | [Everyday work](recipes/everyday.md) |
 | [Check a block topology for KoflCraft and see it](recipes/everyday.md#check-blocking) | [Everyday work](recipes/everyday.md) |
 | [Start a blocking on an STL: corners tied to the wall](recipes/everyday.md#blocking-corners) | [Everyday work](recipes/everyday.md) |

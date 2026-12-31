@@ -121,6 +121,11 @@ pub(crate) fn settings_set_default(input: Value, s: &mut Session) -> Run {
                     .as_ref()
                     .and_then(|r| serde_json::to_value(r.playback).ok()),
                 Kind::Monitor => serde_json::to_value(&s.runs.spec).ok(),
+                Kind::Ride => s
+                    .display
+                    .ride
+                    .as_ref()
+                    .and_then(|r| serde_json::to_value(r.how).ok()),
                 // The resolution of the open STEP file; its lengths belong
                 // to that model and are no default.
                 Kind::Step => s.step_model().and_then(|m| {

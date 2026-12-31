@@ -1,0 +1,1024 @@
+//! The tools of the ride along a streamline ([`murmel_engine::ride`],
+//! docs/streamline-ride.md): `ride.set`, `ride.stop`, `ride.keep` and
+//! `ride.clear` say how it goes, `ride.go`, `ride.play`, `ride.look` and
+//! `ride.end` fly it.
+
+use murmel_engine::Session;
+use murmel_engine::defaults::Kind;
+use murmel_engine::ride::{
+    Glance, Horizon, How, MAX_FOLLOW, MAX_FOV_DEG, MAX_HOLD, MAX_LOOKS, MAX_PITCH_DEG, MAX_SECONDS,
+    MAX_STOPS, MIN_FOLLOW, MIN_FOV_DEG, MIN_SECONDS, MIN_TURN, Pace, Ride, Stop, TURN, Track, View,
+    Way, longest, view_after,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::tools::{camera_json, need_fields, object, parse};
+use crate::{Diagnostic, Run};
+
+/// How near two stops may stand, as a share of the line: a new one there
+/// is the one already there.
+const SAME_PLACE: f64 = 1e-4;
+
+fn none() -> Diagnostic {
+    Diagnostic::new("RIDE001", "no ride is set")
+}
+
+fn bad(m: impl Into<String>) -> Diagnostic {
+    Diagnostic::new("RIDE002", m)
+}
+
+fn cannot(m: impl Into<String>) -> Diagnostic {
+    Diagnostic::new("RIDE003", m)
+}
+
+/// The ride set, its line, its stops and where it is.
+fn done(s: &mut Session) -> Run {
+    let Some(ride) = s.display.ride.clone() else {
+        return Ok(json!({"ride": null, "camera": camera_json(s)}));
+    };
+    let way = s.ride_way().map_err(cannot)?;
+    Ok(json!({
+        "ride": ride_json(&ride, &way),
+        "riding": riding_json(s, &way),
+        "camera": camera_json(s),
+    }))
+}
+
+fn ride_json(r: &Ride, w: &Way) -> Value {
+    let stops: Vec<Value> = r
+        .stops
+        .iter()
+        .enumerate()
+        .map(|(k, st)| {
+            json!({
+                "stop": k + 1,
+                "at": st.at,
+                "distance": st.at * w.path.length,
+                "time": w.timeline.stop_from(k),
+                "seconds": w.timeline.stop_seconds(k),
+                "hold": st.hold,
+                "circle": st.circle,
+                "looks": st.looks,
+            })
+        })
+        .collect();
+    json!({
+        "track": r.track,
+        "line_ridden": w.line.map(|(set, line)| json!({"stream": set + 1, "line": line + 1})),
+        "how": r.how,
+        "stops": stops,
+        "length": w.path.length,
+        "first": w.path.first(),
+        "passage_width": w.path.width,
+        "speed_known": w.path.timed,
+        "seconds_moving": w.timeline.moving,
+        "seconds_total": w.timeline.total,
+    })
+}
+
+fn riding_json(s: &Session, w: &Way) -> Value {
+    let Some(r) = &s.riding else {
+        return Value::Null;
+    };
+    let m = w.timeline.at(r.time);
+    json!({
+        "time": r.time,
+        "playing": r.playing,
+        "share": m.share,
+        "distance": m.share * w.path.length,
+        "place": w.path.place(m.share),
+        "speed": w.path.speed(m.share),
+        "stop": m.stop.map(|k| k + 1),
+        "looks": r.looks(&m),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetInput {
+    stream: Option<u32>,
+    line: Option<u32>,
+    point: Option<[f64; 3]>,
+    field: Option<String>,
+    view: Option<View>,
+    horizon: Option<Horizon>,
+    pace: Option<Pace>,
+    seconds: Option<f64>,
+    fov_deg: Option<f64>,
+    follow: Option<f64>,
+    wait: Option<bool>,
+    hold: Option<f64>,
+}
+
+/// The vector field a line through a point follows: the one named, else
+/// the field of the streamline set shown, else the file's first.
+fn vector(s: &Session, name: Option<String>) -> Result<String, Diagnostic> {
+    let set = need_fields(s)?;
+    let is = |n: &str| set.get(n).is_some_and(|f| f.is_vector());
+    if let Some(n) = name {
+        return if is(&n) {
+            Ok(n)
+        } else {
+            Err(cannot(format!("the open mesh has no vector field {n}")))
+        };
+    }
+    s.display
+        .current_stream()
+        .map(|k| s.display.streams[k].field.clone())
+        .or_else(|| s.display.field.as_ref().map(|c| c.name.clone()))
+        .filter(|n| is(n))
+        .or_else(|| set.names().into_iter().find(|n| is(n)).map(str::to_string))
+        .ok_or_else(|| cannot("the open mesh has no vector field to ride along"))
+}
+
+/// The longest line of set `stream` (from 1).
+fn longest_of(s: &Session, stream: u32) -> Result<Track, Diagnostic> {
+    let k = stream as usize;
+    let sets = &s.display.streams;
+    if k == 0 || k > sets.len() {
+        return Err(bad(format!(
+            "no streamline set {stream}; there are {}",
+            sets.len()
+        )));
+    }
+    let traced = s
+        .display
+        .stream_traces
+        .as_ref()
+        .and_then(|t| t.0.get(k - 1).cloned().flatten());
+    let line = traced.and_then(|t| longest(&t.lines)).ok_or_else(|| {
+        cannot(if s.probe_blocks.stream_job.is_some() {
+            "the streamlines are still being traced; try again when they show".to_string()
+        } else {
+            format!("streamline set {stream} has no traced line")
+        })
+    })?;
+    Ok(Track::Line {
+        stream,
+        line: line as u32 + 1,
+    })
+}
+
+pub(crate) fn ride_set(input: Value, s: &mut Session) -> Run {
+    let i: SetInput = parse(input)?;
+    need_fields(s)?;
+    if i.point.is_some() && (i.stream.is_some() || i.line.is_some()) {
+        return Err(bad("give a line of a streamline set, or a point, not both"));
+    }
+    if i.field.is_some() && i.point.is_none() {
+        return Err(bad("field goes with a point"));
+    }
+    let old = s.display.clone();
+    let track = if let Some(point) = i.point {
+        Some(Track::Through {
+            field: vector(s, i.field)?,
+            point,
+        })
+    } else if i.stream.is_some() || i.line.is_some() || s.display.ride.is_none() {
+        if s.display.streams.is_empty() {
+            // As Alt + L does: a seed line across the mesh.
+            crate::stream::stream_set(json!({"new": true, "seed": "line"}), s)?;
+            // A line that misses the passages: seeds all over a cut.
+            if s.probe_blocks.stream_job.is_none() && longest_of(s, 1).is_err() {
+                crate::stream::stream_set(json!({"stream": 1, "seed": "plane"}), s)?;
+            }
+        }
+        let stream = i
+            .stream
+            .unwrap_or_else(|| s.display.current_stream().map_or(1, |k| k as u32 + 1));
+        Some(match i.line {
+            Some(line) => {
+                let n = s
+                    .display
+                    .stream_traces
+                    .as_ref()
+                    .and_then(|t| t.0.get(stream.max(1) as usize - 1)?.as_ref())
+                    .map_or(0, |t| t.lines.len());
+                if line == 0 || line as usize > n {
+                    return Err(bad(format!(
+                        "streamline set {stream} has no line {line}; it has {n}"
+                    )));
+                }
+                Track::Line { stream, line }
+            }
+            None => longest_of(s, stream)?,
+        })
+    } else {
+        None
+    };
+    let mut ride = match (s.display.ride.take(), track) {
+        (Some(r), None) => r,
+        (Some(r), Some(track)) if r.track == track => r,
+        // Another line: the stops were places on the one before.
+        (Some(r), Some(track)) => Ride {
+            track,
+            how: r.how,
+            stops: Vec::new(),
+        },
+        (None, Some(track)) => Ride {
+            track,
+            how: crate::defaults::fresh(s, Kind::Ride, How::default()),
+            stops: Vec::new(),
+        },
+        (None, None) => return Err(none()),
+    };
+    let h = &mut ride.how;
+    h.view = i.view.unwrap_or(h.view);
+    h.horizon = i.horizon.unwrap_or(h.horizon);
+    h.pace = i.pace.unwrap_or(h.pace);
+    h.seconds = i.seconds.unwrap_or(h.seconds);
+    h.fov_deg = i.fov_deg.unwrap_or(h.fov_deg);
+    h.follow = i.follow.unwrap_or(h.follow);
+    h.wait = i.wait.unwrap_or(h.wait);
+    h.hold = i.hold.unwrap_or(h.hold);
+    let refused = ride.problem().map(bad);
+    s.display.ride = Some(ride);
+    let refused = refused.or_else(|| s.ride_way().err().map(cannot));
+    if let Some(d) = refused {
+        // As it was, a seed line added for it included.
+        let redraw = s.display.streams != old.streams;
+        s.display = old;
+        if redraw {
+            s.redraw();
+        }
+        return Err(d);
+    }
+    s.ride_follow(false);
+    done(s)
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum To {
+    Start,
+    End,
+    Next,
+    Previous,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GoInput {
+    seconds: Option<f64>,
+    share: Option<f64>,
+    by: Option<f64>,
+    stop: Option<u32>,
+    to: Option<To>,
+}
+
+pub(crate) fn ride_go(input: Value, s: &mut Session) -> Run {
+    let i: GoInput = parse(input)?;
+    let given = [
+        i.seconds.is_some(),
+        i.share.is_some(),
+        i.by.is_some(),
+        i.stop.is_some(),
+        i.to.is_some(),
+    ];
+    if given.iter().filter(|g| **g).count() > 1 {
+        return Err(Diagnostic::new(
+            "TOOL002",
+            "give at most one of seconds, share, by, stop and to",
+        ));
+    }
+    if [i.seconds, i.share, i.by]
+        .iter()
+        .flatten()
+        .any(|x| !x.is_finite())
+    {
+        return Err(bad("the time or share must be finite"));
+    }
+    let how = s.display.ride.as_ref().ok_or_else(none)?.how;
+    if let Some(n) = i.stop {
+        stop_index(s, n)?;
+    }
+    let way = s.ride_start().map_err(cannot)?;
+    let line = &way.timeline;
+    if let Some(r) = &mut s.riding {
+        if let Some(dt) = i.by {
+            r.go_on(dt, line, &how);
+        } else {
+            let to = if let Some(t) = i.seconds {
+                Some(t)
+            } else if let Some(x) = i.share {
+                Some(line.when(x.clamp(0.0, 1.0)))
+            } else if let Some(n) = i.stop {
+                line.stop_from(n as usize - 1)
+            } else {
+                i.to.map(|to| match to {
+                    To::Start => 0.0,
+                    To::End => line.total,
+                    To::Next => line.neighbour(r.time, true),
+                    To::Previous => line.neighbour(r.time, false),
+                })
+            };
+            if let Some(t) = to {
+                r.time = t.clamp(0.0, line.total);
+                r.turn = [0.0, 0.0];
+            }
+        }
+    }
+    s.ride_look(&way);
+    done(s)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlayInput {
+    playing: bool,
+}
+
+pub(crate) fn ride_play(input: Value, s: &mut Session) -> Run {
+    let i: PlayInput = parse(input)?;
+    if s.display.ride.is_none() {
+        return Err(none());
+    }
+    let way = s.ride_start().map_err(cannot)?;
+    if let Some(r) = &mut s.riding {
+        if i.playing && r.time >= way.timeline.total {
+            r.time = 0.0;
+        }
+        r.playing = i.playing;
+    }
+    s.ride_look(&way);
+    done(s)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LookInput {
+    yaw_deg: Option<f64>,
+    pitch_deg: Option<f64>,
+    by: Option<[f64; 2]>,
+    held: Option<bool>,
+}
+
+fn need_riding(s: &Session) -> Result<(), Diagnostic> {
+    if s.display.ride.is_none() {
+        return Err(none());
+    }
+    if s.riding.is_none() {
+        return Err(Diagnostic::new(
+            "RIDE001",
+            "the ride is not under way; ride.go or ride.play starts it",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn ride_look(input: Value, s: &mut Session) -> Run {
+    let i: LookInput = parse(input)?;
+    need_riding(s)?;
+    let way = s.ride_way().map_err(cannot)?;
+    let all = [
+        i.yaw_deg,
+        i.pitch_deg,
+        i.by.map(|b| b[0]),
+        i.by.map(|b| b[1]),
+    ];
+    if all.iter().flatten().any(|x| !x.is_finite()) {
+        return Err(bad("the angles must be finite"));
+    }
+    if let Some(r) = &mut s.riding {
+        let m = way.timeline.at(r.time);
+        let now = r.looks(&m);
+        let by = i.by.unwrap_or([0.0, 0.0]);
+        let want = [
+            i.yaw_deg.unwrap_or(now[0]) + by[0],
+            (i.pitch_deg.unwrap_or(now[1]) + by[1]).clamp(-MAX_PITCH_DEG, MAX_PITCH_DEG),
+        ];
+        r.turn = [want[0] - m.turn[0], want[1] - m.turn[1]];
+        r.held = i.held.unwrap_or(r.held);
+    }
+    s.ride_look(&way);
+    done(s)
+}
+
+/// The stop numbered `n` (from 1).
+fn stop_index(s: &Session, n: u32) -> Result<usize, Diagnostic> {
+    let stops = s.display.ride.as_ref().map_or(0, |r| r.stops.len());
+    if n == 0 || n as usize > stops {
+        return Err(bad(format!("no stop {n}; the ride has {stops}")));
+    }
+    Ok(n as usize - 1)
+}
+
+/// The share the ride is at, and the stop it stands at.
+fn here(s: &mut Session) -> Result<(f64, Option<usize>), Diagnostic> {
+    need_riding(s)?;
+    let way = s.ride_way().map_err(cannot)?;
+    let m = way.timeline.at(s.riding.as_ref().map_or(0.0, |r| r.time));
+    Ok((m.share, m.stop))
+}
+
+/// Add a stop at `at`, or find the one there; its index.
+fn stop_at(s: &mut Session, at: f64) -> Result<usize, Diagnostic> {
+    let ride = s.display.ride.as_mut().ok_or_else(none)?;
+    if let Some(k) = ride
+        .stops
+        .iter()
+        .position(|x| (x.at - at).abs() < SAME_PLACE)
+    {
+        return Ok(k);
+    }
+    if ride.stops.len() >= MAX_STOPS {
+        return Err(bad(format!("a ride has at most {MAX_STOPS} stops")));
+    }
+    let hold = ride.how.hold;
+    let k = ride.stops.partition_point(|x| x.at < at);
+    ride.stops.insert(
+        k,
+        Stop {
+            at,
+            hold,
+            looks: Vec::new(),
+            circle: false,
+        },
+    );
+    Ok(k)
+}
+
+/// Put the ride at stop `k`, `after` seconds into it, standing.
+fn stand(s: &mut Session, k: usize, after: f64) -> Result<(), Diagnostic> {
+    let way = s.ride_way().map_err(cannot)?;
+    if let Some(r) = &mut s.riding {
+        r.time = way.timeline.stop_from(k).unwrap_or(r.time) + after;
+        r.turn = [0.0, 0.0];
+        r.playing = false;
+    }
+    s.ride_look(&way);
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StopInput {
+    stop: Option<u32>,
+    at: Option<f64>,
+    hold: Option<f64>,
+    circle: Option<bool>,
+    #[serde(default)]
+    remove: bool,
+    #[serde(default)]
+    all: bool,
+}
+
+pub(crate) fn ride_stop(input: Value, s: &mut Session) -> Run {
+    let i: StopInput = parse(input)?;
+    let old = s.display.ride.clone().ok_or_else(none)?;
+    if i.all && !i.remove {
+        return Err(bad("all goes with remove"));
+    }
+    let moving = s.riding.is_some();
+    let k = match i.stop {
+        Some(n) => Some(stop_index(s, n)?),
+        None => None,
+    };
+    if i.remove {
+        let k = match k {
+            None if !i.all => match here(s)?.1 {
+                Some(k) => Some(k),
+                None => return Err(bad("the ride stands at no stop; name one")),
+            },
+            k => k,
+        };
+        if let Some(r) = &mut s.display.ride {
+            match k {
+                Some(k) if !i.all => {
+                    r.stops.remove(k);
+                }
+                _ => r.stops.clear(),
+            }
+        }
+        s.ride_follow(false);
+        return done(s);
+    }
+    let new = k.is_none();
+    let k = match k {
+        Some(k) => k,
+        None => {
+            let at = match i.at {
+                Some(at) => at,
+                None => here(s)?.0,
+            };
+            if !(0.0..=1.0).contains(&at) {
+                return Err(bad(format!("a stop at {at} is not a share of 0 to 1")));
+            }
+            stop_at(s, at)?
+        }
+    };
+    let mut at = 0.0;
+    if let Some(r) = &mut s.display.ride {
+        let x = &mut r.stops[k];
+        x.at = i.at.unwrap_or(x.at);
+        x.hold = i.hold.unwrap_or(x.hold);
+        x.circle = i.circle.unwrap_or(x.circle);
+        at = x.at;
+        r.sort();
+    }
+    if let Some(d) = s.display.ride.as_ref().and_then(Ride::problem).map(bad) {
+        s.display.ride = Some(old);
+        return Err(d);
+    }
+    // A stop put here is stood at; one changed from afar leaves the ride
+    // where it is.
+    let place = s
+        .display
+        .ride
+        .as_ref()
+        .and_then(|r| r.stops.iter().position(|x| x.at == at));
+    if let (true, true, None, Some(k)) = (moving, new, i.at, place) {
+        stand(s, k, 0.0)?;
+    }
+    s.ride_follow(false);
+    let mut out = done(s)?;
+    out["stop"] = json!(place.map(|k| k + 1));
+    Ok(out)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeepInput {
+    stop: Option<u32>,
+    view: Option<u32>,
+    yaw_deg: Option<f64>,
+    pitch_deg: Option<f64>,
+    seconds: Option<f64>,
+    #[serde(default)]
+    turn: bool,
+    #[serde(default)]
+    remove: bool,
+}
+
+pub(crate) fn ride_keep(input: Value, s: &mut Session) -> Run {
+    let i: KeepInput = parse(input)?;
+    let old = s.display.ride.clone().ok_or_else(none)?;
+    // Where the head looks, before a new stop shifts the times.
+    let looks = match (s.ride_way(), &s.riding) {
+        (Ok(w), Some(r)) => r.looks(&w.timeline.at(r.time)),
+        _ => [0.0, 0.0],
+    };
+    let k = match i.stop {
+        Some(n) => stop_index(s, n)?,
+        None => match here(s)? {
+            (_, Some(k)) => k,
+            (_, None) if i.remove || i.view.is_some() => {
+                return Err(bad("the ride stands at no stop; name one"));
+            }
+            // Looking at something on the way: a stop here.
+            (at, None) => stop_at(s, at)?,
+        },
+    };
+    let known = s
+        .display
+        .ride
+        .as_ref()
+        .map_or(0, |r| r.stops[k].looks.len());
+    let v = match i.view {
+        Some(n) if n == 0 || n as usize > known => {
+            s.display.ride = Some(old);
+            return Err(bad(format!(
+                "stop {} has no view {n}; it has {known}",
+                k + 1
+            )));
+        }
+        Some(n) => n as usize - 1,
+        None => known,
+    };
+    let hold = old.how.hold;
+    let mut shown = None;
+    if let Some(r) = &mut s.display.ride {
+        let views = &mut r.stops[k].looks;
+        if i.remove {
+            if v < known {
+                views.remove(v);
+            } else {
+                views.clear();
+            }
+        } else {
+            let was = views.get(v).copied();
+            let (yaw, pitch, held) = match was {
+                Some(Glance::View {
+                    yaw_deg,
+                    pitch_deg,
+                    seconds,
+                }) => (yaw_deg, pitch_deg, seconds),
+                _ => (looks[0], looks[1], hold),
+            };
+            let turned = i.turn || matches!(was, Some(Glance::Turn { .. }));
+            let g = if turned {
+                Glance::Turn {
+                    seconds: i.seconds.unwrap_or(was.map_or(TURN, |g| g.seconds())),
+                }
+            } else {
+                Glance::View {
+                    yaw_deg: i.yaw_deg.unwrap_or(yaw),
+                    pitch_deg: i.pitch_deg.unwrap_or(pitch),
+                    seconds: i.seconds.unwrap_or(held),
+                }
+            };
+            if v < views.len() {
+                views[v] = g;
+            } else if views.len() < MAX_LOOKS {
+                views.push(g);
+            } else {
+                s.display.ride = Some(old);
+                return Err(bad(format!("a stop has at most {MAX_LOOKS} views")));
+            }
+            shown = Some(view_after(&r.stops[k], v));
+        }
+    }
+    if let Some(d) = s.display.ride.as_ref().and_then(Ride::problem).map(bad) {
+        s.display.ride = Some(old);
+        return Err(d);
+    }
+    // Kept from the ride: it stands where the view has just been turned to,
+    // so the picture stays as it is.
+    match shown {
+        Some(after) if s.riding.is_some() && i.stop.is_none() => stand(s, k, after)?,
+        _ => s.ride_follow(false),
+    }
+    let mut out = done(s)?;
+    out["stop"] = json!(k + 1);
+    if shown.is_some() {
+        out["view"] = json!(v + 1);
+    }
+    Ok(out)
+}
+
+pub(crate) fn ride_end(input: Value, s: &mut Session) -> Run {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Input {
+        #[serde(default)]
+        stay: bool,
+    }
+    let i: Input = parse(input)?;
+    need_riding(s)?;
+    s.ride_end(!i.stay);
+    done(s)
+}
+
+pub(crate) fn ride_clear(input: Value, s: &mut Session) -> Run {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Input {}
+    let _: Input = parse(input)?;
+    if s.display.ride.is_none() {
+        return Err(none());
+    }
+    s.ride_end(true);
+    s.display.ride = None;
+    done(s)
+}
+
+// ---- schemas ------------------------------------------------------------
+
+pub(crate) fn ride_set_schema() -> Value {
+    object(
+        json!({
+            "stream": {"type": "integer", "minimum": 1, "description": "The streamline set (stream:1 is the first; default the current one; without any, one is added on a seed line)"},
+            "line": {"type": "integer", "minimum": 1, "description": "The line of the set, from 1 (default its longest)"},
+            "point": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Instead: ride the line through this point, traced both ways"},
+            "field": {"type": "string", "description": "The vector field of the line through the point (default the current set's, else the field shown, else the file's first)"},
+            "view": {"enum": ["behind", "nose"], "description": "From behind the place the ride has come to (default), or from it looking ahead"},
+            "horizon": {"enum": ["level", "bank"], "description": "Keep the horizon level (default), or lean into the bends"},
+            "pace": {"enum": ["flow", "constant"], "description": "As fast as the flow, at least 30 % of its mean along the line (default), or even"},
+            "seconds": {"type": "number", "minimum": MIN_SECONDS, "maximum": MAX_SECONDS, "description": "How long the ride moves (default 30); stops come on top, tight bends can make it longer"},
+            "fov_deg": {"type": "number", "minimum": MIN_FOV_DEG, "maximum": MAX_FOV_DEG, "description": "Vertical field of view (default 65)"},
+            "follow": {"type": "number", "minimum": MIN_FOLLOW, "maximum": MAX_FOLLOW, "description": "How far behind the view follows, in passage widths (default 0.75)"},
+            "wait": {"type": "boolean", "description": "In the window: stand at every stop until you go on (default false: the stops' seconds)"},
+            "hold": {"type": "number", "minimum": 0, "maximum": MAX_HOLD, "description": "Seconds a new stop and a newly kept view are held (default 2)"}
+        }),
+        &[],
+    )
+}
+
+pub(crate) fn ride_go_schema() -> Value {
+    object(
+        json!({
+            "seconds": {"type": "number", "description": "Seconds after the start, stops included"},
+            "share": {"type": "number", "minimum": 0, "maximum": 1, "description": "A place, as a share of the line's length"},
+            "by": {"type": "number", "description": "Seconds on (negative: back)"},
+            "stop": {"type": "integer", "minimum": 1, "description": "The begin of this stop"},
+            "to": {"enum": ["start", "end", "next", "previous"], "description": "The start, the end, or the next or previous stop"}
+        }),
+        &[],
+    )
+}
+
+pub(crate) fn ride_play_schema() -> Value {
+    object(
+        json!({"playing": {"type": "boolean", "description": "Fly or stand (the window flies; the command line moves with ride.go)"}}),
+        &["playing"],
+    )
+}
+
+pub(crate) fn ride_look_schema() -> Value {
+    object(
+        json!({
+            "yaw_deg": {"type": "number", "description": "Turn from the way ahead, to the left"},
+            "pitch_deg": {"type": "number", "minimum": -MAX_PITCH_DEG, "maximum": MAX_PITCH_DEG, "description": "Up from the way ahead"},
+            "by": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "Turn on by [yaw, pitch]"},
+            "held": {"type": "boolean", "description": "Hold the head there while the ride goes on; false lets it turn back"}
+        }),
+        &[],
+    )
+}
+
+pub(crate) fn ride_stop_schema() -> Value {
+    object(
+        json!({
+            "stop": {"type": "integer", "minimum": 1, "description": "The stop to change (default: a new one)"},
+            "at": {"type": "number", "minimum": 0, "maximum": 1, "description": "Its place, as a share of the line's length (a new stop: default where the ride is)"},
+            "hold": {"type": "number", "minimum": 0, "maximum": MAX_HOLD, "description": "Seconds it stands when it has no views"},
+            "circle": {"type": "boolean", "description": "The view goes round the place instead of turning on the spot"},
+            "remove": {"type": "boolean", "description": "Remove the stop (default the one the ride stands at)"},
+            "all": {"type": "boolean", "description": "With remove: every stop"}
+        }),
+        &[],
+    )
+}
+
+pub(crate) fn ride_keep_schema() -> Value {
+    object(
+        json!({
+            "stop": {"type": "integer", "minimum": 1, "description": "The stop (default the one the ride stands at; between stops a new one is made there)"},
+            "view": {"type": "integer", "minimum": 1, "description": "The view of the stop to change or remove (default: a new one)"},
+            "yaw_deg": {"type": "number", "description": "Turn from the way ahead, to the left (default where the head looks now)"},
+            "pitch_deg": {"type": "number", "minimum": -MAX_PITCH_DEG, "maximum": MAX_PITCH_DEG, "description": "Up from the way ahead (default where the head looks now)"},
+            "seconds": {"type": "number", "minimum": 0, "maximum": MAX_HOLD, "description": format!("How long the view is held (default the ride's hold), or the turn takes (from {MIN_TURN}, default {TURN})")},
+            "turn": {"type": "boolean", "description": "All the way round once instead of a view"},
+            "remove": {"type": "boolean", "description": "Remove the view, or every view of the stop"}
+        }),
+        &[],
+    )
+}
+
+pub(crate) fn ride_end_schema() -> Value {
+    object(
+        json!({"stay": {"type": "boolean", "description": "Keep the view where the ride is (default: back to the view before)"}}),
+        &[],
+    )
+}
+
+pub(crate) fn ride_clear_schema() -> Value {
+    object(json!({}), &[])
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use murmel_engine::{Session, Tokens};
+    use serde_json::{Value, json};
+
+    use crate::{Envelope, call};
+
+    fn channel() -> Session {
+        let mut s = Session::new(Tokens::builtin().unwrap());
+        s.config_dir = None;
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-fixtures/vtkhdf/channel_fields.vtkhdf");
+        ok(call("mesh.open", json!({ "path": path }), &mut s));
+        s
+    }
+
+    fn ok(e: Envelope) -> Value {
+        assert!(e.ok(), "{}: {:?}", e.tool, e.diagnostics);
+        e.result
+    }
+
+    fn code(e: &Envelope) -> String {
+        e.diagnostics
+            .first()
+            .map(|d| d.code.to_string())
+            .unwrap_or_default()
+    }
+
+    fn inside(s: &Session) -> bool {
+        s.mesh
+            .as_ref()
+            .unwrap()
+            .locate(s.camera.eye().into())
+            .is_some()
+    }
+
+    /// Invariant: a ride is set without any streamline (one is added),
+    /// along the longest line, along a line named or through a point; the
+    /// view stays inside the mesh all the way; leaving puts the view
+    /// before it back; a line or point that is not there is refused and
+    /// changes nothing. Breaks when the way and the mesh do not belong
+    /// together; the engine's tests know no real mesh.
+    #[test]
+    fn a_ride_flies_through_the_mesh_and_back() {
+        let mut s = channel();
+        assert_eq!(code(&call("ride.go", json!({}), &mut s)), "RIDE001");
+        let before = s.camera.clone();
+        let r = ok(call("ride.set", json!({"seconds": 10}), &mut s));
+        assert_eq!(s.display.streams.len(), 1);
+        assert_eq!(r["ride"]["speed_known"], true, "{r}");
+        let total = r["ride"]["seconds_total"].as_f64().unwrap();
+        assert!((total - 10.0).abs() < 0.5, "{total}");
+        assert!(r["riding"].is_null());
+        assert_eq!(s.camera, before, "setting a ride does not start it");
+        for through in [
+            json!({}),
+            json!({"line": 1}),
+            json!({"point": s.mesh.as_ref().unwrap().mesh.bounds().center()}),
+        ] {
+            let r = ok(call("ride.set", through.clone(), &mut s));
+            let total = r["ride"]["seconds_total"].as_f64().unwrap();
+            for k in 0..=20 {
+                let t = total * k as f64 / 20.0;
+                ok(call("ride.go", json!({ "seconds": t }), &mut s));
+                assert!(inside(&s), "{through} at {t}: {:?}", s.camera.eye());
+            }
+        }
+        let r = ok(call("ride.end", json!({}), &mut s));
+        assert!(r["riding"].is_null());
+        assert_eq!(s.camera, before);
+
+        let kept = s.display.clone();
+        for (input, want) in [
+            (json!({"point": [1e6, 0.0, 0.0]}), "RIDE003"),
+            (json!({"line": 5000}), "RIDE002"),
+            (json!({"stream": 3}), "RIDE002"),
+            (json!({"seconds": 0}), "RIDE002"),
+            (json!({"point": [0, 0, 0], "line": 1}), "RIDE002"),
+            (json!({"point": [0, 0, 0], "field": "p"}), "RIDE003"),
+        ] {
+            let e = call("ride.set", input.clone(), &mut s);
+            assert_eq!(code(&e), want, "{input}");
+            assert_eq!(s.display, kept, "{input}");
+        }
+    }
+
+    /// Invariant: a stop put where the ride is stands there; a view kept
+    /// from there leaves the picture as it is and shows again when the
+    /// ride comes by; stops are changed, sorted and removed; each change
+    /// is one undo step that leaves the ride under way. Breaks when a kept
+    /// view is taken from the wrong moment, the ride jumps when a stop is
+    /// added before it, or undo loses the ride.
+    #[test]
+    fn stops_and_views_are_kept_where_you_are() {
+        let mut s = channel();
+        ok(call("ride.set", json!({}), &mut s));
+        ok(call("ride.go", json!({"share": 0.6}), &mut s));
+        let r = ok(call("ride.stop", json!({"circle": false}), &mut s));
+        assert_eq!(r["stop"], 1);
+        assert_eq!(r["riding"]["stop"], 1);
+        assert_eq!(r["riding"]["playing"], false);
+        ok(call(
+            "ride.look",
+            json!({"yaw_deg": 70, "pitch_deg": -15}),
+            &mut s,
+        ));
+        let seen = s.camera.clone();
+        let r = ok(call("ride.keep", json!({"seconds": 3}), &mut s));
+        assert_eq!(r["view"], 1);
+        assert!(
+            s.camera.looks_as(&seen) || {
+                let d = s.camera.to_eye().distance(seen.to_eye());
+                d < 1e-6
+            }
+        );
+        let r = ok(call("ride.keep", json!({"turn": true}), &mut s));
+        assert_eq!(r["ride"]["stops"][0]["looks"][1]["turn"]["seconds"], 8.0);
+
+        // A stop before it, set from afar, moves nothing.
+        let at = s.camera.clone();
+        let r = ok(call("ride.stop", json!({"at": 0.3, "hold": 1.5}), &mut s));
+        assert_eq!(r["stop"], 1);
+        assert_eq!(r["riding"]["stop"], 2);
+        assert!(s.camera.to_eye().distance(at.to_eye()) < 1e-6);
+        // It comes by again.
+        ok(call("ride.go", json!({"stop": 2}), &mut s));
+        let from = r["ride"]["stops"][1]["time"].as_f64().unwrap();
+        ok(call("ride.go", json!({"seconds": from + 2.5}), &mut s));
+        assert!(s.camera.to_eye().distance(seen.to_eye()) < 1e-6);
+
+        assert_eq!(
+            code(&call("ride.stop", json!({"stop": 9}), &mut s)),
+            "RIDE002"
+        );
+        assert_eq!(
+            code(&call("ride.keep", json!({"stop": 1, "view": 1}), &mut s)),
+            "RIDE002"
+        );
+        ok(call(
+            "ride.stop",
+            json!({"stop": 1, "remove": true}),
+            &mut s,
+        ));
+        assert_eq!(s.display.ride.as_ref().unwrap().stops.len(), 1);
+        ok(call("journal.undo", json!({}), &mut s));
+        assert_eq!(s.display.ride.as_ref().unwrap().stops.len(), 2);
+        assert!(s.riding.is_some());
+        // The steps of a ride keep your own view, not the ride's.
+        let own = s.own_camera().clone();
+        ok(call("ride.end", json!({}), &mut s));
+        assert_eq!(s.camera, own);
+        ok(call("journal.undo", json!({}), &mut s));
+        assert_eq!(s.camera, own);
+        ok(call("ride.go", json!({}), &mut s));
+        // Another line takes the stops with it.
+        ok(call("ride.set", json!({"line": 2}), &mut s));
+        assert!(s.display.ride.as_ref().unwrap().stops.is_empty());
+        ok(call("ride.clear", json!({}), &mut s));
+        assert!(s.riding.is_none() && s.display.ride.is_none());
+    }
+
+    /// Invariant: a tool that moves the view ends the ride and its own
+    /// view stays; one that does not leaves the ride under way; removing
+    /// the set ridden ends it; a set removed before it moves its number.
+    /// Breaks when the ride takes the view back from the person.
+    #[test]
+    fn the_ride_gives_way_to_other_views() {
+        let mut s = channel();
+        for _ in 0..2 {
+            ok(call(
+                "stream.set",
+                json!({"new": true, "seed": "line", "count": 5}),
+                &mut s,
+            ));
+        }
+        ok(call("ride.set", json!({"stream": 2}), &mut s));
+        ok(call("ride.go", json!({"share": 0.5}), &mut s));
+        assert!(s.display.ride_draw.is_some());
+        ok(call(
+            "display.render_mode",
+            json!({"mode": "shaded"}),
+            &mut s,
+        ));
+        ok(call(
+            "view.set_camera",
+            json!({"projection": "orthographic"}),
+            &mut s,
+        ));
+        assert!(s.riding.is_some() && inside(&s));
+        assert!(!s.camera.is_orthographic());
+        ok(call("stream.clear", json!({"stream": 1}), &mut s));
+        assert!(s.riding.is_some());
+        let r = ok(call("ride.go", json!({}), &mut s));
+        assert_eq!(r["ride"]["line_ridden"]["stream"], 1);
+        ok(call("view.standard", json!({"view": "front"}), &mut s));
+        assert!(s.riding.is_none() && s.display.ride_draw.is_none());
+        assert_eq!(s.camera.standard().map(|v| v.name()), Some("front".into()));
+        ok(call("ride.go", json!({}), &mut s));
+        ok(call("stream.clear", json!({}), &mut s));
+        assert!(s.riding.is_none() && s.display.ride.is_none());
+    }
+
+    /// Invariant (session format 1.49): a ride with its stops comes back
+    /// from a session file and gives the same views; new rides start from
+    /// your defaults. Breaks when a value is not saved or a default not
+    /// taken.
+    #[test]
+    fn a_ride_is_saved_and_starts_from_your_defaults() {
+        let dir = std::env::temp_dir().join(format!("murmel-ride-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = channel();
+        s.config_dir = Some(dir.clone());
+        ok(call(
+            "settings.set_default",
+            json!({"kind": "ride", "values": {"horizon": "bank", "seconds": 12.0}}),
+            &mut s,
+        ));
+        assert!(
+            !call(
+                "settings.set_default",
+                json!({"kind": "ride", "values": {"fov_deg": 200.0}}),
+                &mut s,
+            )
+            .ok()
+        );
+        ok(call("ride.set", json!({"wait": true}), &mut s));
+        ok(call(
+            "ride.stop",
+            json!({"at": 0.5, "circle": true}),
+            &mut s,
+        ));
+        ok(call(
+            "ride.keep",
+            json!({"stop": 1, "yaw_deg": 120, "pitch_deg": 10}),
+            &mut s,
+        ));
+        let how = s.display.ride.as_ref().unwrap().how;
+        assert_eq!(how.seconds, 12.0);
+        let file = dir.join("ride.murmel");
+        ok(call("session.save", json!({ "path": file }), &mut s));
+        let mut t = Session::new(Tokens::builtin().unwrap());
+        t.config_dir = None;
+        ok(call("session.load", json!({ "path": file }), &mut t));
+        assert_eq!(t.display.ride, s.display.ride);
+        for x in [1.0, 6.0, 8.5] {
+            ok(call("ride.go", json!({ "seconds": x }), &mut s));
+            ok(call("ride.go", json!({ "seconds": x }), &mut t));
+            assert!(s.camera.eye().distance(t.camera.eye()) < 1e-9);
+            assert!(s.camera.to_eye().distance(t.camera.to_eye()) < 1e-9);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

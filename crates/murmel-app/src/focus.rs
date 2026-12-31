@@ -15,6 +15,9 @@ pub enum Region {
     /// The time series' player bar, below the viewport while a series is
     /// open.
     Player,
+    /// The bar of the ride along a streamline, below the viewport while
+    /// one is under way.
+    Ride,
     /// The chart and statistics panel, above the player bar while a
     /// run's tables are open.
     Charts,
@@ -38,11 +41,12 @@ pub enum Region {
 }
 
 impl Region {
-    pub const ORDER: [Region; 15] = [
+    pub const ORDER: [Region; 16] = [
         Region::Title,
         Region::Toolbar,
         Region::Tree,
         Region::Viewport,
+        Region::Ride,
         Region::Player,
         Region::Charts,
         Region::Patches,
@@ -64,6 +68,7 @@ impl Region {
             Region::Tree => "region-tree",
             Region::Viewport => "region-viewport",
             Region::Player => "region-player",
+            Region::Ride => "region-ride",
             Region::Charts => "region-charts",
             Region::Properties => "region-properties",
             Region::Patches => "region-patches",
@@ -281,6 +286,7 @@ mod tests {
                 seen(r, 2),
                 Seen::default(),
                 seen(r, 4),
+                Seen::default(),
                 Seen::default(),
                 Seen::default(),
                 Seen::default(),
