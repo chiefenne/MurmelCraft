@@ -660,10 +660,14 @@ impl MurmelApp {
             {
                 self.open_prepare(step);
             }
-            if id == "session.load" || id == "mesh.open" || id == "geometry.add" {
+            if matches!(
+                id,
+                "session.load" | "mesh.open" | "geometry.add" | "route.load"
+            ) {
                 // The first warning (a changed mesh, skipped items; what
                 // is wrong with an STL surface; CAD faces of a STEP file
-                // not drawn) shows in the status bar.
+                // not drawn; a flight path far from the model) shows in
+                // the status bar.
                 let first = e.result["warnings"]
                     .as_array()
                     .and_then(|w| {

@@ -2436,6 +2436,12 @@ pub fn commands() -> Vec<Command> {
         &["Alt+F"],
         Window(Some("route.set")),
     ));
+    for (id, label, tool) in [
+        ("window.route_load", "cmd-route-load", "route.load"),
+        ("window.route_save", "cmd-route-save", "route.save"),
+    ] {
+        v.push(cmd(id, label, "ride", &[], Window(Some(tool))));
+    }
     let paths: [Row; 10] = [
         (
             "route.point:eye",

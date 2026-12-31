@@ -413,6 +413,8 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Ride: wait at every stop | `ride.set` (input from the session) |
 | palette | Ride: remove all stops | `ride.stop` (input from the session) |
 | palette | Ride: remove it | `ride.clear` (input from the session) |
+| palette | Flight path: from a file (CSV, STEP)… | window, then `route.load` |
+| palette | Flight path: save as CSV… | window, then `route.save` |
 | palette | Flight path: new one | `route.set` (input from the session) |
 | palette | Flight path: join its end to its start, or not | `route.set` (input from the session) |
 | palette | Flight path: show or hide the line | `route.set` (input from the session) |

@@ -135,6 +135,8 @@ impl MurmelApp {
                 "window.series_open" => self.series_open_dialog(),
                 "window.ride" => self.toggle_ride(),
                 "window.route" => self.toggle_route(),
+                "window.route_load" => self.route_load_dialog(),
+                "window.route_save" => self.route_save_dialog(),
                 "window.charts_open" => self.charts_open_dialog(),
                 "window.charts_export" => self.charts_export_dialog(),
                 "window.run_monitor" => self.toggle_run_monitor(),

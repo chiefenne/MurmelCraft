@@ -1850,7 +1850,7 @@ impl Session {
     /// How long one unit of the scene is, in metres: of the open mesh,
     /// else of the first added geometry as it is drawn, else what a file
     /// that opens the scene brings along.
-    fn scene_metres(&self) -> Option<f64> {
+    pub fn scene_metres(&self) -> Option<f64> {
         let first = |g: &crate::geometry::Added| {
             let unit = g.shape.as_ref()?.0.unit;
             Some(unit.metres() / g.scale)

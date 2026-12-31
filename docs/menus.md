@@ -315,6 +315,8 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Flight path: circle round the model → `route.shape`
   - Flight path: spiral round the model → `route.shape`
   - Flight path: turn its shape into points → `route.shape`
+  - Flight path: from a file (CSV, STEP)… → `route.load`
+  - Flight path: save as CSV… → `route.save`
   - Flight path: join its end to its start, or not → `route.set`
   - Flight path: show or hide the line → `route.set`
   - Flight path: remove it → `route.clear`

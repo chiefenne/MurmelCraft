@@ -398,6 +398,33 @@ shape, and `route.set` with `look` the place it looks at. In the window:
 Alt + F, *Shape*
 ([how it works](../streamline-ride.md#ready-made-shapes)).
 
+<a id="fly-designs"></a>
+## Fly the same way through two designs
+
+The path is saved from the first result and read beside the second, so both
+movies show the same places at the same moments.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "design-a/fields.vtkhdf"}},
+  {"tool": "route.shape", "input": {"shape": "line"}},
+  {"tool": "route.save", "input": {"path": "tour.csv"}},
+  {"tool": "ride.set", "input": {"route": 1, "seconds": 8, "pace": "constant", "readout": false}},
+  {"tool": "export.movie", "input": {"path": "tour-a.gif", "motion": "ride", "width": 640, "height": 360, "fps": 10}},
+  {"tool": "mesh.open", "input": {"path": "design-b/fields.vtkhdf"}},
+  {"tool": "route.load", "input": {"path": "tour.csv"}},
+  {"tool": "ride.set", "input": {"route": 1, "seconds": 8, "pace": "constant", "readout": false}},
+  {"tool": "export.movie", "input": {"path": "tour-b.gif", "motion": "ride", "width": 640, "height": 360, "fps": 10}}
+]
+```
+
+An even pace keeps the two in step; with the flow's own pace the faster
+design would be ahead. `route.load` also reads a list of points of another
+program (`unit` when its numbers are not in the mesh's) and a curve drawn
+in CAD (`.step`; `curve` when the file has several). In the window:
+Alt + F, *File*
+([how it works](../streamline-ride.md#a-path-from-a-file)).
+
 <a id="sph-particles"></a>
 ## The particles of an SPH run: a picture, a slab, the liquid's surface, a movie
 

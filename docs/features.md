@@ -118,7 +118,9 @@ window, `murmel` and the MCP server.
   places where the path goes through a wall are marked. Ready-made shapes
   (`route.shape`): a line from opening to opening or along an axis, a
   circle or a spiral round the model, with one place kept in the middle of
-  the view all the way.
+  the view all the way. From a file (`route.load`, `route.save`): a list
+  of points or a curve drawn in CAD (STEP), so the same flight goes
+  through one design after another.
 - Spray parcels (`parcels.open`, `parcels.set`): the droplets of a
   FoehnCraft spray (`spray/parcels_<step>.vtkhdf`, or any VTKHDF PolyData
   of points) shown with the mesh and its fields as small shaded spheres,

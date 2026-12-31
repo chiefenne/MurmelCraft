@@ -399,6 +399,14 @@ set by hand are kept; the shape gets a path of its own. *Look at* keeps one
 place in the middle of the view during the whole flight: the centre, which
 a circle and a spiral take by themselves, or a place you type.
 
+*File* reads a path and writes one. *Save as CSV…* keeps the points in full
+precision, so *From a file…* gives exactly the same flight through another
+design. It also takes a list of points of another program and a STEP file
+with a curve drawn in CAD, a sketch or a wire of the way to fly. For a path
+just read, *Numbers in* sets the unit of a list and *Curve* chooses among
+several curves of a STEP file; a path that is far from the model or much
+too large is told, with the unit that would fit.
+
 A path may go through a wall. The window tells at how many places and the
 view marks them. *Fly along it*, or Shift + F while the window is open,
 starts the ride along the path, with its stops, its object, its readout

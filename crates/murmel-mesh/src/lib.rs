@@ -32,6 +32,7 @@ pub mod particles;
 pub mod polymesh;
 pub mod profile;
 pub mod step;
+pub mod step_curves;
 pub mod stl;
 pub mod surface_file;
 pub mod synth;
@@ -664,6 +665,15 @@ impl Bounds {
             min: [f64::INFINITY; 3],
             max: [f64::NEG_INFINITY; 3],
         }
+    }
+
+    /// The bounds of these points.
+    pub fn of<'a>(points: impl IntoIterator<Item = &'a [f64; 3]>) -> Self {
+        let mut b = Self::empty();
+        for p in points {
+            b.add(*p);
+        }
+        b
     }
 
     pub fn is_empty(&self) -> bool {

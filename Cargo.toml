@@ -31,6 +31,9 @@ mesh-porous = { git = "https://github.com/chiefenne/KoflCraft", rev = "5cce8298c
 # Pinned by commit; MIT, no unsafe, depends only on step-io (MIT or
 # Apache-2.0).
 mesh-step = { git = "https://github.com/chiefenne/KoflCraft", rev = "5cce8298c781779be908b84a586eb6ea16c16153", features = ["serde"] }
+# The STEP parser mesh-step stands on, at the version it pins: the curves
+# of a STEP file that belong to no face (flight paths). MIT or Apache-2.0.
+step-io = "=0.4.0"
 # The flow space of a CAD part: its openings, caps, ducts and the file
 # KoflCraft meshes from (the shared-crate rule, FS-01). Pinned with the
 # others; MIT, no unsafe, depends on mesh-step, blake3, serde and toml.

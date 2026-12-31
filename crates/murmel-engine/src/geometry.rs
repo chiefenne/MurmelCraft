@@ -312,21 +312,26 @@ pub struct OwnScale {
 /// they are of the scene's size (a third to three times) and the factor
 /// would make them another size.
 pub fn own_scale(shape: &Shape, metres: f64, around: &Bounds) -> OwnScale {
-    let scale = shape.unit.metres() / metres;
+    scale_into(shape.unit, &shape.bounds, metres, around)
+}
+
+/// As [`own_scale`], for anything in `unit` that spans `bounds`.
+pub fn scale_into(unit: Units, bounds: &Bounds, metres: f64, around: &Bounds) -> OwnScale {
+    let scale = unit.metres() / metres;
     let size = |b: &Bounds| {
         (0..3)
             .map(|k| (b.max[k] - b.min[k]).powi(2))
             .sum::<f64>()
             .sqrt()
     };
-    if around.is_empty() || shape.bounds.is_empty() {
+    if around.is_empty() || bounds.is_empty() {
         return OwnScale {
             scale,
             as_they_are: false,
         };
     }
     let fits = |x: f64| (1.0 / 3.0..=3.0).contains(&x);
-    let ratio = size(&shape.bounds) / size(around);
+    let ratio = size(bounds) / size(around);
     let as_they_are = scale != 1.0 && fits(ratio) && !fits(ratio * scale);
     OwnScale {
         scale: if as_they_are { 1.0 } else { scale },

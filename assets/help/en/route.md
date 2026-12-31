@@ -1,5 +1,5 @@
 +++
-covers = ["route.*", "window.route"]
+covers = ["route.*", "window.route", "window.route_load", "window.route_save"]
 related = ["ride", "slices", "views"]
 chapter = "results"
 +++
@@ -23,6 +23,16 @@ Fly along a path of your own instead of a streamline: set the points, and a smoo
 - Points you set by hand stay: a shape gets a path of its own.
 - If the new shape does not fit in the view, the view steps back until it does.
 
+## Read a path from a file
+
+**File ▸ From a file…** reads a path, **File ▸ Save as CSV…** writes the one shown. A saved path flies exactly the same way through another design, or again next month.
+
+- **A list of points** (CSV, TXT): x, y and z in each row, separated by commas, semicolons, tabs or blanks. A row of names may come first, and a decimal comma is understood.
+- **A CAD curve** (STEP): draw the path as a sketch or a wire, a line, arcs or a spline, and export it as STEP. Pieces that touch become one path.
+- For a path just read the window asks what the file leaves open: **Numbers in** sets the unit of a list, **Curve** chooses among several curves of a STEP file.
+- If the path is far from the model or much too large, the status bar says so and names the unit that would fit.
+- The path gets a place of its own; it does not replace one you made.
+
 ## Change points
 
 - Drag a point to move it; one drag is one undo step. It moves in the plane that faces you, so turn the view to move it in depth.
@@ -45,4 +55,4 @@ Fly along a path of your own instead of a streamline: set the points, and a smoo
 - With a result, the flight goes as fast as the flow does at each place, and at an even pace where there is none.
 - It needs no result and no mesh: a path also leads round an added geometry.
 - **Distance from a wall you click** is in percent of the size of the mesh; right-click it to keep it as your default. **Radius** and **Turns** of a shape can be kept too; the radius then follows the size of the model.
-- Paths are kept in the session file. Another mesh starts without them.
+- Paths are kept in the session file. Another mesh starts without them: save the path as CSV and read it there.

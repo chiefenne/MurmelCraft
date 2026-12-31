@@ -1,15 +1,21 @@
 //! The tools of flight paths of your own ([`murmel_engine::route`],
 //! docs/streamline-ride.md): `route.set` makes a path or changes it,
 //! `route.point` adds, moves and removes its points, `route.shape` sets
-//! them as a line, a circle or a spiral, `route.clear` removes it.
-//! `ride.set` with `route` flies along it.
+//! them as a line, a circle or a spiral, `route.load` reads them from a
+//! file and `route.save` writes one, `route.clear` removes it. `ride.set`
+//! with `route` flies along it.
+
+use std::path::PathBuf;
 
 use murmel_engine::Session;
 use murmel_engine::defaults::Kind;
+use murmel_engine::geometry::{OwnScale, scale_into};
 use murmel_engine::ride::Track;
 use murmel_engine::route::{Look, MAX_HEIGHT, MAX_POINTS, MAX_ROUTES, Route, Shape, length};
+use murmel_engine::route_file;
 use murmel_engine::route_shape::{MAX_TURNS, Sizes, openings, patch_middle};
-use murmel_mesh::PatchRole;
+use murmel_mesh::units::Units;
+use murmel_mesh::{Bounds, PatchRole};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -562,6 +568,167 @@ pub(crate) fn route_clear(input: Value, s: &mut Session) -> Run {
     Ok(json!({"routes": s.display.routes.len()}))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoadInput {
+    path: PathBuf,
+    route: Option<u32>,
+    #[serde(default)]
+    new: bool,
+    curve: Option<u32>,
+    unit: Option<Units>,
+}
+
+/// The names of the units.
+fn unit_names() -> String {
+    Units::ALL.map(Units::name).join(", ")
+}
+
+/// What is odd about where a path of these points lies, for `ROUTE005`:
+/// far from the model, or of another order of size, as numbers in another
+/// unit are.
+fn astray(points: &Bounds, model: &Bounds, asked: bool, s: &Session) -> Option<String> {
+    let (r, big) = (points.radius(), model.radius());
+    if points.is_empty() || big <= 0.0 {
+        return None;
+    }
+    let ratio = r / big;
+    // The nearest place of the path's box to the model's centre.
+    let c = model.center();
+    let away = (0..3)
+        .map(|k| (c[k] - c[k].clamp(points.min[k], points.max[k])).powi(2))
+        .sum::<f64>()
+        .sqrt()
+        / big;
+    if (1.0 / 20.0..=20.0).contains(&ratio) && away <= 10.0 {
+        return None;
+    }
+    let mut m = if ratio > 20.0 {
+        format!("the path is {ratio:.0} times as large as the model")
+    } else if ratio < 1.0 / 20.0 {
+        format!(
+            "the path is {:.0} times smaller than the model",
+            1.0 / ratio
+        )
+    } else {
+        format!("the path lies {away:.0} model radii away from the model")
+    };
+    if !asked {
+        let fits = Units::ALL.into_iter().find(|u| {
+            let k = u.metres() / s.scene_metres().unwrap_or(1.0);
+            (1.0 / 3.0..=3.0).contains(&(ratio * k))
+        });
+        m += &match fits {
+            Some(u) => format!(
+                "; its numbers may be in {}: load it with that unit",
+                u.name()
+            ),
+            None => format!("; give the unit of its numbers ({})", unit_names()),
+        };
+    }
+    Some(m)
+}
+
+pub(crate) fn route_load(input: Value, s: &mut Session) -> Run {
+    let i: LoadInput = parse(input)?;
+    need_view(s)?;
+    if i.new && i.route.is_some() {
+        return Err(bad("give new, or the path to change, not both"));
+    }
+    let curve = match i.curve {
+        Some(0) => return Err(bad("curves count from 1")),
+        c => c.map(|c| c as usize - 1),
+    };
+    // Points set by hand and shapes are left alone unless the path is
+    // named.
+    let k = match (i.new, i.route) {
+        (true, _) => None,
+        (_, Some(_)) => index(s, i.route)?,
+        _ => current(s).filter(|k| s.display.routes[*k].points.is_empty()),
+    };
+    let (k, was) = match k {
+        Some(k) => (k, s.display.routes[k].clone()),
+        None => (s.display.routes.len(), fresh(s)?),
+    };
+    let f = route_file::read(&i.path, curve)
+        .map_err(|e| Diagnostic::new("ROUTE004", format!("{}: {e}", i.path.display())))?;
+    let model = s.scene_bounds();
+    let points = Bounds::of(&f.route.points);
+    let metres = s.scene_metres().unwrap_or(1.0);
+    // Without a word on it the numbers are the mesh's.
+    let own = match (i.unit, f.unit) {
+        (Some(_), _) if f.step => {
+            return Err(bad("a STEP file says its unit itself; leave unit out"));
+        }
+        (None, Some(u)) if f.step => scale_into(u, &points, metres, &model),
+        (u, v) => OwnScale {
+            scale: u.or(v).map_or(1.0, |u| u.metres() / metres),
+            as_they_are: false,
+        },
+    };
+    let place = |p: [f64; 3]| p.map(|x| x * own.scale);
+    let r = Route {
+        name: was.name.or(f.route.name),
+        points: f.route.points.iter().map(|p| place(*p)).collect(),
+        closed: f.route.closed,
+        look: match f.route.look {
+            Look::At(p) => Look::At(place(p)),
+            l => l,
+        },
+        shape: None,
+        ..was
+    };
+    let bounds = Bounds::of(&r.points);
+    let said = i.unit.is_some() || f.unit.is_some();
+    let warnings: Vec<Diagnostic> = astray(&bounds, &model, said, s)
+        .map(|m| Diagnostic::new("ROUTE005", m))
+        .into_iter()
+        .collect();
+    let mut v = put(s, k, r)?;
+    v["file"] = json!({
+        "path": i.path,
+        "unit": i.unit.or(f.unit).map(Units::name),
+        "scale": own.scale,
+        "as_they_are": own.as_they_are,
+        "points": f.read,
+        "curve": f.curve + 1,
+        "curves": f.curves.iter().map(|l| l * own.scale).collect::<Vec<_>>(),
+        "skipped": f.skipped,
+    });
+    v["warnings"] = json!(warnings);
+    Ok(v)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaveInput {
+    path: PathBuf,
+    route: Option<u32>,
+}
+
+pub(crate) fn route_save(input: Value, s: &mut Session) -> Run {
+    let i: SaveInput = parse(input)?;
+    let k =
+        index(s, i.route)?.ok_or_else(|| Diagnostic::new("ROUTE001", "there is no flight path"))?;
+    let r = &s.display.routes[k];
+    if r.points.is_empty() {
+        return Err(Diagnostic::new(
+            "ROUTE001",
+            format!("flight path {} has no point to write", k + 1),
+        ));
+    }
+    let metres = s.scene_metres().unwrap_or(1.0);
+    let unit = Units::ALL.into_iter().find(|u| u.metres() == metres);
+    std::fs::write(&i.path, route_file::to_csv(r, unit))
+        .map_err(|e| Diagnostic::new("ROUTE006", format!("{}: {e}", i.path.display())))?;
+    Ok(json!({
+        "files": [i.path],
+        "route": k + 1,
+        "points": r.points.len(),
+        "unit": unit.map(Units::name),
+    }))
+}
+
 // ---- schemas ------------------------------------------------------------
 
 fn vec3() -> Value {
@@ -623,6 +790,29 @@ pub(crate) fn route_shape_schema() -> Value {
             "free": {"type": "boolean", "description": "Keep the points and forget the shape, to change them one by one"}
         }),
         &[],
+    )
+}
+
+pub(crate) fn route_load_schema() -> Value {
+    object(
+        json!({
+            "path": {"type": "string", "description": "The file: a list of points (.csv, .txt, .dat) or a CAD curve (.step, .stp)"},
+            "route": {"type": "integer", "minimum": 1, "description": "The path it goes into, from 1, instead of the points there (default: the current one when it has no points, else a new one)"},
+            "new": {"type": "boolean", "description": "Add a path"},
+            "curve": {"type": "integer", "minimum": 1, "description": "STEP: which of its curves, the longest being 1 (default 1)"},
+            "unit": {"enum": Units::ALL.map(Units::name), "description": "List of points: the unit of its numbers (default what the file says, else that of the mesh)"}
+        }),
+        &["path"],
+    )
+}
+
+pub(crate) fn route_save_schema() -> Value {
+    object(
+        json!({
+            "path": {"type": "string", "description": "The CSV file to write"},
+            "route": {"type": "integer", "minimum": 1, "description": "The path, from 1 (default the one the ride goes along, else the last)"}
+        }),
+        &["path"],
     )
 }
 
@@ -1023,5 +1213,132 @@ mod tests {
         ok(call("session.load", json!({ "path": path }), &mut s));
         assert_eq!((&s.display.routes, &s.display.ride), (&routes, &ride));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+    /// Invariant: a path saved from one model and loaded beside another is
+    /// the same to the last bit, whatever unit both have it goes to the
+    /// same place, points set by hand stay unless the path is named, and
+    /// each load is one undo step. Breaks when the unit is applied twice
+    /// or numbers are rounded; then two designs would not be seen on the
+    /// same flight.
+    #[test]
+    fn a_path_goes_from_design_to_design() {
+        let dir = std::env::temp_dir().join(format!("murmel-path-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tour.csv");
+        let mut s = channel();
+        assert_eq!(
+            code(&call("route.save", json!({ "path": path }), &mut s)),
+            "ROUTE001"
+        );
+        ok(call(
+            "route.shape",
+            json!({"shape": "spiral", "turns": 2.3}),
+            &mut s,
+        ));
+        ok(call("route.set", json!({"name": "Tour"}), &mut s));
+        let r = ok(call("route.save", json!({ "path": path }), &mut s));
+        assert_eq!((&r["unit"], &r["route"]), (&json!("m"), &json!(1)));
+        let was = s.display.routes[0].clone();
+        let lost = json!({"path": dir.join("no/such.csv")});
+        assert_eq!(code(&call("route.save", lost, &mut s)), "ROUTE006");
+
+        // The same model opened again: bit for bit.
+        let mut s = channel();
+        ok(call("route.point", json!({"at": [0, 0, 0]}), &mut s));
+        let r = ok(call("route.load", json!({ "path": path }), &mut s));
+        assert_eq!(
+            (&r["routes"], &r["file"]["scale"]),
+            (&json!(2), &json!(1.0))
+        );
+        assert_eq!(r["warnings"], json!([]), "{r}");
+        assert_eq!(s.display.routes[0].points.len(), 1);
+        assert_eq!(s.display.routes[1].points, was.points);
+        assert_eq!(s.display.routes[1].name.as_deref(), Some("Tour"));
+        assert_eq!(s.display.routes[1].target(), was.target());
+        ok(call("journal.undo", json!({}), &mut s));
+        assert_eq!(s.display.routes.len(), 1);
+        ok(call(
+            "route.load",
+            json!({"path": path, "route": 1}),
+            &mut s,
+        ));
+        assert_eq!(s.display.routes.len(), 1);
+        assert_eq!(s.display.routes[0].points, was.points);
+
+        // A model in millimetres.
+        let mut s = open("geometry.add", "stl/box-named.stl");
+        let r = ok(call("route.load", json!({ "path": path }), &mut s));
+        assert_eq!(r["file"]["scale"], 1000.0);
+        let p = &s.display.routes[0].points[5];
+        assert!((p[2] - 1000.0 * was.points[5][2]).abs() < 1e-9 * p[2].abs().max(1.0));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Invariant: numbers in another unit than the model's are told and
+    /// the unit that fits is named; with it the path fits. Files that are
+    /// no path and inputs that contradict each other change nothing.
+    /// Breaks when a path a thousand times too large is loaded without a
+    /// word: nothing of it would be in view.
+    #[test]
+    fn a_path_in_another_unit_is_told() {
+        let dir = std::env::temp_dir().join(format!("murmel-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("points.txt");
+        let mut s = channel();
+        let b = s.scene_bounds();
+        let mm = |p: [f64; 3]| p.map(|x| (1000.0 * x).to_string()).join(" ");
+        let text = [b.min, b.center(), b.max].map(mm).join("\n");
+        std::fs::write(&path, text).unwrap();
+        let r = ok(call("route.load", json!({ "path": path }), &mut s));
+        assert_eq!(r["warnings"][0]["code"], "ROUTE005", "{r}");
+        let says = r["warnings"][0]["message"].as_str().unwrap();
+        assert!(says.contains("may be in mm"), "{says}");
+        let again = json!({"path": path, "route": 1, "unit": "mm"});
+        let r = ok(call("route.load", again, &mut s));
+        assert_eq!(r["warnings"], json!([]), "{r}");
+        assert_eq!(r["route"]["name"], "points");
+        assert!(apart(s.display.routes[0].points[2], b.max) < 1e-12);
+
+        let was = s.display.routes.clone();
+        let step = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-fixtures/step/path_and_box.step");
+        std::fs::write(dir.join("words.csv"), "one,two\nthree,four\n").unwrap();
+        for (input, want) in [
+            (json!({"path": dir.join("words.csv")}), "ROUTE004"),
+            (json!({"path": dir.join("none.csv")}), "ROUTE004"),
+            (json!({"path": path, "curve": 2}), "ROUTE004"),
+            (json!({"path": step, "curve": 9}), "ROUTE004"),
+            (json!({"path": step, "curve": 0}), "ROUTE002"),
+            (json!({"path": step, "unit": "mm"}), "ROUTE002"),
+            (json!({"path": path, "new": true, "route": 1}), "ROUTE002"),
+            (json!({"path": path, "route": 7}), "ROUTE001"),
+        ] {
+            assert_eq!(
+                code(&call("route.load", input.clone(), &mut s)),
+                want,
+                "{input}"
+            );
+            assert_eq!(s.display.routes, was, "{input}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Invariant: a wire drawn in CAD beside its solid is flown inside
+    /// that solid: both are in the same place and unit. Breaks when the
+    /// curve stays in millimetres beside a model in metres.
+    #[test]
+    fn a_cad_wire_is_flown_through_its_part() {
+        let mut s = open("mesh.open", "step/path_and_box.step");
+        let step = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-fixtures/step/path_and_box.step");
+        let r = ok(call("route.load", json!({ "path": step }), &mut s));
+        assert_eq!(r["file"]["unit"], "m");
+        assert_eq!(r["file"]["curves"].as_array().unwrap().len(), 1);
+        assert_eq!(r["route"]["through_walls"], json!([]), "{r}");
+        let b = s.scene_bounds();
+        for p in &s.display.routes[0].points {
+            assert!((0..3).all(|k| b.min[k] < p[k] && p[k] < b.max[k]), "{p:?}");
+        }
+        ok(call("ride.set", json!({"route": 1}), &mut s));
     }
 }

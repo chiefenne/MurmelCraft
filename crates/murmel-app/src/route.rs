@@ -31,6 +31,7 @@ use crate::app::MurmelApp;
 use crate::extracts::spin;
 use crate::field::pick;
 use crate::panels::number;
+use crate::route_file::Loaded;
 use crate::stream_handle::view_plane_hit;
 use crate::style::color;
 
@@ -81,6 +82,8 @@ pub(crate) struct RouteView {
     pub(crate) step_back: bool,
     /// The name being typed.
     name: Option<String>,
+    /// The file the path shown came from, until its points change.
+    pub(crate) loaded: Option<Loaded>,
     drawn: Vec<Option<Drawn>>,
     /// Where the points and the line of the path shown were drawn.
     pub(crate) spots: Vec<(usize, Pos2)>,
@@ -201,7 +204,10 @@ impl MurmelApp {
 
     /// The window follows the path a tool made or changed.
     pub(crate) fn route_called(&mut self, id: &str, result: &Value) {
-        if !matches!(id, "route.set" | "route.point" | "route.shape") {
+        if !matches!(
+            id,
+            "route.set" | "route.point" | "route.shape" | "route.load"
+        ) {
             return;
         }
         if let Some(n) = result["route"]["route"].as_u64() {
@@ -211,6 +217,9 @@ impl MurmelApp {
                 self.route.chosen = None;
             }
             self.route.which = k;
+            if id == "route.load" {
+                self.route.loaded = Loaded::of(k, result);
+            }
         }
     }
 
@@ -600,6 +609,7 @@ impl MurmelApp {
             .default_pos(corner)
             .show(ctx, |ui| {
                 self.route_chooser(ui, own.as_ref(), &mut calls);
+                self.route_file_row(ui, own.as_ref(), &mut calls);
                 let shape = own.as_ref().and_then(|r| r.shape);
                 let how = match shape {
                     Some(_) => self.i18n.tr("route-how-shape"),
@@ -683,7 +693,7 @@ impl MurmelApp {
             } else {
                 input
             };
-            self.route.step_back |= new_shape(&input);
+            self.route.step_back |= new_shape(&input) || id == "route.load";
             if id == "route.clear" || input["remove"] == true {
                 self.route.chosen = None;
             }
@@ -739,6 +749,7 @@ impl MurmelApp {
             });
             menu.response
                 .on_hover_text(self.i18n.tr("route-shapes-tip"));
+            self.route_file_menu(ui, own);
             if own.is_some() {
                 let b = ui.button(self.i18n.tr("route-remove"));
                 if self.tip(b, "route.clear").clicked() {

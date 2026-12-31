@@ -585,6 +585,26 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "ROUTE004",
+        severity: Severity::Error,
+        meaning: "The file cannot be read as a flight path: it is no list of points, a row lacks a number, or the STEP file is broken or has no curve of its own.",
+        fix: Some(
+            "The message names the line or the reason. A list needs x, y and z in each row; from CAD, export the sketch or wire of the path as STEP, not only the solid.",
+        ),
+    },
+    Code {
+        code: "ROUTE005",
+        severity: Severity::Warning,
+        meaning: "The flight path was read, but it lies far from the model or is of another order of size, as numbers in another unit are.",
+        fix: Some("Load it again with the unit of its numbers (unit: mm, cm, m or in)."),
+    },
+    Code {
+        code: "ROUTE006",
+        severity: Severity::Error,
+        meaning: "The flight path could not be written to the file given.",
+        fix: Some("Give a path in a folder that exists and can be written."),
+    },
+    Code {
         code: "MCP001",
         severity: Severity::Error,
         meaning: "The MCP server refused a path outside its read or write roots.",
