@@ -2392,6 +2392,69 @@ fn player_bar_steps_and_plays() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Invariant: *Object* in the ride's bar lists the five objects with
+/// named controls, puts the one clicked in front and stays open to try
+/// another, its colour has a window that works, Esc closes these and not
+/// the ride, O hides the object, and a file of which nothing is known asks once which way it flies, showing
+/// the direction chosen at once. Breaks when the menu lost the tool, a
+/// picker goes back into the menu (it closes with it), or a file flies
+/// sideways without a word.
+#[test]
+fn the_object_of_the_ride_is_chosen_in_its_bar() {
+    let mut h = ride_window();
+    h.state_mut().call("ride.set", serde_json::json!({}));
+    h.state_mut()
+        .call("ride.go", serde_json::json!({"share": 0.5}));
+    h.run_steps(2);
+    let object = |h: &Harness<'_, MurmelApp>| {
+        let ride = h.state().session.display.ride.as_ref().unwrap();
+        ride.object.clone()
+    };
+    h.get_by_label("Object").click();
+    h.run_steps(3);
+    assert_eq!(problems(&h), Vec::<String>::new(), "the object's menu");
+    h.get_by_label("Dart").click();
+    h.run_steps(3);
+    assert_eq!(object(&h).shape, murmel_engine::rider::Shape::Dart);
+    h.get_by_label("Colour…").click();
+    h.run_steps(3);
+    assert!(named(&h, "Colour of the object in front"));
+    h.get_by_label_contains("Palette colour 1 ").click();
+    h.run_steps(3);
+    assert!(object(&h).color.is_some(), "the colour window colours it");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(h.state().color_edit.is_none(), "Esc closes that window");
+    h.get_by_label("Object").click();
+    h.run_steps(3);
+    h.get_by_label("Jet").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Dart").is_some(), "a click keeps it open");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(h.query_by_label("Dart").is_none(), "Esc closes the menu");
+    assert!(h.state().session.riding.is_some(), "and not the ride");
+    h.key_press(egui::Key::O);
+    h.run_steps(2);
+    assert!(!object(&h).shown);
+    let stl = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/stl/cylinder.stl");
+    h.state_mut().ride_file(serde_json::json!({ "path": stl }));
+    h.run_steps(3);
+    assert!(object(&h).shown, "a file just chosen shows");
+    assert_eq!(problems(&h), Vec::<String>::new(), "the question");
+    h.get_by_label("Its nose points along -Y").click();
+    h.run_steps(3);
+    assert_eq!(
+        object(&h).own.unwrap().nose,
+        murmel_engine::rider::Axis::NegY
+    );
+    h.get_by_label("Looks right").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Looks right").is_none());
+    assert_eq!(object(&h).own.unwrap().nose.key(), "-y");
+}
+
 /// The window with a flow result in a duct, for the ride.
 fn ride_window() -> Harness<'static, MurmelApp> {
     let mut h = harness();

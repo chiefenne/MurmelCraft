@@ -94,6 +94,7 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | `Home` | Ride: back to the start | `ride.go` (input from the session) |
 | `V` | Ride: from behind or from the nose | `ride.set` (input from the session) |
 | `B` | Ride: level horizon or leaning into the bends | `ride.set` (input from the session) |
+| `O` | Ride: show or hide the object in front | `ride.object` (input from the session) |
 | `X` | Ride: stop here | `ride.stop` (input from the session) |
 | `K` | Ride: keep this view at the stop | `ride.keep` (input from the session) |
 | `U` | Ride: add a full turn to the stop | `ride.keep` (input from the session) |

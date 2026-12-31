@@ -267,6 +267,18 @@ series = ["#2D78BD", "#C7852A", "#8160B5", "#39AD79", "#B45244", "#19A9B0"]
 [export]
 solid = "#FFFFFF"
 
+# The objects in front of the ride along a streamline, each in a colour of
+# its own that stands out from the grey geometry and from the colour maps:
+# polished metal, a red trainer, paper, a brass dart, a deep-sea blue; a
+# file of your own in a warm orange. Each ride can give its object another.
+[rider]
+jet = "#C9CDD3"
+propeller_plane = "#D63A2C"
+paper_plane = "#F2EEE4"
+dart = "#E9A227"
+submarine = "#4A7FA5"
+own = "#F08A24"
+
 # The marmot's burrow (crates/murmel-app/src/burrow, 2026-12-25): a sea
 # nobody has shot at yet a dark slate, water a clear blue and a hit red
 # (apart also in lightness, and each carries a mark of its own); ships in

@@ -17,6 +17,10 @@ use serde_json::json;
 use crate::app::MurmelApp;
 use crate::style::color;
 
+/// The id under which the window edits the colour of the object in front
+/// of a ride ([`murmel_engine::rider`]), which is no item of the tree.
+pub(crate) const RIDE_OBJECT: &str = "ride:object";
+
 /// The colour window while it is open.
 #[derive(Clone, Debug)]
 pub struct ColorEdit {
@@ -83,6 +87,12 @@ impl MurmelApp {
 
     /// The colour the window edits for `id`: the item's, or its inside.
     fn edited_rgb(&self, id: &str, inside: bool) -> Option<Rgb> {
+        if id == RIDE_OBJECT {
+            self.session.riding.as_ref()?;
+            let own = self.session.display.ride.as_ref()?.object.color;
+            let drawn = || self.session.rider_drawn()?.material.color;
+            return Some(own.or_else(drawn).unwrap_or(self.session.tokens.rider.own));
+        }
         if inside {
             let item = Item::parse(id, self.session.mesh_or_empty())?;
             return Some(
@@ -107,7 +117,9 @@ impl MurmelApp {
     /// Set the colour the window edits; null takes the item's own away.
     fn set_edited(&mut self, ed: &ColorEdit, to: Option<Rgb>) {
         let hex = to.map(|c| c.hex());
-        if ed.inside {
+        if ed.item == RIDE_OBJECT {
+            self.call("ride.object", json!({ "color": hex }));
+        } else if ed.inside {
             self.call("display.sides", json!({"item": ed.item, "inside": hex}));
         } else {
             self.call("display.set_color", json!({"item": ed.item, "color": hex}));
@@ -122,14 +134,18 @@ impl MurmelApp {
         let Some(now) = self.edited_rgb(&ed.item, ed.inside) else {
             return;
         };
-        let own = Item::parse(&ed.item, self.session.mesh_or_empty()).is_some_and(|i| {
-            let d = &self.session.display;
-            if ed.inside {
-                d.sides.inside.contains_key(&i)
-            } else {
-                d.colors.contains_key(&i)
-            }
-        });
+        let d = &self.session.display;
+        let own = if ed.item == RIDE_OBJECT {
+            d.ride.as_ref().is_some_and(|r| r.object.color.is_some())
+        } else {
+            Item::parse(&ed.item, self.session.mesh_or_empty()).is_some_and(|i| {
+                if ed.inside {
+                    d.sides.inside.contains_key(&i)
+                } else {
+                    d.colors.contains_key(&i)
+                }
+            })
+        };
         // Changed elsewhere (undo, an agent): follow it.
         if now != ed.rgb {
             ed.set(now);

@@ -45,7 +45,8 @@
 //! 1.44), the unit said of a surface model's numbers (since 1.45), the
 //! colour mode surface values took the place of (since 1.46), the inside
 //! colours (since 1.47), the surface of the volume mesh (since 1.48), the
-//! ride along a streamline with its stops (since 1.49), the
+//! ride along a streamline with its stops (since 1.49), the object in
+//! front of it, its own file read again on loading (since 1.50), the
 //! user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
@@ -81,7 +82,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.49";
+pub const SESSION_VERSION: &str = "1.50";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -244,6 +245,10 @@ pub struct DisplayState {
     /// The ride along a streamline and its stops (1.49).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ride: Option<crate::ride::Ride>,
+    /// The file of the ride's object where it lay when saved; the ride
+    /// has it relative to the session file's folder (1.50).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ride_object_absolute: Option<PathBuf>,
     /// Surface values, in order (1.24).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub surfaces: Vec<crate::surface_values::SurfaceValues>,
@@ -536,7 +541,19 @@ impl SessionFile {
                 } else {
                     Vec::new()
                 },
-                ride: d.ride.clone().filter(|_| s.mesh.is_some()),
+                ride: d.ride.clone().filter(|_| s.mesh.is_some()).map(|mut r| {
+                    if let Some(o) = &mut r.object.own {
+                        let abs = absolute(&o.path);
+                        o.path = relative(&dir, &abs).unwrap_or(abs);
+                    }
+                    r
+                }),
+                ride_object_absolute: d
+                    .ride
+                    .as_ref()
+                    .filter(|_| s.mesh.is_some())
+                    .and_then(|r| r.object.own.as_ref())
+                    .map(|o| absolute(&o.path)),
                 surfaces: if s.mesh.is_some() {
                     d.surfaces.clone()
                 } else {
@@ -915,6 +932,18 @@ impl SessionFile {
                 }
             })
             .collect()
+    }
+
+    /// The file of the ride's object: relative to `file`'s folder if that
+    /// exists, else the absolute path saved.
+    pub fn ride_object_path(&self, file: &Path) -> Option<PathBuf> {
+        let own = self.display.ride.as_ref()?.object.own.as_ref()?;
+        let dir = absolute(file).parent().map(Path::to_path_buf)?;
+        let rel = absolute(&dir.join(&own.path));
+        Some(match &self.display.ride_object_absolute {
+            Some(a) if !rel.exists() => a.clone(),
+            _ => rel,
+        })
     }
 
     /// The series manifest or folder to read: relative to `file`'s folder
@@ -1423,6 +1452,18 @@ impl Session {
         }
         self.journal.clear();
         self.redraw();
+        // The file of the ride's object. The ride stays when it is gone,
+        // and flies with one of the objects that come with MurmelCraft.
+        self.rider_read();
+        if self.rider_problem().is_some()
+            && let Some(o) = self
+                .display
+                .ride
+                .as_ref()
+                .and_then(|r| r.object.own.as_ref())
+        {
+            missing.push(format!("ride_object:{}", o.path.display()));
+        }
         missing
     }
 }

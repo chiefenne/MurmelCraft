@@ -38,7 +38,21 @@ how fast the view turns; even acceleration between two places.
   seconds, and full turns. The head turns, the eye stays; or, a switch of
   each stop, the eye goes round the place.
 
+- **The object in front.** It lies at the place the ride has come to, its
+  nose along the way, and leans into the bends by the same angle as the
+  view with a banking horizon (at most 37 degrees), also while the horizon
+  stays level. The ball round it takes a fifth of the passage width as its
+  radius, times the size set; at most 90 % of the room to the nearest
+  wall, so no part of it reaches one, and at most 60 % of the way to the
+  eye. Its triangles stay on the GPU; a matrix places them, so nothing is
+  built again while it flies. The five objects are ours, made from
+  formulas (`assets/riders/models.py`).
+
 ## Limits
+
+- The object is only for show: it is not picked, measured, cut or part of
+  Fit, gives no result and throws no shadow. A file of your own has at
+  most 500,000 triangles.
 
 - In a time series the ride follows the line of the step shown (a
   streamline, not the path of a particle through time).
@@ -75,6 +89,19 @@ round and coming back; flight simulator views, bank and horizon.
 | [US 7,470,195](https://patents.google.com/patent/US7470195B1/en), third-person game camera | expired | switching views on game events | |
 | [US 2018/0204343](https://patents.google.com/patent/US20180204343A1/en), trajectory in a scene | abandoned | points of free space chosen by the pose of an object in the image | |
 | [WO 2020/097343](https://patents.google.com/patent/WO2020097343A1/en), simulation data in VR | ceased | surface textures and a grid for queries | |
+
+Searched again on 2026-12-31 for the object in front: a model carried
+along a streamline, its bank from the bend of the way, a chase view behind
+an aircraft, an object sized by the room round it.
+
+| Patent | State | What its independent claims need | Here |
+|---|---|---|---|
+| [US 5,308,022](https://patents.google.com/patent/US5308022A/en), view from a pseudo chase aircraft | expired | tracking data of a real aircraft, delayed in time | |
+| [US 7,912,596](https://patents.google.com/patent/US7912596B2/en), vehicle trajectory visualization | active to 2030 | position and speed received from a vehicle, icons of its trajectory and waypoints | no vehicle, no trajectory predicted |
+| [US 8,626,434](https://patents.google.com/patent/US8626434B1/en), camera of a navigation system | expired (fee) | the camera's distance from a vehicle's speed and look-ahead | the distance is a setting |
+| [US 9,508,002](https://patents.google.com/patent/US9508002B2/en), flyby of GPS tracks | expired (fee) | a moving object placed by GPS data on a map | |
+| [US 9,684,993](https://patents.google.com/patent/US9684993B2/en), flight path correction | expired (fee) | a second motion path for an object whose direction is off its first | the object lies along the line as it is |
+| [US 12,114,099](https://patents.google.com/patent/US12114099B2/en), camera views in a virtual environment | active to 2042 | a video conference with a camera for each person | |
 
 No claim read covers a view that moves along a computed streamline. A
 path of the user's own (a possible next stage) needs a search of its own

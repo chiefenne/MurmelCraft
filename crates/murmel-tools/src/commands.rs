@@ -2238,7 +2238,7 @@ pub fn commands() -> Vec<Command> {
         &'static str,
         Ask,
     );
-    let riding: [Row; 18] = [
+    let riding: [Row; 19] = [
         (
             "ride.play:toggle",
             "cmd-ride-play",
@@ -2300,6 +2300,14 @@ pub fn commands() -> Vec<Command> {
                 };
                 Some(json!({ "horizon": h }))
             },
+        ),
+        (
+            "ride.object:shown",
+            "cmd-ride-object",
+            RIDING,
+            &["O"],
+            "ride.object",
+            |s| Some(json!({"shown": !s.display.ride.as_ref()?.object.shown})),
         ),
         (
             "ride.stop:here",

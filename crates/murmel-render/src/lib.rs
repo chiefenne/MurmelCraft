@@ -9,6 +9,7 @@
 pub mod overlay;
 mod particles;
 pub mod porous;
+mod rider;
 mod shadow;
 mod sight;
 mod smooth;
@@ -245,6 +246,10 @@ struct Globals {
     /// farthest points (the fade runs between them), z how far a halo is
     /// pushed back from the eye.
     blocks_depth: [f32; 4],
+    /// The object in front of a ride: its place and its material
+    /// ([`rider`]).
+    rider: [[f32; 4]; 4],
+    rider_material: [[f32; 4]; 2],
 }
 
 /// The materials one frame draws ([`murmel_engine::session::MAX_MATERIALS`]).
@@ -435,6 +440,9 @@ pub struct View<'a> {
     /// ([`murmel_engine::Session::block_draw`]): its edges and corners
     /// drawn over everything else, tested against the wall's depth.
     pub blocks: Option<&'a murmel_engine::blocking::BlockDraw>,
+    /// The object in front of a ride along a streamline
+    /// ([`murmel_engine::Session::rider_drawn`]).
+    pub rider: Option<&'a murmel_engine::rider::RiderDraw>,
 }
 
 /// The iso preview's uniform (`IsoGrid` in the shader).
@@ -634,6 +642,8 @@ pub struct MeshRenderer {
     porous: porous::PorousGpu,
     /// The SPH particles ([`View::particles`]), made when some show.
     particles: Option<particles::ParticlesGpu>,
+    /// The object in front of a ride ([`View::rider`]).
+    rider: Option<rider::RiderGpu>,
     /// The shadows' depth maps ([`shadow`]) and the ground's shadow.
     shadows: shadow::ShadowMaps,
     /// The box of the extras' faces (the added geometries and the
@@ -2189,6 +2199,7 @@ impl MeshRenderer {
             sight: sight::SightGpu::new(device),
             porous: porous::PorousGpu::new(device),
             particles: None,
+            rider: None,
             shadows,
             extras_box: None,
             ground_pipeline,
@@ -2379,7 +2390,10 @@ impl MeshRenderer {
         let sight = view.sight;
         let faces = view.faces && sight.is_none();
         let edges = view.edges && sight.is_none();
-        let oit = faces && (mesh_see_through || extras_see_through);
+        let rider = view.rider.filter(|_| sight.is_none());
+        rider::RiderGpu::prepare(&mut self.rider, device, rider, crease, self.piece);
+        let rider_see_through = rider.is_some_and(|d| d.material.opacity < 1.0);
+        let oit = faces && (mesh_see_through || extras_see_through) || rider_see_through;
         if oit {
             self.ensure_oit(device);
         }
@@ -2682,6 +2696,8 @@ impl MeshRenderer {
                     0.0,
                 ]
             }),
+            rider: rider::placed(rider, origin),
+            rider_material: rider.map_or([[0.0; 4]; 2], |d| d.material.uniform()),
         };
         // What casts the shadows: the faces drawn, cut and see-through as
         // the view draws them. The maps are drawn again only when it (or
@@ -2898,7 +2914,11 @@ impl MeshRenderer {
                     pass.draw(0..*count, 0..1);
                 }
             }
-            // The porous structure is solid in every render mode.
+            // The object in front of a ride is solid in every render mode.
+            if let Some(r) = self.rider.as_ref().filter(|_| !rider_see_through) {
+                r.draw(&mut pass, &self.geometry_pipeline);
+            }
+            // So is the porous structure.
             self.porous.draw(&mut pass);
             if let Some(gpu) = &self.particles {
                 pass.set_bind_group(0, &self.bind_group, &[]);
@@ -3031,15 +3051,18 @@ impl MeshRenderer {
             self.draw_faces(
                 &mut pass,
                 &self.mesh_oit_pipeline,
-                [mesh_see_through, false],
+                [faces && mesh_see_through, false],
                 &ranges,
             );
             self.draw_faces(
                 &mut pass,
                 &self.oit_pipeline,
-                [false, extras_see_through],
+                [false, faces && extras_see_through],
                 &ranges,
             );
+            if let Some(r) = self.rider.as_ref().filter(|_| rider_see_through) {
+                r.draw(&mut pass, &self.oit_pipeline);
+            }
             drop(pass);
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("murmel-see-through-composite"),
@@ -3406,6 +3429,7 @@ impl Offscreen<'_> {
         let particles = session.particles_drawn();
         let materials = session.material_slots();
         let blocks = session.block_draw();
+        let rider = session.rider_drawn();
         self.renderer.render(
             &self.gpu.device,
             &self.gpu.queue,
@@ -3441,6 +3465,7 @@ impl Offscreen<'_> {
                 look: session.look,
                 materials: &materials,
                 blocks: blocks.as_ref(),
+                rider: rider.as_ref(),
             },
         );
         let mut rgba = self.renderer.read_rgba(&self.gpu.device, &self.gpu.queue)?;

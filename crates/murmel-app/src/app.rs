@@ -2289,6 +2289,7 @@ impl eframe::App for MurmelApp {
                 }
             });
         self.settings_window(&ctx);
+        self.ride_ask(&ctx);
         self.spacemouse_window(&ctx);
         self.shortcuts_window(&ctx);
         self.history_window(&ctx);

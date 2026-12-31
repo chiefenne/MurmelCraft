@@ -28,7 +28,15 @@ The ride turns from view to view, back to the way ahead, and goes on by itself. 
 
 Drag a stop's mark along the slider to move it; right-click it for its seconds, its views and to remove it.
 
+## The object in front
+
+A small jet flies ahead of you. **Object** in the bar changes it: another of the five, its size, colour and material, or **Choose a file…** for an STL or STEP file of your own. A new file asks once which way its nose points and which way is up. **O** shows or hides the object; from the nose it is never drawn.
+
+Files in the folder `riders` of the settings folder are listed by themselves.
+
 ## Good to know
+
+- The object fits the passage: it gets smaller where the walls come close. It is only for show, so it is never picked, measured or cut, and it throws no shadow.
 
 - The ride goes as fast as the flow, never below 30 % of its mean, stretched to the seconds you set. Tight bends slow it down.
 - The walls look as you set them. Solid walls show the shape of the passage best.

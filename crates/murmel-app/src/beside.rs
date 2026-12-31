@@ -63,6 +63,7 @@ const SLOW: &[&str] = &[
     "display.explode",
     "geometry.add",
     "geometry.set",
+    "ride.object",
     "flow.propose",
     "step.set_resolution",
     "edge.detect",
@@ -178,7 +179,13 @@ impl MurmelApp {
         if !SLOW.contains(&tool) || slides || (self.dragging && DRAGGED.contains(&tool)) {
             return false;
         }
-        let file = input["path"].as_str().filter(|_| tool == "geometry.add");
+        let file = input["path"]
+            .as_str()
+            .filter(|_| matches!(tool, "geometry.add" | "ride.object"));
+        // Only reading its file takes long.
+        if tool == "ride.object" && file.is_none() {
+            return false;
+        }
         let read = file.map_or(0, |p| {
             let p = std::path::Path::new(p);
             let bytes = std::fs::metadata(p).map_or(0, |m| m.len());

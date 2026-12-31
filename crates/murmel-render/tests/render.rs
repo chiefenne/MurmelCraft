@@ -1094,13 +1094,9 @@ fn field_streamlines_tubes() {
     check_session("field-streamlines-tubes", &s);
 }
 
-/// The view of a ride along a streamline: inside the duct, looking down
-/// it from behind, the line ridden left out and the other lines as thin
-/// tubes. Breaks if the ridden line fills the middle of the view, the
-/// tubes keep the width they have from outside, or the camera leaves the
-/// duct; the tests without a picture see none of the drawing.
-#[test]
-fn ride_along_a_streamline() {
+/// On the ride along the first of 12 tubes through the duct, `object` in
+/// front of the view.
+fn on_a_ride(object: murmel_engine::rider::Rider) -> Session {
     let mut s = field_session("pressure", murmel_mesh::Component::Magnitude);
     let mesh = s.mesh.as_ref().unwrap().mesh.clone();
     let mut st = murmel_engine::Stream::new(
@@ -1119,6 +1115,7 @@ fn ride_along_a_streamline() {
         track: murmel_engine::ride::Track::Line { stream: 1, line: 1 },
         how: Default::default(),
         stops: Vec::new(),
+        object,
     });
     s.redraw();
     let way = s.ride_start().unwrap();
@@ -1126,7 +1123,40 @@ fn ride_along_a_streamline() {
         r.time = 0.4 * way.timeline.total;
     }
     s.ride_look(&way);
+    s
+}
+
+/// The view of a ride along a streamline: inside the duct, looking down
+/// it from behind, the line ridden left out and the other lines as thin
+/// tubes. Breaks if the ridden line fills the middle of the view, the
+/// tubes keep the width they have from outside, or the camera leaves the
+/// duct; the tests without a picture see none of the drawing.
+#[test]
+fn ride_along_a_streamline() {
+    let s = on_a_ride(murmel_engine::rider::Rider {
+        shown: false,
+        ..Default::default()
+    });
     check_session("ride-along-a-streamline", &s);
+}
+
+/// The jet in front of the ride: nose ahead, right side up, lit in its own
+/// metal, whole although a cutout takes the geometry and the results away
+/// all round it. Breaks if the object's matrix or its normals are wrong,
+/// if a cut reaches it or its material is taken from the items' table; the
+/// picture without it above sees none of that.
+#[test]
+fn ride_behind_the_jet() {
+    let mut s = on_a_ride(Default::default());
+    let at = s.rider_drawn().unwrap().at;
+    let size = 0.1 * s.mesh.as_ref().unwrap().mesh.bounds().radius();
+    s.display.cutouts = vec![murmel_engine::cutout::Cutout {
+        targets: murmel_engine::targets::Targets::All,
+        ..murmel_engine::cutout::Cutout::new(murmel_engine::cutout::Shape::Sphere, at, [size; 3])
+    }];
+    s.look.environment = murmel_engine::look::Environment::Studio;
+    s.redraw();
+    check_session("ride-behind-the-jet", &s);
 }
 
 /// Spray parcels (D268): 300 parcels of a jet that enters the duct from

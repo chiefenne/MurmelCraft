@@ -106,7 +106,9 @@ window, `murmel` and the MCP server.
   behind or from the nose, with a level horizon or leaning into the
   bends, as fast as the flow or at an even pace; it stops where you say
   and shows the views you kept there or turns once all round, and you
-  look around yourself at any time ([how](streamline-ride.md)).
+  look around yourself at any time; a jet, a propeller plane, a paper
+  plane, a dart, a submarine or an STL or STEP file of your own flies in
+  front (`ride.object`), sized to the passage ([how](streamline-ride.md)).
 - Spray parcels (`parcels.open`, `parcels.set`): the droplets of a
   FoehnCraft spray (`spray/parcels_<step>.vtkhdf`, or any VTKHDF PolyData
   of points) shown with the mesh and its fields as small shaded spheres,

@@ -356,6 +356,14 @@ mark along the slider to move it, right-click it for its views. V changes
 between the view from behind and from the nose, B between a level horizon
 and leaning into the bends.
 
+A small jet flies in front. *Object* in the bar changes it: a propeller
+plane, a paper plane, a dart, a submarine, or *Choose a file…* for an STL
+or STEP file of your own, which asks once which way the nose points and
+which way is up. Files put into the folder `riders` of the settings folder
+are listed there too. Size, colour and material are in the same menu; O
+shows or hides the object. It is only for show: never picked, measured or
+cut.
+
 The view stays inside the flow, because the line does, and stays off the
 walls: [how the ride works](streamline-ride.md).
 

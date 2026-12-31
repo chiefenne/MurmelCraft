@@ -9,19 +9,23 @@
 //! slider along the way with a mark for each stop (drag it to move the
 //! stop, click it to go there, right-click it for its views and seconds);
 //! the time; Stop here, Keep this view and Full turn; the menu of the stop
-//! stood at; the ride's settings; and Leave.
+//! stood at; the object in front; the ride's settings; and Leave.
 
-use egui::{Pos2, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::containers::menu::{MenuButton, MenuConfig};
+use egui::{Key, Modifiers, Pos2, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use murmel_engine::MeshLook;
 use murmel_engine::defaults::Kind;
+use murmel_engine::look::Preset;
 use murmel_engine::ride::{
     Glance, Horizon, MAX_FOLLOW, MAX_FOV_DEG, MAX_HOLD, MAX_SECONDS, MIN_FOLLOW, MIN_FOV_DEG,
     MIN_SECONDS, Pace, Ride, View,
 };
+use murmel_engine::rider::{Axis, MAX_SIZE, MIN_SIZE, Own, Shape};
 use serde_json::{Value, json};
 
 use crate::app::MurmelApp;
 use crate::extracts::spin;
+use crate::field::pick;
 use crate::focus::Region;
 use crate::player::Glyph;
 use crate::style::color;
@@ -49,6 +53,9 @@ pub(crate) struct RideView {
     point: Option<[f64; 3]>,
     /// The SpaceMouse turns the head.
     puck: bool,
+    /// A file of your own was just chosen as the object: ask which way it
+    /// flies.
+    pub(crate) ask: bool,
 }
 
 impl MurmelApp {
@@ -278,12 +285,18 @@ impl MurmelApp {
                 if self.tip(leave, "ride.end").clicked() {
                     calls.push(("ride.end", json!({})));
                 }
-                let settings = ui.menu_button(self.i18n.tr("ride-settings"), |ui| {
+                let settings = open_menu(ui, self.i18n.tr("ride-settings"), |ui| {
                     if let Some(c) = self.ride_settings(ui, &ride) {
                         calls.push(c);
                     }
                 });
-                self.tip(settings.response, "ride");
+                self.tip(settings, "ride");
+                let object = open_menu(ui, self.i18n.tr("ride-object"), |ui| {
+                    if let Some(c) = self.object_menu(ui, &ride) {
+                        calls.push(c);
+                    }
+                });
+                self.tip(object, "ride.object");
                 ui.separator();
                 for (key, id, call) in [
                     (
@@ -302,12 +315,11 @@ impl MurmelApp {
                     // Stood at a stop: its own menu, for the keyboard too.
                     Some(k) => {
                         let name = self.i18n.tr_args("ride-stop", &[("n", (k + 1).into())]);
-                        ui.menu_button(&name, |ui| {
+                        open_menu(ui, name.clone(), |ui| {
                             if let Some(c) = self.stop_menu(ui, &ride, k) {
                                 calls.push(c);
                             }
                         })
-                        .response
                         .widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
                     }
                     None => {
@@ -330,6 +342,15 @@ impl MurmelApp {
             });
         });
         for (id, input) in calls {
+            if id == "window.color" {
+                let label = self.i18n.tr("ride-object-colored");
+                self.open_color_edit(crate::color_edit::RIDE_OBJECT, &label, false);
+                continue;
+            }
+            if id == "ride.object" && input["path"].is_string() {
+                self.ride_file(input);
+                continue;
+            }
             let moved = id == "ride.stop" && input.get("at").is_some();
             let e = self.call_now(id, input);
             // The stop dragged may have passed another one.
@@ -403,11 +424,13 @@ impl MurmelApp {
                 calls.push(("ride.go", json!({"stop": k + 1})));
             }
             let m = self.tip_as(m, "ride.stop", Some(name), None);
-            m.context_menu(|ui| {
-                if let Some(c) = self.stop_menu(ui, ride, k) {
-                    calls.push(c);
-                }
-            });
+            egui::Popup::context_menu(&m)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
+                    if let Some(c) = self.stop_menu(ui, ride, k) {
+                        calls.push(c);
+                    }
+                });
         }
         if let Some(n) = self.ride.mark
             && let Some(x) = ui.input(|i| i.pointer.latest_pos()).map(|p| p.x)
@@ -604,4 +627,211 @@ impl MurmelApp {
         }
         picked
     }
+
+    /// The object in front: which, how large, its colour and material, and
+    /// for a file of your own its nose and its top.
+    fn object_menu(&self, ui: &mut Ui, ride: &Ride) -> Option<Call> {
+        let o = &ride.object;
+        let mut picked: Option<Call> = None;
+        let mut set = |v: Value| picked = Some(("ride.object", v));
+        if ui
+            .selectable_label(!o.shown, self.i18n.tr("ride-object-none"))
+            .clicked()
+        {
+            set(json!({"shown": false}));
+        }
+        for shape in Shape::ALL {
+            let on = o.shown && o.own.is_none() && o.shape == shape;
+            let name = self.i18n.tr(&format!("ride-object-{}", shape.key()));
+            if ui.selectable_label(on, name).clicked() {
+                set(json!({ "shape": shape }));
+            }
+        }
+        for path in self.session.rider_files() {
+            let on = o.shown && o.own.as_ref().is_some_and(|own| own.path == path);
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let row = ui.selectable_label(on, name);
+            if row.on_hover_text(path.display().to_string()).clicked() {
+                set(json!({ "path": path }));
+                ui.close();
+            }
+        }
+        if ui
+            .button(self.i18n.tr("ride-object-file"))
+            .on_hover_text(self.i18n.tr("ride-object-file-tip"))
+            .clicked()
+        {
+            ui.close();
+            if let Some(path) = self.object_dialog() {
+                set(json!({ "path": path }));
+            }
+        }
+        if let Some(why) = self.session.rider_problem() {
+            ui.label(RichText::new(why).small());
+        }
+        if ride.how.view == View::Nose {
+            ui.label(RichText::new(self.i18n.tr("ride-object-from-nose")).small());
+        }
+        ui.separator();
+        if let Some(own) = &o.own
+            && let Some(v) = self.object_axes(ui, own)
+        {
+            set(v);
+        }
+        let mut recolor = false;
+        egui::Grid::new("ride-object")
+            .num_columns(2)
+            .show(ui, |ui| {
+                let name = self.i18n.tr("default-ride_object-size");
+                ui.label(&name);
+                if let Some(v) = spin(ui, o.size, name, |d| {
+                    d.range(MIN_SIZE..=MAX_SIZE).speed(0.01).max_decimals(2)
+                }) {
+                    set(json!({ "size": v }));
+                }
+                ui.end_row();
+                let name = self.i18n.tr("default-ride_object-color");
+                ui.label(&name);
+                // A window of its own: a picker in a menu closes with it.
+                recolor = ui.button(self.i18n.tr("tree-color-edit")).clicked();
+                if recolor {
+                    ui.close();
+                }
+                ui.end_row();
+                let name = self.i18n.tr("default-ride_object-material");
+                ui.label(&name);
+                let own = self.i18n.tr("ride-object-material-own");
+                let label = |m: Preset| self.i18n.tr(&format!("render-preset-{}", m.key()));
+                let now = o.material.map_or(own.clone(), label);
+                pick(ui, "ride-object-material", &name, &now, |ui| {
+                    if ui.selectable_label(o.material.is_none(), &own).clicked() {
+                        set(json!({ "material": null }));
+                    }
+                    for m in Preset::ALL {
+                        if ui
+                            .selectable_label(o.material == Some(m), label(m))
+                            .clicked()
+                        {
+                            set(json!({ "material": m }));
+                        }
+                    }
+                });
+                ui.end_row();
+            });
+        ui.separator();
+        if let Some(c) =
+            self.kind_all_default_entries(ui, Kind::RideObject, json!({"kind": "ride_object"}))
+        {
+            picked = Some(c);
+        }
+        if recolor {
+            picked = Some(("window.color", Value::Null));
+        }
+        picked
+    }
+
+    /// The six directions for the nose and the top of a file of your own.
+    fn object_axes(&self, ui: &mut Ui, own: &Own) -> Option<Value> {
+        let mut picked = None;
+        for (key, text, now) in [
+            ("nose", "ride-object-nose", own.nose),
+            ("top", "ride-object-top", own.top),
+        ] {
+            let text = self.i18n.tr(text);
+            ui.label(&text);
+            ui.horizontal(|ui| {
+                for a in Axis::ALL {
+                    let label = a.key().to_uppercase();
+                    // The top cannot lie along the nose.
+                    if key == "top" && a.along(own.nose) {
+                        continue;
+                    }
+                    let b = ui.selectable_label(a == now, &label);
+                    b.widget_info(|| {
+                        WidgetInfo::selected(
+                            Role::RadioButton,
+                            true,
+                            a == now,
+                            format!("{text} {label}"),
+                        )
+                    });
+                    if b.clicked() {
+                        picked = Some(json!({ key: a }));
+                    }
+                }
+            });
+        }
+        picked
+    }
+
+    /// Ask for a file of your own.
+    fn object_dialog(&self) -> Option<std::path::PathBuf> {
+        self.file_dialog(self.i18n.tr("ride-object-file"))
+            .add_filter(
+                self.i18n.tr("open-filter-geometry"),
+                &["stl", "STL", "step", "STEP", "stp", "STP"],
+            )
+            .pick_file()
+    }
+
+    /// Take the file as the object, and ask which way it flies when
+    /// nothing is known of it.
+    pub(crate) fn ride_file(&mut self, input: Value) {
+        self.call_then("ride.object", input, |app, e| {
+            app.ride.ask = e.ok() && e.result["guessed"] == true;
+        });
+    }
+
+    /// The question which way a file of your own flies, asked once: what is
+    /// chosen shows at once in the ride, and is remembered.
+    pub(crate) fn ride_ask(&mut self, ctx: &egui::Context) {
+        let own = self
+            .session
+            .display
+            .ride
+            .as_ref()
+            .and_then(|r| r.object.own.clone())
+            .filter(|_| self.ride.ask && self.session.riding.is_some());
+        let Some(own) = own else {
+            self.ride.ask = false;
+            return;
+        };
+        let mut open = true;
+        let mut call = None;
+        let mut sure = false;
+        egui::Window::new(self.i18n.tr("ride-object-ask-title"))
+            .open(&mut open)
+            .resizable(false)
+            .collapsible(false)
+            .default_width(300.0)
+            .anchor(egui::Align2::RIGHT_BOTTOM, vec2(-16.0, -64.0))
+            .show(ctx, |ui| {
+                ui.label(
+                    self.i18n
+                        .tr_args("ride-object-ask", &[("name", own.name().into())]),
+                );
+                call = self.object_axes(ui, &own);
+                ui.add_space(4.0);
+                sure = ui.button(self.i18n.tr("ride-object-ask-done")).clicked();
+            });
+        if sure {
+            // Also a guess that was right is remembered.
+            call = Some(json!({"nose": own.nose, "top": own.top}));
+        }
+        if let Some(input) = call {
+            self.call("ride.object", input);
+        }
+        let esc = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+        self.ride.ask = open && !sure && !esc;
+    }
+}
+
+/// A menu of the ride's bar. It stays open while several of its values
+/// are changed, and closes at a click beside it or with Esc: closing at
+/// every click, as menus do, left no time to type a number.
+fn open_menu(ui: &mut Ui, text: String, add: impl FnOnce(&mut Ui)) -> egui::Response {
+    MenuButton::new(text)
+        .config(MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside))
+        .ui(ui, add)
+        .0
 }

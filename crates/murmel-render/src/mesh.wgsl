@@ -92,6 +92,10 @@ struct Globals {
     // x, y the distances from the eye of the blocking's nearest and
     // farthest points, z how far a halo lies behind its edge.
     blocks_depth: vec4<f32>,
+    // The object in front of a ride (rider.rs): from its own coordinates
+    // to the surface's, and its material.
+    rider: mat4x4<f32>,
+    rider_material: array<vec4<f32>, 2>,
 };
 
 // The kind of what is drawn, as the planes' and cutouts' kinds count
@@ -235,7 +239,28 @@ struct FaceOut {
 
 @vertex
 fn vs_face(v: FaceIn, @builtin(instance_index) inst: u32) -> FaceOut {
+    if (inst == 3u) {
+        return rider_out(v);
+    }
     return face_out(v, inst);
+}
+
+// A corner of the object in front of a ride (instance 3): placed by its
+// matrix, in its own material, cut by nothing.
+fn rider_out(v: FaceIn) -> FaceOut {
+    var o: FaceOut;
+    let world = g.rider * vec4<f32>(v.pos, 1.0);
+    o.clip = g.view_proj * world;
+    o.world = world.xyz;
+    o.normal = normalize((g.rider * vec4<f32>(v.normal, 0.0)).xyz);
+    o.color = g.rider_material[0].xyz;
+    o.value = vec4<f32>(0.0);
+    o.uncut = 1u;
+    o.slot = RIDER_SLOT;
+    o.alpha = g.rider_material[1].w;
+    o.kind = 0u;
+    o.inside = vec4<f32>(0.0);
+    return o;
 }
 
 // The faces as drawn, also into the shadows' maps (shadow.wgsl).

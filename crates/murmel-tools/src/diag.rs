@@ -543,7 +543,7 @@ const OWN: &[Code] = &[
     Code {
         code: "RIDE002",
         severity: Severity::Error,
-        meaning: "A value of the ride is out of range (seconds, field of view, distance behind, a stop's place or seconds, a view's angles), it has no such stop, view or line, or it has the most stops (64) or views of a stop (32) it holds.",
+        meaning: "A value of the ride is out of range (seconds, field of view, distance behind, a stop's place or seconds, a view's angles, the object's size, or its nose and top along one line), it has no such stop, view or line, or it has the most stops (64) or views of a stop (32) it holds.",
         fix: Some("The message gives the range or the count; ride.set's result lists the stops."),
     },
     Code {
@@ -552,6 +552,14 @@ const OWN: &[Code] = &[
         meaning: "The line cannot be ridden: the point is outside the mesh or the flow stands still there, the set is not traced, the mesh has no vector field, or the mesh is an overview and the ride goes through a point.",
         fix: Some(
             "Choose a line of a streamline set that shows (stream.set), or a point inside the flow.",
+        ),
+    },
+    Code {
+        code: "RIDE004",
+        severity: Severity::Error,
+        meaning: "The file of the object in front of the ride cannot be read, has nothing to draw, or has more than 500,000 triangles.",
+        fix: Some(
+            "Choose an STL or a STEP file, a coarser one, or one of the built-in shapes (ride.object).",
         ),
     },
     Code {
