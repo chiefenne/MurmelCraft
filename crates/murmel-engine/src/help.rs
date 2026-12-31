@@ -86,6 +86,7 @@ pages!(
     "arrows",
     "streamlines",
     "ride",
+    "route",
     "parcels",
     "particles",
     "devices",

@@ -1,6 +1,6 @@
 +++
 covers = ["ride.*", "window.ride"]
-related = ["streamlines", "views", "spacemouse"]
+related = ["route", "streamlines", "views", "spacemouse"]
 chapter = "results"
 +++
 Fly through the mesh along a streamline, stop where you like and look around there. The view stays off the walls, because the flow leads the way.
@@ -11,6 +11,7 @@ Fly through the mesh along a streamline, stop where you like and look around the
 
 - **Shift+F** rides the longest line of the current streamlines; without any, a set is added first. **Esc** gets off and brings your earlier view back.
 - Right-click a streamline and choose **Fly along this line**, or right-click a slice or an opening and choose **Fly through this point**.
+- For a way of your own, set its points in the **Flight path** window (**Alt+F**).
 - The ride has a bar under the view: fly or stand, a slider along the way with a mark for every stop, the speed and the views.
 
 ## Look around

@@ -2588,6 +2588,7 @@ fn a_flight_path_is_clicked_dragged_and_flown() {
     );
     assert!(h.state().session.riding.is_some());
     assert!(h.state().route.spots.is_empty());
+    assert!(h.query_by_label("New path").is_none(), "out of the way");
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(h.state().session.riding.is_none() && h.state().route.open);

@@ -474,7 +474,8 @@ impl MurmelApp {
 
     /// The Flight path window.
     pub(crate) fn route_window(&mut self, ctx: &egui::Context) {
-        if !self.route.open {
+        // It would hang in the way of a ride, and comes back after it.
+        if !self.route.open || self.session.riding.is_some() {
             return;
         }
         let shown = self.route_shown();
@@ -486,13 +487,13 @@ impl MurmelApp {
         let p = self.palette(ctx).clone();
         let (mut open, mut calls) = (true, Vec::<Call>::new());
         let mut fly = false;
-        let corner = self.viewport_rect.right_top() + vec2(-400.0, 70.0);
+        let corner = self.viewport_rect.right_top() + vec2(-430.0, 70.0);
         egui::Window::new(self.i18n.tr("route-title"))
             .id(egui::Id::unique("flight-path"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .default_width(360.0)
+            .default_width(400.0)
             .default_pos(corner)
             .show(ctx, |ui| {
                 self.route_chooser(ui, own.as_ref(), &mut calls);
@@ -684,11 +685,19 @@ impl MurmelApp {
                         for (c, axis) in ["x", "y", "z"].into_iter().enumerate() {
                             let label = format!("{name}, {axis}");
                             let now = r.points[i][c];
-                            if let Some(v) = spin(ui, now, label, |d| {
-                                d.speed(speed)
-                                    .prefix(format!("{axis} "))
-                                    .custom_formatter(|v, _| number(v))
-                            }) {
+                            // As wide as the longest number, so the
+                            // columns stand still.
+                            let v = ui
+                                .allocate_ui(vec2(104.0, height), |ui| {
+                                    ui.set_min_width(104.0);
+                                    spin(ui, now, label, |d| {
+                                        d.speed(speed)
+                                            .prefix(format!("{axis} "))
+                                            .custom_formatter(|v, _| number(v))
+                                    })
+                                })
+                                .inner;
+                            if let Some(v) = v {
                                 let mut at = r.points[i];
                                 at[c] = v;
                                 calls.push(("route.point", json!({"point": n, "at": at})));

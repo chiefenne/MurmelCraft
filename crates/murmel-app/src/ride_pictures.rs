@@ -8,11 +8,11 @@ use serde_json::json;
 
 use crate::app::MurmelApp;
 
-#[test]
-#[ignore = "pictures: needs MURMEL_RIDE_FILE, MURMEL_RIDE_OUT and a GPU or lavapipe"]
-fn ride_pictures() {
+type Window = Harness<'static, MurmelApp>;
+
+/// The window with the result open.
+fn window() -> Window {
     let file = std::path::PathBuf::from(std::env::var("MURMEL_RIDE_FILE").unwrap());
-    let out = std::path::PathBuf::from(std::env::var("MURMEL_RIDE_OUT").unwrap());
     let mut h = Harness::builder()
         .with_size(egui::vec2(1440.0, 900.0))
         .with_pixels_per_point(1.5)
@@ -26,18 +26,57 @@ fn ride_pictures() {
             app
         });
     h.run_steps(3);
-    let call = |h: &mut Harness<'static, MurmelApp>, id: &str, input: serde_json::Value| {
-        let r = h.state_mut().call_envelope(id, input.clone());
-        assert!(r.ok(), "{id} {input}: {:?}", r.diagnostics);
-        h.run_steps(3);
-    };
-    let shot = |h: &mut Harness<'static, MurmelApp>, name: &str| {
-        h.run_steps(4);
-        let path = out.join(format!("{name}.png"));
-        h.render().unwrap().save(&path).unwrap();
-        eprintln!("wrote {}", path.display());
-    };
     call(&mut h, "mesh.open", json!({ "path": file }));
+    h
+}
+
+fn call(h: &mut Window, id: &str, input: serde_json::Value) {
+    let r = h.state_mut().call_envelope(id, input.clone());
+    assert!(r.ok(), "{id} {input}: {:?}", r.diagnostics);
+    h.run_steps(3);
+}
+
+fn shot(h: &mut Window, name: &str) {
+    let out = std::path::PathBuf::from(std::env::var("MURMEL_RIDE_OUT").unwrap());
+    h.run_steps(4);
+    let path = out.join(format!("{name}.png"));
+    h.render().unwrap().save(&path).unwrap();
+    eprintln!("wrote {}", path.display());
+}
+
+/// The Flight path window: points clicked on a slice behind the
+/// see-through wall, then one outside, and the flight along them.
+#[test]
+#[ignore = "pictures: needs MURMEL_RIDE_FILE, MURMEL_RIDE_OUT and a GPU or lavapipe"]
+fn route_pictures() {
+    let mut h = window();
+    call(&mut h, "stream.set", json!({"seed": "plane", "count": 40}));
+    h.state_mut().open_route();
+    let points: Vec<[f64; 3]> = {
+        let t = h.state().session.display.stream_traces.clone().unwrap();
+        let lines = &t.0[0].as_ref().unwrap().lines;
+        let l = &lines[murmel_engine::ride::longest(lines).unwrap()].points;
+        (0..7).map(|i| l[i * (l.len() - 1) / 6]).collect()
+    };
+    call(&mut h, "route.set", json!({ "points": points }));
+    shot(&mut h, "path-window");
+    call(&mut h, "stream.clear", json!({"all": true}));
+    let b = h.state().session.scene_bounds();
+    let mut far = points[3];
+    far[1] = b.max[1] + 0.15 * (b.max[1] - b.min[1]);
+    call(&mut h, "route.point", json!({"point": 4, "at": far}));
+    shot(&mut h, "path-through-a-wall");
+    call(&mut h, "journal.undo", json!({}));
+    call(&mut h, "geometry.set", json!({"look": "faces"}));
+    call(&mut h, "ride.set", json!({"route": 1}));
+    call(&mut h, "ride.go", json!({"share": 0.2}));
+    shot(&mut h, "path-flown");
+}
+
+#[test]
+#[ignore = "pictures: needs MURMEL_RIDE_FILE, MURMEL_RIDE_OUT and a GPU or lavapipe"]
+fn ride_pictures() {
+    let mut h = window();
     call(
         &mut h,
         "stream.set",

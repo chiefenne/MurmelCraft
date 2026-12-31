@@ -146,7 +146,7 @@ impl Route {
         };
         let mut line = Vec::with_capacity(spans * pieces + 1);
         let mut of = Vec::with_capacity(spans * pieces + 1);
-        for k in 0..spans {
+        for (k, (_, mine)) in own.iter().enumerate().take(spans) {
             let i = k as isize;
             let p = [at(i - 1), at(i), at(i + 1), at(i + 2)];
             let straight = n == 2;
@@ -157,7 +157,7 @@ impl Route {
                 } else {
                     between(p, t).into()
                 });
-                of.push(own[k].1);
+                of.push(*mine);
             }
         }
         line.push(at(spans as isize).into());

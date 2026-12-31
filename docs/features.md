@@ -111,6 +111,11 @@ window, `murmel` and the MCP server.
   front (`ride.object`), sized to the passage; a readout tells the
   speed, the distance and a field's value on the way, and the whole ride
   with its stops becomes a movie ([how](streamline-ride.md)).
+- A flight path of your own (`route.*`, Alt + F) for the same ride: points
+  clicked on slices, openings and walls, added where the view is looked at
+  from or typed, with a smooth curve through them, open or a closed loop;
+  points are dragged, added between and removed in the view, and the
+  places where the path goes through a wall are marked.
 - Spray parcels (`parcels.open`, `parcels.set`): the droplets of a
   FoehnCraft spray (`spray/parcels_<step>.vtkhdf`, or any VTKHDF PolyData
   of points) shown with the mesh and its fields as small shaded spheres,
