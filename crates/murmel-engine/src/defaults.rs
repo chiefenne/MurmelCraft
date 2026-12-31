@@ -90,10 +90,12 @@ pub enum Kind {
     Blocking,
     /// How a new ride along a streamline goes ([`crate::ride::How`]).
     Ride,
+    /// The object in front of a new ride ([`crate::rider::Rider`]).
+    RideObject,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 21] = [
+    pub const ALL: [Kind; 22] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -115,6 +117,7 @@ impl Kind {
         Kind::Step,
         Kind::Blocking,
         Kind::Ride,
+        Kind::RideObject,
     ];
 
     pub fn key(self) -> &'static str {
@@ -140,6 +143,7 @@ impl Kind {
             Kind::Step => "step",
             Kind::Blocking => "blocking",
             Kind::Ride => "ride",
+            Kind::RideObject => "ride_object",
         }
     }
 
@@ -203,6 +207,7 @@ impl Kind {
             Kind::Step => &["preset", "angle_deg", "wall_per_part"],
             Kind::Blocking => &crate::blocking::LOOK_KEYS,
             Kind::Ride => &crate::ride::KEYS,
+            Kind::RideObject => &crate::rider::KEYS,
         }
     }
 
@@ -265,6 +270,7 @@ impl Kind {
             Kind::Step => serde_json::to_value(crate::step::StepSettings::default()),
             Kind::Blocking => serde_json::to_value(crate::blocking::Look::default()),
             Kind::Ride => serde_json::to_value(crate::ride::How::default()),
+            Kind::RideObject => serde_json::to_value(crate::rider::Rider::default()),
         };
         v.unwrap_or(Value::Null)
     }
@@ -338,6 +344,10 @@ impl Kind {
             Kind::Ride => serde_json::from_value::<crate::ride::How>(item)
                 .map_err(|e| e.to_string())
                 .and_then(|h| h.problem().map_or(Ok(()), Err))
+                .map_err(serde::de::Error::custom),
+            Kind::RideObject => serde_json::from_value::<crate::rider::Rider>(item)
+                .map_err(|e| e.to_string())
+                .and_then(|r| r.problem().map_or(Ok(()), Err))
                 .map_err(serde::de::Error::custom),
         };
         typed.map_err(|e| format!("{}.{key} = {value}: {e}", self.key()))?;
@@ -866,6 +876,8 @@ mod tests {
                                       "print_width": 85.0, "print_height": 60.0,
                                       "paper": "a4", "format": "tiff", "jpeg_quality": 75}),
                 Kind::Step => json!({"angle_deg": 3.0}),
+                Kind::RideObject => json!({"own": {"path": "/a/b.stl", "nose": "+x", "top": "+z"},
+                                          "color": "#FF0000", "material": "chrome"}),
                 _ => sample.clone(),
             };
             for key in kind.keys() {

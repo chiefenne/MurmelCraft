@@ -2358,6 +2358,11 @@ fn session_load(input: Value, s: &mut Session) -> Run {
     {
         v.path = p;
     }
+    if let Some(p) = f.ride_object_path(&i.path)
+        && let Some(o) = f.display.ride.as_mut().and_then(|r| r.object.own.as_mut())
+    {
+        o.path = p;
+    }
     let added = f.added_paths(&i.path);
     for (g, p) in f.display.added.iter_mut().zip(added) {
         g.path = p;
@@ -3150,6 +3155,7 @@ pub const JOURNALED: &[&str] = &[
     "ride.set",
     "ride.stop",
     "ride.keep",
+    "ride.object",
     "ride.clear",
     "surface.set",
     "surface.clear",
@@ -4550,6 +4556,17 @@ pub static TOOLS: &[Tool] = &[
         reads: &[],
         input_schema: crate::ride::ride_keep_schema,
         run: crate::ride::ride_keep,
+    },
+    Tool {
+        id: "ride.object",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-ride-object",
+        summary: "The object that flies in front of the ride, at the place it has come to, its nose along the way: shape (jet, propeller_plane, paper_plane, dart or submarine), or a file of your own by path (STL or STEP, up to 500,000 triangles) with nose and top, the directions of the file's coordinates its nose and its top point in; left out they are as said before for this file, else guessed (guessed in the result: check the picture). It leans into the bends, also while the horizon stays level, is drawn from behind only (ride.set view), and is only for show: never picked, measured, cut or part of Fit; it throws no shadow. size: a factor on the size that suits the passage, 0.2 to 4; where the passage is narrow it gets smaller, so that it reaches no wall. color and material (as render.material; null: as the object comes; a metal shows with lights other than the head light, render.set). shown false flies without it. New rides start from your defaults (settings.set_default kind ride_object). files lists the files offered: those in the folder riders of the settings folder and those used before. Saved with the ride in session files. A file that cannot be read or drawn is RIDE004; one gone later leaves the shape flying, and problem says so.",
+        outputs: &[],
+        reads: &["path"],
+        input_schema: crate::ride::ride_object_schema,
+        run: crate::ride::ride_object,
     },
     Tool {
         id: "ride.end",

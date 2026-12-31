@@ -875,8 +875,10 @@ impl MurmelApp {
         let blocks_key = blocks
             .as_ref()
             .map(|b| (b.revision, format!("{:?}", b.look)));
+        let rider = self.session.rider_drawn();
+        let rider_key = rider.as_ref().map(murmel_engine::rider::RiderDraw::key);
         let key = format!(
-            "{cam:?}|{blocks_key:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{porous_key:?}|{particles_key:?}|{sight_key:?}|{px:?}|{dark}|{clear}|{:?}|{edges}|{field:?}|{}|{look:?}|{materials:?}",
+            "{cam:?}|{rider_key:?}|{blocks_key:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{porous_key:?}|{particles_key:?}|{sight_key:?}|{px:?}|{dark}|{clear}|{:?}|{edges}|{field:?}|{}|{look:?}|{materials:?}",
             display.render_mode,
             display.geometry_alpha()
         );
@@ -910,6 +912,7 @@ impl MurmelApp {
                     geometry_alpha: self.session.display.geometry_alpha(),
                     sight: sight.as_ref(),
                     blocks: blocks.as_ref(),
+                    rider: rider.as_ref(),
                     tile: None,
                     look,
                     materials: &materials,

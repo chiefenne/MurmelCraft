@@ -37,7 +37,13 @@ struct Mat {
     opacity: f32,
 };
 
+// The slot of the object in front of a ride, after the items' own.
+const RIDER_SLOT: u32 = 16u;
+
 fn material_at(slot: u32) -> Mat {
+    if (slot == RIDER_SLOT) {
+        return material_of(g.rider_material[0], g.rider_material[1]);
+    }
     let k = min(slot, 15u);
     return material_of(g.materials[2u * k], g.materials[2u * k + 1u]);
 }

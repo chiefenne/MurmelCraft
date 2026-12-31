@@ -5,11 +5,14 @@
 
 use murmel_engine::Session;
 use murmel_engine::defaults::Kind;
+use murmel_engine::look::Preset;
 use murmel_engine::ride::{
     Glance, Horizon, How, MAX_FOLLOW, MAX_FOV_DEG, MAX_HOLD, MAX_LOOKS, MAX_PITCH_DEG, MAX_SECONDS,
     MAX_STOPS, MIN_FOLLOW, MIN_FOV_DEG, MIN_SECONDS, MIN_TURN, Pace, Ride, Stop, TURN, Track, View,
     Way, longest, view_after,
 };
+use murmel_engine::rider::{Axis, MAX_SIZE, MIN_SIZE, Rider, Shape};
+use murmel_engine::theme::Rgb;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -39,13 +42,13 @@ fn done(s: &mut Session) -> Run {
     };
     let way = s.ride_way().map_err(cannot)?;
     Ok(json!({
-        "ride": ride_json(&ride, &way),
+        "ride": ride_json(s, &ride, &way),
         "riding": riding_json(s, &way),
         "camera": camera_json(s),
     }))
 }
 
-fn ride_json(r: &Ride, w: &Way) -> Value {
+fn ride_json(s: &Session, r: &Ride, w: &Way) -> Value {
     let stops: Vec<Value> = r
         .stops
         .iter()
@@ -68,12 +71,26 @@ fn ride_json(r: &Ride, w: &Way) -> Value {
         "line_ridden": w.line.map(|(set, line)| json!({"stream": set + 1, "line": line + 1})),
         "how": r.how,
         "stops": stops,
+        "object": object_json(s, &r.object),
         "length": w.path.length,
         "first": w.path.first(),
         "passage_width": w.path.width,
         "speed_known": w.path.timed,
         "seconds_moving": w.timeline.moving,
         "seconds_total": w.timeline.total,
+    })
+}
+
+/// The object in front: what it is, and why its own file does not show.
+fn object_json(s: &Session, o: &Rider) -> Value {
+    json!({
+        "shown": o.shown,
+        "shape": o.shape,
+        "own": o.own,
+        "size": o.size,
+        "color": o.color.map(|c| c.hex()),
+        "material": o.material,
+        "problem": s.rider_problem(),
     })
 }
 
@@ -91,6 +108,12 @@ fn riding_json(s: &Session, w: &Way) -> Value {
         "speed": w.path.speed(m.share),
         "stop": m.stop.map(|k| k + 1),
         "looks": r.looks(&m),
+        "object": s.rider_drawn().map(|d| json!({
+            "at": d.at,
+            "nose": d.axes[0],
+            "top": d.axes[2],
+            "length": d.model.length * d.scale,
+        })),
     })
 }
 
@@ -215,11 +238,13 @@ pub(crate) fn ride_set(input: Value, s: &mut Session) -> Run {
             track,
             how: r.how,
             stops: Vec::new(),
+            object: r.object,
         },
         (None, Some(track)) => Ride {
             track,
             how: crate::defaults::fresh(s, Kind::Ride, How::default()),
             stops: Vec::new(),
+            object: crate::defaults::fresh(s, Kind::RideObject, Rider::default()),
         },
         (None, None) => return Err(none()),
     };
@@ -647,6 +672,95 @@ pub(crate) fn ride_keep(input: Value, s: &mut Session) -> Run {
     Ok(out)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ObjectInput {
+    shown: Option<bool>,
+    shape: Option<Shape>,
+    path: Option<std::path::PathBuf>,
+    nose: Option<Axis>,
+    top: Option<Axis>,
+    size: Option<f64>,
+    /// `null`: as the object comes.
+    #[serde(default, deserialize_with = "given")]
+    color: Option<Option<Rgb>>,
+    #[serde(default, deserialize_with = "given")]
+    material: Option<Option<Preset>>,
+}
+
+/// A value given, `null` too.
+fn given<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
+}
+
+pub(crate) fn ride_object(input: Value, s: &mut Session) -> Run {
+    let i: ObjectInput = parse(input)?;
+    let mut o = s.display.ride.as_ref().ok_or_else(none)?.object.clone();
+    if i.shape.is_some() && i.path.is_some() {
+        return Err(bad("give a shape or the path of a file, not both"));
+    }
+    let chosen = i.shape.is_some() || i.path.is_some();
+    let mut guessed = false;
+    if let Some(shape) = i.shape {
+        o.shape = shape;
+        o.own = None;
+    }
+    if let Some(path) = &i.path {
+        let (own, guess) = s
+            .rider_file(path)
+            .map_err(|m| Diagnostic::new("RIDE004", m))?;
+        guessed = guess && i.nose.is_none();
+        o.own = Some(own);
+    }
+    if i.nose.is_some() || i.top.is_some() {
+        let own = o.own.as_mut().ok_or_else(|| {
+            bad("nose and top go with a file of your own; the built-in objects know theirs")
+        })?;
+        own.nose = i.nose.unwrap_or(own.nose);
+        own.top = i.top.unwrap_or(if own.nose.along(own.top) {
+            own.nose.up()
+        } else {
+            own.top
+        });
+    }
+    // Something just chosen is meant to be seen.
+    o.shown = i.shown.unwrap_or(o.shown || chosen);
+    o.size = i.size.unwrap_or(o.size);
+    o.color = i.color.unwrap_or(o.color);
+    o.material = i.material.unwrap_or(o.material);
+    if let Some(why) = o.problem() {
+        return Err(bad(why));
+    }
+    let said = (i.nose.is_some() || i.top.is_some())
+        .then(|| o.own.clone())
+        .flatten();
+    let old = s
+        .display
+        .ride
+        .as_mut()
+        .map(|r| std::mem::replace(&mut r.object, o));
+    s.rider_read();
+    // A file just chosen that cannot be drawn changes nothing.
+    if (chosen || said.is_some())
+        && let Some(why) = s.rider_problem().map(str::to_string)
+    {
+        if let (Some(r), Some(old)) = (&mut s.display.ride, old) {
+            r.object = old;
+        }
+        return Err(Diagnostic::new("RIDE004", why));
+    }
+    if let Some(own) = said {
+        s.note_rider(&own);
+    }
+    s.ride_follow(false);
+    let mut out = done(s)?;
+    out["guessed"] = json!(guessed);
+    out["files"] = json!(s.rider_files());
+    Ok(out)
+}
+
 pub(crate) fn ride_end(input: Value, s: &mut Session) -> Run {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -751,6 +865,23 @@ pub(crate) fn ride_keep_schema() -> Value {
             "seconds": {"type": "number", "minimum": 0, "maximum": MAX_HOLD, "description": format!("How long the view is held (default the ride's hold), or the turn takes (from {MIN_TURN}, default {TURN})")},
             "turn": {"type": "boolean", "description": "All the way round once instead of a view"},
             "remove": {"type": "boolean", "description": "Remove the view, or every view of the stop"}
+        }),
+        &[],
+    )
+}
+
+pub(crate) fn ride_object_schema() -> Value {
+    let axes = Axis::ALL.map(Axis::key);
+    object(
+        json!({
+            "shown": {"type": "boolean", "description": "Whether it flies in front (default true; from the nose it is never drawn)"},
+            "shape": {"enum": Shape::ALL.map(Shape::key), "description": "One of the objects MurmelCraft brings (default the jet)"},
+            "path": {"type": "string", "description": "Instead: an STL or STEP file of your own"},
+            "nose": {"enum": axes, "description": "Which way the nose of the file points (default as said before for this file, else along its longest side)"},
+            "top": {"enum": axes, "description": "Which way is up in the file (default as said before, else +z)"},
+            "size": {"type": "number", "minimum": MIN_SIZE, "maximum": MAX_SIZE, "description": "A factor on the size that suits the passage (default 1)"},
+            "color": {"type": ["string", "null"], "description": "#RRGGBB; null: as the object comes"},
+            "material": {"enum": Preset::ALL.iter().map(|p| json!(p.key())).chain([Value::Null]).collect::<Vec<_>>(), "description": "As in render.material; null: as the object comes"}
         }),
         &[],
     )
@@ -969,6 +1100,87 @@ mod tests {
         ok(call("ride.go", json!({}), &mut s));
         ok(call("stream.clear", json!({}), &mut s));
         assert!(s.riding.is_none() && s.display.ride.is_none());
+    }
+
+    /// Invariant: the jet flies in front at the place of the ride, nose
+    /// along the way, and never in the view from the nose; a file of your
+    /// own is turned as you say, remembered for the next time, comes back
+    /// from a session file whose folder moved, and one that is gone leaves
+    /// the shape flying and says so; undo brings the object before back.
+    /// Breaks when the object follows the view instead of the way, or a
+    /// lost file takes the ride with it.
+    #[test]
+    fn an_object_flies_in_front() {
+        let dir = std::env::temp_dir().join(format!("murmel-rider-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("case")).unwrap();
+        let stl = dir.join("case/own.stl");
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures/stl/cylinder.stl");
+        std::fs::copy(fixture, &stl).unwrap();
+        let mut s = channel();
+        s.config_dir = Some(dir.join("settings"));
+        s.remember_recent = true;
+        assert_eq!(code(&call("ride.object", json!({}), &mut s)), "RIDE001");
+        ok(call("ride.set", json!({}), &mut s));
+        let r = ok(call("ride.go", json!({"share": 0.5}), &mut s));
+        let (place, o) = (&r["riding"]["place"], &r["riding"]["object"]);
+        assert_eq!(&o["at"], place);
+        let ahead = -s.camera.to_eye();
+        let nose: [f64; 3] = serde_json::from_value(o["nose"].clone()).unwrap();
+        assert!(ahead.dot(nose.into()) > 0.9, "{nose:?} {ahead}");
+        assert!(o["length"].as_f64().unwrap() > 0.0);
+        ok(call("ride.set", json!({"view": "nose"}), &mut s));
+        assert!(s.rider_drawn().is_none());
+        ok(call("ride.set", json!({"view": "behind"}), &mut s));
+
+        for (input, want) in [
+            (json!({"size": 9.0}), "RIDE002"),
+            (json!({"nose": "+x"}), "RIDE002"),
+            (json!({"shape": "dart", "path": stl}), "RIDE002"),
+            (json!({"path": dir.join("none.stl")}), "RIDE004"),
+        ] {
+            assert_eq!(code(&call("ride.object", input, &mut s)), want);
+            assert!(s.display.ride.as_ref().unwrap().object.own.is_none());
+        }
+        let r = ok(call("ride.object", json!({ "path": stl }), &mut s));
+        assert_eq!(r["guessed"], true);
+        ok(call(
+            "ride.object",
+            json!({"nose": "-y", "top": "+x", "size": 1.5}),
+            &mut s,
+        ));
+        ok(call("ride.object", json!({"shape": "dart"}), &mut s));
+        let r = ok(call("ride.object", json!({ "path": stl }), &mut s));
+        assert_eq!(r["guessed"], false, "said once is remembered");
+        assert_eq!(r["ride"]["object"]["own"]["nose"], "-y");
+        assert_eq!(r["files"], json!([stl]));
+        ok(call("journal.undo", json!({}), &mut s));
+        let object = |s: &Session| s.display.ride.as_ref().unwrap().object.clone();
+        assert!(object(&s).own.is_none());
+        ok(call("journal.redo", json!({}), &mut s));
+
+        let file = dir.join("case/ride.murmel");
+        ok(call("session.save", json!({ "path": file }), &mut s));
+        std::fs::rename(dir.join("case"), dir.join("moved")).unwrap();
+        let load = |file: &Path| {
+            let mut t = Session::new(Tokens::builtin().unwrap());
+            t.config_dir = None;
+            let r = ok(call("session.load", json!({ "path": file }), &mut t));
+            ok(call("ride.go", json!({"share": 0.5}), &mut t));
+            (t, r)
+        };
+        let (t, _) = load(&dir.join("moved/ride.murmel"));
+        assert_eq!(object(&t).own.unwrap().path, dir.join("moved/own.stl"));
+        assert!(t.rider_problem().is_none());
+        let drawn = t.rider_drawn().unwrap().model.positions.len();
+        std::fs::remove_file(dir.join("moved/own.stl")).unwrap();
+        let (t, r) = load(&dir.join("moved/ride.murmel"));
+        assert!(r.to_string().contains("ride_object:"), "{r}");
+        assert!(t.rider_problem().is_some());
+        let instead = t.rider_drawn().unwrap().model.positions.len();
+        assert!(instead > drawn, "the dart flies instead");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Invariant (session format 1.49): a ride with its stops comes back

@@ -32,6 +32,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::camera::{Camera, Projection};
 use crate::field::FieldSet;
+use crate::rider::Rider;
 use crate::session::Session;
 use crate::stream::Traced;
 use crate::walls::WallTree;
@@ -192,6 +193,9 @@ pub struct Ride {
     /// In the order of the way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stops: Vec<Stop>,
+    /// What flies in front ([`crate::rider`]).
+    #[serde(default)]
+    pub object: Rider,
 }
 
 /// How a ride goes; each value can be your default
@@ -250,7 +254,7 @@ impl How {
 impl Ride {
     /// Why the ride is out of range on any mesh, or `None`.
     pub fn problem(&self) -> Option<String> {
-        if let Some(p) = self.how.problem() {
+        if let Some(p) = self.how.problem().or_else(|| self.object.problem()) {
             return Some(p);
         }
         match &self.track {
@@ -321,6 +325,10 @@ pub struct Path {
     clear: Vec<f64>,
     behind: Vec<Pose>,
     nose: Vec<Pose>,
+    /// The way's own direction and its right, step by step: how the object
+    /// in front lies.
+    tangent: Vec<DVec3>,
+    right: Vec<DVec3>,
     /// The lean into the bend, in radians, to the right positive.
     bank: Vec<f64>,
     /// How far behind the eye follows, in metres.
@@ -601,6 +609,8 @@ impl Path {
             place,
             behind,
             nose,
+            tangent,
+            right,
             bank,
             back,
         })
@@ -629,6 +639,21 @@ impl Path {
     /// The room to the nearest wall there, at most the passage width.
     pub fn room(&self, share: f64) -> f64 {
         at_f(&self.room, self.index(share))
+    }
+
+    /// The room round the place itself, at most the passage width.
+    pub fn clear(&self, share: f64) -> f64 {
+        at_f(&self.clear, self.index(share))
+    }
+
+    /// The place at `share` and how the object lies there: its nose along
+    /// the way, its left and its top, leaning into the bends.
+    pub fn object(&self, share: f64) -> (DVec3, [DVec3; 3]) {
+        let x = self.index(share);
+        let ahead = at_v(&self.tangent, x).normalize_or(DVec3::X);
+        let right = squared(at_v(&self.right, x), ahead);
+        let right = DQuat::from_axis_angle(ahead, at_f(&self.bank, x)) * right;
+        (at_v(&self.place, x), [ahead, -right, right.cross(ahead)])
     }
 
     fn poses(&self, view: View) -> &[Pose] {
@@ -1377,6 +1402,7 @@ impl Session {
 
     /// Put the camera where the ride is.
     pub fn ride_look(&mut self, way: &Way) {
+        self.rider_read();
         if let (Some(r), Some(ride)) = (&self.riding, &self.display.ride) {
             self.camera = r.camera(&way.path, &way.timeline, &ride.how);
         }
@@ -1528,6 +1554,7 @@ mod tests {
             track: Track::Line { stream: 1, line: 1 },
             how,
             stops,
+            object: Rider::default(),
         }
     }
 
@@ -1584,6 +1611,42 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Invariant: no part of the object in front reaches the wall, however
+    /// large it is set, on a line in the middle and one close to the wall,
+    /// and it leans into a bend to the side of the bend. Breaks when its
+    /// size follows the passage's width alone (a wing went through the
+    /// wall in the trial) or it banks to the outside.
+    #[test]
+    fn the_object_reaches_no_wall_and_leans_into_the_bend() {
+        let c = pipe();
+        for side in [0.0, 0.5, 0.9] {
+            let p = path(side, FOLLOW);
+            for size in [1.0, crate::rider::MAX_SIZE] {
+                let o = Rider {
+                    size,
+                    ..Rider::default()
+                };
+                for i in 0..400 {
+                    let share = i as f64 / 399.0;
+                    let (at, _) = p.object(share);
+                    let r = o.radius(p.width, p.clear(share), f64::INFINITY);
+                    let d = to_curve(&c, at) + r;
+                    assert!(d < 1.0, "side {side} size {size} {share}: {d}");
+                }
+            }
+        }
+        // The last bend turns from +x to +y, that is to the left.
+        let p = path(0.0, FOLLOW);
+        let at = (0..400)
+            .map(|i| i as f64 / 399.0)
+            .find(|s| p.object(*s).0.distance(DVec3::new(15.1, 0.9, 13.0)) < 0.2)
+            .unwrap();
+        let (_, [nose, left, top]) = p.object(at);
+        assert!(nose.x > 0.3 && nose.y > 0.3, "{nose}");
+        assert!(left.z < -0.1, "the left wing is down: {left}");
+        assert!(top.dot(left).abs() < 1e-9 && nose.cross(left).distance(top) < 1e-9);
     }
 
     /// Invariant: between two frames of the ride the eye moves no more

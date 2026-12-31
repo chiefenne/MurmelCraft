@@ -64,6 +64,7 @@ pub mod quality;
 pub mod recent;
 pub mod region;
 pub mod ride;
+pub mod rider;
 pub mod runjsonl;
 pub mod runlog;
 pub mod schlieren;

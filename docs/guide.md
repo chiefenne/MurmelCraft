@@ -55,6 +55,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | draw vector arrows | Alt + V | `arrows.set` |
 | trace streamlines | Alt + L | `stream.set` |
 | fly through the mesh along a streamline, stop and look around | Shift + F, or right-click a line or a point | `ride.set`, `ride.go`, `ride.stop`, `ride.keep` |
+| change what flies in front of that ride, or use an STL or STEP file of your own | Object, in the ride's bar; O shows or hides it | `ride.object` |
 | show the field on the walls | Alt + U | `surface.set` |
 | compute vorticity, Q, λ₂, Cp, … | Derived fields… (search or Colour by) | `field.derive`, `field.foehn_derive` |
 | compute my own formula | Field calculator… | `field.calculate` |
@@ -167,7 +168,7 @@ values), smooth (the default) or banded, contour lines, nine colour maps
 | iso-surface (up to 8) | Alt + I, click the colour bar | `iso.set` | smooth (least-squares gradients), solid or coloured |
 | vector arrows | Alt + V | `arrows.set` | stand on slices (or `surface`); at most 10 000 |
 | streamlines (up to 8 sets) | Alt + L | `stream.set` | seeds on a line, ball, patch or plane; lines or tubes |
-| a ride along a streamline, with stops to look around | Shift + F; right-click a line or a point; X stop here, K keep this view, V behind or nose, B level or leaning, Esc leave | `ride.set`, `ride.play`, `ride.go`, `ride.look`, `ride.stop`, `ride.keep`, `ride.end` | as fast as the flow, stretched to the seconds set; the view stays off the walls ([how](streamline-ride.md)) |
+| a ride along a streamline, with stops to look around | Shift + F; right-click a line or a point; X stop here, K keep this view, V behind or nose, B level or leaning, O the object in front, Esc leave | `ride.set`, `ride.play`, `ride.go`, `ride.look`, `ride.stop`, `ride.keep`, `ride.object`, `ride.end` | as fast as the flow, stretched to the seconds set; the view stays off the walls ([how](streamline-ride.md)) |
 | surface values (field on the walls) | Alt + U | `surface.set` | the file's own wall values (y+, wall shear) where written |
 | datum surface (box, sphere, cylinder, added geometry) | Alt + D | `datum.set` | cut like a slice |
 | derived fields | Derived fields… | `field.derive` | vorticity, Q, λ₂, helicity, total pressure, Cp, density gradient, turbomachinery, turbulence, wall distance, statistics |

@@ -67,6 +67,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `ride.look` | 1 | read | Turn the head during the ride: yaw_deg to the left and pitch_deg up from the way ahead, or on by [yaw, pitch]; the place stays. held: whether it stays turned while the ride goes on; let go, it turns back within a second. While the ride stands it stays as it is. ride.keep keeps the view at a stop. |
 | `ride.stop` | 1 | read | Add, change or remove a stop of the ride, up to 64: at (a share of the line's length; a new stop without it stands where the ride is, and the ride stands there), hold (its seconds while it has no views), circle (the view goes round the place, coming nearer where the walls are close, instead of turning on the spot). remove: the stop, the one the ride stands at, or all. The stops count in the order of the way. ride.keep gives a stop its views. |
 | `ride.keep` | 1 | read | Keep a view at a stop of the ride, up to 32: where the head looks now, or yaw_deg and pitch_deg from the way ahead, held for seconds; turn: all the way round once in seconds instead. Between stops a new one is made where the ride is. view changes one of the stop's views (or with remove takes it away; remove alone takes all). The ride turns from view to view at most 90 degrees a second and back to the way ahead before it goes on. |
+| `ride.object` | 1 | read | The object that flies in front of the ride, at the place it has come to, its nose along the way: shape (jet, propeller_plane, paper_plane, dart or submarine), or a file of your own by path (STL or STEP, up to 500,000 triangles) with nose and top, the directions of the file's coordinates its nose and its top point in; left out they are as said before for this file, else guessed (guessed in the result: check the picture). It leans into the bends, also while the horizon stays level, is drawn from behind only (ride.set view), and is only for show: never picked, measured, cut or part of Fit; it throws no shadow. size: a factor on the size that suits the passage, 0.2 to 4; where the passage is narrow it gets smaller, so that it reaches no wall. color and material (as render.material; null: as the object comes; a metal shows with lights other than the head light, render.set). shown false flies without it. New rides start from your defaults (settings.set_default kind ride_object). files lists the files offered: those in the folder riders of the settings folder and those used before. Saved with the ride in session files. A file that cannot be read or drawn is RIDE004; one gone later leaves the shape flying, and problem says so. |
 | `ride.end` | 1 | read | Leave the ride under way: the view before it comes back, or with stay the one it has come to stays. The ride and its stops are kept (ride.clear removes them). |
 | `ride.clear` | 1 | read | Remove the ride and its stops; one under way ends and the view before it comes back. |
 | `stream.clear` | 1 | read | Remove a set of streamlines (stream: its number; left out: the current set), or all of them (all); those after it move up one. |
@@ -4154,6 +4155,91 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     "yaw_deg": {
       "description": "Turn from the way ahead, to the left (default where the head looks now)",
       "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `ride.object`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "color": {
+      "description": "#RRGGBB; null: as the object comes",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "material": {
+      "description": "As in render.material; null: as the object comes",
+      "enum": [
+        "matte",
+        "satin",
+        "plastic",
+        "rubber",
+        "ceramic",
+        "chrome",
+        "steel",
+        "brushed_steel",
+        "aluminium",
+        "titanium",
+        "gold",
+        "copper",
+        "brass",
+        "glass",
+        null
+      ]
+    },
+    "nose": {
+      "description": "Which way the nose of the file points (default as said before for this file, else along its longest side)",
+      "enum": [
+        "+x",
+        "-x",
+        "+y",
+        "-y",
+        "+z",
+        "-z"
+      ]
+    },
+    "path": {
+      "description": "Instead: an STL or STEP file of your own",
+      "type": "string"
+    },
+    "shape": {
+      "description": "One of the objects MurmelCraft brings (default the jet)",
+      "enum": [
+        "jet",
+        "propeller_plane",
+        "paper_plane",
+        "dart",
+        "submarine"
+      ]
+    },
+    "shown": {
+      "description": "Whether it flies in front (default true; from the nose it is never drawn)",
+      "type": "boolean"
+    },
+    "size": {
+      "description": "A factor on the size that suits the passage (default 1)",
+      "maximum": 4.0,
+      "minimum": 0.2,
+      "type": "number"
+    },
+    "top": {
+      "description": "Which way is up in the file (default as said before, else +z)",
+      "enum": [
+        "+x",
+        "-x",
+        "+y",
+        "-y",
+        "+z",
+        "-z"
+      ]
     }
   },
   "required": [],
@@ -9061,7 +9147,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "export",
         "step",
         "blocking",
-        "ride"
+        "ride",
+        "ride_object"
       ]
     },
     "values": {
@@ -9104,7 +9191,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "export",
         "step",
         "blocking",
-        "ride"
+        "ride",
+        "ride_object"
       ]
     }
   },
@@ -12600,8 +12688,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `STREAM002` | error | A streamline setting is out of range (count outside 1 to 1000, a length or radius not above 0, a line of one point, a zero normal), names a patch the mesh does not have, or belongs to another seed shape than the set's. | Give count 1 to 1000 and positive lengths; mesh.info lists the patches; name the shape with seed to change it (line: from, to; sphere: centre, radius; patch: patch; plane: origin, normal). |
 | `STREAM003` | error | Streamlines follow a vector field (one with x, y and z components), and the field named or the open mesh has none. | Name a vector field (field.list shows each field's components), or open a result with velocity. |
 | `RIDE001` | error | No ride is set, or it is not under way. | Set one with ride.set, get on it with ride.go or ride.play. |
-| `RIDE002` | error | A value of the ride is out of range (seconds, field of view, distance behind, a stop's place or seconds, a view's angles), it has no such stop, view or line, or it has the most stops (64) or views of a stop (32) it holds. | The message gives the range or the count; ride.set's result lists the stops. |
+| `RIDE002` | error | A value of the ride is out of range (seconds, field of view, distance behind, a stop's place or seconds, a view's angles, the object's size, or its nose and top along one line), it has no such stop, view or line, or it has the most stops (64) or views of a stop (32) it holds. | The message gives the range or the count; ride.set's result lists the stops. |
 | `RIDE003` | error | The line cannot be ridden: the point is outside the mesh or the flow stands still there, the set is not traced, the mesh has no vector field, or the mesh is an overview and the ride goes through a point. | Choose a line of a streamline set that shows (stream.set), or a point inside the flow. |
+| `RIDE004` | error | The file of the object in front of the ride cannot be read, has nothing to draw, or has more than 500,000 triangles. | Choose an STL or a STEP file, a coarser one, or one of the built-in shapes (ride.object). |
 | `MCP001` | error | The MCP server refused a path outside its read or write roots. | Use a path below a --read-root (files read) or a --write-root (files written), or start the server with more roots. |
 | `MCP002` | error | The MCP server could not resolve a path (it does not exist, or its folder does not). | Check the path; relative paths resolve from the first --write-root. |
 | `LIVE001` | error | No MurmelCraft window listens for agents (none is open, agents are switched off in its Settings, or the platform has no live bridge yet). | Open MurmelCraft and switch on Settings > Agents > Let agents drive this window, or start the MCP server without --live for a headless session. |

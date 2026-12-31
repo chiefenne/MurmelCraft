@@ -406,6 +406,7 @@ pub fn menus() -> Vec<Menu> {
                         C("window.ride"),
                         C("ride.set:view"),
                         C("ride.set:horizon"),
+                        C("ride.object:shown"),
                         C("ride.set:pace"),
                         C("ride.set:wait"),
                         C("ride.stop:here"),

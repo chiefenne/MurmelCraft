@@ -196,8 +196,22 @@ pub struct Tokens {
     /// The colours exported pictures start from ([`ExportTokens`]).
     pub export: ExportTokens,
     pub burrow: BurrowTokens,
+    /// The objects of the ride along a streamline ([`RiderTokens`]).
+    pub rider: RiderTokens,
     /// The busy indicator, the beer glass and its beer ([`BusyTokens`]).
     pub busy: BusyTokens,
+}
+
+/// The colours the objects in front of a ride come in ([`crate::rider`]).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RiderTokens {
+    pub jet: Rgb,
+    pub propeller_plane: Rgb,
+    pub paper_plane: Rgb,
+    pub dart: Rgb,
+    pub submarine: Rgb,
+    /// A file of your own.
+    pub own: Rgb,
 }
 
 /// The colours of the marmot's burrow (`murmel-app`, `burrow`).

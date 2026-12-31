@@ -299,6 +299,11 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   each with its place `at` as a share of the line's length, its `hold`,
   its `looks` (views with `yaw_deg`, `pitch_deg` and `seconds`, or a full
   `turn`) and `circle`. A session saved during a ride keeps the view before it.
+  `object` (format 1.50) is what flies in front: `shown`, `shape`, `size`,
+  `color` and `material`, and `own` for a file of your own, with its `path`
+  relative to the session file's folder, its `nose` and its `top`
+  (`display.ride_object_absolute` has where it lay). The file is read again
+  on loading; while it is missing the `shape` flies, and the loading says so.
 - **The flow space of a CAD part** (format 1.42) is `mesh.flow_space`,
   `{"choices": "…", "used": true}`: the openings, ducts and named walls
   as the text of the file `flow.save` writes (`koflcraft.flow-space`),

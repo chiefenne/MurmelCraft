@@ -327,6 +327,7 @@ show the way ahead and the view at the stop.
   {"tool": "stream.set", "input": {"seed": "line", "count": 25}},
   {"tool": "geometry.set", "input": {"look": "faces"}},
   {"tool": "ride.set", "input": {"seconds": 20, "horizon": "level"}},
+  {"tool": "ride.object", "input": {"shape": "propeller_plane"}},
   {"tool": "ride.stop", "input": {"at": 0.5}},
   {"tool": "ride.keep", "input": {"stop": 1, "yaw_deg": 80, "seconds": 2}},
   {"tool": "ride.keep", "input": {"stop": 1, "turn": true}},
@@ -339,7 +340,10 @@ show the way ahead and the view at the stop.
 ```
 
 `ride.set` with `stream` and `line`, or with a `point`, rides another
-line. Each call answers with the ride's length, its seconds and the times
+line. `ride.object` puts another object in front, or with `path` an STL or
+STEP file of your own (`nose` and `top` say how it lies in the file);
+`{"shown": false}` flies without one. Each call answers with the ride's
+length, its seconds and the times
 of its stops, and where it is now; `ride.end` brings the view before it
 back. In the window press Shift + F
 ([how it works](../streamline-ride.md)).

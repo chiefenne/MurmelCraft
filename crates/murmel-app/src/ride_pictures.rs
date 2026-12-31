@@ -65,4 +65,20 @@ fn ride_pictures() {
     call(&mut h, "ride.go", json!({"share": 0.7}));
     h.get_by_label("Ride settings").click();
     shot(&mut h, "ride-settings");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    // The object in front: its menu, and each of the five.
+    for (share, shape) in [
+        (0.25, "jet"),
+        (0.4, "propeller_plane"),
+        (0.55, "paper_plane"),
+        (0.7, "dart"),
+        (0.85, "submarine"),
+    ] {
+        call(&mut h, "ride.object", json!({ "shape": shape }));
+        call(&mut h, "ride.go", json!({ "share": share }));
+        shot(&mut h, &format!("ride-object-{shape}"));
+    }
+    h.get_by_label("Object").click();
+    shot(&mut h, "ride-object-menu");
 }
