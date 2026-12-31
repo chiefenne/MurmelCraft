@@ -100,12 +100,16 @@ pub enum Track {
 }
 
 /// What kind of line a [`Path`] is made along.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Along {
     /// A line of the flow, smoothed within the room round it.
     Flow,
-    /// A path of your own, taken as it is; `closed` goes round for ever.
-    Own { closed: bool },
+    /// A path of your own, taken as it is; `closed` goes round for ever,
+    /// and the view looks at `target` all the way instead of ahead.
+    Own {
+        closed: bool,
+        target: Option<[f64; 3]>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -543,9 +547,9 @@ impl Path {
         if raw.len() < 2 || length.is_nan() || length <= span * 1e-6 {
             return None;
         }
-        let (own, closed) = match kind {
-            Along::Flow => (false, false),
-            Along::Own { closed } => (true, closed),
+        let (own, closed, target) = match kind {
+            Along::Flow => (false, false, None),
+            Along::Own { closed, target } => (true, closed, target.map(DVec3::from)),
         };
         let known = |v: &f64| v.is_finite();
         let timed = speed.len() == raw.len()
@@ -700,9 +704,15 @@ impl Path {
                 let x = if closed { x - b } else { (x - b).max(0.0) };
                 on(&place, x) + lift(x)
             },
-            &|x| at_v(&place, x).lerp(beyond(&place, x + half, closed), 0.35) + lift(x) * 0.45,
+            &|x| {
+                target.unwrap_or_else(|| {
+                    at_v(&place, x).lerp(beyond(&place, x + half, closed), 0.35) + lift(x) * 0.45
+                })
+            },
         );
-        let nose = look(&|x| at_v(&place, x), &|x| beyond(&place, x + half, closed));
+        let nose = look(&|x| at_v(&place, x), &|x| {
+            target.unwrap_or_else(|| beyond(&place, x + half, closed))
+        });
         Some(Path {
             length,
             width,
@@ -1340,6 +1350,8 @@ enum Source {
     Own {
         points: Vec<[f64; 3]>,
         closed: bool,
+        shape: Option<crate::route::Shape>,
+        target: Option<[f64; 3]>,
         mesh: Arc<Mesh>,
         fields: Arc<FieldSet>,
     },
@@ -1354,16 +1366,25 @@ impl Source {
                 Source::Own {
                     points,
                     closed,
+                    shape,
+                    target,
                     mesh,
                     fields,
                 },
                 Source::Own {
                     points: p,
                     closed: c,
+                    shape: s,
+                    target: t,
                     mesh: m,
                     fields: f,
                 },
-            ) => closed == c && Arc::ptr_eq(mesh, m) && Arc::ptr_eq(fields, f) && points == p,
+            ) => {
+                (closed, shape, target) == (c, s, t)
+                    && Arc::ptr_eq(mesh, m)
+                    && Arc::ptr_eq(fields, f)
+                    && points == p
+            }
             _ => false,
         }
     }
@@ -1547,6 +1568,8 @@ impl Session {
                 Source::Own {
                     points: r.points.clone(),
                     closed: r.loops(),
+                    shape: r.shape,
+                    target: r.target(),
                     mesh: mesh.clone(),
                     fields: fields.clone(),
                 }
@@ -1587,10 +1610,20 @@ impl Session {
                         let points = t.lines.first().map(|l| l.points.clone());
                         (points.unwrap_or_default(), speed, None, (Arc::new(t), 0))
                     }
-                    (Source::Own { points, closed, .. }, Track::Route { route, field }) => {
+                    (
+                        Source::Own {
+                            points,
+                            closed,
+                            shape,
+                            target,
+                            ..
+                        },
+                        Track::Route { route, field },
+                    ) => {
                         let own = crate::route::Route {
                             points: points.clone(),
                             closed: *closed,
+                            shape: *shape,
                             ..Default::default()
                         };
                         let line = own.curve().0;
@@ -1599,7 +1632,10 @@ impl Session {
                                 "flight path {route} needs two points at different places"
                             ));
                         }
-                        kind = Along::Own { closed: *closed };
+                        kind = Along::Own {
+                            closed: *closed,
+                            target: *target,
+                        };
                         let line = crate::route::even(&line, SAMPLES);
                         // An overview has no cells to read values in.
                         let cells = m.is_some_and(|m| m.overview.is_none() || m.blocks.is_some());
@@ -2278,7 +2314,10 @@ mod tests {
             ..Default::default()
         };
         let line = route.curve().0;
-        let kind = Along::Own { closed: false };
+        let kind = Along::Own {
+            closed: false,
+            target: None,
+        };
         let p = Path::new(kind, &line, &[], &|_| 0.4, 10.0, FOLLOW).unwrap();
         assert!(p.first() > 0.0 && p.first() <= 0.1);
         for q in points {
@@ -2307,7 +2346,10 @@ mod tests {
                 [5.0 * a.cos(), 3.0 * a.sin(), 0.8 * (2.0 * a).sin()]
             })
             .collect();
-        let kind = Along::Own { closed: true };
+        let kind = Along::Own {
+            closed: true,
+            target: None,
+        };
         let p = Path::new(kind, &line, &[], &|_| 2.0, 10.0, FOLLOW).unwrap();
         assert_eq!(p.first(), 0.0);
         for view in [View::Behind, View::Nose] {
@@ -2336,6 +2378,40 @@ mod tests {
         }
     }
 
+    /// Invariant: with a place to look at, a flight round it keeps it in
+    /// the middle of the view all the way, level, from behind and from
+    /// the nose, and also across the seam. Breaks when the aim is smoothed
+    /// away from it or the way ahead is taken after all.
+    #[test]
+    fn a_circle_keeps_its_centre_in_view() {
+        let route = crate::route::Route::of(crate::route::Shape::Circle {
+            center: [1.0, 2.0, 3.0],
+            axis: [0.0, 0.0, 1.0],
+            radius: 4.0,
+            start_deg: 0.0,
+        });
+        let kind = Along::Own {
+            closed: true,
+            target: Some([1.0, 2.0, 3.0]),
+        };
+        let line = crate::route::even(&route.curve().0, SAMPLES);
+        let p = Path::new(kind, &line, &[], &|_| f64::INFINITY, 4.0, FOLLOW).unwrap();
+        for view in [View::Behind, View::Nose] {
+            let how = How {
+                view,
+                ..How::default()
+            };
+            for i in 0..=50 {
+                let c = p.camera(i as f64 / 50.0, &how, [0.0; 2], false);
+                let to = DVec3::new(1.0, 2.0, 3.0) - c.eye();
+                let ahead = DVec3::from(c.target) - c.eye();
+                let off = to.angle_between(ahead).to_degrees();
+                assert!(off < 0.5, "{view:?} {i}: {off}");
+                assert!((to.length() - 4.0).abs() < 0.2, "{view:?} {i}");
+            }
+        }
+    }
+
     /// Invariant: where a path of your own lies outside the mesh its
     /// speed is not told, and the pace takes the mean there; with none
     /// known the pace is even. Breaks when a missing value reaches the
@@ -2343,7 +2419,10 @@ mod tests {
     #[test]
     fn a_path_partly_outside_keeps_its_time() {
         let line: Vec<[f64; 3]> = (0..=100).map(|i| [i as f64 * 0.1, 0.0, 0.0]).collect();
-        let kind = Along::Own { closed: false };
+        let kind = Along::Own {
+            closed: false,
+            target: None,
+        };
         let speed: Vec<f64> = (0..=100)
             .map(|i| if i < 50 { f64::NAN } else { 2.0 })
             .collect();

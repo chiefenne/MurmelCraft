@@ -1,12 +1,15 @@
 //! The tools of flight paths of your own ([`murmel_engine::route`],
 //! docs/streamline-ride.md): `route.set` makes a path or changes it,
-//! `route.point` adds, moves and removes its points, `route.clear`
-//! removes it. `ride.set` with `route` flies along it.
+//! `route.point` adds, moves and removes its points, `route.shape` sets
+//! them as a line, a circle or a spiral, `route.clear` removes it.
+//! `ride.set` with `route` flies along it.
 
 use murmel_engine::Session;
 use murmel_engine::defaults::Kind;
 use murmel_engine::ride::Track;
-use murmel_engine::route::{MAX_HEIGHT, MAX_POINTS, MAX_ROUTES, Route, length};
+use murmel_engine::route::{Look, MAX_HEIGHT, MAX_POINTS, MAX_ROUTES, Route, Shape, length};
+use murmel_engine::route_shape::{MAX_TURNS, Sizes, openings, patch_middle};
+use murmel_mesh::PatchRole;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -54,6 +57,9 @@ pub(crate) fn route_json(s: &mut Session, k: usize) -> Value {
         "closed": r.closed,
         "shown": r.shown,
         "height": r.height,
+        "shape": r.shape,
+        "look": look_json(r.look),
+        "looks_at": r.target(),
         "length": length(&r.curve().0),
         "through_walls": marks
             .parts
@@ -62,6 +68,37 @@ pub(crate) fn route_json(s: &mut Session, k: usize) -> Value {
             .map(|(p, at)| json!({"from": p[0], "to": p[1], "at": at}))
             .collect::<Vec<_>>(),
     })
+}
+
+fn look_json(l: Look) -> Value {
+    match l {
+        Look::Ahead => json!("ahead"),
+        Look::Center => json!("center"),
+        Look::At(p) => json!(p),
+    }
+}
+
+/// `look` as the tools take it: a word or a place.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum LookInput {
+    Word(String),
+    At([f64; 3]),
+}
+
+impl LookInput {
+    fn look(self) -> Result<Look, Diagnostic> {
+        match self {
+            LookInput::At(p) => Ok(Look::At(p)),
+            LookInput::Word(w) => match w.as_str() {
+                "ahead" => Ok(Look::Ahead),
+                "center" => Ok(Look::Center),
+                _ => Err(bad(format!(
+                    "look {w}: say ahead, center or a place [x, y, z]"
+                ))),
+            },
+        }
+    }
 }
 
 fn result(s: &mut Session, k: usize) -> Value {
@@ -102,6 +139,7 @@ struct SetInput {
     closed: Option<bool>,
     shown: Option<bool>,
     height: Option<f64>,
+    look: Option<LookInput>,
 }
 
 pub(crate) fn route_set(input: Value, s: &mut Session) -> Run {
@@ -118,10 +156,23 @@ pub(crate) fn route_set(input: Value, s: &mut Session) -> Run {
     if let Some(name) = i.name {
         r.name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     }
+    if i.points.is_some() {
+        r.free();
+    } else if i.closed.is_some_and(|c| c != r.closed)
+        && let Some(shape) = &r.shape
+    {
+        return Err(bad(format!(
+            "a {} is closed or open by itself; turn it into points first (route.shape free)",
+            shape.key()
+        )));
+    }
     r.points = i.points.unwrap_or(r.points);
     r.closed = i.closed.unwrap_or(r.closed);
     r.shown = i.shown.unwrap_or(r.shown);
     r.height = i.height.unwrap_or(r.height);
+    if let Some(l) = i.look {
+        r.look = l.look()?;
+    }
     put(s, k, r)
 }
 
@@ -161,6 +212,13 @@ pub(crate) fn route_point(input: Value, s: &mut Session) -> Run {
         }
         None => (0, fresh(s)?),
     };
+    if let Some(shape) = &r.shape {
+        return Err(bad(format!(
+            "flight path {} is a {}, its points follow from its values (route.shape); turn it into points first (route.shape free)",
+            k + 1,
+            shape.key()
+        )));
+    }
     let have = r.points.len();
     let mine = |n: u32| match n as usize {
         n if n >= 1 && n <= have => Ok(n - 1),
@@ -221,6 +279,259 @@ pub(crate) fn route_point(input: Value, s: &mut Session) -> Run {
     Ok(v)
 }
 
+/// An end of a line: a place, or an opening or another patch by its name.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum End {
+    At([f64; 3]),
+    Patch(String),
+}
+
+impl End {
+    fn place(self, s: &Session) -> Result<[f64; 3], Diagnostic> {
+        let name = match self {
+            End::At(p) => return Ok(p),
+            End::Patch(name) => name,
+        };
+        let mesh = s.mesh.as_ref().map(|m| m.domain());
+        mesh.and_then(|m| patch_middle(m, &name)).ok_or_else(|| {
+            let known = mesh.map_or_else(Vec::new, openings).join(", ");
+            bad(format!("no patch {name}; the openings: {known}"))
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Axis {
+    Name(String),
+    Dir([f64; 3]),
+}
+
+impl Axis {
+    fn dir(self) -> Result<[f64; 3], Diagnostic> {
+        let name = match self {
+            Axis::Dir(d) => return Ok(d),
+            Axis::Name(n) => n,
+        };
+        let (sign, axis) = match name.strip_prefix('-') {
+            Some(axis) => (-1.0, axis),
+            None => (1.0, name.as_str()),
+        };
+        let mut d = [0.0; 3];
+        let k = ["x", "y", "z"].iter().position(|a| *a == axis);
+        d[k.ok_or_else(|| {
+            bad(format!(
+                "axis {name}: say x, y, z, -x, -y, -z or a direction"
+            ))
+        })?] = sign;
+        Ok(d)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShapeInput {
+    route: Option<u32>,
+    #[serde(default)]
+    new: bool,
+    shape: Option<String>,
+    from: Option<End>,
+    to: Option<End>,
+    axis: Option<Axis>,
+    center: Option<[f64; 3]>,
+    radius: Option<f64>,
+    end_radius: Option<f64>,
+    length: Option<f64>,
+    turns: Option<f64>,
+    start_deg: Option<f64>,
+    #[serde(default)]
+    free: bool,
+}
+
+/// The line left to itself: from the first inlet to the first outlet,
+/// else along the longest side.
+fn own_line(s: &Session) -> Option<Shape> {
+    let ends = s.mesh.as_ref().and_then(|m| {
+        let mesh = m.domain();
+        let of = |role| mesh.patches.iter().find(|p| p.role == role);
+        let from = patch_middle(mesh, &of(PatchRole::Inlet)?.name)?;
+        let to = patch_middle(mesh, &of(PatchRole::Outlet)?.name)?;
+        (from != to).then_some(Shape::Line { from, to })
+    });
+    ends.or_else(|| Shape::round("line", &s.scene_bounds(), Sizes::default()))
+}
+
+/// The shape `i` asks for, from `was`.
+fn shaped(i: ShapeInput, was: Option<Shape>, s: &Session) -> Result<Shape, Diagnostic> {
+    let kind = match (&i.shape, &was) {
+        (Some(k), _) => k.clone(),
+        (None, Some(w)) => w.key().to_string(),
+        (None, None) => {
+            return Err(bad(format!("give the shape: {}", Shape::KINDS.join(", "))));
+        }
+    };
+    if !Shape::KINDS.contains(&kind.as_str()) {
+        return Err(bad(format!(
+            "no shape {kind}; there are {}",
+            Shape::KINDS.join(", ")
+        )));
+    }
+    let foreign = |names: &[(&str, bool)]| {
+        names
+            .iter()
+            .find(|n| n.1)
+            .map_or(Ok(()), |n| Err(bad(format!("a {kind} has no {}", n.0))))
+    };
+    let b = s.scene_bounds();
+    let axis = i.axis.map(Axis::dir).transpose()?;
+    if kind == "line" {
+        foreign(&[
+            ("radius", i.radius.is_some()),
+            ("end_radius", i.end_radius.is_some()),
+            ("length", i.length.is_some()),
+            ("turns", i.turns.is_some()),
+            ("start_deg", i.start_deg.is_some()),
+        ])?;
+        let ends = i.from.is_some() || i.to.is_some();
+        if ends && (axis.is_some() || i.center.is_some()) {
+            return Err(bad("give a line from and to, or its axis, not both"));
+        }
+        if axis.is_some() || i.center.is_some() {
+            let axis = axis.unwrap_or([1.0, 0.0, 0.0]);
+            return Shape::along(axis, i.center.unwrap_or(b.center()), &b)
+                .ok_or_else(|| bad("the line along that axis misses the model"));
+        }
+        let [from, to] = match was {
+            Some(w @ Shape::Line { .. }) => w.handles(),
+            _ => own_line(s)
+                .ok_or_else(|| bad("nothing is there to lay a line through"))?
+                .handles(),
+        };
+        return Ok(Shape::Line {
+            from: i.from.map_or(Ok(from), |e| e.place(s))?,
+            to: i.to.map_or(Ok(to), |e| e.place(s))?,
+        });
+    }
+    foreign(&[("from", i.from.is_some()), ("to", i.to.is_some())])?;
+    let sizes = crate::defaults::fresh(s, Kind::RouteShape, Sizes::default());
+    // Every value of a spiral; a circle has the first four of them.
+    let Some(Shape::Spiral {
+        mut center,
+        axis: mut round,
+        mut radius,
+        mut end_radius,
+        mut length,
+        mut turns,
+        mut start_deg,
+    }) = Shape::round("spiral", &b, sizes)
+    else {
+        return Err(bad("nothing is there to go round"));
+    };
+    match was {
+        Some(Shape::Circle {
+            center: c,
+            axis: a,
+            radius: r,
+            start_deg: d,
+        }) => (center, round, radius, end_radius, start_deg) = (c, a, r, r, d),
+        Some(Shape::Spiral {
+            center: c,
+            axis: a,
+            radius: r,
+            end_radius: e,
+            length: l,
+            turns: t,
+            start_deg: d,
+        }) => {
+            (center, round, radius, end_radius) = (c, a, r, e);
+            (length, turns, start_deg) = (l, t, d);
+        }
+        _ => {}
+    }
+    center = i.center.unwrap_or(center);
+    round = axis.unwrap_or(round);
+    // One radius given is the whole spiral's when it was even.
+    let even = end_radius == radius;
+    radius = i.radius.unwrap_or(radius);
+    end_radius = i
+        .end_radius
+        .unwrap_or(if even { radius } else { end_radius });
+    start_deg = i.start_deg.unwrap_or(start_deg);
+    if kind == "circle" {
+        foreign(&[
+            ("end_radius", i.end_radius.is_some()),
+            ("length", i.length.is_some()),
+            ("turns", i.turns.is_some()),
+        ])?;
+        return Ok(Shape::Circle {
+            center,
+            axis: round,
+            radius,
+            start_deg,
+        });
+    }
+    Ok(Shape::Spiral {
+        center,
+        axis: round,
+        radius,
+        end_radius,
+        length: i.length.unwrap_or(length),
+        turns: i.turns.unwrap_or(turns),
+        start_deg,
+    })
+}
+
+pub(crate) fn route_shape(input: Value, s: &mut Session) -> Run {
+    let given = input.as_object().map_or(0, |o| {
+        o.keys().filter(|k| *k != "route" && *k != "new").count()
+    });
+    let i: ShapeInput = parse(input)?;
+    need_view(s)?;
+    if i.new && i.route.is_some() {
+        return Err(bad("give new, or the path to change, not both"));
+    }
+    if i.free && given > 1 {
+        return Err(bad("free takes the path and nothing else"));
+    }
+    let k = if i.new { None } else { index(s, i.route)? };
+    if i.free {
+        let k = k.ok_or_else(|| Diagnostic::new("ROUTE001", "there is no flight path"))?;
+        let mut r = s.display.routes[k].clone();
+        r.free();
+        return put(s, k, r);
+    }
+    // Points set by hand are kept unless their path is named.
+    let mine = |k: &usize| {
+        let r = &s.display.routes[*k];
+        i.route.is_some() || r.shape.is_some() || r.points.is_empty()
+    };
+    let (k, mut r) = match k.filter(mine) {
+        Some(k) => (k, s.display.routes[k].clone()),
+        None => (s.display.routes.len(), fresh(s)?),
+    };
+    let was = r.shape;
+    // The same shape named with no value: afresh, for what is there now.
+    let afresh = given == 1 && was.is_some_and(|w| i.shape.as_deref() == Some(w.key()));
+    let shape = shaped(i, was.filter(|_| !afresh), s)?;
+    if let Some(m) = shape.problem() {
+        return Err(bad(m));
+    }
+    // A circle and a spiral look at what they go round, unless you say
+    // otherwise once they are there; a line looks ahead.
+    let round = |x: &Shape| !matches!(x, Shape::Line { .. });
+    if was.is_none_or(|w| round(&w) != round(&shape)) {
+        r.look = if round(&shape) {
+            Look::Center
+        } else {
+            Look::Ahead
+        };
+    }
+    r.shape = Some(shape);
+    r.settle();
+    put(s, k, r)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ClearInput {
@@ -271,7 +582,8 @@ pub(crate) fn route_set_schema() -> Value {
             "points": {"type": "array", "items": vec3(), "maxItems": MAX_POINTS, "description": "All its points in order, instead of those it has"},
             "closed": {"type": "boolean", "description": "Join the last point to the first (from three points on)"},
             "shown": {"type": "boolean", "description": "Draw it in the window (default true)"},
-            "height": {"type": "number", "minimum": 0, "maximum": MAX_HEIGHT, "description": "How far off a wall a click on it puts a point, as a share of the size of the mesh (default 0.03)"}
+            "height": {"type": "number", "minimum": 0, "maximum": MAX_HEIGHT, "description": "How far off a wall a click on it puts a point, as a share of the size of the mesh (default 0.03)"},
+            "look": {"anyOf": [{"enum": ["ahead", "center"]}, vec3()], "description": "Where a ride along it looks: ahead (default), center (the centre of its shape, else the middle of its points) or a place [x, y, z]"}
         }),
         &[],
     )
@@ -292,6 +604,28 @@ pub(crate) fn route_point_schema() -> Value {
     )
 }
 
+pub(crate) fn route_shape_schema() -> Value {
+    let end = |what: &str| json!({"anyOf": [vec3(), {"type": "string"}], "description": what});
+    object(
+        json!({
+            "route": {"type": "integer", "minimum": 1, "description": "The path to give the shape, from 1; its points go. Left out: the one the ride goes along, else the last, when it is a shape or empty, else a new one"},
+            "new": {"type": "boolean", "description": "Add a path"},
+            "shape": {"type": "string", "enum": Shape::KINDS, "description": "line, circle or spiral (default: the shape it has, to change its values; the shape it has and nothing else: afresh, for what is there now)"},
+            "from": end("line: its start, a place or the name of a patch (its middle)"),
+            "to": end("line: its end, likewise"),
+            "axis": {"anyOf": [{"enum": ["x", "y", "z", "-x", "-y", "-z"]}, vec3()], "description": "circle, spiral: what they go round, anticlockwise seen against it (default z). line: instead of from and to, right through the model along it"},
+            "center": with(vec3(), "circle, spiral: their centre; line with axis: a place it goes through (default: the middle of what is there)"),
+            "radius": {"type": "number", "exclusiveMinimum": 0, "description": "circle, spiral: in the mesh's unit (default: far enough off to see all of the model)"},
+            "end_radius": {"type": "number", "minimum": 0, "description": "spiral: the radius at its end (default the same)"},
+            "length": {"type": "number", "minimum": 0, "description": "spiral: how far it goes along the axis, its centre in the middle (default the model's height)"},
+            "turns": {"type": "number", "minimum": -MAX_TURNS, "maximum": MAX_TURNS, "description": "spiral: how often it goes round, 0.25 or more; below 0 the other way (default 3)"},
+            "start_deg": {"type": "number", "description": "circle, spiral: where it starts, in degrees from the front (default 0)"},
+            "free": {"type": "boolean", "description": "Keep the points and forget the shape, to change them one by one"}
+        }),
+        &[],
+    )
+}
+
 pub(crate) fn route_clear_schema() -> Value {
     object(
         json!({
@@ -306,6 +640,7 @@ pub(crate) fn route_clear_schema() -> Value {
 mod tests {
     use std::path::Path;
 
+    use murmel_engine::route_shape::{openings, patch_middle};
     use murmel_engine::{Session, Tokens};
     use serde_json::{Value, json};
 
@@ -525,6 +860,133 @@ mod tests {
             code(&call("ride.set", json!({"route": 1}), &mut s)),
             "RIDE003"
         );
+    }
+
+    /// Invariant: a circle and a spiral go round what is there, look at
+    /// its centre, change by single values, and carry their place from
+    /// one to the other; a line goes from opening to opening or along an
+    /// axis; points set by hand are left alone; a shape's points cannot
+    /// be moved until it is turned into points, which keeps the look; and
+    /// values it does not have are refused. Breaks when a shape replaces
+    /// a path of points or a change of one value resets the others.
+    #[test]
+    fn shapes_are_made_changed_and_freed() {
+        let mut s = channel();
+        ok(call("route.point", json!({"at": [0, 0, 0]}), &mut s));
+        let r = ok(call("route.shape", json!({"shape": "circle"}), &mut s));
+        assert_eq!((&r["route"]["route"], &r["routes"]), (&json!(2), &json!(2)));
+        assert_eq!(s.display.routes[0].points.len(), 1);
+        let b = s.scene_bounds();
+        let c = r["route"]["shape"]["circle"].clone();
+        assert_eq!(point(&c["center"]), b.center());
+        assert!((c["radius"].as_f64().unwrap() - 1.9 * b.radius()).abs() < 1e-9);
+        assert_eq!(r["route"]["look"], "center");
+        assert_eq!(point(&r["route"]["looks_at"]), b.center());
+        assert_eq!(r["route"]["closed"], true);
+
+        let r = ok(call(
+            "route.shape",
+            json!({"radius": 9, "axis": "-x"}),
+            &mut s,
+        ));
+        assert_eq!(r["routes"], 2);
+        let other = json!({"shape": "spiral", "turns": -2});
+        let r = ok(call("route.shape", other, &mut s));
+        let c = &r["route"]["shape"]["spiral"];
+        assert_eq!((&c["radius"], &c["end_radius"]), (&json!(9.0), &json!(9.0)));
+        assert_eq!(
+            (&c["turns"], &c["axis"]),
+            (&json!(-2.0), &json!([-1.0, 0.0, 0.0]))
+        );
+        assert_eq!(r["route"]["closed"], false);
+        let r = ok(call("route.shape", json!({"shape": "spiral"}), &mut s));
+        assert_eq!(r["route"]["shape"]["spiral"]["turns"], 3.0, "afresh");
+
+        for (tool, input) in [
+            ("route.point", json!({"eye": true})),
+            ("route.set", json!({"closed": true})),
+            ("route.shape", json!({"from": [0, 0, 0]})),
+            ("route.shape", json!({"shape": "circle", "turns": 2})),
+            ("route.shape", json!({"shape": "square"})),
+            ("route.shape", json!({"turns": 0.1})),
+            ("route.shape", json!({"axis": "up"})),
+            ("route.shape", json!({"free": true, "radius": 2})),
+            ("route.shape", json!({"shape": "line", "from": "nowhere"})),
+            ("route.set", json!({"look": "back"})),
+        ] {
+            let was = s.display.routes.clone();
+            assert_eq!(
+                code(&call(tool, input.clone(), &mut s)),
+                "ROUTE002",
+                "{input}"
+            );
+            assert_eq!(s.display.routes, was, "{input}");
+        }
+        let points = s.display.routes[1].points.clone();
+        let r = ok(call("route.shape", json!({"free": true}), &mut s));
+        assert!(r["route"]["shape"].is_null());
+        assert_eq!(point(&r["route"]["look"]), b.center());
+        assert_eq!(s.display.routes[1].points, points);
+        ok(call("route.point", json!({"remove": true}), &mut s));
+
+        // From the inlet to the outlet by itself, and along an axis.
+        let r = ok(call("route.shape", json!({"shape": "line"}), &mut s));
+        assert_eq!(r["route"]["look"], "ahead");
+        let line = &r["route"]["shape"]["line"];
+        let mesh = s.mesh.as_ref().unwrap().mesh.clone();
+        let ends = openings(&mesh);
+        assert_eq!(ends.len(), 2);
+        assert_eq!(Some(point(&line["from"])), patch_middle(&mesh, ends[0]));
+        assert_eq!(Some(point(&line["to"])), patch_middle(&mesh, ends[1]));
+        let r = ok(call("route.shape", json!({"axis": "y"}), &mut s));
+        let y = &r["route"]["shape"]["line"];
+        assert_eq!(point(&y["from"])[1], b.min[1]);
+        assert_eq!(point(&y["to"])[1], b.max[1]);
+        let r = ok(call("route.shape", json!({"to": [1, 2, 3]}), &mut s));
+        assert_eq!(point(&r["route"]["shape"]["line"]["to"]), [1.0, 2.0, 3.0]);
+    }
+
+    /// Invariant: the ride round a model without a mesh has the model's
+    /// centre in the middle of the view at every place, as a new circle
+    /// takes your default size; saved and loaded, a shape gives the same
+    /// path. Breaks when the ride kept from before is not made anew for
+    /// another place to look at.
+    #[test]
+    fn a_circle_is_flown_looking_at_its_centre() {
+        let mut s = open("geometry.add", "stl/box-named.stl");
+        let dir = std::env::temp_dir().join(format!("murmel-shape-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        s.config_dir = Some(dir.clone());
+        let save = json!({"kind": "route_shape", "values": {"round": 2.5}});
+        ok(call("settings.set_default", save, &mut s));
+        ok(call("route.shape", json!({"shape": "circle"}), &mut s));
+        let b = s.scene_bounds();
+        ok(call("ride.set", json!({"view": "nose"}), &mut s));
+        let off = |s: &mut Session, at: f64, to: [f64; 3]| {
+            ok(call("ride.go", json!({ "share": at }), s));
+            let eye = s.camera.eye();
+            let eye: [f64; 3] = eye.into();
+            let way = |p: [f64; 3]| {
+                let l = apart(p, eye);
+                [0, 1, 2].map(|k| (p[k] - eye[k]) / l)
+            };
+            assert!((apart(eye, b.center()) - 2.5 * b.radius()).abs() < 1e-2 * b.radius());
+            apart(way(to), way(s.camera.target)).to_degrees()
+        };
+        for at in [0.0, 0.3, 0.77, 1.0] {
+            let away = off(&mut s, at, b.center());
+            assert!(away < 0.2, "{at}: {away}");
+        }
+        ok(call("route.set", json!({"look": b.max}), &mut s));
+        assert!(off(&mut s, 0.4, b.max) < 0.2);
+
+        let path = dir.join("shape.murmel");
+        ok(call("session.save", json!({ "path": path }), &mut s));
+        let routes = s.display.routes.clone();
+        ok(call("route.clear", json!({"all": true}), &mut s));
+        ok(call("session.load", json!({ "path": path }), &mut s));
+        assert_eq!(s.display.routes, routes);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Invariant: without a mesh a path leads round an added geometry: it

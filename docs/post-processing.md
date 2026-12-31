@@ -391,6 +391,14 @@ Drag a point to move it in the plane that faces you, click the line to add
 one between two others, right-click a point to remove it, or type the
 coordinates in the table. *Closed loop* joins the end to the start.
 
+*Shape* lays the path as a whole: a straight line from the inlet to the
+outlet or along x, y or z, a circle round the model, or a spiral round it.
+Two handles in the view move it and change its size, the window takes its
+values, and *Turn into points* makes it a path like any other. Points you
+set by hand are kept; the shape gets a path of its own. *Look at* keeps one
+place in the middle of the view during the whole flight: the centre, which
+a circle and a spiral take by themselves, or a place you type.
+
 A path may go through a wall. The window tells at how many places and the
 view marks them. *Fly along it*, or Shift + F while the window is open,
 starts the ride along the path, with its stops, its object, its readout

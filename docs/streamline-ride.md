@@ -66,7 +66,7 @@ how fast the view turns; even acceleration between two places.
 
 Decided by the maintainer on 2026-12-31 (one card): four kinds, built one
 after the other: points you set, ready-made shapes, a curve from a file, a
-recorded flight. The first is here.
+recorded flight. The first two are here.
 
 - **The curve** goes through every point; between two of them it makes no
   loop and no cusp, and moving one bends it only as far as its second
@@ -86,6 +86,23 @@ recorded flight. The first is here.
 - **The view** follows as on a streamline. The width that sets how far
   behind it is and how large the object gets is the room round the path,
   at most 15 % of the path's length.
+
+### Ready-made shapes
+
+- **A straight line**, **a circle** and **a spiral** are a few values that
+  set the points: 2 for a line, 24 for each turn of the others. The curve
+  through them is the one above; it stays within two ten-thousandths of the
+  radius of a true circle.
+- **Their first size.** A circle and a spiral start round everything that
+  is there, at 1.9 times the radius of the ball round it, so the ride's
+  field of view of 65 degrees holds all of it. A line goes from the middle
+  of the first inlet to the middle of the first outlet, or through the
+  middle of the model along an axis. It is straight and looks for no way:
+  in a bent passage it goes through the wall, and the place is marked.
+- **Looking at one place.** The view can look at one place all the way
+  instead of ahead: the centre of the shape, or any other. The eye moves as
+  it does without it, and the limit on how fast the view turns holds too,
+  so a flight close past the place slows down there.
 
 ## Limits
 
@@ -180,6 +197,20 @@ fly-through of a model, editing a camera path, points picked on a surface.
 | [US 11,494,984](https://patents.google.com/patent/US11494984B2/en), anatomical atlas | active to 2036 | a flight path in an atlas of the body | none |
 | [US 8,902,233](https://patents.google.com/patent/US8902233B1/en), animation splines | active to 2029 | knots of coupled animation variables | none |
 | [US 10,373,376](https://patents.google.com/patent/US10373376B2/en), [US 6,154,723](https://patents.google.com/patent/US6154723A/en) | expired | | |
+
+Searched a fifth time on 2026-12-31 for ready-made shapes: a camera on a
+circle or a helix round a model, turntable animations, a view that keeps
+looking at one place while it moves.
+
+| Patent | State | What its independent claims need | Here |
+|---|---|---|---|
+| [US 8,686,995](https://patents.google.com/patent/US8686995B2/en), path planning at street level | active to 2031 | a path along a series of points where panoramic photos were taken, along a street, round the models of buildings in the way, the camera facing the target | no photos, no street, nothing in the way is avoided |
+| [US 6,384,820](https://patents.google.com/patent/US6384820B2/en), moving scenes for depth | claims read in the Patent Office's copy | two views a small offset apart, shown in turn so that depth is seen | no switching between two views |
+| [US 8,384,713](https://patents.google.com/patent/US8384713B1/en), lightweight 3D display | claims read in the Patent Office's copy | a series of pictures of a model with mark-up code that turns them, handed to another application | neither |
+
+Orbits and turntables are common in CAD and rendering programs, a circle
+and a helix are school geometry, and looking at a fixed point is the
+"look at" transform of every graphics library.
 
 US 7,623,900 above stays away as before: no path is searched for. US
 10,685,679 came up too and could not be opened, so its claims are not

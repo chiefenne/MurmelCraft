@@ -70,8 +70,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `ride.object` | 1 | read | The object that flies in front of the ride, at the place it has come to, its nose along the way: shape (jet, propeller_plane, paper_plane, dart or submarine), or a file of your own by path (STL or STEP, up to 500,000 triangles) with nose and top, the directions of the file's coordinates its nose and its top point in; left out they are as said before for this file, else guessed (guessed in the result: check the picture). It leans into the bends, also while the horizon stays level, is drawn from behind only (ride.set view), and is only for show: never picked, measured, cut or part of Fit; it throws no shadow. size: a factor on the size that suits the passage, 0.2 to 4; where the passage is narrow it gets smaller, so that it reaches no wall. color and material (as render.material; null: as the object comes; a metal shows with lights other than the head light, render.set). shown false flies without it. New rides start from your defaults (settings.set_default kind ride_object). files lists the files offered: those in the folder riders of the settings folder and those used before. Saved with the ride in session files. A file that cannot be read or drawn is RIDE004; one gone later leaves the shape flying, and problem says so. |
 | `ride.end` | 1 | read | Leave the ride under way: the view before it comes back, or with stay the one it has come to stays. The ride and its stops are kept (ride.clear removes them). |
 | `ride.clear` | 1 | read | Remove the ride and its stops; one under way ends and the view before it comes back. |
-| `route.set` | 1 | read | Make a flight path of your own, or change one: a smooth curve (centripetal Catmull-Rom) through points in order, which ride.set with route flies along. points: all of them at once; route.point adds, moves and removes single ones. closed joins the last to the first, for a flight that goes round without a seam. name, shown and height (how far off a wall a click on it puts a point) as described. Up to 16 paths of 10,000 points. A path may lead through a wall: that is allowed, and through_walls in the result lists the places (from and to as shares of its length, at the point), so that points can be moved or added there; inlets and outlets are no walls. The window's Flight path window sets the points by clicking and dragging. Paths are saved in session files, not in the mesh; another mesh starts without them. ROUTE001: no such path or point; ROUTE002: a value out of range. |
+| `route.set` | 1 | read | Make a flight path of your own, or change one: a smooth curve (centripetal Catmull-Rom) through points in order, which ride.set with route flies along. points: all of them at once; route.point adds, moves and removes single ones. closed joins the last to the first, for a flight that goes round without a seam. look: where the ride along it looks all the way: ahead, center, or a place. name, shown and height (how far off a wall a click on it puts a point) as described. Up to 16 paths of 10,000 points. A path may lead through a wall: that is allowed, and through_walls in the result lists the places (from and to as shares of its length, at the point), so that points can be moved or added there; inlets and outlets are no walls. The window's Flight path window sets the points by clicking and dragging. Paths are saved in session files, not in the mesh; another mesh starts without them. ROUTE001: no such path or point; ROUTE002: a value out of range. |
 | `route.point` | 1 | read | Add a point to a flight path, at its end or after another one, or move or remove one. The place: at (coordinates), ndc (what is drawn there in the view: on a slice, a cut, an inlet or an outlet exactly where it lands; on a wall or an added geometry a little off it, towards the eye, by the path's height, less in a narrow passage; what lies behind a see-through wall counts first, and with nothing there the point goes just inside that wall) or eye (where the view is looked at from now: fly there with view.*, then add it). Without a path one is made. A ride under way along the path follows the change. The result gives the path with its length and through_walls (route.set), and the point's number. ROUTE003: nothing is drawn at ndc. |
+| `route.shape` | 1 | read | Give a flight path a ready-made shape, or change the values of the one it has: a straight line (from and to: places, or patches by name such as an inlet and an outlet; or axis: right through the model along it; left out: from the first inlet to the first outlet, else along the longest side), a circle round center in the plane square to axis, or a spiral round axis (length, turns, end_radius). A new circle or spiral goes round everything that is there, far enough off to see all of it (settings.set_default kind route_shape: round, its radius in radii of the ball round the model, and turns), and the ride along it looks at its centre all the way; route.set look changes that. The points follow from the values, so route.point refuses such a path until free turns it into points. A path whose points were set by hand is not overwritten unless route names it. A straight line may lead through a wall: through_walls in the result lists the places. ROUTE001: no such path; ROUTE002: a value out of range, or one the shape does not have. |
 | `route.clear` | 1 | read | Remove a flight path of your own (route; left out: the one the ride goes along, else the last), or all of them (all); those after it move up one. The ride along it goes with it, its stops too. |
 | `stream.clear` | 1 | read | Remove a set of streamlines (stream: its number; left out: the current set), or all of them (all); those after it move up one. |
 | `surface.set` | 1 | read | Add or change surface values (surface: its number, surface:1 is the first; left out: the current one, the one selected last or else added last; new: add one, up to 8): the field shown painted on the boundary patches named (patches: patch names; [] or left out on a new one: every patch), drawn whatever the geometry's eye and look, a hair outside its faces. Each face takes the file's own boundary value where it has one (wall temperature, y+, wall shear, heat flux) and the wall cell's value elsewhere, in the field's style and on its colour bar; field and component switch the field shown (colour mode field; left out while another colour mode shows, the field shown last or the file's first). Flat clip planes and regions cut it as they cut slices. enabled false keeps it and draws none. On a mesh open as an overview it draws from the boundary the overview holds. The result's surface gives its id, patches, faces and opacity (display.opacity). |
@@ -4314,6 +4315,25 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "minimum": 0,
       "type": "number"
     },
+    "look": {
+      "anyOf": [
+        {
+          "enum": [
+            "ahead",
+            "center"
+          ]
+        },
+        {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      ],
+      "description": "Where a ride along it looks: ahead (default), center (the centre of its shape, else the middle of its points) or a place [x, y, z]"
+    },
     "name": {
       "description": "What the window calls it",
       "type": [
@@ -4399,6 +4419,129 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "The path, from 1 (default the one the ride goes along, else the last; without any, a new one)",
       "minimum": 1,
       "type": "integer"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `route.shape`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "axis": {
+      "anyOf": [
+        {
+          "enum": [
+            "x",
+            "y",
+            "z",
+            "-x",
+            "-y",
+            "-z"
+          ]
+        },
+        {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      ],
+      "description": "circle, spiral: what they go round, anticlockwise seen against it (default z). line: instead of from and to, right through the model along it"
+    },
+    "center": {
+      "description": "circle, spiral: their centre; line with axis: a place it goes through (default: the middle of what is there)",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "end_radius": {
+      "description": "spiral: the radius at its end (default the same)",
+      "minimum": 0,
+      "type": "number"
+    },
+    "free": {
+      "description": "Keep the points and forget the shape, to change them one by one",
+      "type": "boolean"
+    },
+    "from": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "line: its start, a place or the name of a patch (its middle)"
+    },
+    "length": {
+      "description": "spiral: how far it goes along the axis, its centre in the middle (default the model's height)",
+      "minimum": 0,
+      "type": "number"
+    },
+    "new": {
+      "description": "Add a path",
+      "type": "boolean"
+    },
+    "radius": {
+      "description": "circle, spiral: in the mesh's unit (default: far enough off to see all of the model)",
+      "exclusiveMinimum": 0,
+      "type": "number"
+    },
+    "route": {
+      "description": "The path to give the shape, from 1; its points go. Left out: the one the ride goes along, else the last, when it is a shape or empty, else a new one",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "shape": {
+      "description": "line, circle or spiral (default: the shape it has, to change its values; the shape it has and nothing else: afresh, for what is there now)",
+      "enum": [
+        "line",
+        "circle",
+        "spiral"
+      ],
+      "type": "string"
+    },
+    "start_deg": {
+      "description": "circle, spiral: where it starts, in degrees from the front (default 0)",
+      "type": "number"
+    },
+    "to": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "line: its end, likewise"
+    },
+    "turns": {
+      "description": "spiral: how often it goes round, 0.25 or more; below 0 the other way (default 3)",
+      "maximum": 100.0,
+      "minimum": -100.0,
+      "type": "number"
     }
   },
   "required": [],
@@ -9302,7 +9445,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "blocking",
         "ride",
         "ride_object",
-        "route"
+        "route",
+        "route_shape"
       ]
     },
     "values": {
@@ -9347,7 +9491,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "blocking",
         "ride",
         "ride_object",
-        "route"
+        "route",
+        "route_shape"
       ]
     }
   },
@@ -12847,7 +12992,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `RIDE003` | error | The line cannot be ridden: the point is outside the mesh or the flow stands still there, the set is not traced, the mesh has no vector field, the mesh is an overview and the ride goes through a point, or the flight path is not there or has fewer than two points. | Choose a line of a streamline set that shows (stream.set), a point inside the flow, or a flight path of two points or more (route.point). |
 | `RIDE004` | error | The file of the object in front of the ride cannot be read, has nothing to draw, or has more than 500,000 triangles. | Choose an STL or a STEP file, a coarser one, or one of the built-in shapes (ride.object). |
 | `ROUTE001` | error | There is no such flight path, or it has no such point. | display.state lists the paths and their points, counted from 1; route.point adds a point. |
-| `ROUTE002` | error | A value of a flight path is out of range (its points, its height), its inputs contradict each other, or there are the most paths (16) or points (10,000) it holds. | The message gives the range or the count. |
+| `ROUTE002` | error | A value of a flight path is out of range (its points, its height, a value of its shape), its inputs contradict each other or do not fit its shape, or there are the most paths (16) or points (10,000) it holds. | The message gives the range or the count. |
 | `ROUTE003` | error | Nothing is drawn where the point of the flight path was to go. | Choose a place on the model, a slice or an opening, or give the coordinates (at). |
 | `MCP001` | error | The MCP server refused a path outside its read or write roots. | Use a path below a --read-root (files read) or a --write-root (files written), or start the server with more roots. |
 | `MCP002` | error | The MCP server could not resolve a path (it does not exist, or its folder does not). | Check the path; relative paths resolve from the first --write-root. |

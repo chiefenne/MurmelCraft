@@ -2436,7 +2436,7 @@ pub fn commands() -> Vec<Command> {
         &["Alt+F"],
         Window(Some("route.set")),
     ));
-    let paths: [Row; 6] = [
+    let paths: [Row; 10] = [
         (
             "route.point:eye",
             "cmd-route-eye",
@@ -2464,7 +2464,7 @@ pub fn commands() -> Vec<Command> {
             "route.set",
             |s| {
                 let r = &s.display.routes[crate::route::current(s)?];
-                Some(json!({"closed": !r.closed}))
+                r.shape.is_none().then(|| json!({"closed": !r.closed}))
             },
         ),
         (
@@ -2476,6 +2476,41 @@ pub fn commands() -> Vec<Command> {
             |s| {
                 let r = &s.display.routes[crate::route::current(s)?];
                 Some(json!({"shown": !r.shown}))
+            },
+        ),
+        (
+            "route.shape:line",
+            "cmd-route-line",
+            "ride",
+            &[],
+            "route.shape",
+            |s| s.has_scene().then(|| json!({"shape": "line"})),
+        ),
+        (
+            "route.shape:circle",
+            "cmd-route-circle",
+            "ride",
+            &[],
+            "route.shape",
+            |s| s.has_scene().then(|| json!({"shape": "circle"})),
+        ),
+        (
+            "route.shape:spiral",
+            "cmd-route-spiral",
+            "ride",
+            &[],
+            "route.shape",
+            |s| s.has_scene().then(|| json!({"shape": "spiral"})),
+        ),
+        (
+            "route.shape:free",
+            "cmd-route-free",
+            "ride",
+            &[],
+            "route.shape",
+            |s| {
+                let r = &s.display.routes[crate::route::current(s)?];
+                r.shape.is_some().then(|| json!({"free": true}))
             },
         ),
         (
@@ -4859,6 +4894,10 @@ mod tests {
             if c.id.starts_with("route.") {
                 // A path to change.
                 let e = crate::call("route.set", json!({"new": true}), &mut s);
+                assert!(e.ok(), "{}: {:?}", c.id, e.diagnostics);
+            }
+            if c.id == "route.shape:free" {
+                let e = crate::call("route.shape", json!({"shape": "circle"}), &mut s);
                 assert!(e.ok(), "{}: {:?}", c.id, e.diagnostics);
             }
             if c.id.starts_with("ride.") {

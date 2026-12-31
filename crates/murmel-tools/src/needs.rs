@@ -215,6 +215,11 @@ mod tests {
             call("select.item", json!({"item": "geometry:1"}), &mut s);
             s
         }
+        fn circled() -> Session {
+            let mut s = geometry();
+            call("route.shape", json!({"shape": "circle"}), &mut s);
+            s
+        }
         fn devices() -> Session {
             let mut s = session();
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures");
@@ -229,6 +234,7 @@ mod tests {
             ("a porous structure in a housing", housed),
             ("a geometry", geometry),
             ("a geometry, worked on", || worked_on(geometry())),
+            ("a geometry with a circle round it", circled),
             ("devices", devices),
         ]
     }

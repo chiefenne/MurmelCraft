@@ -573,7 +573,7 @@ const OWN: &[Code] = &[
     Code {
         code: "ROUTE002",
         severity: Severity::Error,
-        meaning: "A value of a flight path is out of range (its points, its height), its inputs contradict each other, or there are the most paths (16) or points (10,000) it holds.",
+        meaning: "A value of a flight path is out of range (its points, its height, a value of its shape), its inputs contradict each other or do not fit its shape, or there are the most paths (16) or points (10,000) it holds.",
         fix: Some("The message gives the range or the count."),
     },
     Code {

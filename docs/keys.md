@@ -416,6 +416,10 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Flight path: new one | `route.set` (input from the session) |
 | palette | Flight path: join its end to its start, or not | `route.set` (input from the session) |
 | palette | Flight path: show or hide the line | `route.set` (input from the session) |
+| palette | Flight path: straight line from inlet to outlet | `route.shape` (input from the session) |
+| palette | Flight path: circle round the model | `route.shape` (input from the session) |
+| palette | Flight path: spiral round the model | `route.shape` (input from the session) |
+| palette | Flight path: turn its shape into points | `route.shape` (input from the session) |
 | palette | Flight path: remove it | `route.clear` (input from the session) |
 | palette | Flight path: remove all of them | `route.clear` (input from the session) |
 | palette | Open time series… | window, then `series.open` |

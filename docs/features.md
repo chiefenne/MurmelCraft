@@ -115,7 +115,10 @@ window, `murmel` and the MCP server.
   clicked on slices, openings and walls, added where the view is looked at
   from or typed, with a smooth curve through them, open or a closed loop;
   points are dragged, added between and removed in the view, and the
-  places where the path goes through a wall are marked.
+  places where the path goes through a wall are marked. Ready-made shapes
+  (`route.shape`): a line from opening to opening or along an axis, a
+  circle or a spiral round the model, with one place kept in the middle of
+  the view all the way.
 - Spray parcels (`parcels.open`, `parcels.set`): the droplets of a
   FoehnCraft spray (`spray/parcels_<step>.vtkhdf`, or any VTKHDF PolyData
   of points) shown with the mesh and its fields as small shaded spheres,

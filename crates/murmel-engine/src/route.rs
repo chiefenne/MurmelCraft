@@ -24,6 +24,7 @@ use murmel_mesh::{Mesh, PatchRole};
 use serde::{Deserialize, Serialize};
 
 use crate::ride::Walls;
+pub use crate::route_shape::Shape;
 use crate::session::Session;
 
 /// Most paths, and most points of one.
@@ -57,6 +58,31 @@ pub struct Route {
     /// size of the mesh.
     #[serde(default = "height")]
     pub height: f64,
+    /// The points follow this shape as a whole (since 1.53).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<Shape>,
+    /// Where the ride along it looks (since 1.53).
+    #[serde(default, skip_serializing_if = "Look::is_ahead")]
+    pub look: Look,
+}
+
+/// Where a ride along a path looks all the way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Look {
+    /// Along the path.
+    #[default]
+    Ahead,
+    /// At the centre of its shape; at the middle of its points when they
+    /// are set by hand.
+    Center,
+    At([f64; 3]),
+}
+
+impl Look {
+    fn is_ahead(&self) -> bool {
+        *self == Look::Ahead
+    }
 }
 
 fn yes() -> bool {
@@ -79,6 +105,8 @@ impl Default for Route {
             closed: false,
             shown: true,
             height: HEIGHT,
+            shape: None,
+            look: Look::Ahead,
         }
     }
 }
@@ -88,6 +116,50 @@ impl Default for Route {
 pub const KEYS: [&str; 1] = ["height"];
 
 impl Route {
+    /// A path of this shape.
+    pub fn of(shape: Shape) -> Route {
+        let mut r = Route {
+            shape: Some(shape),
+            ..Route::default()
+        };
+        r.settle();
+        r
+    }
+
+    /// Set the points a shape gives.
+    pub fn settle(&mut self) {
+        if let Some(s) = self.shape.filter(|s| s.problem().is_none()) {
+            self.points = s.points();
+            self.closed = s.closed();
+        }
+    }
+
+    /// Keep the points and forget the shape; a look at its centre stays
+    /// on that place.
+    pub fn free(&mut self) {
+        if let Some(s) = self.shape.take()
+            && self.look == Look::Center
+        {
+            self.look = Look::At(s.center());
+        }
+    }
+
+    /// The place looked at all the way, or `None` for the way ahead.
+    pub fn target(&self) -> Option<[f64; 3]> {
+        match self.look {
+            Look::Ahead => None,
+            Look::At(p) => Some(p),
+            Look::Center => match &self.shape {
+                Some(s) => Some(s.center()),
+                None if self.points.is_empty() => None,
+                None => {
+                    let sum: DVec3 = self.points.iter().map(|p| DVec3::from(*p)).sum();
+                    Some((sum / self.points.len() as f64).into())
+                }
+            },
+        }
+    }
+
     /// Why the path is out of range, or `None`. One of fewer than two
     /// points is no error: it is being made.
     pub fn problem(&self) -> Option<String> {
@@ -103,7 +175,12 @@ impl Route {
                 self.height
             ));
         }
-        None
+        if let Look::At(p) = self.look
+            && p.iter().any(|x| !x.is_finite())
+        {
+            return Some("the place looked at must be finite".into());
+        }
+        self.shape.as_ref().and_then(Shape::problem)
     }
 
     /// Whether it is closed and has the three points that takes.
@@ -132,10 +209,16 @@ impl Route {
         }
         let spans = if closed { n } else { n - 1 };
         let pieces = PIECES.min(MOST_PIECES / spans).max(2);
-        // Beyond the ends of an open path: the end's neighbour mirrored.
+        // Beyond the ends of an open path: the end's neighbour mirrored,
+        // or as its shape goes on.
+        let beyond = self.shape.as_ref().and_then(Shape::beyond);
         let at = |i: isize| -> DVec3 {
             if closed {
                 own[i.rem_euclid(n as isize) as usize].0
+            } else if let Some([before, after]) = beyond
+                && !(0..n as isize).contains(&i)
+            {
+                if i < 0 { before } else { after }.into()
             } else if i < 0 {
                 own[0].0 * 2.0 - own[1].0
             } else if i as usize >= n {
@@ -283,6 +366,7 @@ impl Marks {
 pub(crate) struct Marked {
     points: Vec<[f64; 3]>,
     closed: bool,
+    shape: Option<Shape>,
     mesh: Arc<Mesh>,
     marks: Arc<Marks>,
 }
@@ -383,7 +467,7 @@ impl Session {
         };
         let mesh = m.mesh.clone();
         if let Some(Some(x)) = self.route_marked.get(k)
-            && x.closed == r.closed
+            && (x.closed, x.shape) == (r.closed, r.shape)
             && Arc::ptr_eq(&x.mesh, &mesh)
             && x.points == r.points
         {
@@ -401,6 +485,7 @@ impl Session {
         self.route_marked[k] = Some(Marked {
             points: r.points,
             closed: r.closed,
+            shape: r.shape,
             mesh,
             marks: marks.clone(),
         });
