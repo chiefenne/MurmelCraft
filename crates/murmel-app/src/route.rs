@@ -32,6 +32,7 @@ use crate::extracts::spin;
 use crate::field::pick;
 use crate::panels::number;
 use crate::route_file::Loaded;
+use crate::route_record::{Recorded, Recorder};
 use crate::stream_handle::view_plane_hit;
 use crate::style::color;
 
@@ -84,6 +85,9 @@ pub(crate) struct RouteView {
     name: Option<String>,
     /// The file the path shown came from, until its points change.
     pub(crate) loaded: Option<Loaded>,
+    /// The flight being recorded, and the last one recorded.
+    pub(crate) recorder: Option<Recorder>,
+    pub(crate) recorded: Option<Recorded>,
     drawn: Vec<Option<Drawn>>,
     /// Where the points and the line of the path shown were drawn.
     pub(crate) spots: Vec<(usize, Pos2)>,
@@ -158,7 +162,10 @@ impl MurmelApp {
 
     /// Whether clicks in the view set points now.
     pub(crate) fn routing(&self) -> bool {
-        self.route.open && self.session.riding.is_none() && self.flat().is_none()
+        self.route.open
+            && self.route.recorder.is_none()
+            && self.session.riding.is_none()
+            && self.flat().is_none()
     }
 
     pub(crate) fn toggle_route(&mut self) {
@@ -206,7 +213,7 @@ impl MurmelApp {
     pub(crate) fn route_called(&mut self, id: &str, result: &Value) {
         if !matches!(
             id,
-            "route.set" | "route.point" | "route.shape" | "route.load"
+            "route.set" | "route.point" | "route.shape" | "route.load" | "route.record"
         ) {
             return;
         }
@@ -598,7 +605,7 @@ impl MurmelApp {
         let own = shown.map(|k| self.session.display.routes[k].clone());
         let p = self.palette(ctx).clone();
         let (mut open, mut calls) = (true, Vec::<Call>::new());
-        let mut fly = false;
+        let (mut fly, mut record) = (false, false);
         let corner = self.viewport_rect.right_top() + vec2(-430.0, 70.0);
         egui::Window::new(self.i18n.tr("route-title"))
             .id(egui::Id::unique("flight-path"))
@@ -609,11 +616,13 @@ impl MurmelApp {
             .default_pos(corner)
             .show(ctx, |ui| {
                 self.route_chooser(ui, own.as_ref(), &mut calls);
+                record = self.route_record_row(ui, own.as_ref(), &mut calls);
                 self.route_file_row(ui, own.as_ref(), &mut calls);
                 let shape = own.as_ref().and_then(|r| r.shape);
-                let how = match shape {
-                    Some(_) => self.i18n.tr("route-how-shape"),
-                    None => self.i18n.tr_args(
+                let how = match (self.record_hint(), shape) {
+                    (Some(h), _) => h,
+                    (_, Some(_)) => self.i18n.tr("route-how-shape"),
+                    _ => self.i18n.tr_args(
                         "route-how",
                         &[("eye", self.key_or_none("route.point:eye").into())],
                     ),
@@ -688,6 +697,10 @@ impl MurmelApp {
                 fly = self.tip(b, "window.ride").clicked();
             });
         for (id, input) in calls {
+            if id == crate::route_record::SMOOTH {
+                self.smooth_recorded(input["smooth_s"].as_f64().unwrap_or_default());
+                continue;
+            }
             let input = if id.starts_with("route.") {
                 self.of_route(input)
             } else {
@@ -700,9 +713,13 @@ impl MurmelApp {
             self.call(id, input);
         }
         if fly {
+            self.end_record();
             self.fly_route();
         }
         self.route.open = open;
+        if record {
+            self.toggle_record();
+        }
     }
 
     /// Whether the path the window shows can be flown and is not the way
@@ -1023,15 +1040,17 @@ impl MurmelApp {
                 Look::Ahead => "route-look-ahead",
                 Look::Center => "route-look-center",
                 Look::At(_) => "route-look-at",
+                Look::Flown => "route-look-flown",
             };
             pick(ui, "route-look", &label, &self.i18n.tr(key), |ui| {
                 // A place starts where the view is turned about now.
                 let place = r.target().unwrap_or(self.session.camera.target);
-                for (k, v) in [
+                let flown = (!r.aims.is_empty()).then(|| ("route-look-flown", json!("flown")));
+                for (k, v) in flown.into_iter().chain([
                     ("route-look-ahead", json!("ahead")),
                     ("route-look-center", json!("center")),
                     ("route-look-at", json!(place)),
-                ] {
+                ]) {
                     let on = k == key;
                     if ui.selectable_label(on, self.i18n.tr(k)).clicked() && !on {
                         calls.push(("route.set", json!({ "look": v })));

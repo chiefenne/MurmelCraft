@@ -1,5 +1,5 @@
 +++
-covers = ["route.*", "window.route", "window.route_load", "window.route_save"]
+covers = ["route.*", "window.route", "window.route_load", "window.route_save", "window.route_record"]
 related = ["ride", "slices", "views"]
 chapter = "results"
 +++
@@ -33,6 +33,17 @@ Fly along a path of your own instead of a streamline: set the points, and a smoo
 - If the path is far from the model or much too large, the status bar says so and names the unit that would fit.
 - The path gets a place of its own; it does not replace one you made.
 
+## Record your own flight
+
+1. Press **Shift+R**, or **Record a flight** in the window. A red dot shows over the view.
+2. Fly: turn, move and zoom the view as always, by mouse, keys or SpaceMouse.
+3. Press **Shift+R** again, **Esc** or **Stop**. The way you took is a path now, and the flight along it looks where you looked.
+
+- **Smoothing** says how many seconds the smoothing reaches over. More takes out more of the unsteady hand and cuts tight turns; 0 keeps all of it. Right-click it to keep it as your default.
+- The flight has the pace of the ride, not that of your hand. Turning on the spot is not kept: make a stop there instead (**X** during the flight).
+- The flight sees a wider field than the window, so everything looks smaller; **Field of view** in **Ride settings** changes that.
+- **Look at ▸ As you flew** brings your own way of looking back.
+
 ## Change points
 
 - Drag a point to move it; one drag is one undo step. It moves in the plane that faces you, so turn the view to move it in depth.
@@ -55,4 +66,4 @@ Fly along a path of your own instead of a streamline: set the points, and a smoo
 - With a result, the flight goes as fast as the flow does at each place, and at an even pace where there is none.
 - It needs no result and no mesh: a path also leads round an added geometry.
 - **Distance from a wall you click** is in percent of the size of the mesh; right-click it to keep it as your default. **Radius** and **Turns** of a shape can be kept too; the radius then follows the size of the model.
-- Paths are kept in the session file. Another mesh starts without them: save the path as CSV and read it there.
+- Paths are kept in the session file. Another mesh starts without them: save the path as CSV and read it there. The file has the places only, so a recorded flight then looks ahead.

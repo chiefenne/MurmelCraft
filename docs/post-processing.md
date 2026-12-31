@@ -407,6 +407,14 @@ just read, *Numbers in* sets the unit of a list and *Curve* chooses among
 several curves of a STEP file; a path that is far from the model or much
 too large is told, with the unit that would fit.
 
+*Record a flight*, or Shift + R at any time, takes over how you fly
+yourself: move the view by mouse, keys or SpaceMouse, and end with
+Shift + R, Esc or *Stop*. The way the view took becomes a path, smoothed,
+and the ride along it looks where you looked. *Smoothing* changes how much
+of the unsteady hand is taken out, for the flight just recorded; right-click
+it to keep it as your default. Its points can be moved as those of any
+path. The ride has its own pace, not that of the recording.
+
 A path may go through a wall. The window tells at how many places and the
 view marks them. *Fly along it*, or Shift + F while the window is open,
 starts the ride along the path, with its stops, its object, its readout

@@ -100,7 +100,7 @@ pub enum Track {
 }
 
 /// What kind of line a [`Path`] is made along.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Along {
     /// A line of the flow, smoothed within the room round it.
     Flow,
@@ -109,6 +109,8 @@ pub enum Along {
     Own {
         closed: bool,
         target: Option<[f64; 3]>,
+        /// Or the way it looks at [`SAMPLES`] even steps; none: ahead.
+        ways: Vec<DVec3>,
     },
 }
 
@@ -424,7 +426,7 @@ fn capped(v: DVec3, most: f64) -> DVec3 {
 }
 
 /// `v` smoothed by a Gaussian of `sigma(i)` steps, on round a loop.
-fn smooth<T>(v: &[T], closed: bool, sigma: impl Fn(usize) -> f64) -> Vec<T>
+pub(crate) fn smooth<T>(v: &[T], closed: bool, sigma: impl Fn(usize) -> f64) -> Vec<T>
 where
     T: Copy + std::ops::Mul<f64, Output = T> + std::ops::Add<Output = T>,
 {
@@ -547,10 +549,15 @@ impl Path {
         if raw.len() < 2 || length.is_nan() || length <= span * 1e-6 {
             return None;
         }
-        let (own, closed, target) = match kind {
-            Along::Flow => (false, false, None),
-            Along::Own { closed, target } => (true, closed, target.map(DVec3::from)),
+        let (own, closed, target, ways) = match kind {
+            Along::Flow => (false, false, None, Vec::new()),
+            Along::Own {
+                closed,
+                target,
+                ways,
+            } => (true, closed, target.map(DVec3::from), ways),
         };
+        let ways = (ways.len() == SAMPLES).then_some(ways);
         let known = |v: &f64| v.is_finite();
         let timed = speed.len() == raw.len()
             && if own {
@@ -699,19 +706,19 @@ impl Path {
         };
         let b = back / ds;
         let half = 0.5 * w;
-        let behind = look(
-            &|x| {
-                let x = if closed { x - b } else { (x - b).max(0.0) };
-                on(&place, x) + lift(x)
-            },
-            &|x| {
-                target.unwrap_or_else(|| {
-                    at_v(&place, x).lerp(beyond(&place, x + half, closed), 0.35) + lift(x) * 0.45
-                })
-            },
-        );
+        let from = |x: f64| if closed { x - b } else { (x - b).max(0.0) };
+        // The way you looked from where the eye is, as seen from there.
+        let flown = |eye: DVec3, x: f64| ways.as_ref().map(|w| eye + on(w, x) * length);
+        let behind = look(&|x| on(&place, from(x)) + lift(from(x)), &|x| {
+            let eye = on(&place, from(x)) + lift(from(x));
+            target.or_else(|| flown(eye, from(x))).unwrap_or_else(|| {
+                at_v(&place, x).lerp(beyond(&place, x + half, closed), 0.35) + lift(x) * 0.45
+            })
+        });
         let nose = look(&|x| at_v(&place, x), &|x| {
-            target.unwrap_or_else(|| beyond(&place, x + half, closed))
+            target
+                .or_else(|| flown(at_v(&place, x), x))
+                .unwrap_or_else(|| beyond(&place, x + half, closed))
         });
         Some(Path {
             length,
@@ -1352,6 +1359,8 @@ enum Source {
         closed: bool,
         shape: Option<crate::route::Shape>,
         target: Option<[f64; 3]>,
+        /// The ways to look, when it is flown as recorded.
+        aims: Vec<[f64; 3]>,
         mesh: Arc<Mesh>,
         fields: Arc<FieldSet>,
     },
@@ -1368,6 +1377,7 @@ impl Source {
                     closed,
                     shape,
                     target,
+                    aims,
                     mesh,
                     fields,
                 },
@@ -1376,6 +1386,7 @@ impl Source {
                     closed: c,
                     shape: s,
                     target: t,
+                    aims: a,
                     mesh: m,
                     fields: f,
                 },
@@ -1384,6 +1395,7 @@ impl Source {
                     && Arc::ptr_eq(mesh, m)
                     && Arc::ptr_eq(fields, f)
                     && points == p
+                    && aims == a
             }
             _ => false,
         }
@@ -1570,6 +1582,10 @@ impl Session {
                     closed: r.loops(),
                     shape: r.shape,
                     target: r.target(),
+                    aims: match r.look {
+                        crate::route::Look::Flown => r.aims.clone(),
+                        _ => Vec::new(),
+                    },
                     mesh: mesh.clone(),
                     fields: fields.clone(),
                 }
@@ -1616,6 +1632,7 @@ impl Session {
                             closed,
                             shape,
                             target,
+                            aims,
                             ..
                         },
                         Track::Route { route, field },
@@ -1624,6 +1641,12 @@ impl Session {
                             points: points.clone(),
                             closed: *closed,
                             shape: *shape,
+                            aims: aims.clone(),
+                            look: if aims.is_empty() {
+                                crate::route::Look::Ahead
+                            } else {
+                                crate::route::Look::Flown
+                            },
                             ..Default::default()
                         };
                         let line = own.curve().0;
@@ -1635,6 +1658,7 @@ impl Session {
                         kind = Along::Own {
                             closed: *closed,
                             target: *target,
+                            ways: own.ways(SAMPLES),
                         };
                         let line = crate::route::even(&line, SAMPLES);
                         // An overview has no cells to read values in.
@@ -2317,6 +2341,7 @@ mod tests {
         let kind = Along::Own {
             closed: false,
             target: None,
+            ways: Vec::new(),
         };
         let p = Path::new(kind, &line, &[], &|_| 0.4, 10.0, FOLLOW).unwrap();
         assert!(p.first() > 0.0 && p.first() <= 0.1);
@@ -2349,6 +2374,7 @@ mod tests {
         let kind = Along::Own {
             closed: true,
             target: None,
+            ways: Vec::new(),
         };
         let p = Path::new(kind, &line, &[], &|_| 2.0, 10.0, FOLLOW).unwrap();
         assert_eq!(p.first(), 0.0);
@@ -2393,6 +2419,7 @@ mod tests {
         let kind = Along::Own {
             closed: true,
             target: Some([1.0, 2.0, 3.0]),
+            ways: Vec::new(),
         };
         let line = crate::route::even(&route.curve().0, SAMPLES);
         let p = Path::new(kind, &line, &[], &|_| f64::INFINITY, 4.0, FOLLOW).unwrap();
@@ -2422,11 +2449,12 @@ mod tests {
         let kind = Along::Own {
             closed: false,
             target: None,
+            ways: Vec::new(),
         };
         let speed: Vec<f64> = (0..=100)
             .map(|i| if i < 50 { f64::NAN } else { 2.0 })
             .collect();
-        let p = Path::new(kind, &line, &speed, &|_| 0.5, 10.0, FOLLOW).unwrap();
+        let p = Path::new(kind.clone(), &line, &speed, &|_| 0.5, 10.0, FOLLOW).unwrap();
         assert!(p.timed);
         assert_eq!((p.speed(0.2), p.speed(0.9)), (None, Some(2.0)));
         let t = Timeline::new(&p, &ride(How::default(), vec![]));

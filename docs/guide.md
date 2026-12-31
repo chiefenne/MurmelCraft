@@ -58,6 +58,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | fly along a path of your own instead | Flight path (Alt + F): click the points, or press A where you are | `route.point`, `ride.set` `route` |
 | fly round the model, or straight from an inlet to an outlet | Flight path (Alt + F): Shape, then Fly along it | `route.shape`, `ride.set` `route` |
 | fly the same way through several designs, or along a curve drawn in CAD | Flight path (Alt + F): File, Save as CSV and From a file | `route.save`, `route.load` |
+| fly it by hand once, and have it smooth in the movie | Shift + R, move the view, Shift + R; then Fly along it in the Flight path window | `route.record`, `ride.set` `route` |
 | make a movie of that ride, with its stops | Ride settings, Movie of the ride… | `export.movie` `motion: ride` |
 | change what flies in front of that ride, or use an STL or STEP file of your own | Object, in the ride's bar; O shows or hides it | `ride.object` |
 | show the field on the walls | Alt + U | `surface.set` |
@@ -176,6 +177,7 @@ values), smooth (the default) or banded, contour lines, nine colour maps
 | a flight path of your own: a smooth curve through your points, open or a closed loop | Alt + F: click to add a point, click the line to add one between, drag to move, right-click to remove, type the coordinates; A adds one where you look from | `route.set`, `route.point`, `route.clear`; `ride.set` `route` flies it | up to 16 paths; one may go through a wall, the places are marked |
 | a ready-made shape for it: a line from opening to opening or along an axis, a circle or a spiral round the model | Shape in the Flight path window; drag its two handles or set its values; Turn into points; Look at keeps one place in the middle of the view | `route.shape`, `route.set` `look` | a circle and a spiral look at their centre by themselves |
 | a flight path from a file: a list of points (CSV) or a curve drawn in CAD (STEP) | File in the Flight path window: From a file…, Save as CSV…; Numbers in and Curve for the one just read | `route.load`, `route.save` | read back to the last bit; of a STEP file the longest curve that belongs to no face |
+| a recorded flight as a path: fly the view yourself, it is smoothed and flown again, looking where you looked | Shift + R, or Record a flight in the Flight path window; fly by mouse, keys or SpaceMouse; Shift + R, Esc or Stop; then Smoothing, Look at: As you flew | `route.record`, `look` `flown` | within 0.1 % of its length and 3 degrees of the smoothed flight; the pace is the ride's, not the recording's |
 | surface values (field on the walls) | Alt + U | `surface.set` | the file's own wall values (y+, wall shear) where written |
 | datum surface (box, sphere, cylinder, added geometry) | Alt + D | `datum.set` | cut like a slice |
 | derived fields | Derived fields… | `field.derive` | vorticity, Q, λ₂, helicity, total pressure, Cp, density gradient, turbomachinery, turbulence, wall distance, statistics |
@@ -870,6 +872,7 @@ that list alone, and a test holds every command against it.
 | inside a closed duct | `slice.set` series → `cutout.set` → `stream.set` seed patch inlet, tubes → `export.movie` orbit |
 | the same flight along your own way | `route.set` with `points` → `ride.set` with `route` → `ride.stop`, `ride.keep` → `export.movie` ride |
 | two designs on the same flight | `route.save` → `mesh.open` the other → `route.load` → `ride.set` with `route` → `export.movie` ride |
+| a flight you know the places of, seen as you say | `route.record` with `places`, `aims`, `seconds` → `ride.set` with `route` → `export.movie` ride |
 | flight through a passage | `stream.set` → `ride.set` → `ride.stop`, `ride.keep` per place to look around → `export.movie` ride |
 | wall values | `surface.set` → `display.color_by` `y_plus` or `wall_shear_stress` (`field.foehn_derive` when the file has none) |
 | compressible flow | `mesh.open` → `schlieren.set` look knife_edge → (3-D) `line_of_sight` → `export.image` |

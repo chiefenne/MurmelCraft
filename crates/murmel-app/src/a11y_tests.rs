@@ -2618,6 +2618,67 @@ fn a_flight_path_comes_from_a_file() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Invariant: Shift + R records how the view is flown, clicks set no point
+/// meanwhile, Esc ends it and one path that looks as it was flown is there
+/// after one undo step; Smoothing changes that same path; a view that did
+/// not move makes none. Breaks when a frame of the recording is a step of
+/// its own, a pause is lost, or smoothing again adds a path.
+#[test]
+fn a_flight_is_recorded_and_smoothed() {
+    let mut h = ride_window();
+    let steps = |h: &Harness<'_, MurmelApp>| h.state().session.journal.undo.len();
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::R);
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("Recording,").is_some());
+    assert_eq!(problems(&h), Vec::<String>::new(), "while recording");
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::R);
+    h.run_steps(3);
+    assert!(h.state().session.display.routes.is_empty(), "nothing moved");
+
+    h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::F);
+    h.run_steps(3);
+    h.get_by_label("Record a flight").click();
+    h.run_steps(3);
+    assert!(h.state().route.recorder.is_some());
+    assert!(!h.state().routing(), "clicks set no point");
+    for i in 0..40 {
+        // The view turns about the model, as a drag turns it.
+        h.state_mut().session.camera.yaw_deg += 1.5 + f64::from(i % 3);
+        h.run_steps(1);
+    }
+    let before = steps(&h);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    assert!(h.state().route.recorder.is_none() && h.state().route.open);
+    assert_eq!(steps(&h), before + 1);
+    let r = |h: &Harness<'_, MurmelApp>| h.state().session.display.routes[0].clone();
+    let first = r(&h);
+    assert_eq!(first.look, murmel_engine::route::Look::Flown);
+    assert_eq!(first.aims.len(), first.points.len());
+    assert_eq!(problems(&h), Vec::<String>::new(), "recorded");
+    assert!(h.query_by_label_contains("Recorded,").is_some());
+    h.state_mut().smooth_recorded(0.0);
+    h.run_steps(3);
+    assert_eq!(h.state().session.display.routes.len(), 1);
+    assert_ne!(r(&h).points, first.points);
+    assert!(h.query_by_label_contains("Recorded,").is_some());
+    let input = serde_json::json!({"route": 1, "remove": true});
+    h.state_mut().call("route.point", input);
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Recorded,").is_none());
+
+    // The ride takes over what is being recorded.
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::R);
+    h.run_steps(2);
+    h.state_mut().session.camera.yaw_deg += 40.0;
+    h.run_steps(3);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F);
+    h.run_steps(4);
+    assert!(h.state().route.recorder.is_none());
+    assert_eq!(h.state().session.display.routes.len(), 2);
+    assert!(h.state().session.riding.is_some());
+}
+
 /// Invariant: Alt + F opens the Flight path window; clicks in the view
 /// add points (over the model and over nothing), a click on the line adds
 /// one between, a drag of a dot moves that point alone and is one undo

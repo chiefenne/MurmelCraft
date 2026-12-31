@@ -67,6 +67,7 @@ pub mod ride;
 pub mod rider;
 pub mod route;
 pub mod route_file;
+pub mod route_record;
 pub mod route_shape;
 pub mod runjsonl;
 pub mod runlog;

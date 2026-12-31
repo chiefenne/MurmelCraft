@@ -114,6 +114,34 @@ fn route_file_pictures() {
     shot(&mut h, "file-menu");
 }
 
+/// A flight recorded round the model by an unsteady hand: while it is
+/// recorded, the path it leaves, and the ride along it.
+#[test]
+#[ignore = "pictures: needs MURMEL_RIDE_FILE, MURMEL_RIDE_OUT and a GPU or lavapipe"]
+fn route_record_pictures() {
+    let mut h = window();
+    h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::F);
+    h.run_steps(3);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::R);
+    let far = h.state().session.camera.distance;
+    for i in 0..90 {
+        let shake = (f64::from(i) * 2.3).sin();
+        let c = &mut h.state_mut().session.camera;
+        c.yaw_deg += 1.6 + 0.6 * shake;
+        c.pitch_deg += 0.25 * (f64::from(i) / 9.0).cos();
+        c.distance = far * (1.0 - 0.004 * f64::from(i) + 0.004 * shake);
+        h.run_steps(1);
+    }
+    shot(&mut h, "record-going");
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::R);
+    h.run_steps(3);
+    h.state_mut().session.camera.distance = 2.2 * far;
+    shot(&mut h, "record-path");
+    call(&mut h, "ride.set", json!({"route": 1, "seconds": 20}));
+    call(&mut h, "ride.go", json!({"share": 0.5}));
+    shot(&mut h, "record-ride");
+}
+
 #[test]
 #[ignore = "pictures: needs MURMEL_RIDE_FILE, MURMEL_RIDE_OUT and a GPU or lavapipe"]
 fn ride_pictures() {

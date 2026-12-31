@@ -428,6 +428,7 @@ pub fn menus() -> Vec<Menu> {
                         C("route.shape:spiral"),
                         C("route.shape:free"),
                         S,
+                        C("window.route_record"),
                         C("window.route_load"),
                         C("window.route_save"),
                         S,

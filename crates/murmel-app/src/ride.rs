@@ -62,6 +62,8 @@ impl MurmelApp {
     /// Shift + F: get on the ride set (without one, the longest line of
     /// the streamlines) and fly, or leave it.
     pub(crate) fn toggle_ride(&mut self) {
+        // What was flown until now becomes the path the ride then takes.
+        self.end_record();
         if self.session.riding.is_some() {
             self.call("ride.end", json!({}));
         } else if self.route.open && self.route_is_new_way() {
