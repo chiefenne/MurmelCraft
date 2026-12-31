@@ -497,6 +497,9 @@ pub struct Display {
     pub stream_traces: Option<Arc<Traces>>,
     /// The ride along a streamline (`ride.set`, [`crate::ride`]).
     pub ride: Option<crate::ride::Ride>,
+    /// Flight paths of your own (`route.set`, [`crate::route`]), in the
+    /// order they were added.
+    pub routes: Vec<crate::route::Route>,
     /// How the streamlines are drawn while it goes on; not part of a
     /// journal step or a session file.
     pub ride_draw: Option<crate::ride::RideDraw>,
@@ -1153,6 +1156,24 @@ impl Display {
             Item::Region,
         );
         Some(r)
+    }
+
+    /// Remove path `k` of your own; the ride along it goes with it, and
+    /// follows another one to its new number.
+    pub fn remove_route(&mut self, k: usize) -> Option<crate::route::Route> {
+        if k >= self.routes.len() {
+            return None;
+        }
+        if let Some(crate::ride::Track::Route { route, .. }) =
+            self.ride.as_mut().map(|r| &mut r.track)
+        {
+            match (*route as usize - 1).cmp(&k) {
+                std::cmp::Ordering::Equal => self.ride = None,
+                std::cmp::Ordering::Greater => *route -= 1,
+                std::cmp::Ordering::Less => {}
+            }
+        }
+        Some(self.routes.remove(k))
     }
 
     /// Remove streamline set `k`; its own colour goes with it, and its

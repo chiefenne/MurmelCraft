@@ -1,7 +1,9 @@
 //! The ride along a streamline (`ride.*`, the maintainer's cards of
 //! 2026-12-30, docs/streamline-ride.md): the view flies through the mesh
-//! along a line the flow takes, from behind the place it has come to or
-//! from the nose, stops where you say and looks around there.
+//! along a line the flow takes, or along a path of your own
+//! ([`crate::route`], the card of 2026-12-31), from behind the place it
+//! has come to or from the nose, stops where you say and looks around
+//! there.
 //!
 //! What is drawn follows from published work only (the patent search is in
 //! docs/streamline-ride.md): the eye moves along the streamline itself and
@@ -16,7 +18,8 @@
 //!   by a Gaussian over part of the passage width. Smoothing and the lift
 //!   of the eye never move a point further than [`REACH`] of the way to
 //!   the nearest wall, so the eye stays in the ball round the line that
-//!   holds no wall: it cannot leave the mesh.
+//!   holds no wall: it cannot leave the mesh. A path of your own is taken
+//!   as it is, through its points and also through a wall.
 //! - **The pace** ([`Timeline`]): the flow's speed with a floor, stretched
 //!   to the seconds asked for, held back where the view would turn faster
 //!   than [`TURN_LIMIT_DEG`] a second, and easing out of and into every
@@ -86,6 +89,23 @@ pub enum Track {
     Line { stream: u32, line: u32 },
     /// The line of vector field `field` through `point`, traced both ways.
     Through { field: String, point: [f64; 3] },
+    /// A path of your own ([`crate::route`]), counted from 1; `field` is
+    /// the vector field whose magnitude is the speed there (`None`: the
+    /// file's first).
+    Route {
+        route: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        field: Option<String>,
+    },
+}
+
+/// What kind of line a [`Path`] is made along.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Along {
+    /// A line of the flow, smoothed within the room round it.
+    Flow,
+    /// A path of your own, taken as it is; `closed` goes round for ever.
+    Own { closed: bool },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,6 +289,7 @@ impl Ride {
             Track::Line { stream, line } if *stream == 0 || *line == 0 => {
                 return Some("streamline sets and lines count from 1".into());
             }
+            Track::Route { route: 0, .. } => return Some("flight paths count from 1".into()),
             Track::Through { field, point }
                 if field.is_empty() || point.iter().any(|x| !x.is_finite()) =>
             {
@@ -326,9 +347,13 @@ pub struct Path {
     /// The place itself, step by step.
     place: Vec<DVec3>,
     /// The room to the nearest wall round the traced line there, and the
-    /// flow's speed (1 when unknown).
+    /// flow's speed (NaN where a path of your own lies outside the mesh).
     room: Vec<f64>,
     speed: Vec<f64>,
+    /// The speed as the pace takes it: the mean where it is not known.
+    pace: Vec<f64>,
+    /// The way goes round: its end is its start.
+    closed: bool,
     /// The room round the place itself.
     clear: Vec<f64>,
     behind: Vec<Pose>,
@@ -360,8 +385,21 @@ fn split(n: usize, x: f64) -> (usize, f64) {
     (i, x - i as f64)
 }
 
-/// The point at a fractional index, going straight on past the end.
-fn beyond(v: &[DVec3], x: f64) -> DVec3 {
+/// A fractional index of `n` steps, taken round when they are a loop (the
+/// last step is the first again).
+fn round(n: usize, x: f64, closed: bool) -> f64 {
+    let last = (n - 1) as f64;
+    if closed && !(0.0..=last).contains(&x) {
+        x.rem_euclid(last)
+    } else {
+        x
+    }
+}
+
+/// The point at a fractional index, going straight on past the end, or on
+/// round a loop.
+fn beyond(v: &[DVec3], x: f64, closed: bool) -> DVec3 {
+    let x = round(v.len(), x, closed);
     let last = (v.len() - 1) as f64;
     if x <= last {
         return at_v(v, x);
@@ -381,8 +419,8 @@ fn capped(v: DVec3, most: f64) -> DVec3 {
     }
 }
 
-/// `v` smoothed by a Gaussian of `sigma(i)` steps.
-fn smooth<T>(v: &[T], sigma: impl Fn(usize) -> f64) -> Vec<T>
+/// `v` smoothed by a Gaussian of `sigma(i)` steps, on round a loop.
+fn smooth<T>(v: &[T], closed: bool, sigma: impl Fn(usize) -> f64) -> Vec<T>
 where
     T: Copy + std::ops::Mul<f64, Output = T> + std::ops::Add<Output = T>,
 {
@@ -394,11 +432,21 @@ where
                 return v[i];
             }
             // The same reach both ways, so an even line stays even.
-            let w = w.min(i).min(v.len() - 1 - i);
+            let last = v.len() - 1;
+            let w = if closed {
+                w.min(last / 2)
+            } else {
+                w.min(i).min(last - i)
+            };
             let (mut sum, mut total) = (v[i], 1.0);
             for k in 1..=w {
                 let g = (-0.5 * (k as f64 / s).powi(2)).exp();
-                sum = sum + v[i - k] * g + v[i + k] * g;
+                let (a, b) = if closed {
+                    ((i + last - k) % last, (i + k) % last)
+                } else {
+                    (i - k, i + k)
+                };
+                sum = sum + v[a] * g + v[b] * g;
                 total += 2.0 * g;
             }
             sum * (1.0 / total)
@@ -430,8 +478,16 @@ fn squared(right: DVec3, ahead: DVec3) -> DVec3 {
 
 /// Screen right along the directions `ahead`: carried from step to step by
 /// the shortest turn, and drawn level over `soon` steps where the way is
-/// not steep.
-fn level_frames(ahead: &[DVec3], soon: f64) -> Vec<DVec3> {
+/// not steep. Round a loop it goes twice, so its end meets its start.
+fn level_frames(ahead: &[DVec3], soon: f64, closed: bool) -> Vec<DVec3> {
+    if closed {
+        let twice: Vec<DVec3> = ahead[..ahead.len() - 1]
+            .iter()
+            .chain(ahead)
+            .copied()
+            .collect();
+        return level_frames(&twice, soon, false).split_off(ahead.len() - 1);
+    }
     let mut right = {
         // The first direction that is not steep says what level is.
         let d = ahead
@@ -465,6 +521,7 @@ impl Path {
     /// size of the mesh and `follow` how far behind the eye goes, in
     /// passage widths. `None` for a line of no length.
     pub fn new(
+        kind: Along,
         points: &[[f64; 3]],
         speed: &[f64],
         room: &(dyn Fn([f64; 3]) -> f64 + Sync),
@@ -486,7 +543,17 @@ impl Path {
         if raw.len() < 2 || length.is_nan() || length <= span * 1e-6 {
             return None;
         }
-        let timed = speed.len() == raw.len() && speed.iter().all(|v| v.is_finite());
+        let (own, closed) = match kind {
+            Along::Flow => (false, false),
+            Along::Own { closed } => (true, closed),
+        };
+        let known = |v: &f64| v.is_finite();
+        let timed = speed.len() == raw.len()
+            && if own {
+                speed.iter().any(known)
+            } else {
+                speed.iter().all(known)
+            };
         let n = SAMPLES;
         let ds = length / (n - 1) as f64;
         let mut line = Vec::with_capacity(n);
@@ -510,6 +577,13 @@ impl Path {
                 1.0
             });
         }
+        let pace = {
+            let told = || flow.iter().copied().filter(|v| v.is_finite());
+            let mean = told().sum::<f64>() / told().count().max(1) as f64;
+            flow.iter()
+                .map(|v| if v.is_finite() { *v } else { mean })
+                .collect()
+        };
         let around = |v: &[DVec3]| -> Vec<f64> {
             murmel_mesh::par::map(v.len(), 128, |r| {
                 r.map(|i| room(v[i].into())).collect::<Vec<_>>()
@@ -523,21 +597,35 @@ impl Path {
             Some(r) => 2.0 * r,
             None => 0.1 * span,
         }
-        .clamp(1e-3 * length, 0.5 * length);
+        // A path of your own may fly in the open, far from every wall.
+        .clamp(1e-3 * length, if own { 0.15 } else { 0.5 } * length);
         // Without walls nothing holds the smoothing back but the width.
         let space: Vec<f64> = space.iter().map(|r| r.min(width)).collect();
 
         // The way: smoothed over part of the width, less towards the ends.
         let w = width / ds;
-        let soft = |most: f64| move |i: usize| most.min(i.min(n - 1 - i) as f64 / 3.0);
+        let soft = |most: f64| {
+            move |i: usize| {
+                if closed {
+                    most
+                } else {
+                    most.min(i.min(n - 1 - i) as f64 / 3.0)
+                }
+            }
+        };
+        let on = |v: &[DVec3], x: f64| at_v(v, round(n, x, closed));
         let hold = |v: Vec<DVec3>, share: f64| -> Vec<DVec3> {
             v.iter()
                 .enumerate()
                 .map(|(i, p)| line[i] + capped(*p - line[i], share * space[i]))
                 .collect()
         };
-        let place = hold(smooth(&line, soft(0.5 * w)), SMOOTH_REACH);
-        let place = hold(smooth(&place, soft(0.12 * w)), SMOOTH_REACH);
+        let place = if own {
+            line.clone()
+        } else {
+            let once = hold(smooth(&line, false, soft(0.5 * w)), SMOOTH_REACH);
+            hold(smooth(&once, false, soft(0.12 * w)), SMOOTH_REACH)
+        };
 
         let clear = around(&place).iter().map(|r| r.min(width)).collect();
 
@@ -545,29 +633,37 @@ impl Path {
         let tangent: Vec<DVec3> = (0..n)
             .map(|i| {
                 let x = i as f64;
-                (at_v(&place, x + h) - at_v(&place, x - h))
+                (on(&place, x + h) - on(&place, x - h))
                     .try_normalize()
                     .unwrap_or(DVec3::X)
             })
             .collect();
-        let right = level_frames(&tangent, 0.5 * w);
+        let right = level_frames(&tangent, 0.5 * w, closed);
         let up: Vec<DVec3> = (0..n).map(|i| right[i].cross(tangent[i])).collect();
 
         // The lean into the bends: the curve's part across the way.
         let bank: Vec<f64> = (0..n)
             .map(|i| {
                 let x = i as f64;
-                let (a, b) = ((x - h).max(0.0), (x + h).min((n - 1) as f64));
-                let bend = (at_v(&tangent, b) - at_v(&tangent, a)) / ((b - a) * ds);
+                let (a, b) = if closed {
+                    (x - h, x + h)
+                } else {
+                    ((x - h).max(0.0), (x + h).min((n - 1) as f64))
+                };
+                let bend = (on(&tangent, b) - on(&tangent, a)) / ((b - a) * ds);
                 let most = MAX_BANK_DEG.to_radians();
                 (1.2 * width * bend.dot(right[i])).atan().clamp(-most, most)
             })
             .collect();
-        let bank = smooth(&bank, soft(0.3 * w));
+        let bank = smooth(&bank, closed, soft(0.3 * w));
 
-        let back = (follow * width).min(0.25 * length);
+        // The eye starts at the first point of an open path of yours, so
+        // little of it is lost to the way the eye keeps behind.
+        let most = if own && !closed { 0.1 } else { 0.25 };
+        let back = (follow * width).min(most * length);
         let lift = |x: f64| -> DVec3 {
-            at_v(&up, x) * (0.1 * width).min((REACH - SMOOTH_REACH) * at_f(&space, x))
+            on(&up, x)
+                * (0.1 * width).min((REACH - SMOOTH_REACH) * at_f(&space, round(n, x, closed)))
         };
         let look = |eye: &dyn Fn(f64) -> DVec3, aim: &dyn Fn(f64) -> DVec3| -> Vec<Pose> {
             let mut last = tangent[0];
@@ -583,12 +679,12 @@ impl Path {
                     last
                 })
                 .collect();
-            let ahead: Vec<DVec3> = smooth(&ahead, soft(0.1 * w))
+            let ahead: Vec<DVec3> = smooth(&ahead, closed, soft(0.1 * w))
                 .iter()
                 .zip(&ahead)
                 .map(|(d, was)| d.try_normalize().unwrap_or(*was))
                 .collect();
-            let right = level_frames(&ahead, 0.5 * w);
+            let right = level_frames(&ahead, 0.5 * w, closed);
             (0..n)
                 .map(|i| Pose {
                     eye: eye(i as f64),
@@ -601,18 +697,20 @@ impl Path {
         let half = 0.5 * w;
         let behind = look(
             &|x| {
-                let x = (x - b).max(0.0);
-                at_v(&place, x) + lift(x)
+                let x = if closed { x - b } else { (x - b).max(0.0) };
+                on(&place, x) + lift(x)
             },
-            &|x| at_v(&place, x).lerp(beyond(&place, x + half), 0.35) + lift(x) * 0.45,
+            &|x| at_v(&place, x).lerp(beyond(&place, x + half, closed), 0.35) + lift(x) * 0.45,
         );
-        let nose = look(&|x| at_v(&place, x), &|x| beyond(&place, x + half));
+        let nose = look(&|x| at_v(&place, x), &|x| beyond(&place, x + half, closed));
         Some(Path {
             length,
             width,
             timed,
             room: space,
             speed: flow,
+            pace,
+            closed,
             clear,
             place,
             behind,
@@ -625,9 +723,13 @@ impl Path {
     }
 
     /// The first place of the ride, as a share: the eye needs its room
-    /// behind.
+    /// behind, but on a loop.
     pub fn first(&self) -> f64 {
-        self.back / self.length
+        if self.closed {
+            0.0
+        } else {
+            self.back / self.length
+        }
     }
 
     fn index(&self, share: f64) -> f64 {
@@ -641,7 +743,9 @@ impl Path {
 
     /// The flow's speed there, when it is known.
     pub fn speed(&self, share: f64) -> Option<f64> {
-        self.timed.then(|| at_f(&self.speed, self.index(share)))
+        self.timed
+            .then(|| at_f(&self.speed, self.index(share)))
+            .filter(|v| v.is_finite())
     }
 
     /// The room to the nearest wall there, at most the passage width.
@@ -732,10 +836,18 @@ impl Path {
     /// the way: so it stays off the walls, also round a bend.
     fn ring(&self, x: f64, eye: DVec3, q: DQuat) -> DVec3 {
         let b = self.back / self.length * (SAMPLES - 1) as f64;
-        let (i0, i1) = ((x - b).max(0.0) as usize, x.ceil() as usize);
-        let least = self.clear[i0..=i1.min(SAMPLES - 1)]
-            .iter()
-            .copied()
+        let last = SAMPLES - 1;
+        let start = if self.closed { x - b } else { (x - b).max(0.0) };
+        let on = |x: f64| at_v(&self.place, round(SAMPLES, x, self.closed));
+        let least = (start.floor() as isize..=x.ceil() as isize)
+            .map(|i| {
+                let i = if self.closed {
+                    i.rem_euclid(last as isize)
+                } else {
+                    i.min(last as isize)
+                };
+                self.clear[i as usize]
+            })
             .fold(f64::INFINITY, f64::min);
         let free = 0.8 * least;
         let pivot = at_v(&self.place, x);
@@ -746,21 +858,21 @@ impl Path {
             f64::INFINITY
         };
         // Along the way towards the place, as near as it takes.
-        let mut from = at_v(&self.place, (x - b).max(0.0));
+        let mut from = on(start);
         if from.distance(pivot) > most {
             let (mut near, mut far) = (0.0, b);
             for _ in 0..40 {
                 let mid = 0.5 * (near + far);
-                if at_v(&self.place, x - mid).distance(pivot) > most {
+                if on(x - mid).distance(pivot) > most {
                     far = mid;
                 } else {
                     near = mid;
                 }
             }
-            from = at_v(&self.place, x - near);
+            from = on(x - near);
         }
         // The lift goes as the eye moves aside.
-        let lift = eye - at_v(&self.place, (x - b).max(0.0));
+        let lift = eye - on(start);
         let moved = aside * from.distance(pivot);
         let lift = capped(lift, (0.95 * least - moved).max(0.0));
         pivot + q * (from - pivot) + lift
@@ -908,10 +1020,10 @@ impl Timeline {
         let ds = 1.0 / (n - 1) as f64;
         let first = path.first();
         // The pace wanted, as a shape: speed with a floor.
-        let mean = path.speed.iter().sum::<f64>() / n as f64;
+        let mean = path.pace.iter().sum::<f64>() / n as f64;
         let shape: Vec<f64> = match how.pace {
             Pace::Flow if path.timed && mean > 0.0 => {
-                path.speed.iter().map(|v| (v / mean).max(FLOOR)).collect()
+                path.pace.iter().map(|v| (v / mean).max(FLOOR)).collect()
             }
             _ => vec![1.0; n],
         };
@@ -1224,6 +1336,13 @@ pub struct RideDraw {
 enum Source {
     Trace(Arc<Traced>),
     Fields(Arc<FieldSet>),
+    /// A path of your own as it was, on this mesh with these results.
+    Own {
+        points: Vec<[f64; 3]>,
+        closed: bool,
+        mesh: Arc<Mesh>,
+        fields: Arc<FieldSet>,
+    },
 }
 
 impl Source {
@@ -1231,6 +1350,20 @@ impl Source {
         match (self, o) {
             (Source::Trace(a), Source::Trace(b)) => Arc::ptr_eq(a, b),
             (Source::Fields(a), Source::Fields(b)) => Arc::ptr_eq(a, b),
+            (
+                Source::Own {
+                    points,
+                    closed,
+                    mesh,
+                    fields,
+                },
+                Source::Own {
+                    points: p,
+                    closed: c,
+                    mesh: m,
+                    fields: f,
+                },
+            ) => closed == c && Arc::ptr_eq(mesh, m) && Arc::ptr_eq(fields, f) && points == p,
             _ => false,
         }
     }
@@ -1273,9 +1406,9 @@ pub(crate) struct Profile {
 }
 
 /// `values` at the points of a line, at [`SAMPLES`] places spread evenly
-/// over its length; empty when one is missing.
+/// over its length; not a number where one is missing.
 fn spread(points: &[[f64; 3]], values: &[f64]) -> Vec<f64> {
-    if values.len() != points.len() || points.len() < 2 || !values.iter().all(|v| v.is_finite()) {
+    if values.len() != points.len() || points.len() < 2 {
         return Vec::new();
     }
     let mut along = vec![0.0];
@@ -1329,6 +1462,11 @@ impl Walls {
             tree: WallTree::new(domain, &names).map(Arc::new),
         }
     }
+
+    /// The distance of `p` to the nearest wall; infinite without walls.
+    pub(crate) fn distance(&self, p: [f64; 3]) -> f64 {
+        self.tree.as_ref().map_or(f64::INFINITY, |t| t.distance(p))
+    }
 }
 
 /// The index of the longest line.
@@ -1344,6 +1482,19 @@ pub fn longest(lines: &[crate::stream::Line]) -> Option<usize> {
 }
 
 impl Session {
+    /// The walls of the open mesh, made once.
+    pub(crate) fn walls(&mut self) -> Option<Walls> {
+        let m = self.mesh.as_ref()?;
+        if self
+            .ride_walls
+            .as_ref()
+            .is_none_or(|w| !Arc::ptr_eq(&w.mesh, &m.mesh))
+        {
+            self.ride_walls = Some(Walls::of(&m.mesh, m.domain()));
+        }
+        self.ride_walls.clone()
+    }
+
     /// The way of the ride set, made when something it depends on
     /// changed; why there is none otherwise.
     pub fn ride_way(&mut self) -> Result<Way, String> {
@@ -1373,6 +1524,20 @@ impl Session {
                 })?)
             }
             Track::Through { .. } => Source::Fields(m.fields.clone()),
+            Track::Route { route, .. } => {
+                let Some(r) = self.display.routes.get(*route as usize - 1) else {
+                    return Err(format!(
+                        "no flight path {route}; there are {}",
+                        self.display.routes.len()
+                    ));
+                };
+                Source::Own {
+                    points: r.points.clone(),
+                    closed: r.loops(),
+                    mesh: m.mesh.clone(),
+                    fields: m.fields.clone(),
+                }
+            }
         };
         let kept = self.ride_kept.as_ref().filter(|w| {
             w.source.same(&source)
@@ -1383,6 +1548,7 @@ impl Session {
             Some(w) if w.ride == ride => return Ok(w.clone()),
             Some(w) => (w.path.clone(), w.line, w.traced.clone()),
             None => {
+                let mut kind = Along::Flow;
                 let (points, speed, line, traced) = match (&source, &ride.track) {
                     (Source::Trace(t), Track::Line { stream, line }) => {
                         let n = *line as usize - 1;
@@ -1408,19 +1574,38 @@ impl Session {
                         let points = t.lines.first().map(|l| l.points.clone());
                         (points.unwrap_or_default(), speed, None, (Arc::new(t), 0))
                     }
+                    (Source::Own { points, closed, .. }, Track::Route { route, field }) => {
+                        let own = crate::route::Route {
+                            points: points.clone(),
+                            closed: *closed,
+                            ..Default::default()
+                        };
+                        let line = own.curve().0;
+                        if line.len() < 2 {
+                            return Err(format!(
+                                "flight path {route} needs two points at different places"
+                            ));
+                        }
+                        kind = Along::Own { closed: *closed };
+                        let line = crate::route::even(&line, SAMPLES);
+                        // An overview has no cells to read values in.
+                        let cells = m.overview.is_none() || m.blocks.is_some();
+                        let t = crate::stream::placed(
+                            &m.mesh,
+                            &m.fields,
+                            field.as_deref(),
+                            line,
+                            cells,
+                        );
+                        let speed = crate::stream::speeds(&m.mesh, &m.fields, &t, 0);
+                        (t.lines[0].points.clone(), speed, None, (Arc::new(t), 0))
+                    }
                     _ => return Err("the line is not traced".into()),
                 };
-                if self
-                    .ride_walls
-                    .as_ref()
-                    .is_none_or(|w| !Arc::ptr_eq(&w.mesh, &m.mesh))
-                {
-                    self.ride_walls = Some(Walls::of(&m.mesh, m.domain()));
-                }
-                let tree = self.ride_walls.as_ref().and_then(|w| w.tree.clone());
-                let room = |p: [f64; 3]| tree.as_ref().map_or(f64::INFINITY, |t| t.distance(p));
                 let span = 2.0 * m.domain().bounds().radius();
-                let path = Path::new(&points, &speed, &room, span, ride.how.follow)
+                let walls = self.walls();
+                let room = |p: [f64; 3]| walls.as_ref().map_or(f64::INFINITY, |w| w.distance(p));
+                let path = Path::new(kind, &points, &speed, &room, span, ride.how.follow)
                     .ok_or("the line has no length to ride")?;
                 (Arc::new(path), line, traced)
             }
@@ -1557,7 +1742,7 @@ impl Session {
                 let f = p.field.as_ref()?;
                 let vector = fields.get(&f.name)?.is_vector();
                 let v = at_f(&p.values, way.path.index(share));
-                Some((f.title(vector), v, unit(&f.name)))
+                v.is_finite().then(|| (f.title(vector), v, unit(&f.name)))
             });
         Some(Reading {
             speed: way
@@ -1701,6 +1886,7 @@ mod tests {
             .map(|i| 1.0 + 0.8 * (i as f64 * 0.1).sin())
             .collect();
         Path::new(
+            Along::Flow,
             &line,
             &speed,
             &|p| (1.0 - to_curve(&c, p.into())).max(0.0),
@@ -1886,7 +2072,7 @@ mod tests {
         let line: Vec<[f64; 3]> = (0..n).map(|i| [i as f64 * 0.1, 0.0, 0.0]).collect();
         // Still water over the first half.
         let speed: Vec<f64> = (0..n).map(|i| if i < n / 2 { 0.0 } else { 2.0 }).collect();
-        let p = Path::new(&line, &speed, &|_| 0.5, 20.0, FOLLOW).unwrap();
+        let p = Path::new(Along::Flow, &line, &speed, &|_| 0.5, 20.0, FOLLOW).unwrap();
         let of = |pace| {
             let how = How {
                 pace,
@@ -2063,5 +2249,101 @@ mod tests {
         assert!(r.problem().is_some());
         r.track = Track::Line { stream: 0, line: 1 };
         assert!(r.problem().is_some());
+    }
+
+    /// Invariant: a path of your own is flown through its points, not
+    /// smoothed like a line of the flow, and an open one starts within a
+    /// tenth of its length. Breaks when it is taken for a streamline; the
+    /// tests of the curve do not see what the ride makes of it.
+    #[test]
+    fn a_path_of_your_own_goes_through_its_points() {
+        let points = [
+            [0.0, 0.0, 0.0],
+            [4.0, 0.0, 0.0],
+            [4.0, 4.0, 1.0],
+            [8.0, 4.0, 1.0],
+        ];
+        let route = crate::route::Route {
+            points: points.to_vec(),
+            ..Default::default()
+        };
+        let line = route.curve().0;
+        let kind = Along::Own { closed: false };
+        let p = Path::new(kind, &line, &[], &|_| 0.4, 10.0, FOLLOW).unwrap();
+        assert!(p.first() > 0.0 && p.first() <= 0.1);
+        for q in points {
+            let near = p
+                .place
+                .iter()
+                .map(|x| x.distance(q.into()))
+                .fold(f64::INFINITY, f64::min);
+            assert!(near < p.length / SAMPLES as f64, "{q:?}: {near}");
+        }
+        // The eye starts at the first point.
+        let c = p.camera(p.first(), &How::default(), [0.0; 2], false);
+        assert!(c.eye().distance(points[0].into()) < 0.2 * p.width);
+    }
+
+    /// Invariant: a closed path has no seam: the view at its end is the
+    /// view at its start, from behind and from the nose, level and
+    /// leaning, and it never jumps between. Breaks when anything along
+    /// the way stops at the ends (the look ahead, the eye behind, the
+    /// smoothing, the frame carried along).
+    #[test]
+    fn a_closed_path_has_no_seam() {
+        let line: Vec<[f64; 3]> = (0..=400)
+            .map(|i| {
+                let a = i as f64 / 400.0 * std::f64::consts::TAU;
+                [5.0 * a.cos(), 3.0 * a.sin(), 0.8 * (2.0 * a).sin()]
+            })
+            .collect();
+        let kind = Along::Own { closed: true };
+        let p = Path::new(kind, &line, &[], &|_| 2.0, 10.0, FOLLOW).unwrap();
+        assert_eq!(p.first(), 0.0);
+        for view in [View::Behind, View::Nose] {
+            for horizon in [Horizon::Level, Horizon::Bank] {
+                let how = How {
+                    view,
+                    horizon,
+                    ..How::default()
+                };
+                let at = |s: f64| p.camera(s, &how, [0.0; 2], false);
+                let (a, b) = (at(0.0), at(1.0));
+                assert!(a.eye().distance(b.eye()) < 1e-6 * p.length);
+                let turn = frame(&a).angle_between(frame(&b)).to_degrees();
+                assert!(turn < 0.1, "{view:?} {horizon:?}: {turn}");
+                let mut last = frame(&a);
+                for i in 1..=1000 {
+                    let now = frame(&at(i as f64 / 1000.0));
+                    let turn = last.angle_between(now).to_degrees();
+                    assert!(turn < 2.0, "{view:?} {horizon:?} {i}: {turn}");
+                    last = now;
+                }
+                // Going round the place works across the seam too.
+                let c = p.camera(0.001, &how, [180.0, 0.0], true);
+                assert!(c.eye().is_finite());
+            }
+        }
+    }
+
+    /// Invariant: where a path of your own lies outside the mesh its
+    /// speed is not told, and the pace takes the mean there; with none
+    /// known the pace is even. Breaks when a missing value reaches the
+    /// clock (the ride would never end).
+    #[test]
+    fn a_path_partly_outside_keeps_its_time() {
+        let line: Vec<[f64; 3]> = (0..=100).map(|i| [i as f64 * 0.1, 0.0, 0.0]).collect();
+        let kind = Along::Own { closed: false };
+        let speed: Vec<f64> = (0..=100)
+            .map(|i| if i < 50 { f64::NAN } else { 2.0 })
+            .collect();
+        let p = Path::new(kind, &line, &speed, &|_| 0.5, 10.0, FOLLOW).unwrap();
+        assert!(p.timed);
+        assert_eq!((p.speed(0.2), p.speed(0.9)), (None, Some(2.0)));
+        let t = Timeline::new(&p, &ride(How::default(), vec![]));
+        assert!((t.moving - SECONDS).abs() < 0.05, "{}", t.moving);
+        let none = vec![f64::NAN; 101];
+        let p = Path::new(kind, &line, &none, &|_| 0.5, 10.0, FOLLOW).unwrap();
+        assert!(!p.timed && p.speed(0.9).is_none());
     }
 }

@@ -47,6 +47,7 @@
 //! colours (since 1.47), the surface of the volume mesh (since 1.48), the
 //! ride along a streamline with its stops (since 1.49), the object in
 //! front of it, its own file read again on loading (since 1.50), and its readout (1.51), the
+//! flight paths of your own (since 1.52), the
 //! user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
@@ -82,7 +83,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.51";
+pub const SESSION_VERSION: &str = "1.52";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -245,6 +246,9 @@ pub struct DisplayState {
     /// The ride along a streamline and its stops (1.49).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ride: Option<crate::ride::Ride>,
+    /// Flight paths of your own, in order (1.52).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routes: Vec<crate::route::Route>,
     /// The file of the ride's object where it lay when saved; the ride
     /// has it relative to the session file's folder (1.50).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -548,6 +552,7 @@ impl SessionFile {
                     }
                     r
                 }),
+                routes: d.routes.clone(),
                 ride_object_absolute: d
                     .ride
                     .as_ref()
@@ -830,6 +835,17 @@ impl SessionFile {
         for (k, st) in f.display.streams.iter().enumerate() {
             if let Some(why) = st.problem_alone() {
                 return Err(Refused(format!("stream:{}: {why}", k + 1)));
+            }
+        }
+        if f.display.routes.len() > crate::route::MAX_ROUTES {
+            return Err(Refused(format!(
+                "at most {} flight paths",
+                crate::route::MAX_ROUTES
+            )));
+        }
+        for (k, r) in f.display.routes.iter().enumerate() {
+            if let Some(why) = r.problem() {
+                return Err(Refused(format!("route:{}: {why}", k + 1)));
             }
         }
         if let Some(r) = &mut f.display.ride {
@@ -1260,9 +1276,12 @@ impl Session {
         }
         let nst = s.streams.len();
         d.streams = s.streams;
+        d.routes = s.routes;
+        let paths = d.routes.len();
         // A ride whose set or field is gone goes with it.
         d.ride = s.ride.filter(|r| match &r.track {
             crate::ride::Track::Line { stream, .. } => *stream as usize <= nst,
+            crate::ride::Track::Route { route, .. } => *route as usize <= paths,
             crate::ride::Track::Through { field, .. } => {
                 fields.get(field).is_some_and(|f| f.is_vector())
             }

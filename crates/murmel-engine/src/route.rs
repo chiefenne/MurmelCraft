@@ -1,0 +1,403 @@
+//! Flight paths of your own (`route.*`, the maintainer's card of
+//! 2026-12-31, docs/streamline-ride.md): points you set and the smooth
+//! curve through them, which the ride ([`crate::ride`]) flies along as it
+//! does along a streamline.
+//!
+//! The curve is a Catmull-Rom spline with the centripetal parameter:
+//! E. Catmull and R. Rom, "A class of local interpolating splines",
+//! Computer Aided Geometric Design, 1974; P. J. Barry and R. N. Goldman,
+//! "A recursive evaluation algorithm for a class of Catmull-Rom splines",
+//! SIGGRAPH 1988; C. Yuksel, S. Schaefer and J. Keyser, "Parameterization
+//! and applications of Catmull-Rom curves", Computer-Aided Design 43(7),
+//! 2011 (the centripetal one makes no loops or cusps between two points).
+//! It goes through every point, and moving one changes the curve only
+//! between its two neighbours on either side.
+//!
+//! Unlike a streamline such a path may go through a wall. That is allowed
+//! (the maintainer's card of 2026-12-30): the places are marked
+//! ([`Marks`]), nothing is changed.
+
+use std::sync::Arc;
+
+use glam::DVec3;
+use murmel_mesh::Mesh;
+use serde::{Deserialize, Serialize};
+
+use crate::ride::Walls;
+use crate::session::Session;
+
+/// Most paths, and most points of one.
+pub const MAX_ROUTES: usize = 16;
+pub const MAX_POINTS: usize = 10_000;
+/// How far off a wall a click on it puts a point, as a share of the size
+/// of the mesh: its default and its most.
+pub const HEIGHT: f64 = 0.03;
+pub const MAX_HEIGHT: f64 = 1.0;
+/// Pieces the curve between two points is drawn and flown with; fewer
+/// when a path has many points.
+const PIECES: usize = 48;
+const MOST_PIECES: usize = 40_000;
+/// Even steps the walls are looked for at.
+const STEPS: usize = 2000;
+
+/// A path of your own (`route.set`), kept in the session file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Route {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub points: Vec<[f64; 3]>,
+    /// The last point is joined to the first.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub closed: bool,
+    /// Whether the window draws it.
+    #[serde(default = "yes")]
+    pub shown: bool,
+    /// How far off a wall a click on it puts a point, as a share of the
+    /// size of the mesh.
+    #[serde(default = "height")]
+    pub height: f64,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn height() -> f64 {
+    HEIGHT
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+impl Default for Route {
+    fn default() -> Self {
+        Route {
+            name: None,
+            points: Vec::new(),
+            closed: false,
+            shown: true,
+            height: HEIGHT,
+        }
+    }
+}
+
+/// The values of [`Route`] that can be your default
+/// ([`crate::defaults::Kind::Route`]).
+pub const KEYS: [&str; 1] = ["height"];
+
+impl Route {
+    /// Why the path is out of range, or `None`. One of fewer than two
+    /// points is no error: it is being made.
+    pub fn problem(&self) -> Option<String> {
+        if self.points.len() > MAX_POINTS {
+            return Some(format!("a path has at most {MAX_POINTS} points"));
+        }
+        if self.points.iter().flatten().any(|x| !x.is_finite()) {
+            return Some("a path's points must be finite".into());
+        }
+        if !(0.0..=MAX_HEIGHT).contains(&self.height) {
+            return Some(format!(
+                "height {} is outside 0 to {MAX_HEIGHT}",
+                self.height
+            ));
+        }
+        None
+    }
+
+    /// Whether it is closed and has the three points that takes.
+    pub fn loops(&self) -> bool {
+        self.closed && self.points.len() > 2
+    }
+
+    /// The curve as a fine line, and for each of its points the one of
+    /// yours it follows (from 0).
+    pub fn curve(&self) -> (Vec<[f64; 3]>, Vec<u32>) {
+        let mut own: Vec<(DVec3, u32)> = Vec::with_capacity(self.points.len() + 1);
+        for (i, p) in self.points.iter().enumerate() {
+            let p = DVec3::from(*p);
+            // A point set twice at one place has no direction between.
+            if own.last().is_none_or(|(q, _)| q.distance(p) > 0.0) {
+                own.push((p, i as u32));
+            }
+        }
+        let closed = self.loops() && own.len() > 2;
+        if closed && own[0].0 == own[own.len() - 1].0 {
+            own.pop();
+        }
+        let n = own.len();
+        if n < 2 {
+            return own.iter().map(|(p, i)| (<[f64; 3]>::from(*p), *i)).unzip();
+        }
+        let spans = if closed { n } else { n - 1 };
+        let pieces = PIECES.min(MOST_PIECES / spans).max(2);
+        // Beyond the ends of an open path: the end's neighbour mirrored.
+        let at = |i: isize| -> DVec3 {
+            if closed {
+                own[i.rem_euclid(n as isize) as usize].0
+            } else if i < 0 {
+                own[0].0 * 2.0 - own[1].0
+            } else if i as usize >= n {
+                own[n - 1].0 * 2.0 - own[n - 2].0
+            } else {
+                own[i as usize].0
+            }
+        };
+        let mut line = Vec::with_capacity(spans * pieces + 1);
+        let mut of = Vec::with_capacity(spans * pieces + 1);
+        for k in 0..spans {
+            let i = k as isize;
+            let p = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+            let straight = n == 2;
+            for j in 0..pieces {
+                let t = j as f64 / pieces as f64;
+                line.push(if straight {
+                    p[1].lerp(p[2], t).into()
+                } else {
+                    between(p, t).into()
+                });
+                of.push(own[k].1);
+            }
+        }
+        line.push(at(spans as isize).into());
+        of.push(own[spans - 1].1);
+        (line, of)
+    }
+}
+
+/// The centripetal Catmull-Rom curve from `p[1]` (`t` = 0) to `p[2]` (1),
+/// by Barry and Goldman's recursion.
+fn between(p: [DVec3; 4], t: f64) -> DVec3 {
+    let knot = |a: DVec3, b: DVec3| a.distance(b).sqrt().max(f64::MIN_POSITIVE);
+    let mut k = [0.0; 4];
+    for i in 1..4 {
+        k[i] = k[i - 1] + knot(p[i - 1], p[i]);
+    }
+    let x = k[1] + (k[2] - k[1]) * t;
+    let mix =
+        |a: DVec3, b: DVec3, i: usize, j: usize| (a * (k[j] - x) + b * (x - k[i])) / (k[j] - k[i]);
+    let a = [
+        mix(p[0], p[1], 0, 1),
+        mix(p[1], p[2], 1, 2),
+        mix(p[2], p[3], 2, 3),
+    ];
+    let b = [mix(a[0], a[1], 0, 2), mix(a[1], a[2], 1, 3)];
+    mix(b[0], b[1], 1, 2)
+}
+
+/// `line` cut into `n` even steps.
+pub(crate) fn even(line: &[[f64; 3]], n: usize) -> Vec<[f64; 3]> {
+    let p: Vec<DVec3> = line.iter().map(|p| DVec3::from(*p)).collect();
+    if p.len() < 2 || n < 2 {
+        return line.to_vec();
+    }
+    let mut along = vec![0.0];
+    let mut length = 0.0;
+    for w in p.windows(2) {
+        length += w[0].distance(w[1]);
+        along.push(length);
+    }
+    let mut j = 0;
+    (0..n)
+        .map(|i| {
+            let s = length * i as f64 / (n - 1) as f64;
+            while j + 2 < along.len() && along[j + 1] < s {
+                j += 1;
+            }
+            let d = along[j + 1] - along[j];
+            let t = if d > 0.0 { (s - along[j]) / d } else { 0.0 };
+            p[j].lerp(p[j + 1], t.clamp(0.0, 1.0)).into()
+        })
+        .collect()
+}
+
+/// The length of `line`.
+pub fn length(line: &[[f64; 3]]) -> f64 {
+    line.windows(2)
+        .map(|w| DVec3::from(w[0]).distance(DVec3::from(w[1])))
+        .sum()
+}
+
+/// Where a path touches or goes through a wall of the mesh.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Marks {
+    /// The parts of its length, from and to as shares.
+    pub parts: Vec<[f64; 2]>,
+    /// The middle of each.
+    pub at: Vec<[f64; 3]>,
+}
+
+impl Marks {
+    /// Between two steps of a path that crosses a wall one lies within
+    /// half a step of it, so a step that near marks the place.
+    fn of(line: &[[f64; 3]], walls: &Walls) -> Marks {
+        let steps = even(line, STEPS);
+        let near = 0.5000001 * length(&steps) / (STEPS - 1) as f64;
+        let hit: Vec<bool> = murmel_mesh::par::map(steps.len(), 128, |r| {
+            r.map(|i| walls.distance(steps[i]) <= near)
+                .collect::<Vec<_>>()
+        })
+        .concat();
+        let mut m = Marks::default();
+        let share = |i: usize| i as f64 / (STEPS - 1) as f64;
+        let mut i = 0;
+        while i < hit.len() {
+            if hit[i] {
+                let from = i;
+                // A step beside the wall and the next one on its other
+                // side are one place.
+                while hit.get(i + 1) == Some(&true) || hit.get(i + 2) == Some(&true) {
+                    i += 1;
+                }
+                m.parts.push([share(from), share(i)]);
+                m.at.push(steps[(from + i) / 2]);
+            }
+            i += 1;
+        }
+        m
+    }
+}
+
+/// The marks of a path, made when its curve or the mesh changes.
+#[derive(Clone, Debug)]
+pub(crate) struct Marked {
+    points: Vec<[f64; 3]>,
+    closed: bool,
+    mesh: Arc<Mesh>,
+    marks: Arc<Marks>,
+}
+
+impl Session {
+    /// Where path `k` (from 0) touches or goes through a wall; empty
+    /// without a mesh.
+    pub fn route_marks(&mut self, k: usize) -> Arc<Marks> {
+        let (Some(r), Some(m)) = (self.display.routes.get(k), &self.mesh) else {
+            return Arc::default();
+        };
+        let mesh = m.mesh.clone();
+        if let Some(Some(x)) = self.route_marked.get(k)
+            && x.closed == r.closed
+            && Arc::ptr_eq(&x.mesh, &mesh)
+            && x.points == r.points
+        {
+            return x.marks.clone();
+        }
+        let r = r.clone();
+        let line = r.curve().0;
+        let marks = match self.walls() {
+            Some(w) if line.len() > 1 => Arc::new(Marks::of(&line, &w)),
+            _ => Arc::default(),
+        };
+        if self.route_marked.len() <= k {
+            self.route_marked.resize(k + 1, None);
+        }
+        self.route_marked[k] = Some(Marked {
+            points: r.points,
+            closed: r.closed,
+            mesh,
+            marks: marks.clone(),
+        });
+        marks
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn route(points: &[[f64; 3]], closed: bool) -> Route {
+        Route {
+            points: points.to_vec(),
+            closed,
+            ..Route::default()
+        }
+    }
+
+    /// Invariant: the curve goes through every point in order, open and
+    /// closed, also where two lie at one place, and turns smoothly at
+    /// each. Breaks when a knot or an end is taken wrongly; the ride's
+    /// tests take the curve as it comes.
+    #[test]
+    fn the_curve_goes_through_every_point() {
+        let p = [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.5, 3.0, 0.2],
+            [-2.0, 4.0, 1.0],
+        ];
+        for closed in [false, true] {
+            let r = route(&p, closed);
+            let (line, of) = r.curve();
+            assert_eq!(line.len(), of.len());
+            for q in p {
+                let near = line
+                    .iter()
+                    .map(|x| DVec3::from(*x).distance(q.into()))
+                    .fold(f64::INFINITY, f64::min);
+                assert!(near < 1e-12, "{closed} {q:?}: {near}");
+            }
+            assert!(of.windows(2).all(|w| w[0] <= w[1]));
+            assert_eq!(line[0], p[0]);
+            assert_eq!(*line.last().unwrap(), if closed { p[0] } else { p[4] });
+            // No corner: the curve comes to a point as it leaves it.
+            let q = [p[0], p[1], p[3], p[4]].map(DVec3::from);
+            let at = |i: usize| q[i % 4];
+            for i in 0..if closed { 4 } else { 1 } {
+                let into = [at(i), at(i + 1), at(i + 2), at(i + 3)];
+                let out = [at(i + 1), at(i + 2), at(i + 3), at(i + 4)];
+                let a = between(into, 1.0) - between(into, 1.0 - 1e-6);
+                let b = between(out, 1e-6) - between(out, 0.0);
+                let turn = a.angle_between(b).to_degrees();
+                assert!(turn < 0.1, "{closed} {i}: {turn}");
+            }
+        }
+    }
+
+    /// Invariant: two points make a straight line, one or none make no
+    /// line and no failure, and the most points allowed make a curve of
+    /// a bounded size. Breaks when the ends are mirrored at too few
+    /// points or the pieces are not limited.
+    #[test]
+    fn few_and_many_points() {
+        assert!(route(&[], false).curve().0.is_empty());
+        assert_eq!(route(&[[1.0; 3]], true).curve().0.len(), 1);
+        assert_eq!(route(&[[1.0; 3], [1.0; 3]], true).curve().0.len(), 1);
+        let (line, _) = route(&[[0.0; 3], [2.0, 0.0, 0.0]], true).curve();
+        assert!((length(&line) - 2.0).abs() < 1e-12);
+        let many: Vec<[f64; 3]> = (0..MAX_POINTS)
+            .map(|i| [i as f64, (i % 7) as f64, 0.0])
+            .collect();
+        let r = route(&many, false);
+        assert_eq!(r.problem(), None);
+        assert!(r.curve().0.len() <= MOST_PIECES + 1);
+        let more = route(&vec![[0.0; 3]; MAX_POINTS + 1], false);
+        assert!(more.problem().is_some());
+    }
+
+    /// Invariant: moving one point leaves the curve as it was beyond its
+    /// second neighbours. Breaks with a spline that is not local; then a
+    /// drag in one passage would bend the path in another.
+    #[test]
+    fn a_moved_point_bends_only_its_surroundings() {
+        let mut p: Vec<[f64; 3]> = (0..9).map(|i| [i as f64, (i as f64).sin(), 0.0]).collect();
+        let was = route(&p, false).curve().0;
+        p[2][1] += 3.0;
+        let now = route(&p, false).curve().0;
+        for (a, b) in was.iter().zip(&now).filter(|(a, _)| a[0] > 4.0) {
+            assert_eq!(a, b);
+        }
+        assert_ne!(was, now);
+    }
+
+    /// Invariant: even steps are equally long and keep the ends.
+    #[test]
+    fn even_steps() {
+        let line = [[0.0; 3], [1.0, 0.0, 0.0], [1.0, 9.0, 0.0]];
+        let e = even(&line, 11);
+        assert_eq!((e[0], e[10]), (line[0], line[2]));
+        assert!((length(&e) - 10.0).abs() < 1e-12);
+        assert_eq!(e[3], [1.0, 2.0, 0.0]);
+    }
+}
