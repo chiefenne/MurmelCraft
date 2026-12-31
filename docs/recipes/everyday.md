@@ -376,6 +376,28 @@ result lists the places where the path goes through a wall. `closed` makes
 a loop. In the window press Alt + F
 ([how it works](../streamline-ride.md#a-path-of-your-own)).
 
+<a id="fly-round"></a>
+## Fly once round the model
+
+A circle round everything that is there, looking at its centre all the way,
+as a movie. It needs no result; an STL or STEP geometry alone will do.
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "fields.vtkhdf"}},
+  {"tool": "route.shape", "input": {"shape": "circle"}},
+  {"tool": "ride.set", "input": {"route": 1, "seconds": 12, "view": "nose", "readout": false}},
+  {"tool": "export.movie", "input": {"path": "round.gif", "motion": "ride", "width": 640, "height": 360, "fps": 10}}
+]
+```
+
+`shape` can also be `spiral`, which goes up as well, or `line`, from the
+first inlet to the first outlet; `from` and `to` take the names of other
+patches or coordinates. `radius`, `center`, `axis` and `turns` change the
+shape, and `route.set` with `look` the place it looks at. In the window:
+Alt + F, *Shape*
+([how it works](../streamline-ride.md#ready-made-shapes)).
+
 <a id="sph-particles"></a>
 ## The particles of an SPH run: a picture, a slab, the liquid's surface, a movie
 

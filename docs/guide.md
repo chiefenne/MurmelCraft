@@ -56,6 +56,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | trace streamlines | Alt + L | `stream.set` |
 | fly through the mesh along a streamline, stop and look around | Shift + F, or right-click a line or a point | `ride.set`, `ride.go`, `ride.stop`, `ride.keep` |
 | fly along a path of your own instead | Flight path (Alt + F): click the points, or press A where you are | `route.point`, `ride.set` `route` |
+| fly round the model, or straight from an inlet to an outlet | Flight path (Alt + F): Shape, then Fly along it | `route.shape`, `ride.set` `route` |
 | make a movie of that ride, with its stops | Ride settings, Movie of the ride… | `export.movie` `motion: ride` |
 | change what flies in front of that ride, or use an STL or STEP file of your own | Object, in the ride's bar; O shows or hides it | `ride.object` |
 | show the field on the walls | Alt + U | `surface.set` |
@@ -172,6 +173,7 @@ values), smooth (the default) or banded, contour lines, nine colour maps
 | streamlines (up to 8 sets) | Alt + L | `stream.set` | seeds on a line, ball, patch or plane; lines or tubes |
 | a ride along a streamline, with stops to look around | Shift + F; right-click a line or a point; X stop here, K keep this view, V behind or nose, B level or leaning, O the object in front, N the readout (speed, distance, a field's value), Esc leave | `ride.set`, `ride.play`, `ride.go`, `ride.look`, `ride.stop`, `ride.keep`, `ride.object`, `ride.end` | as fast as the flow, stretched to the seconds set; the view stays off the walls ([how](streamline-ride.md)) |
 | a flight path of your own: a smooth curve through your points, open or a closed loop | Alt + F: click to add a point, click the line to add one between, drag to move, right-click to remove, type the coordinates; A adds one where you look from | `route.set`, `route.point`, `route.clear`; `ride.set` `route` flies it | up to 16 paths; one may go through a wall, the places are marked |
+| a ready-made shape for it: a line from opening to opening or along an axis, a circle or a spiral round the model | Shape in the Flight path window; drag its two handles or set its values; Turn into points; Look at keeps one place in the middle of the view | `route.shape`, `route.set` `look` | a circle and a spiral look at their centre by themselves |
 | surface values (field on the walls) | Alt + U | `surface.set` | the file's own wall values (y+, wall shear) where written |
 | datum surface (box, sphere, cylinder, added geometry) | Alt + D | `datum.set` | cut like a slice |
 | derived fields | Derived fields… | `field.derive` | vorticity, Q, λ₂, helicity, total pressure, Cp, density gradient, turbomachinery, turbulence, wall distance, statistics |

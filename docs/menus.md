@@ -311,6 +311,10 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Flight path `Alt + F` → `route.set`
   - Flight path: add a point where you are `A` → `route.point`
   - Flight path: new one → `route.set`
+  - Flight path: straight line from inlet to outlet → `route.shape`
+  - Flight path: circle round the model → `route.shape`
+  - Flight path: spiral round the model → `route.shape`
+  - Flight path: turn its shape into points → `route.shape`
   - Flight path: join its end to its start, or not → `route.set`
   - Flight path: show or hide the line → `route.set`
   - Flight path: remove it → `route.clear`

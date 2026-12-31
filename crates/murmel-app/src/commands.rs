@@ -293,10 +293,12 @@ impl MurmelApp {
             // The flight paths' commands take the path the window shows,
             // and the point added where you are is seen in it.
             if tool.starts_with("route.") {
-                if c.id == "route.point:eye" && !self.route.open {
+                let seen = c.id == "route.point:eye" || c.id.starts_with("route.shape:");
+                if seen && !self.route.open {
                     self.open_route();
                 }
                 input = self.of_route(input);
+                self.route.step_back |= crate::route::new_shape(&input);
             }
             self.call(tool, input);
         }

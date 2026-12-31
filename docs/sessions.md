@@ -311,7 +311,10 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   `height` (how far off a wall a click puts a point, a share of the size of
   the mesh) and its `name`, if it has one. The `track` of a ride along one
   is `{"route": {"route": 1}}`, counted from 1, with the `field` whose
-  speed it has if you chose one.
+  speed it has if you chose one. Since format 1.53 a path can have a
+  `shape` (`line`, `circle` or `spiral` with its values, from which its
+  points are made again on loading) and `look`, where the ride along it
+  looks: `center` or `{"at": [x, y, z]}`, left out for the way ahead.
 - **The flow space of a CAD part** (format 1.42) is `mesh.flow_space`,
   `{"choices": "…", "used": true}`: the openings, ducts and named walls
   as the text of the file `flow.save` writes (`koflcraft.flow-space`),

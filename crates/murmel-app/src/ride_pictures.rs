@@ -73,6 +73,27 @@ fn route_pictures() {
     shot(&mut h, "path-flown");
 }
 
+/// The ready-made shapes: a circle round the model with its values, the
+/// flight round it, and a line from the inlet to the outlet.
+#[test]
+#[ignore = "pictures: needs MURMEL_RIDE_FILE, MURMEL_RIDE_OUT and a GPU or lavapipe"]
+fn route_shape_pictures() {
+    let mut h = window();
+    call(&mut h, "geometry.set", json!({"look": "faces"}));
+    h.state_mut().open_route();
+    for shape in ["line", "spiral", "circle"] {
+        call(&mut h, "route.shape", json!({ "shape": shape }));
+        h.state_mut().route.step_back = true;
+        shot(&mut h, &format!("shape-{shape}"));
+    }
+    h.get_by_label("Shape").click();
+    shot(&mut h, "shape-menu");
+    h.key_press(egui::Key::Escape);
+    call(&mut h, "ride.set", json!({"route": 1, "view": "nose"}));
+    call(&mut h, "ride.go", json!({"share": 0.15}));
+    shot(&mut h, "shape-flown");
+}
+
 #[test]
 #[ignore = "pictures: needs MURMEL_RIDE_FILE, MURMEL_RIDE_OUT and a GPU or lavapipe"]
 fn ride_pictures() {

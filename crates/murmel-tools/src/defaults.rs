@@ -6,6 +6,7 @@
 //! default field style ([`adopt_style`]).
 
 use murmel_engine::defaults::{Kind, View, values_of};
+use murmel_engine::route::Shape;
 use murmel_engine::{FieldStyle, Item, Session};
 use serde::Deserialize;
 use serde::Serialize;
@@ -133,6 +134,14 @@ pub(crate) fn settings_set_default(input: Value, s: &mut Session) -> Run {
                     .and_then(|r| serde_json::to_value(&r.object).ok()),
                 Kind::Route => crate::route::current(s)
                     .and_then(|k| serde_json::to_value(&s.display.routes[k]).ok()),
+                // Of a shape only its turns: how large it is belongs to the
+                // model (the window saves it as a share, with values).
+                Kind::RouteShape => {
+                    crate::route::current(s).and_then(|k| match s.display.routes[k].shape? {
+                        Shape::Spiral { turns, .. } => Some(json!({ "turns": turns })),
+                        _ => None,
+                    })
+                }
                 // The resolution of the open STEP file; its lengths belong
                 // to that model and are no default.
                 Kind::Step => s.step_model().and_then(|m| {

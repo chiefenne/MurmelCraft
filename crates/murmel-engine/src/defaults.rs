@@ -94,10 +94,13 @@ pub enum Kind {
     RideObject,
     /// A new flight path of your own ([`crate::route::Route`]).
     Route,
+    /// How large its ready-made shapes are
+    /// ([`crate::route_shape::Sizes`]).
+    RouteShape,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 23] = [
+    pub const ALL: [Kind; 24] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -121,6 +124,7 @@ impl Kind {
         Kind::Ride,
         Kind::RideObject,
         Kind::Route,
+        Kind::RouteShape,
     ];
 
     pub fn key(self) -> &'static str {
@@ -148,6 +152,7 @@ impl Kind {
             Kind::Ride => "ride",
             Kind::RideObject => "ride_object",
             Kind::Route => "route",
+            Kind::RouteShape => "route_shape",
         }
     }
 
@@ -213,6 +218,7 @@ impl Kind {
             Kind::Ride => &crate::ride::KEYS,
             Kind::RideObject => &crate::rider::KEYS,
             Kind::Route => &crate::route::KEYS,
+            Kind::RouteShape => &crate::route_shape::SIZE_KEYS,
         }
     }
 
@@ -277,6 +283,7 @@ impl Kind {
             Kind::Ride => serde_json::to_value(crate::ride::How::default()),
             Kind::RideObject => serde_json::to_value(crate::rider::Rider::default()),
             Kind::Route => serde_json::to_value(crate::route::Route::default()),
+            Kind::RouteShape => serde_json::to_value(crate::route_shape::Sizes::default()),
         };
         v.unwrap_or(Value::Null)
     }
@@ -356,6 +363,10 @@ impl Kind {
                 .and_then(|r| r.problem().map_or(Ok(()), Err))
                 .map_err(serde::de::Error::custom),
             Kind::Route => serde_json::from_value::<crate::route::Route>(item)
+                .map_err(|e| e.to_string())
+                .and_then(|r| r.problem().map_or(Ok(()), Err))
+                .map_err(serde::de::Error::custom),
+            Kind::RouteShape => serde_json::from_value::<crate::route_shape::Sizes>(item)
                 .map_err(|e| e.to_string())
                 .and_then(|r| r.problem().map_or(Ok(()), Err))
                 .map_err(serde::de::Error::custom),

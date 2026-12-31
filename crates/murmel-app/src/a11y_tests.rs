@@ -2486,6 +2486,88 @@ fn the_ride_has_a_readout_and_a_movie() {
     assert!(h.query_by_label_contains("s of flight, no stops").is_some());
 }
 
+/// Invariant: a circle chosen in the Flight path window's Shape menu goes
+/// round the model with two handles; dragging its start changes its size
+/// in one undo step, a click in the view leaves it alone, the values are
+/// typed, every control has a name for each shape, and Shift + F flies it
+/// with its centre in the middle of the view. Breaks if the handles are
+/// taken for points or a click adds one to the shape.
+#[test]
+fn a_flight_path_takes_a_shape() {
+    use murmel_engine::route::Shape;
+    let mut h = ride_window();
+    h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::F);
+    h.run_steps(3);
+    let shape = |h: &Harness<'_, MurmelApp>| {
+        let r = h.state().session.display.routes.first();
+        r.and_then(|r| r.shape)
+    };
+    for (entry, kind) in [
+        ("Straight line from inlet to outlet", "line"),
+        ("Spiral round the model", "spiral"),
+        ("Circle round the model", "circle"),
+    ] {
+        h.get_by_label("Shape").click();
+        h.run_steps(3);
+        h.get_by_label(entry).click();
+        h.run_steps(3);
+        assert_eq!(shape(&h).unwrap().key(), kind);
+        assert_eq!(problems(&h), Vec::<String>::new(), "{kind}");
+    }
+    assert_eq!(h.state().session.display.routes.len(), 1);
+    assert!(named(&h, "Look at: The centre"));
+    // It steps back until all of it is in view.
+    h.state_mut()
+        .call("view.standard", serde_json::json!({"view": "top"}));
+    h.state_mut().route.step_back = true;
+    h.run_steps(3);
+    let view = h.state().viewport_rect;
+    let inside = h.state().route.spots.iter().all(|s| view.contains(s.1));
+    assert!(inside, "{:?}", h.state().route.spots);
+    let was = shape(&h).unwrap();
+    let radius = |s: Shape| match s {
+        Shape::Circle { radius, .. } => radius,
+        s => panic!("{s:?}"),
+    };
+    let spots = h.state().route.spots.clone();
+    assert_eq!(spots.len(), 2);
+    let out = (spots[1].1 - spots[0].1) * 0.5;
+    drag(&mut h, spots[1].1, out, 5);
+    h.run_steps(3);
+    let now = shape(&h).unwrap();
+    let grown = radius(now) / radius(was);
+    assert!((1.4..1.6).contains(&grown), "{grown}");
+    let at = h.state().viewport_rect.left_bottom() + egui::vec2(30.0, -60.0);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerMoved(at));
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(2);
+    }
+    assert_eq!(shape(&h), Some(now), "a click changes nothing");
+    h.state_mut().call("journal.undo", serde_json::json!({}));
+    assert_eq!(shape(&h), Some(was), "the drag is one step");
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F);
+    h.run_steps(3);
+    let s = &h.state().session;
+    assert!(s.riding.is_some());
+    let to = glam::DVec3::from(was.center()) - s.camera.eye();
+    let ahead = glam::DVec3::from(s.camera.target) - s.camera.eye();
+    assert!(to.angle_between(ahead).to_degrees() < 1.0);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    h.get_by_label("Turn into points").click();
+    h.run_steps(3);
+    assert!(shape(&h).is_none());
+    assert_eq!(h.state().route.spots.len(), 24);
+    assert_eq!(problems(&h), Vec::<String>::new(), "points again");
+}
+
 /// Invariant: Alt + F opens the Flight path window; clicks in the view
 /// add points (over the model and over nothing), a click on the line adds
 /// one between, a drag of a dot moves that point alone and is one undo

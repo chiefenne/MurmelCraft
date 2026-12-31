@@ -8,6 +8,10 @@
 //! keyboard too. Everything calls the `route.*` tools; a drag is one undo
 //! step, as with the seeds' handles.
 //!
+//! A ready-made shape ([`murmel_engine::route_shape`]) shows two handles
+//! instead of its points, and its values instead of the table; both call
+//! `route.shape`.
+//!
 //! The line is painted by egui over the picture, with the places where it
 //! goes through a wall in the warning colour, so that a path inside solid
 //! walls can be seen and grabbed; screenshots leave it out, and so does a
@@ -19,7 +23,8 @@ use egui::{
 use murmel_engine::Camera;
 use murmel_engine::defaults::Kind;
 use murmel_engine::ride::Track;
-use murmel_engine::route::{MAX_HEIGHT, MAX_ROUTES, Route, length};
+use murmel_engine::route::{Look, MAX_HEIGHT, MAX_ROUTES, Route, Shape, length};
+use murmel_engine::route_shape::{MAX_TURNS, MIN_TURNS, openings};
 use serde_json::{Value, json};
 
 use crate::app::MurmelApp;
@@ -71,6 +76,9 @@ pub(crate) struct RouteView {
     drag: Option<Drag>,
     /// The point the viewport's menu was opened on.
     menu: Option<usize>,
+    /// Step back until all of the path is in view: a new circle or spiral
+    /// goes round the model, mostly out of sight.
+    pub(crate) step_back: bool,
     /// The name being typed.
     name: Option<String>,
     drawn: Vec<Option<Drawn>>,
@@ -107,6 +115,36 @@ fn nearest(a: Pos2, b: Pos2, p: Pos2) -> (f32, f32) {
     let t = ((p - a).dot(ab) / ab.length_sq().max(1e-6)).clamp(0.0, 1.0);
     ((a + ab * t).distance(p), t)
 }
+
+/// `shape` as `route.shape` takes it.
+fn shape_input(shape: &Shape) -> Value {
+    let mut v = serde_json::to_value(shape).unwrap_or_default()[shape.key()].take();
+    if let Some(o) = v.as_object_mut() {
+        o.insert("shape".into(), json!(shape.key()));
+    }
+    v
+}
+
+/// Whether `input` asks `route.shape` for a shape that was not there.
+pub(crate) fn new_shape(input: &Value) -> bool {
+    let also = |k: &str| matches!(k, "shape" | "route" | "new");
+    let own = input.as_object();
+    own.is_some_and(|o| {
+        o.contains_key("shape")
+            && o.keys()
+                .all(|k| also(k) || (k == "axis" && o["shape"] == "line"))
+    })
+}
+
+/// The axes by name, as `route.shape` takes them.
+const AXES: [(&str, [f64; 3]); 6] = [
+    ("x", [1.0, 0.0, 0.0]),
+    ("y", [0.0, 1.0, 0.0]),
+    ("z", [0.0, 0.0, 1.0]),
+    ("-x", [-1.0, 0.0, 0.0]),
+    ("-y", [0.0, -1.0, 0.0]),
+    ("-z", [0.0, 0.0, -1.0]),
+];
 
 impl MurmelApp {
     /// The path the window shows, from 0.
@@ -145,6 +183,15 @@ impl MurmelApp {
     pub(crate) fn of_route(&self, mut input: Value) -> Value {
         if let (Some(k), Some(o)) = (self.route_shown(), input.as_object_mut())
             && !o.contains_key("new")
+        {
+            // A new shape does not take the place of points set by hand.
+            let r = &self.session.display.routes[k];
+            if o.contains_key("shape") && r.shape.is_none() && !r.points.is_empty() {
+                o.insert("new".into(), json!(true));
+            }
+        }
+        if let (Some(k), Some(o)) = (self.route_shown(), input.as_object_mut())
+            && !o.contains_key("new")
             && !o.contains_key("all")
         {
             o.insert("route".into(), json!(k + 1));
@@ -154,7 +201,7 @@ impl MurmelApp {
 
     /// The window follows the path a tool made or changed.
     pub(crate) fn route_called(&mut self, id: &str, result: &Value) {
-        if !matches!(id, "route.set" | "route.point") {
+        if !matches!(id, "route.set" | "route.point" | "route.shape") {
             return;
         }
         if let Some(n) = result["route"]["route"].as_u64() {
@@ -178,11 +225,19 @@ impl MurmelApp {
     /// The status bar's hint while the window is open.
     pub(crate) fn route_hint(&self) -> Option<String> {
         self.routing().then(|| {
+            if self.route_shape().is_some() {
+                return self.i18n.tr("route-hint-shape");
+            }
             self.i18n.tr_args(
                 "route-hint",
                 &[("eye", self.key_or_none("route.point:eye").into())],
             )
         })
+    }
+
+    /// The shape of the path the window shows.
+    fn route_shape(&self) -> Option<Shape> {
+        self.session.display.routes.get(self.route_shown()?)?.shape
     }
 
     /// The curve of path `k`, worked out when it changed.
@@ -192,10 +247,9 @@ impl MurmelApp {
             self.route.drawn.resize_with(k + 1, || None);
         }
         let kept = &mut self.route.drawn[k];
-        if kept
-            .as_ref()
-            .is_none_or(|d| d.of.points != r.points || d.of.closed != r.closed)
-        {
+        if kept.as_ref().is_none_or(|d| {
+            d.of.points != r.points || (d.of.closed, d.of.shape) != (r.closed, r.shape)
+        }) {
             *kept = Some(Drawn::new(r));
         }
         kept.as_ref()
@@ -214,6 +268,24 @@ impl MurmelApp {
         }
         let (origin, radius) = self.session.frame();
         let aspect = f64::from(rect.width() / rect.height().max(1.0));
+        if std::mem::take(&mut self.route.step_back)
+            && let Some(d) = shown.and_then(|k| self.drawn(k))
+        {
+            let mut far = cam.clone();
+            for _ in 0..20 {
+                let place = far.projector(origin, radius, aspect);
+                let seen =
+                    |p: &[f64; 3]| place(*p).is_some_and(|q| q.iter().all(|v| v.abs() < 0.95));
+                if d.line.iter().all(seen) {
+                    break;
+                }
+                far.distance *= 1.15;
+            }
+            if far.distance != cam.distance {
+                self.session.camera.distance = far.distance;
+                ui.ctx().request_repaint();
+            }
+        }
         let place = cam.projector(origin, radius, aspect);
         let to_screen = |p: [f64; 3]| {
             place(p).map(|[x, y]| {
@@ -277,7 +349,11 @@ impl MurmelApp {
             self.route.drag = None;
             return;
         };
-        let points = self.session.display.routes[k].points.clone();
+        let shape = self.session.display.routes[k].shape;
+        let points = match &shape {
+            Some(s) => s.handles().to_vec(),
+            None => self.session.display.routes[k].points.clone(),
+        };
         self.route.spots = points
             .iter()
             .enumerate()
@@ -304,7 +380,7 @@ impl MurmelApp {
             if self.route.chosen == Some(i) {
                 painter.circle_stroke(at, r + 3.5, Stroke::new(2.0, color(p.accent)));
             }
-            if big || points.len() <= NUMBERED {
+            if shape.is_none() && (big || points.len() <= NUMBERED) {
                 let text = (i + 1).to_string();
                 let font = FontId::proportional(12.0);
                 let to = at + vec2(9.0, -9.0);
@@ -345,9 +421,24 @@ impl MurmelApp {
             Rect::from_center_size(at, vec2(2.0 * HIT, 2.0 * HIT))
         };
         let r = ui.interact(area, ui.scope_id().with(("route-point", i)), Sense::drag());
-        let name = self
-            .i18n
-            .tr_args("route-point", &[("n", ((i + 1) as i64).into())]);
+        let shape = self.session.display.routes[k].shape;
+        let (name, tip) = match &shape {
+            None => (
+                self.i18n
+                    .tr_args("route-point", &[("n", ((i + 1) as i64).into())]),
+                "route-point-tip",
+            ),
+            Some(s) => {
+                let line = matches!(s, Shape::Line { .. });
+                let (name, tip) = match (line, i) {
+                    (true, 0) => ("route-from", "route-end-tip"),
+                    (true, _) => ("route-to", "route-end-tip"),
+                    (false, 0) => ("route-center", "route-center-tip"),
+                    (false, _) => ("route-start", "route-start-tip"),
+                };
+                (self.i18n.tr(name), tip)
+            }
+        };
         r.widget_info(|| WidgetInfo::labeled(Role::Slider, true, name.clone()));
         if r.hovered() || r.dragged() {
             ui.ctx().set_cursor_icon(if r.dragged() {
@@ -373,7 +464,7 @@ impl MurmelApp {
         }
         if !r.dragged() {
             if self.route.drag.is_none() {
-                r.on_hover_text(self.i18n.tr("route-point-tip"));
+                r.on_hover_text(self.i18n.tr(tip));
             }
             return;
         }
@@ -382,7 +473,15 @@ impl MurmelApp {
             && let Some(h) = hit(q, d.start)
         {
             let to = [0, 1, 2].map(|c| d.start[c] + h[c] - d.grab[c]);
-            if to != point {
+            if to == point {
+                return;
+            }
+            if let Some(s) = &shape {
+                if let Some(s) = s.dragged(i, to) {
+                    let input = self.of_route(shape_input(&s));
+                    self.call("route.shape", input);
+                }
+            } else {
                 let input = json!({"route": k + 1, "point": i + 1, "at": to});
                 self.call("route.point", input);
             }
@@ -410,6 +509,10 @@ impl MurmelApp {
     pub(crate) fn route_click(&mut self, at: Pos2, rect: Rect) {
         if let Some(i) = self.route_dot_at(at) {
             self.route.chosen = Some(i);
+            return;
+        }
+        // A shape's points follow from its values.
+        if self.route_shape().is_some() {
             return;
         }
         if let Some((after, there)) = self.route_line_at(at) {
@@ -450,7 +553,7 @@ impl MurmelApp {
     /// Remember the point the viewport's menu was opened on.
     pub(crate) fn route_menu_at(&mut self, at: Option<Pos2>) {
         self.route.menu = at
-            .filter(|_| self.routing())
+            .filter(|_| self.routing() && self.route_shape().is_none())
             .and_then(|at| self.route_dot_at(at));
     }
 
@@ -497,20 +600,28 @@ impl MurmelApp {
             .default_pos(corner)
             .show(ctx, |ui| {
                 self.route_chooser(ui, own.as_ref(), &mut calls);
-                ui.label(
-                    RichText::new(self.i18n.tr_args(
+                let shape = own.as_ref().and_then(|r| r.shape);
+                let how = match shape {
+                    Some(_) => self.i18n.tr("route-how-shape"),
+                    None => self.i18n.tr_args(
                         "route-how",
                         &[("eye", self.key_or_none("route.point:eye").into())],
-                    ))
-                    .color(color(p.text_secondary)),
-                );
+                    ),
+                };
+                ui.label(RichText::new(how).color(color(p.text_secondary)));
                 let Some(r) = own.as_ref() else { return };
-                self.route_table(ui, r, &mut calls);
+                match &shape {
+                    Some(s) => self.route_shape_rows(ui, s, &mut calls),
+                    None => self.route_table(ui, r, &mut calls),
+                }
+                self.route_look_row(ui, r, &mut calls);
                 ui.horizontal(|ui| {
-                    let mut closed = r.closed;
-                    let c = ui.checkbox(&mut closed, self.i18n.tr("route-closed"));
-                    if self.tip(c, "route.set:closed").changed() {
-                        calls.push(("route.set", json!({ "closed": closed })));
+                    if shape.is_none() {
+                        let mut closed = r.closed;
+                        let c = ui.checkbox(&mut closed, self.i18n.tr("route-closed"));
+                        if self.tip(c, "route.set:closed").changed() {
+                            calls.push(("route.set", json!({ "closed": closed })));
+                        }
                     }
                     let mut on = r.shown;
                     let c = ui.checkbox(&mut on, self.i18n.tr("route-drawn"));
@@ -518,33 +629,36 @@ impl MurmelApp {
                         calls.push(("route.set", json!({ "shown": on })));
                     }
                 });
-                ui.horizontal(|ui| {
-                    let name = self.i18n.tr("default-route-height");
-                    let l = ui.label(&name);
-                    let mut v = 100.0 * r.height;
-                    let s = ui.add(
-                        egui::DragValue::new(&mut v)
-                            .range(0.0..=100.0 * MAX_HEIGHT)
-                            .speed(0.05)
-                            .max_decimals(2)
-                            .suffix(" %"),
-                    );
-                    s.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, name.clone()));
-                    let s = s.on_hover_text(self.i18n.tr("route-height-tip"));
-                    if s.changed() {
-                        calls.push(("route.set", json!({"height": v / 100.0})));
-                    }
-                    for x in [&s, &l] {
-                        x.context_menu(|ui| {
-                            let save = json!({"kind": "route", "values": {"height": r.height}});
-                            if let Some(c) =
-                                self.kind_default_entries(ui, Kind::Route, "height", save)
-                            {
-                                calls.push(c);
-                            }
-                        });
-                    }
-                });
+                // Only clicks take it, and a shape takes none.
+                if shape.is_none() {
+                    ui.horizontal(|ui| {
+                        let name = self.i18n.tr("default-route-height");
+                        let l = ui.label(&name);
+                        let mut v = 100.0 * r.height;
+                        let s = ui.add(
+                            egui::DragValue::new(&mut v)
+                                .range(0.0..=100.0 * MAX_HEIGHT)
+                                .speed(0.05)
+                                .max_decimals(2)
+                                .suffix(" %"),
+                        );
+                        s.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, name.clone()));
+                        let s = s.on_hover_text(self.i18n.tr("route-height-tip"));
+                        if s.changed() {
+                            calls.push(("route.set", json!({"height": v / 100.0})));
+                        }
+                        for x in [&s, &l] {
+                            x.context_menu(|ui| {
+                                let save = json!({"kind": "route", "values": {"height": r.height}});
+                                if let Some(c) =
+                                    self.kind_default_entries(ui, Kind::Route, "height", save)
+                                {
+                                    calls.push(c);
+                                }
+                            });
+                        }
+                    });
+                }
                 ui.separator();
                 let unit = self.session.unit().name();
                 ui.label(self.i18n.tr_args(
@@ -569,6 +683,7 @@ impl MurmelApp {
             } else {
                 input
             };
+            self.route.step_back |= new_shape(&input);
             if id == "route.clear" || input["remove"] == true {
                 self.route.chosen = None;
             }
@@ -619,6 +734,11 @@ impl MurmelApp {
             if self.tip(b, "route.set:new").clicked() {
                 calls.push(("route.set", json!({"new": true})));
             }
+            let menu = ui.menu_button(self.i18n.tr("route-shapes"), |ui| {
+                self.route_shapes(ui, calls);
+            });
+            menu.response
+                .on_hover_text(self.i18n.tr("route-shapes-tip"));
             if own.is_some() {
                 let b = ui.button(self.i18n.tr("route-remove"));
                 if self.tip(b, "route.clear").clicked() {
@@ -649,6 +769,272 @@ impl MurmelApp {
                 calls.push(("route.set", json!({ "name": text })));
             }
         });
+    }
+
+    /// The ready-made shapes to choose from.
+    fn route_shapes(&self, ui: &mut Ui, calls: &mut Vec<Call>) {
+        let mut offer = |ui: &mut Ui, key: &str, input: Value| {
+            if ui.button(self.i18n.tr(key)).clicked() {
+                calls.push(("route.shape", input));
+                ui.close();
+            }
+        };
+        let mesh = self.session.mesh.as_ref().map(|m| m.domain());
+        if mesh.is_some_and(|m| openings(m).len() > 1) {
+            offer(ui, "route-line-openings", json!({"shape": "line"}));
+        }
+        for (key, axis) in [
+            ("route-line-x", "x"),
+            ("route-line-y", "y"),
+            ("route-line-z", "z"),
+        ] {
+            offer(ui, key, json!({"shape": "line", "axis": axis}));
+        }
+        ui.separator();
+        offer(ui, "route-circle", json!({"shape": "circle"}));
+        offer(ui, "route-spiral", json!({"shape": "spiral"}));
+    }
+
+    /// Three coordinates to type; the new place when one changed.
+    fn route_place_spins(&self, ui: &mut Ui, name: &str, now: [f64; 3]) -> Option<[f64; 3]> {
+        let speed = (self.session.scene_bounds().radius() / 250.0).max(1e-9);
+        let height = ui.spacing().interact_size.y;
+        let mut to = None;
+        for (c, axis) in ["x", "y", "z"].into_iter().enumerate() {
+            // As wide as the longest number, so the columns stand still.
+            let v = ui
+                .allocate_ui(vec2(92.0, height), |ui| {
+                    ui.set_min_width(92.0);
+                    spin(ui, now[c], format!("{name}, {axis}"), |d| {
+                        d.speed(speed)
+                            .prefix(format!("{axis} "))
+                            .custom_formatter(|v, _| number(v))
+                    })
+                })
+                .inner;
+            if let Some(v) = v {
+                let mut at = now;
+                at[c] = v;
+                to = Some(at);
+            }
+        }
+        to
+    }
+
+    /// The values of a shape.
+    fn route_shape_rows(&mut self, ui: &mut Ui, shape: &Shape, calls: &mut Vec<Call>) {
+        let b = self.session.scene_bounds();
+        let speed = (b.radius() / 250.0).max(1e-9);
+        let kind = shape.key();
+        ui.strong(self.i18n.tr(&format!("route-shape-{kind}")));
+        let set = |calls: &mut Vec<Call>, key: &str, v: Value| {
+            let mut input = json!({ "shape": kind });
+            input[key] = v;
+            calls.push(("route.shape", input));
+        };
+        egui::Grid::new("route-shape")
+            .num_columns(2)
+            .show(ui, |ui| {
+                let value = |ui: &mut Ui,
+                             calls: &mut Vec<Call>,
+                             name: &str,
+                             key: &'static str,
+                             now: f64| {
+                    let label = self.i18n.tr(name);
+                    let l = ui.label(&label);
+                    let mut v = now;
+                    let mut d = egui::DragValue::new(&mut v).custom_formatter(|v, _| number(v));
+                    d = match key {
+                        "turns" => d.speed(0.02).range(-MAX_TURNS..=MAX_TURNS),
+                        "start_deg" => d.speed(0.5).suffix("°"),
+                        _ => d.speed(speed).range(0.0..=f64::MAX),
+                    };
+                    let r = ui.add(d);
+                    r.widget_info(|| WidgetInfo::labeled(Role::SpinButton, true, label.clone()));
+                    if r.changed() {
+                        // Turns pass their gap round 0 on the way to the
+                        // other side.
+                        let v = if key == "turns" && v.abs() < MIN_TURNS {
+                            if v < now { -MIN_TURNS } else { MIN_TURNS }
+                        } else {
+                            v
+                        };
+                        if key != "radius" || v > 0.0 {
+                            set(calls, key, json!(v));
+                        }
+                    }
+                    // What can be your default: the turns, and the radius as
+                    // a share of the model.
+                    let (own, share) = match key {
+                        "turns" => ("turns", now),
+                        "radius" if b.radius() > 0.0 => ("round", now / b.radius()),
+                        _ => ("", 0.0),
+                    };
+                    if !own.is_empty() {
+                        for x in [&r, &l] {
+                            x.context_menu(|ui| {
+                                let save = json!({"kind": "route_shape", "values": {own: share}});
+                                if let Some(c) =
+                                    self.kind_default_entries(ui, Kind::RouteShape, own, save)
+                                {
+                                    calls.push(c);
+                                }
+                            });
+                        }
+                    }
+                    ui.end_row();
+                };
+                match *shape {
+                    Shape::Line { from, to } => {
+                        for (name, key, now) in
+                            [("route-from", "from", from), ("route-to", "to", to)]
+                        {
+                            let label = self.i18n.tr(name);
+                            ui.label(&label);
+                            ui.horizontal(|ui| {
+                                if let Some(at) = self.route_place_spins(ui, &label, now) {
+                                    set(calls, key, json!(at));
+                                }
+                                self.route_opening(ui, &label, |patch| {
+                                    set(calls, key, json!(patch))
+                                });
+                            });
+                            ui.end_row();
+                        }
+                    }
+                    Shape::Circle {
+                        center,
+                        axis,
+                        radius,
+                        start_deg,
+                    } => {
+                        self.route_round_rows(ui, center, axis, |key, v| set(calls, key, v));
+                        value(ui, calls, "route-radius", "radius", radius);
+                        value(ui, calls, "route-start-deg", "start_deg", start_deg);
+                    }
+                    Shape::Spiral {
+                        center,
+                        axis,
+                        radius,
+                        end_radius,
+                        length,
+                        turns,
+                        start_deg,
+                    } => {
+                        self.route_round_rows(ui, center, axis, |key, v| set(calls, key, v));
+                        value(ui, calls, "route-radius", "radius", radius);
+                        value(ui, calls, "route-end-radius", "end_radius", end_radius);
+                        value(ui, calls, "route-spiral-length", "length", length);
+                        value(ui, calls, "default-route_shape-turns", "turns", turns);
+                        value(ui, calls, "route-start-deg", "start_deg", start_deg);
+                    }
+                }
+            });
+        let b = ui.button(self.i18n.tr("route-free"));
+        if self.tip(b, "route.shape:free").clicked() {
+            calls.push(("route.shape", json!({"free": true})));
+        }
+    }
+
+    /// The centre and the axis of a circle or a spiral.
+    fn route_round_rows(
+        &self,
+        ui: &mut Ui,
+        center: [f64; 3],
+        axis: [f64; 3],
+        mut set: impl FnMut(&str, Value),
+    ) {
+        let label = self.i18n.tr("route-center");
+        ui.label(&label);
+        ui.horizontal(|ui| {
+            if let Some(at) = self.route_place_spins(ui, &label, center) {
+                set("center", json!(at));
+            }
+        });
+        ui.end_row();
+        let label = self.i18n.tr("route-axis");
+        ui.label(&label);
+        let now = AXES
+            .iter()
+            .find(|a| a.1 == axis)
+            .map_or_else(|| axis.map(number).join(", "), |a| a.0.to_string());
+        pick(ui, "route-axis", &label, &now, |ui| {
+            for (name, dir) in AXES {
+                if ui.selectable_label(dir == axis, name).clicked() {
+                    set("axis", json!(name));
+                }
+            }
+        });
+        ui.end_row();
+    }
+
+    /// A menu of the openings and the other patches for an end of a line.
+    fn route_opening(&self, ui: &mut Ui, end: &str, mut chosen: impl FnMut(&str)) {
+        let Some(mesh) = self.session.mesh.as_ref().map(|m| m.domain()) else {
+            return;
+        };
+        let first = openings(mesh);
+        let rest = mesh.patches.iter().map(|p| p.name.as_str());
+        let all: Vec<&str> = first
+            .iter()
+            .copied()
+            .chain(rest.filter(|n| !first.contains(n)))
+            .collect();
+        let tip = self.i18n.tr("route-on-patch");
+        let menu = ui.menu_button(self.i18n.tr("route-patch"), |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(300.0)
+                .show(ui, |ui| {
+                    for (k, name) in all.iter().enumerate() {
+                        if k == first.len() && k > 0 {
+                            ui.separator();
+                        }
+                        if ui.button(*name).clicked() {
+                            chosen(name);
+                            ui.close();
+                        }
+                    }
+                });
+        });
+        let named = format!("{end}: {tip}");
+        menu.response
+            .on_hover_text(tip)
+            .widget_info(|| WidgetInfo::labeled(Role::Button, true, named.clone()));
+    }
+
+    /// Where the ride along the path looks.
+    fn route_look_row(&self, ui: &mut Ui, r: &Route, calls: &mut Vec<Call>) {
+        let label = self.i18n.tr("route-look");
+        ui.horizontal(|ui| {
+            ui.label(&label)
+                .on_hover_text(self.i18n.tr("route-look-tip"));
+            let key = match r.look {
+                Look::Ahead => "route-look-ahead",
+                Look::Center => "route-look-center",
+                Look::At(_) => "route-look-at",
+            };
+            pick(ui, "route-look", &label, &self.i18n.tr(key), |ui| {
+                // A place starts where the view is turned about now.
+                let place = r.target().unwrap_or(self.session.camera.target);
+                for (k, v) in [
+                    ("route-look-ahead", json!("ahead")),
+                    ("route-look-center", json!("center")),
+                    ("route-look-at", json!(place)),
+                ] {
+                    let on = k == key;
+                    if ui.selectable_label(on, self.i18n.tr(k)).clicked() && !on {
+                        calls.push(("route.set", json!({ "look": v })));
+                    }
+                }
+            });
+        });
+        if let Look::At(p) = r.look {
+            ui.horizontal(|ui| {
+                if let Some(at) = self.route_place_spins(ui, &label, p) {
+                    calls.push(("route.set", json!({ "look": at })));
+                }
+            });
+        }
     }
 
     /// The points, each with its coordinates to type and a button that
