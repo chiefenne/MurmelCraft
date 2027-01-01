@@ -1,0 +1,1 @@
+- **`murmel --version`.** It prints the version in one line (`murmel 1.1.0`), also as `-V`, without reading the settings. `murmel info` still gives version and platform as JSON.

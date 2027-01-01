@@ -1018,7 +1018,8 @@ murmel commands [--markdown]              # every tool with its schema (docs/too
 murmel keys [--markdown]                  # every command and key (docs/keys.md)
 murmel menus --markdown                   # the menus (docs/menus.md)
 murmel diag codes                         # what each code means
-murmel info                               # version and platform
+murmel info                               # version and platform (JSON)
+murmel --version                          # the version in one line
 ```
 
 | Window key | Does | Window key | Does |
