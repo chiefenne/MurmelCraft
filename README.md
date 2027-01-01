@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  New here? Take the <b><a href="docs/quickstart.md">quick start</a></b>: from an STL file to a picture of the flow in about half an hour.
+  New here? Take the <b><a href="https://github.com/chiefenne/Foehncraft/blob/main/docs/quickstart.md">FoehnCraft quick start</a></b>, from an STL file to a picture of the flow in about half an hour. Then the <b><a href="docs/quickstart.md">MurmelCraft quick start</a></b> looks closer at that result.
 </p>
 
 <table>
@@ -316,7 +316,7 @@ release paths and what to do when it does not connect:
 
 | Kind | Where |
 |---|---|
-| **Quick start**: from an STL to a picture of the flow, with KoflCraft and FoehnCraft, by hand and with an AI assistant | [docs/quickstart.md](docs/quickstart.md) |
+| **Quick start**: the window, slices, surfaces and the search, with the result of the FoehnCraft quick start | [docs/quickstart.md](docs/quickstart.md) |
 | Install and update on macOS, Linux and Windows; the Kraxn installer | [docs/install.md](docs/install.md), [docs/kraxn.md](docs/kraxn.md) |
 | Which tool for what, how to call it, what works with what | [docs/guide.md](docs/guide.md), [docs/recipes.md](docs/recipes.md) |
 | Everything on `main` now, and the pictures of the window | [docs/features.md](docs/features.md), [docs/gallery.md](docs/gallery.md) |
