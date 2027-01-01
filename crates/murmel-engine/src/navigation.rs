@@ -43,17 +43,84 @@ pub enum Gesture {
     Pinch,
 }
 
-/// How a mouse orbit drag turns the view.
+/// How a mouse orbit drag turns the view. Every style tilts about the
+/// screen's right axis as the pointer moves up or down; they differ in the
+/// axis a sideways drag turns about, and in whether the tilt stops.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OrbitStyle {
-    /// Turn about the screen axes with no stop at the poles, as the
-    /// SpaceMouse does; the up vector follows.
+    /// Turn about the world up axis, with no stop at the poles.
     #[default]
     Free,
+    /// Turn about the axis that pointed up on the screen when the button
+    /// went down; the next press takes the screen as it then is.
+    ScreenAtPress,
+    /// Turn about the model axis (X, Y or Z) that was nearest to the
+    /// screen's up when the button went down.
+    NearestAxis,
+    /// Turn about the screen's up axis as it is at every moment, as a ball
+    /// rolled under the hand.
+    Trackball,
     /// Turn about the world up axis and tilt up to the poles, keeping the
     /// horizon level.
     Turntable,
+}
+
+impl OrbitStyle {
+    /// In the order the window lists them and the switch steps through.
+    pub const ALL: [OrbitStyle; 5] = [
+        OrbitStyle::Free,
+        OrbitStyle::ScreenAtPress,
+        OrbitStyle::NearestAxis,
+        OrbitStyle::Trackball,
+        OrbitStyle::Turntable,
+    ];
+
+    /// The name in navigation.toml and of the translation
+    /// `settings-orbit-<key>`.
+    pub fn key(self) -> &'static str {
+        match self {
+            OrbitStyle::Free => "free",
+            OrbitStyle::ScreenAtPress => "screen_at_press",
+            OrbitStyle::NearestAxis => "nearest_axis",
+            OrbitStyle::Trackball => "trackball",
+            OrbitStyle::Turntable => "turntable",
+        }
+    }
+
+    /// The style after this one, round and round.
+    pub fn next(self) -> OrbitStyle {
+        let at = Self::ALL.iter().position(|s| *s == self).unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()]
+    }
+}
+
+/// The point a mouse orbit drag turns about.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrbitPivot {
+    /// The point of the model under the pointer where the drag starts, or
+    /// the middle of what is shown when it starts beside the model.
+    #[default]
+    Cursor,
+    /// The middle of what is shown.
+    Model,
+    /// The middle of the view.
+    View,
+}
+
+impl OrbitPivot {
+    pub const ALL: [OrbitPivot; 3] = [OrbitPivot::Cursor, OrbitPivot::Model, OrbitPivot::View];
+
+    /// The name in navigation.toml and of the translation
+    /// `settings-orbit-pivot-<key>`.
+    pub fn key(self) -> &'static str {
+        match self {
+            OrbitPivot::Cursor => "cursor",
+            OrbitPivot::Model => "model",
+            OrbitPivot::View => "view",
+        }
+    }
 }
 
 /// Modifier keys that must be held (all others must be up).
@@ -243,9 +310,12 @@ pub struct Navigation {
     /// Degrees of orbit per pixel of drag.
     #[serde(default = "orbit_speed")]
     pub orbit_speed: f64,
-    /// Free orbit past the poles, or a level turntable.
+    /// The axes a mouse orbit turns about.
     #[serde(default)]
     pub orbit: OrbitStyle,
+    /// The point a mouse orbit turns about.
+    #[serde(default)]
+    pub orbit_pivot: OrbitPivot,
     /// Zoom factor exponent per scroll point or drag pixel.
     #[serde(default = "zoom_speed")]
     pub zoom_speed: f64,
@@ -292,6 +362,7 @@ impl Navigation {
             invert_zoom: false,
             orbit_speed: orbit_speed(),
             orbit: OrbitStyle::default(),
+            orbit_pivot: OrbitPivot::default(),
             zoom_speed: zoom_speed(),
             click_slop_px: click_slop(),
             bindings,
@@ -423,13 +494,21 @@ mod tests {
             assert_eq!(serde_json::to_value(g).unwrap(), g.key());
         }
         assert_eq!(Action::ALL.len(), 8);
+        for s in OrbitStyle::ALL {
+            assert_eq!(serde_json::to_value(s).unwrap(), s.key());
+        }
+        for p in OrbitPivot::ALL {
+            assert_eq!(serde_json::to_value(p).unwrap(), p.key());
+        }
     }
 
     /// Invariant: navigation.toml round-trips, and a file of another
     /// format is refused.
     #[test]
     fn toml_round_trip() {
-        let n = Navigation::preset("apple").unwrap();
+        let mut n = Navigation::preset("apple").unwrap();
+        n.orbit = OrbitStyle::ScreenAtPress;
+        n.orbit_pivot = OrbitPivot::View;
         let t = n.to_toml().unwrap();
         assert_eq!(Navigation::from_toml(&t).unwrap(), n);
         assert!(Navigation::from_toml("format = \"x\"\npreset = \"a\"\nbindings = []").is_err());

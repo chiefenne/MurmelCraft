@@ -5,7 +5,6 @@
 use std::path::PathBuf;
 
 use egui::{Align, Color32, Layout, RichText, Role, Sense, Ui, WidgetInfo};
-use murmel_engine::navigation::OrbitStyle;
 use murmel_engine::{Session, Theme, Tokens, settings};
 use murmel_tools::Diagnostic;
 use serde_json::{Value, json};
@@ -102,6 +101,9 @@ pub struct MurmelApp {
     pub(crate) orbit_pivot: Option<[f64; 3]>,
     /// Free orbit: whether the view was upside down when the drag began.
     pub(crate) orbit_upside: Option<bool>,
+    /// The axis an orbit drag turns about, taken from the screen at its
+    /// start (`Camera::press_axis`).
+    pub(crate) orbit_axis: Option<[f64; 3]>,
     /// Zoom to box is armed (W or the toolbar): the next primary drag
     /// draws the rubber band.
     pub(crate) zoom_armed: bool,
@@ -437,6 +439,7 @@ impl MurmelApp {
             histogram: None,
             orbit_pivot: None,
             orbit_upside: None,
+            orbit_axis: None,
             zoom_armed: false,
             band: None,
             toolbar_compact: false,
@@ -1233,34 +1236,7 @@ impl MurmelApp {
         if let Some((tool, input)) = keep {
             self.call(tool, input);
         }
-        // Mouse orbit: free past the poles, or a level turntable.
-        let style = match self.session.navigation.orbit {
-            OrbitStyle::Free => "free",
-            OrbitStyle::Turntable => "turntable",
-        };
-        let short = self.i18n.tr(&format!("toolbar-orbit-{style}"));
-        let b = ui.add(egui::Button::new(RichText::new(short.clone())));
-        let line = self.i18n.tr("toolbar-orbit-tip");
-        let long = self.i18n.tr(&format!("settings-orbit-{style}-tip"));
-        let b = self.tip_as(
-            b,
-            "settings.orbit:toggle",
-            Some(short.clone()),
-            Some(format!("{long} {line}")),
-        );
-        let name = self
-            .i18n
-            .tr_args("toolbar-orbit-name", &[("style", short.into())]);
-        b.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
-        if b.clicked()
-            && let Some(c) = self
-                .commands
-                .iter()
-                .find(|c| c.id == "settings.orbit:toggle")
-            && let Some((tool, input)) = c.input(&self.session)
-        {
-            self.call(tool, input);
-        }
+        self.orbit_picker(ui);
         ui.separator();
         self.group_label(ui, "display", secondary);
         let mode = self.session.display.render_mode;

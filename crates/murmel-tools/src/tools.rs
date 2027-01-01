@@ -9,7 +9,7 @@ use murmel_engine::field::{
 };
 use murmel_engine::inspect::{in_unit, probe_rows};
 use murmel_engine::measure::{self, SNAP_RADIUS_PX};
-use murmel_engine::navigation::{Binding, Navigation, OrbitStyle, PRESETS};
+use murmel_engine::navigation::{Binding, Navigation, OrbitPivot, OrbitStyle, PRESETS};
 use murmel_engine::session_file::{SessionFile, absolute};
 use murmel_engine::settings::{Agents, Settings, save_navigation, save_settings};
 use murmel_engine::{
@@ -345,9 +345,13 @@ struct Orbit {
     /// Turn about this world point instead of the target.
     #[serde(default)]
     pivot: Option<[f64; 3]>,
-    /// free or turntable; the navigation setting when left out.
+    /// The axes to turn about; the navigation setting when left out.
     #[serde(default)]
     style: Option<OrbitStyle>,
+    /// screen_at_press and nearest_axis: the axis of the turn, as the
+    /// window took it from the screen at the start of a drag.
+    #[serde(default)]
+    axis: Option<[f64; 3]>,
     /// Free orbit: turn as for a view that is (true) or is not upside
     /// down; the window passes the state at the start of a drag.
     #[serde(default)]
@@ -367,14 +371,22 @@ fn view_orbit(input: Value, s: &mut Session) -> Run {
         Some(u) if style == OrbitStyle::Free && u != s.camera.upside_down() => -dyaw,
         _ => dyaw,
     };
+    if let Some(a) = i.axis {
+        for v in a {
+            finite(v, "axis")?;
+        }
+        if a == [0.0; 3] {
+            return Err(Diagnostic::new("TOOL002", "axis has no direction"));
+        }
+    }
     match i.pivot {
         Some(p) => {
             for v in p {
                 finite(v, "pivot")?;
             }
-            s.camera.orbit_about(style, dyaw, dpitch, p);
+            s.camera.orbit_about(style, i.axis, dyaw, dpitch, p);
         }
-        None => s.camera.orbit_with(style, dyaw, dpitch),
+        None => s.camera.orbit_with(style, i.axis, dyaw, dpitch),
     }
     Ok(camera_json(s))
 }
@@ -1801,6 +1813,7 @@ struct SetBindings {
     invert_zoom: Option<bool>,
     orbit_speed: Option<f64>,
     orbit: Option<OrbitStyle>,
+    orbit_pivot: Option<OrbitPivot>,
     zoom_speed: Option<f64>,
 }
 
@@ -1977,8 +1990,10 @@ fn settings_set_bindings(input: Value, s: &mut Session) -> Run {
     if let Some(v) = i.orbit_speed {
         nav.orbit_speed = finite(v, "orbit_speed")?.clamp(0.01, 5.0);
     }
-    // The orbit style is not a binding: a preset keeps it.
+    // The orbit's axes and turning point are no bindings: a preset keeps
+    // them.
     nav.orbit = i.orbit.unwrap_or(s.navigation.orbit);
+    nav.orbit_pivot = i.orbit_pivot.unwrap_or(s.navigation.orbit_pivot);
     if let Some(v) = i.zoom_speed {
         nav.zoom_speed = finite(v, "zoom_speed")?.clamp(1e-4, 0.1);
     }
@@ -3809,10 +3824,10 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         id: "view.orbit",
-        version: 2,
+        version: 3,
         action: Action::Read,
         label_key: "tool-view-orbit",
-        summary: "Turn the camera (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space). Style free (the default setting) turns about the up axis and tilts about the screen right axis with no stop at the poles (upside down, the turn is reversed); turntable stops the tilt at the poles. upside_down (free) keeps the turn direction a drag started with.",
+        summary: "Turn the camera (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space). The tilt is about the screen right axis; style says what the turn is about: free (the default setting) the up axis, with no stop at the poles (upside down, the turn is reversed); screen_at_press the screen's up axis as it was when the drag began; nearest_axis the model axis (X, Y or Z) nearest to the screen's up at that moment; trackball the screen's up axis as it is at every step; turntable the up axis, the tilt stopping at the poles. axis (screen_at_press, nearest_axis) gives the axis of a drag under way, left out it is taken from the view now; upside_down (free) keeps the turn direction a drag started with.",
         outputs: &[],
         reads: &[],
         input_schema: || {
@@ -3821,7 +3836,8 @@ pub static TOOLS: &[Tool] = &[
                     "yaw_deg": {"type": "number"},
                     "pitch_deg": {"type": "number"},
                     "pivot": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
-                    "style": {"enum": ["free", "turntable"]},
+                    "style": {"enum": OrbitStyle::ALL.map(OrbitStyle::key)},
+                    "axis": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
                     "upside_down": {"type": "boolean"}
                 }),
                 &[],
@@ -6374,7 +6390,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::WriteFiles,
         label_key: "tool-settings-set-bindings",
-        summary: "Choose a navigation preset (three_button, apple, fusion, paraview) or a custom binding table and write navigation.toml in the config folder.",
+        summary: "Choose a navigation preset (three_button, apple, fusion, paraview) or a custom binding table, the speeds, and how a mouse orbit turns (orbit: the axes, see view.orbit; orbit_pivot: about the point under the cursor, the middle of the model shown or the middle of the view), and write navigation.toml in the config folder.",
         outputs: &[],
         reads: &[],
         input_schema: || {
@@ -6397,7 +6413,8 @@ pub static TOOLS: &[Tool] = &[
                     "zoom_to_cursor": {"type": "boolean"},
                     "invert_zoom": {"type": "boolean"},
                     "orbit_speed": {"type": "number"},
-                    "orbit": {"enum": ["free", "turntable"]},
+                    "orbit": {"enum": OrbitStyle::ALL.map(OrbitStyle::key)},
+                    "orbit_pivot": {"enum": OrbitPivot::ALL.map(OrbitPivot::key)},
                     "zoom_speed": {"type": "number"}
                 }),
                 &[],

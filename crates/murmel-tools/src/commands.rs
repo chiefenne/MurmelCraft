@@ -9,7 +9,7 @@
 //! and the tests all read the same keys.
 
 use murmel_engine::keys::KeyMap;
-use murmel_engine::navigation::OrbitStyle;
+use murmel_engine::navigation::{OrbitPivot, OrbitStyle};
 use murmel_engine::{
     ColorBy, FieldMode, Item, Metric, Projection, Quality, RenderMode, Session, StandardView,
 };
@@ -764,32 +764,44 @@ pub fn commands() -> Vec<Command> {
             Some(json!({"show": s.display.hide_handles}))
         }),
     ));
-    // Mouse orbit style (the maintainer's card of 2026-12-05: free by
-    // default, turntable as a switch); the toolbar button toggles.
+    // How a mouse orbit turns (the maintainer's card of 2026-12-05: free
+    // by default; more styles to try on 2027-01-01): the switch steps
+    // through the styles, so one key compares them.
     v.push(cmd(
         "settings.orbit:toggle",
         "cmd-orbit-style-toggle",
         "view",
         &[],
         Dynamic("settings.set_bindings", |s| {
-            Some(json!({"orbit": match s.navigation.orbit {
-                OrbitStyle::Free => OrbitStyle::Turntable,
-                OrbitStyle::Turntable => OrbitStyle::Free,
-            }}))
+            Some(json!({"orbit": s.navigation.orbit.next()}))
         }),
     ));
-    for (name, style) in [
-        ("free", OrbitStyle::Free),
-        ("turntable", OrbitStyle::Turntable),
-    ] {
+    for style in OrbitStyle::ALL {
         v.push(cmd(
-            format!("settings.orbit:{name}"),
-            format!("cmd-orbit-style-{name}"),
+            format!("settings.orbit:{}", style.key()),
+            format!("cmd-orbit-style-{}", style.key()),
             "view",
             &[],
             Tool("settings.set_bindings", json!({ "orbit": style })),
         ));
     }
+    for pivot in OrbitPivot::ALL {
+        v.push(cmd(
+            format!("settings.orbit_pivot:{}", pivot.key()),
+            format!("cmd-orbit-pivot-{}", pivot.key()),
+            "view",
+            &[],
+            Tool("settings.set_bindings", json!({ "orbit_pivot": pivot })),
+        ));
+    }
+    // The way back to a level horizon after a free turn.
+    v.push(cmd(
+        "view.orbit:level",
+        "cmd-orbit-level",
+        "view",
+        &[],
+        Tool("view.set_camera", json!({ "roll_deg": 0.0 })),
+    ));
     // What the window shows while work goes on (the maintainer's cards of
     // 2026-12-25).
     for i in murmel_engine::settings::Indicator::ALL {

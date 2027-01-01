@@ -405,14 +405,14 @@ impl MurmelApp {
             self.call("view.standard", json!({ "view": view }));
         }
         if resp.drag_started() {
-            self.orbit_upside = Some(self.session.camera.upside_down());
+            self.orbit_press();
         }
         if resp.dragged() {
             let d = resp.drag_delta();
             self.orbit_by_drag(d.x as f64, d.y as f64);
         }
         if resp.drag_stopped() {
-            self.orbit_upside = None;
+            self.orbit_release();
         }
         self.cube_busy = resp.dragged();
 
@@ -504,10 +504,27 @@ impl MurmelApp {
         });
     }
 
+    /// An orbit drag starts: what its turn is about is read from the
+    /// screen now and holds until the button is let go. The free orbit
+    /// keeps one turn direction (as Blender does), so crossing a pole
+    /// mid-drag does not reverse it; the styles that turn about an axis of
+    /// the screen or of the model keep that axis.
+    pub(crate) fn orbit_press(&mut self) {
+        let c = &self.session.camera;
+        self.orbit_upside = Some(c.upside_down());
+        self.orbit_axis = c.press_axis(self.session.navigation.orbit);
+    }
+
+    pub(crate) fn orbit_release(&mut self) {
+        self.orbit_pivot = None;
+        self.orbit_upside = None;
+        self.orbit_axis = None;
+    }
+
     /// Orbit by a drag of `dx`, `dy` pixels (y down), about the pivot the
     /// viewport drag chose (the cube's drag has none: about the target).
     /// The engine maps the drag ([`murmel_engine::Camera::drag_orbit`]);
-    /// the free orbit keeps the turn direction the drag started with.
+    /// see [`Self::orbit_press`] for what the drag keeps.
     pub(crate) fn orbit_by_drag(&mut self, dx: f64, dy: f64) {
         let nav = &self.session.navigation;
         let (yaw, pitch) = self
@@ -520,6 +537,9 @@ impl MurmelApp {
         }
         if let Some(u) = self.orbit_upside {
             input["upside_down"] = json!(u);
+        }
+        if let Some(a) = self.orbit_axis {
+            input["axis"] = json!(a);
         }
         self.call("view.orbit", input);
     }

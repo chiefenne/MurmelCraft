@@ -3,7 +3,7 @@
 //! tools, the view note and the axis triad.
 
 use egui::{Color32, PointerButton, Pos2, Rect, RichText, Role, Sense, Ui, WidgetInfo};
-use murmel_engine::navigation::{Action, Button, Mods};
+use murmel_engine::navigation::{Action, Button, Mods, OrbitPivot};
 use murmel_render::{MeshRenderer, View};
 use serde_json::json;
 
@@ -440,18 +440,19 @@ impl MurmelApp {
             if self.flat().is_some() && matches!(self.drag, Some(Action::Orbit | Action::Roll)) {
                 self.drag = Some(Action::Pan);
             }
-            self.orbit_pivot = None;
+            self.orbit_release();
             if self.drag == Some(Action::ZoomBox) {
                 let start = ui.input(|i| i.pointer.press_origin());
                 self.band = start.map(|p| (p, p));
             }
-            self.orbit_upside = None;
             if self.drag == Some(Action::Orbit) {
                 let start = ui.input(|i| i.pointer.press_origin());
-                self.orbit_pivot = self.pivot_at(start.map(|p| ndc(p, rect)));
-                // One turn direction for the whole drag (as Blender
-                // does), so crossing a pole mid-drag does not reverse it.
-                self.orbit_upside = Some(self.session.camera.upside_down());
+                self.orbit_pivot = match nav.orbit_pivot {
+                    OrbitPivot::Cursor => self.pivot_at(start.map(|p| ndc(p, rect))),
+                    OrbitPivot::Model => self.pivot_at(None),
+                    OrbitPivot::View => None,
+                };
+                self.orbit_press();
             }
         }
         if resp.dragged()
@@ -541,8 +542,7 @@ impl MurmelApp {
             }
             self.look_let_go();
             self.drag = None;
-            self.orbit_pivot = None;
-            self.orbit_upside = None;
+            self.orbit_release();
         }
         let plain = Mods { shift: false, ..m };
         let click = resp
