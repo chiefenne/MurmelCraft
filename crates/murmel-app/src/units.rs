@@ -74,11 +74,36 @@ impl MurmelApp {
         self.settings_heading(ui, "settings-units");
         ui.label(RichText::new(self.i18n.tr("settings-units-note")).small());
         let mut call = None;
-        egui::Grid::new("settings-units")
+        // The usual ones in sight, so the settings below stay near.
+        let (usual, others): (Vec<_>, Vec<_>) = Quantity::ALL.into_iter().partition(|q| {
+            matches!(
+                q,
+                Quantity::Temperature | Quantity::Pressure | Quantity::Velocity
+            )
+        });
+        self.unit_grid(ui, "settings-units", &usual, &mut call);
+        egui::CollapsingHeader::new(self.i18n.tr("settings-units-more"))
+            .id_salt("settings-units-more")
+            .show(ui, |ui| {
+                self.unit_grid(ui, "settings-units-others", &others, &mut call);
+            });
+        if !self.session.units.defaults.is_empty()
+            && ui.button(self.i18n.tr("settings-units-reset")).clicked()
+        {
+            call = Some(json!({"reset": true}));
+        }
+        if let Some(input) = call {
+            self.call("settings.set_units", input);
+        }
+    }
+
+    /// A row for each quantity: its name and its default unit.
+    fn unit_grid(&self, ui: &mut Ui, id: &str, quantities: &[Quantity], call: &mut Option<Value>) {
+        egui::Grid::new(id)
             .num_columns(2)
             .spacing([12.0, 4.0])
             .show(ui, |ui| {
-                for q in Quantity::ALL {
+                for &q in quantities {
                     let name = self.i18n.tr(&format!("quantity-{}", q.key()));
                     let now = self.session.units.default_of(q);
                     let as_it_is = self.i18n.tr("settings-units-file");
@@ -92,12 +117,12 @@ impl MurmelApp {
                                 && ui.selectable_label(now.is_none(), &as_it_is).clicked()
                                 && now.is_some()
                             {
-                                call = Some(json!({"units": {q.key(): null}}));
+                                *call = Some(json!({"units": {q.key(): null}}));
                             }
                             for u in q.units() {
                                 let on = now == Some(u);
                                 if ui.selectable_label(on, u.symbol).clicked() && !on {
-                                    call = Some(json!({"units": {q.key(): u.symbol}}));
+                                    *call = Some(json!({"units": {q.key(): u.symbol}}));
                                 }
                             }
                         })
@@ -108,14 +133,6 @@ impl MurmelApp {
                     ui.end_row();
                 }
             });
-        if !self.session.units.defaults.is_empty()
-            && ui.button(self.i18n.tr("settings-units-reset")).clicked()
-        {
-            call = Some(json!({"reset": true}));
-        }
-        if let Some(input) = call {
-            self.call("settings.set_units", input);
-        }
     }
 
     /// Whether the window still waits for what becomes of the settings of

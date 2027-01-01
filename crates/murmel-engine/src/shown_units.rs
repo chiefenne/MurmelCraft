@@ -476,6 +476,8 @@ impl Shown {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     fn near(a: f64, b: f64) {
@@ -604,8 +606,10 @@ mod tests {
             let mut all: Vec<String> = q
                 .units()
                 .iter()
-                .flat_map(|u| std::iter::once(&u.symbol).chain(u.aliases))
-                .map(|n| plain(n))
+                .flat_map(|u| {
+                    let own = std::iter::once(&u.symbol).chain(u.aliases);
+                    own.map(|n| plain(n)).collect::<BTreeSet<_>>()
+                })
                 .collect();
             let n = all.len();
             all.sort();

@@ -544,6 +544,7 @@ status-history = Reading the history of the probes: { $done } of { $n } steps
 settings-units = Units
 settings-units-note = Units of the values on the colour bars, in pictures, probes, Properties and plots. Files and tool calls stay in the units of the file (SI).
 settings-units-file = As in the file
+settings-units-more = Other quantities
 settings-units-reset = Reset to the built-in units
 quantity-temperature = Temperature
 quantity-temperature_difference = Temperature difference

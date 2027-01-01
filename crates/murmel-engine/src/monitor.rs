@@ -1271,4 +1271,28 @@ mod tests {
         assert_eq!((rows(0), rows(1), rows(2)), (80, 80, 80));
         let _ = std::fs::remove_dir_all(&d);
     }
+
+    /// Invariant (the maintainer's card of 2027-01-01): a monitored
+    /// temperature draws in °C with its axis named so, limits given in
+    /// kelvin included, while the view for data keeps the table's values.
+    /// Broken by converting the points and not the axis, or both views.
+    #[test]
+    fn temperatures_draw_in_celsius() {
+        let i18n = I18n::english().unwrap();
+        let mut r = run("r1", "a", 1.0);
+        let c = r.tables[0].columns.len() - 1;
+        r.tables[0].columns[c].name = "Outlet temperature".into();
+        r.tables[0].columns[c].unit = "K".into();
+        let mut m = monitor(&[r]);
+        m.spec.plots[0].traces.drain(..1);
+        m.spec.plots[0].left.log = false;
+        m.spec.plots[0].left.min = Some(273.15);
+        let units = crate::shown_units::Units::default();
+        let (shown, data) = (m.view(&i18n, Some(&units)), m.view(&i18n, None));
+        let (a, b) = (&shown.plots[0].lines[0], &data.plots[0].lines[0]);
+        assert_eq!((a.unit.as_str(), b.unit.as_str()), ("°C", "K"));
+        assert!((a.points[0][1] - (b.points[0][1] - 273.15)).abs() < 1e-9);
+        let axis = shown.plots[0].left.as_ref().unwrap();
+        assert!(axis.min.abs() < 1e-9, "{axis:?}");
+    }
 }

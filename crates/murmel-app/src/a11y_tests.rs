@@ -1861,6 +1861,8 @@ fn the_glass_can_be_switched_on() {
     );
     h.state_mut().settings_open = true;
     h.run_steps(3);
+    h.get_by_label("Beer glass").scroll_to_me();
+    h.run_steps(8);
     h.get_by_label("Beer glass").click();
     h.run_steps(2);
     assert_eq!(now(&h).indicator, Indicator::Beer);
@@ -8328,7 +8330,8 @@ fn units_switch_on_the_colour_bar_and_in_settings() {
     min.click();
     h.run_steps(2);
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    h.get_by_role_and_label(Role::TextInput, "Min")
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::SpinButton, "Min")
         .type_text("-10");
     h.run_steps(2);
     h.key_press(egui::Key::Enter);
@@ -8350,6 +8353,13 @@ fn units_switch_on_the_colour_bar_and_in_settings() {
     h.run_steps(3);
     assert!(named(&h, "Temperature: °F"));
     assert!(h.state().session.units.now.is_empty(), "it shows at once");
+    // The other quantities open below the usual three.
+    assert!(!named(&h, "Density: As in the file"));
+    h.get_by_label("Other quantities").click();
+    h.run_steps(8);
+    assert!(named(&h, "Density: As in the file"));
+    h.get_by_label("Reset to the built-in units").scroll_to_me();
+    h.run_steps(8);
     h.get_by_label("Reset to the built-in units").click();
     h.run_steps(3);
     assert!(named(&h, "Temperature: °C"));
