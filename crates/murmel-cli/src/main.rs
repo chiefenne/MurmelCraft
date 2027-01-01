@@ -9,6 +9,7 @@
 //! murmel mcp --read-root DIR --write-root DIR [--live]
 //! murmel diag codes
 //! murmel info
+//! murmel --version
 //! murmel bench make --cells N --out DIR [--formats vtu,polymesh-binary,…]
 //! murmel bench make --particles N --out DIR [--steps K]
 //! murmel bench run MESH [--repeat N] [--no-render] [--no-fields] [--size WxH] [--json]
@@ -38,7 +39,8 @@ const USAGE: &str = "Usage: murmel COMMAND
                                         --live drives the open window instead;
                                         `murmel mcp --help` for more
   murmel diag codes                     the diagnostic codes
-  murmel info                           version and platform
+  murmel info                           version and platform (JSON)
+  murmel --version                      this version in one line (or -V)
   murmel bench make --cells N --out DIR [--formats LIST]
                                         write a synthetic polyhedral mesh of N cells
                                         (formats vtu, vtu-binary, polymesh,
@@ -333,6 +335,13 @@ fn main() -> ExitCode {
         return murmel_mcp::main(os.collect());
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Before the settings are read: a broken settings file changes nothing here
+    if let [flag] = args.as_slice()
+        && (flag == "--version" || flag == "-V")
+    {
+        println!("murmel {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
     match run(&args) {
         Ok(c) => c,
         Err(e) => {
