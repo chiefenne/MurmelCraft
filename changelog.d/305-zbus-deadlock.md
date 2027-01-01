@@ -1,0 +1,1 @@
+- **Security: zbus 5.19.3** fixes a known vulnerability (RUSTSEC-2026-0752, a deadlock) in the link to the Linux desktop, which the window toolkit and the key store use.
