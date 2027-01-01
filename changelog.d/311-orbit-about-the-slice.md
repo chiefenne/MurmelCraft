@@ -1,0 +1,1 @@
+- **The mouse turns the view about what you point at, also inside a faded model.** With results shown the geometry is see-through, and an orbit over a slice or an iso-surface turned about the wall in front of it. It now looks through see-through faces to the first opaque thing under the cursor; a SpaceMouse set to the cursor does the same. `inspect.at` (version 2) takes `opaque`.

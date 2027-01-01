@@ -14,7 +14,9 @@ the axis a sideways drag turns about:
 | `turntable` | Turntable | the world's up (Z); the tilt stops at the poles | fixed | level |
 
 `orbit_pivot` says which point stays where it is: `cursor` (the point under
-the pointer at the press, beside the model its middle), `model` (the middle
+the pointer at the press, of the mesh, a cut, a slice, a surface or an added
+geometry; through see-through faces the first opaque thing behind them;
+beside the model its middle), `model` (the middle
 of what is shown) or `view` (the middle of the view). `orbit_speed` is in
 degrees per pixel. *Level the horizon* (palette and toolbar list) sets the
 roll to zero.

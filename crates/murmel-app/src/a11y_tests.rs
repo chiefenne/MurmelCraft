@@ -4374,6 +4374,25 @@ fn orbit_by_the_screen_axes_of_each_press() {
     assert!(h.state().orbit_axis.is_none(), "let go");
 }
 
+/// Invariant (the maintainer's ask of 2027-01-01): an orbit turns about
+/// what the pointer shows, so over a slice inside the faded geometry
+/// about the slice, not about the wall in front of it. Breaks if the
+/// window asks for the nearest face of all; the tool test does not know
+/// what the window asks.
+#[test]
+fn an_orbit_turns_about_the_slice_under_the_pointer() {
+    let mut h = harness();
+    let app = h.state_mut();
+    app.call("slice.set", serde_json::json!({"axis": "y"}));
+    app.call("view.standard", serde_json::json!({"view": "front"}));
+    h.run_steps(8);
+    let app = h.state_mut();
+    let b = app.session.scene_bounds();
+    let p = app.pivot_at(Some([0.3, 0.1])).unwrap();
+    assert!((p[1] - b.center()[1]).abs() < 1e-6, "{p:?}");
+    assert!((p[0] - b.center()[0]).abs() > 1e-6, "under the pointer");
+}
+
 /// Invariant (configurable shortcuts, the maintainer's cards of
 /// 2026-11-25): in the shortcut editor a key is recorded by pressing it,
 /// saved to [keys] in settings.toml and runs its command at once; a key

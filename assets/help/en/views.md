@@ -24,6 +24,6 @@ The list beside the projection in the toolbar chooses how an orbit drag turns th
 - **Trackball**: the screen's up axis as it is at every moment, like a ball rolled under your hand. Moving the mouse in circles tilts the horizon.
 - **Turntable**: the vertical axis with a level horizon; tilting stops at the top and bottom views.
 
-**Turn about** chooses the point that stays in place: the point under the cursor (beside the model, its middle), the middle of the model, or the middle of the view. The arrow keys always turn about the vertical axis. **Level the horizon** sets a tilted view upright again. The orbit speed is in the Shortcuts window. To compare the styles quickly, give *Next mouse orbit style* a key there.
+**Turn about** chooses the point that stays in place: the point under the cursor (on the mesh, a cut, a slice, a surface or an added geometry; through a faded model it takes the slice behind it; beside the model, its middle), the middle of the model, or the middle of the view. The arrow keys always turn about the vertical axis. **Level the horizon** sets a tilted view upright again. The orbit speed is in the Shortcuts window. To compare the styles quickly, give *Next mouse orbit style* a key there.
 
 The views follow the numeric keypad's layout: 1 is the front, 3 the right and 7 the top, with Alt (Option on a Mac).

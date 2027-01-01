@@ -17,6 +17,7 @@ use murmel_mesh::NO_CELL;
 use serde::Serialize;
 
 use crate::camera::Camera;
+use crate::display::Display;
 use crate::surface::{PICK_RUN, Surface};
 
 /// What lies under a screen point.
@@ -39,6 +40,37 @@ pub struct Hit {
 /// through `camera` in a viewport of `aspect`.
 pub fn pick(surface: &Surface, camera: &Camera, ndc: [f64; 2], aspect: f64) -> Option<Hit> {
     pick_of(surface, camera, ndc, aspect, &|_| true)
+}
+
+/// [`pick`], looking past what is drawn see-through: the nearest opaque
+/// triangle, such as a slice inside the faded geometry, and the nearest
+/// one of all when nothing opaque lies under the point. The view turns
+/// about it: the eye rests on the slice, not on the glass before it.
+pub fn pick_opaque(
+    surface: &Surface,
+    display: &Display,
+    camera: &Camera,
+    ndc: [f64; 2],
+    aspect: f64,
+) -> Option<Hit> {
+    let any = || pick(surface, camera, ndc, aspect);
+    if !display.any_see_through() {
+        return any();
+    }
+    let own = display.geometry_alpha() >= 1.0;
+    let opaque = |t: u32| {
+        let at = 3 * t as usize;
+        if at < surface.extras_at.indices {
+            return own;
+        }
+        surface
+            .indices
+            .get(at)
+            .and_then(|&v| (v as usize).checked_sub(surface.extras_at.vertices))
+            .and_then(|i| surface.alpha.get(i))
+            .is_none_or(|&a| a >= 1.0)
+    };
+    pick_of(surface, camera, ndc, aspect, &opaque).or_else(any)
 }
 
 /// [`pick`] among the triangles `of` takes (by their place in the
@@ -160,7 +192,6 @@ fn hit_box(start: DVec3, dir: DVec3, b: &[[f32; 3]; 2], pad: f64) -> Option<f64>
 mod tests {
     use super::*;
     use crate::camera::StandardView;
-    use crate::display::Display;
     use crate::theme::Tokens;
 
     /// Invariant: looking at the channel from the front, the centre of

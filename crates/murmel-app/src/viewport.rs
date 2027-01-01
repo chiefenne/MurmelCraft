@@ -638,12 +638,17 @@ impl MurmelApp {
         );
     }
 
-    /// The point an orbit turns about (UI spec, Viewport): the point of
-    /// the mesh under `at`, or the centre of the faces shown when the
+    /// The point an orbit turns about (UI spec, Viewport): the point
+    /// under `at` of the mesh, a cut, a result or an added geometry,
+    /// looking through what is drawn see-through, or the centre of the faces shown when the
     /// pointer is over empty space.
     pub(crate) fn pivot_at(&mut self, at: Option<[f64; 2]>) -> Option<[f64; 3]> {
         if let Some(at) = at {
-            let e = murmel_tools::call("inspect.at", json!({ "ndc": at }), &mut self.session);
+            let e = murmel_tools::call(
+                "inspect.at",
+                json!({ "ndc": at, "opaque": true }),
+                &mut self.session,
+            );
             let p = &e.result["hit"]["point"];
             if let Some(v) = p.as_array().filter(|v| v.len() == 3) {
                 let c = |i: usize| v[i].as_f64();
