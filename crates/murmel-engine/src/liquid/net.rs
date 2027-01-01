@@ -237,10 +237,10 @@ impl Net {
         let node_cells = cell_nodes.turned(points.len());
         // The nearer a cell's middle, the more it counts at a node.
         let mut node_weight = vec![0.0; node_cells.ids.len()];
-        for p in 0..points.len() {
+        for (p, at) in points.iter().enumerate() {
             let r = node_cells.at(p)..node_cells.at(p + 1);
             let w = |c: u32| {
-                let d = sub(centre[c as usize], points[p]);
+                let d = sub(centre[c as usize], *at);
                 1.0 / (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-300)
             };
             let sum: f64 = node_cells.get(p).iter().map(|&c| w(c)).sum();
