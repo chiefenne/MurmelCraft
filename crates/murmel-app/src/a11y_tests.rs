@@ -4320,6 +4320,58 @@ fn zoom_box_by_key_and_drag() {
     assert!(!h.state().zoom_armed, "Esc cancels");
 }
 
+/// Invariant (orbit styles, asked for on 2027-01-01): the toolbar's list
+/// chooses the style and the turning point; with Screen axes a whole drag
+/// turns about the axis that pointed up on the screen when the button went
+/// down, and the next press takes the axis the screen shows then. Breaks
+/// if the window does not hand the axis of the press to `view.orbit` (each
+/// step would take a new one, the trackball), keeps the one of the drag
+/// before, or the list does not reach the settings; the camera test calls
+/// the engine, not the pointer.
+#[test]
+fn orbit_by_the_screen_axes_of_each_press() {
+    let mut h = harness();
+    h.get_by_label("Mouse orbit: Screen axes").click();
+    h.run_steps(3);
+    h.get_by_label("Turntable").click();
+    h.run_steps(3);
+    assert_eq!(h.state().session.navigation.orbit.key(), "turntable");
+    h.get_by_label("Mouse orbit: Turntable").click();
+    h.run_steps(3);
+    h.get_by_label("Screen axes").click();
+    h.run_steps(3);
+    h.get_by_label("Mouse orbit: Screen axes").click();
+    h.run_steps(3);
+    h.get_by_label("Middle of the view").click();
+    h.run_steps(3);
+    let nav = h.state().session.navigation.clone();
+    assert_eq!(nav.orbit.key(), "screen_at_press");
+    assert_eq!(nav.orbit_pivot.key(), "view");
+    assert_eq!(problems(&h), Vec::<String>::new());
+    let start = serde_json::json!({"yaw_deg": 20.0, "pitch_deg": 50.0, "roll_deg": 30.0});
+    h.state_mut().call("view.set_camera", start);
+    h.run_steps(3);
+    let centre = h.state().viewport_rect.center();
+    let target = h.state().session.camera.target;
+    let mut axes = Vec::new();
+    for by in [egui::vec2(120.0, 90.0), egui::vec2(-60.0, 110.0)] {
+        let up = h.state().session.camera.basis().1;
+        drag(&mut h, centre, by, 8);
+        let (right, now) = h.state().session.camera.basis();
+        assert!(now.dot(up) < 0.99, "tilted");
+        // The axis still stands upright on the screen: no roll about it.
+        assert!(right.dot(up).abs() < 1e-6, "rolled {}", right.dot(up));
+        axes.push(up);
+    }
+    assert!(axes[0].dot(axes[1]) < 0.99, "the second press took its own");
+    assert_eq!(
+        h.state().session.camera.target,
+        target,
+        "middle of the view"
+    );
+    assert!(h.state().orbit_axis.is_none(), "let go");
+}
+
 /// Invariant (configurable shortcuts, the maintainer's cards of
 /// 2026-11-25): in the shortcut editor a key is recorded by pressing it,
 /// saved to [keys] in settings.toml and runs its command at once; a key

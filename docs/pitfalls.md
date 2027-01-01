@@ -119,7 +119,11 @@ problem took more than a few minutes to understand.
   camera keeps it as yaw, pitch and roll (recovered from the rotated
   frame), so mouse orbiting stays a turntable. An orbit drag must be
   turned back by the roll first (`orbit_by_drag`), or on a screen rolled
-  by 180 degrees the scene moves against the pointer.
+  by 180 degrees the scene moves against the pointer. That holds for the
+  turntable alone: the other orbit styles tilt about the screen's right
+  axis and take the drag as it is, and the styles that take their axis at
+  the press must keep it for the whole drag (`orbit_press`), or they
+  become the trackball, whose circles tilt the horizon.
 - **The flight is the window's, the camera is the session's.** A tool
   sets the final camera at once (scripts and screenshots see the end
   state); the window only draws `Camera::lerp` towards it for 250 ms.

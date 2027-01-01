@@ -14,7 +14,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `mesh.info` | 1 | read | Counts, zones, patches, metadata and evidence of the open mesh. |
 | `view.get_camera` | 1 | read | The camera: target, distance, yaw, pitch, roll, the cube view it looks along, projection, eye and viewport. |
 | `view.set_camera` | 1 | read | Set any of target, distance, yaw, pitch, roll, projection, field of view and viewport size. |
-| `view.orbit` | 2 | read | Turn the camera (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space). Style free (the default setting) turns about the up axis and tilts about the screen right axis with no stop at the poles (upside down, the turn is reversed); turntable stops the tilt at the poles. upside_down (free) keeps the turn direction a drag started with. |
+| `view.orbit` | 3 | read | Turn the camera (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space). The tilt is about the screen right axis; style says what the turn is about: free (when left out, unless the mouse is set to turntable) the up axis, with no stop at the poles (upside down, the turn is reversed); screen_at_press the screen's up axis as it was when the drag began; nearest_axis the model axis (X, Y or Z) nearest to the screen's up at that moment; trackball the screen's up axis as it is at every step; turntable the up axis, the tilt stopping at the poles. axis (screen_at_press, nearest_axis) gives the axis of a drag under way, left out it is taken from the view now; upside_down (free) keeps the turn direction a drag started with. |
 | `view.pan` | 1 | read | Move the view by a drag in pixels (x right, y down); the scene follows the pointer. |
 | `view.zoom` | 1 | read | Scale the camera distance by factor (below 1 zooms in), keeping the point under cursor_ndc (-1..1, y up) in place. |
 | `view.zoom_box` | 1 | read | Rubber-band zoom: the box between the corners from_ndc and to_ndc (-1..1, y up, in either order) moves to the centre and fills the view, kept whole. In perspective it zooms at the depth of the mesh inside the box (returned as surface_point), else at the target's depth. Returns the camera and the distance factor. |
@@ -216,7 +216,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `settings.keep_formula` | 1 | write-files | Keep a formula among your formulas (name, formula, unit; as field.calculate takes them), offered for every result: the Derived fields window lists them and field.calculate computes one by its name alone. A formula of the same name is replaced. The formula is checked for its grammar, not for the fields it names (a result without them refuses it when computed). Writes settings.toml in the config folder. |
 | `settings.forget_formula` | 1 | write-files | Forget one of your formulas, by name. A field already computed from it stays. Writes settings.toml in the config folder. |
 | `settings.set_keys` | 1 | write-files | Set the keyboard shortcuts of a command (command id as `murmel keys` lists them, keys like Ctrl+Shift+S, W or Alt+7, all of them, [] for none), put one command back to its built-in keys (command and reset), or all (reset alone). A key another command has is refused (SET004) unless replace is true, which moves it. Writes the commands that differ from the built-in keys to [keys] in settings.toml. |
-| `settings.set_bindings` | 1 | write-files | Choose a navigation preset (three_button, apple, fusion, paraview) or a custom binding table and write navigation.toml in the config folder. |
+| `settings.set_bindings` | 1 | write-files | Choose a navigation preset (three_button, apple, fusion, paraview) or a custom binding table, the speeds, and how a mouse orbit turns (orbit: the axes, see view.orbit; orbit_pivot: about the point under the cursor, the middle of the model shown or the middle of the view), and write navigation.toml in the config folder. |
 | `session.save` | 1 | write-files | Write the session to a .murmel file (JSON, format murmelcraft.session): the mesh (path relative to the file and absolute, its digest as `blake3`, or `sha256` when its evidence recorded SHA-256), the camera, the colour and render mode, the quality metric and threshold, the pick target, the hidden, isolated and selected items and item colours by id, the clip plane, the saved views, the field shown and each field's style, the mesh colours and the view cube placement. |
 | `session.load` | 1 | read | Load a .murmel session file: open its mesh unless that mesh is already open (tried relative to the file first, then at its absolute path), then restore the camera, the display, the selection and the clip plane; the mesh colours and the view cube placement apply to this session and are not written to settings.toml. A mesh changed since the save (SESS003) or items it no longer has (SESS004) give warnings. A new journal starts. |
 | `measure.snap` | 1 | read | The point a click at a screen point would measure from: the face under it gives its nodes, edge midpoints, centre (and its cell's centre), projected to the screen; the first kind in the order node, edge_midpoint, face_centre, cell_centre, edge, surface with a candidate within radius_px (default 12) wins; snap lists the kinds allowed (default all but cell_centre). Null over empty space. Changes nothing. |
@@ -493,6 +493,14 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 {
   "additionalProperties": false,
   "properties": {
+    "axis": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
     "pitch_deg": {
       "type": "number"
     },
@@ -506,7 +514,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     },
     "style": {
       "enum": [
+        "screen_at_press",
         "free",
+        "nearest_axis",
+        "trackball",
         "turntable"
       ]
     },
@@ -9774,8 +9785,18 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     },
     "orbit": {
       "enum": [
+        "screen_at_press",
         "free",
+        "nearest_axis",
+        "trackball",
         "turntable"
+      ]
+    },
+    "orbit_pivot": {
+      "enum": [
+        "cursor",
+        "model",
+        "view"
       ]
     },
     "orbit_speed": {

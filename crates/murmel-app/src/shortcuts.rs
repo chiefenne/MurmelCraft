@@ -9,7 +9,7 @@
 use egui::{Key, RichText, Role, Ui, WidgetInfo};
 use murmel_engine::keys;
 use murmel_engine::navigation::{
-    Action, Binding, Button, Gesture, Mods, Navigation, OrbitStyle, PRESETS,
+    Action, Binding, Button, Gesture, Mods, Navigation, OrbitPivot, OrbitStyle, PRESETS,
 };
 use murmel_tools::commands::{GROUPS, holders, key_problems};
 use serde_json::json;
@@ -106,27 +106,97 @@ pub(crate) enum Refused {
 }
 
 impl MurmelApp {
-    /// The orbit style switch (free past the poles, or a level turntable),
-    /// shown in Settings and in the Shortcuts window's mouse tab.
+    /// The toolbar's list of the orbit styles and turning points, and the
+    /// way back to a level horizon.
+    pub(crate) fn orbit_picker(&mut self, ui: &mut Ui) {
+        let (style, pivot) = {
+            let nav = &self.session.navigation;
+            (nav.orbit, nav.orbit_pivot)
+        };
+        let short = self.i18n.tr(&format!("settings-orbit-{}", style.key()));
+        let long = self.i18n.tr(&format!("settings-orbit-{}-tip", style.key()));
+        let mut pick = None;
+        let r = egui::ComboBox::from_id_salt("orbit-style")
+            .selected_text(short.clone())
+            .height(360.0)
+            .show_ui(ui, |ui| {
+                for s in OrbitStyle::ALL {
+                    let key = format!("settings-orbit-{}", s.key());
+                    if ui
+                        .selectable_label(s == style, self.i18n.tr(&key))
+                        .on_hover_text(self.i18n.tr(&format!("{key}-tip")))
+                        .clicked()
+                    {
+                        pick = Some(("settings.set_bindings", json!({ "orbit": s })));
+                    }
+                }
+                ui.separator();
+                ui.label(RichText::new(self.i18n.tr("settings-orbit-pivot")).small());
+                for p in OrbitPivot::ALL {
+                    let key = format!("settings-orbit-pivot-{}", p.key());
+                    if ui
+                        .selectable_label(p == pivot, self.i18n.tr(&key))
+                        .clicked()
+                    {
+                        pick = Some(("settings.set_bindings", json!({ "orbit_pivot": p })));
+                    }
+                }
+                ui.separator();
+                if ui
+                    .selectable_label(false, self.i18n.tr("cmd-orbit-level"))
+                    .clicked()
+                {
+                    pick = Some(("view.set_camera", json!({ "roll_deg": 0.0 })));
+                }
+            });
+        let r = self.tip_as(
+            r.response,
+            "settings.orbit:toggle",
+            Some(short.clone()),
+            Some(long),
+        );
+        let name = self
+            .i18n
+            .tr_args("toolbar-orbit-name", &[("style", short.into())]);
+        r.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, name.clone()));
+        if let Some((tool, input)) = pick {
+            self.call(tool, input);
+        }
+    }
+
+    /// The orbit styles and turning points, shown in Settings and in the
+    /// Shortcuts window's mouse tab, with a line on the style in use.
     pub(crate) fn orbit_style_row(&mut self, ui: &mut Ui) {
-        let now = self.session.navigation.orbit;
+        let (style, pivot) = {
+            let nav = &self.session.navigation;
+            (nav.orbit, nav.orbit_pivot)
+        };
+        let mut pick = None;
         ui.horizontal_wrapped(|ui| {
             ui.label(self.i18n.tr("settings-orbit-style"));
-            for (style, key, name) in [
-                (OrbitStyle::Free, "settings-orbit-free", "free"),
-                (
-                    OrbitStyle::Turntable,
-                    "settings-orbit-turntable",
-                    "turntable",
-                ),
-            ] {
-                let r = ui.radio(now == style, self.i18n.tr(key));
+            for s in OrbitStyle::ALL {
+                let key = format!("settings-orbit-{}", s.key());
+                let r = ui.radio(style == s, self.i18n.tr(&key));
                 let r = r.on_hover_text(self.i18n.tr(&format!("{key}-tip")));
-                if r.clicked() && now != style {
-                    self.call("settings.set_bindings", json!({ "orbit": name }));
+                if r.clicked() && style != s {
+                    pick = Some(json!({ "orbit": s }));
                 }
             }
         });
+        let line = self.i18n.tr(&format!("settings-orbit-{}-tip", style.key()));
+        ui.add(egui::Label::new(RichText::new(line).small()).wrap());
+        ui.horizontal_wrapped(|ui| {
+            ui.label(self.i18n.tr("settings-orbit-pivot"));
+            for p in OrbitPivot::ALL {
+                let key = format!("settings-orbit-pivot-{}", p.key());
+                if ui.radio(pivot == p, self.i18n.tr(&key)).clicked() && pivot != p {
+                    pick = Some(json!({ "orbit_pivot": p }));
+                }
+            }
+        });
+        if let Some(input) = pick {
+            self.call("settings.set_bindings", input);
+        }
     }
 
     pub(crate) fn open_bindings(&mut self, tab: Tab) {

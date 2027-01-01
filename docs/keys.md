@@ -185,9 +185,16 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Perspective with orthographic faces | `view.set_camera` `{"projection":"perspective_ortho_faces"}` |
 | palette | Perspective | `view.set_camera` `{"projection":"perspective"}` |
 | palette | Orthographic | `view.set_camera` `{"projection":"orthographic"}` |
-| palette | Switch mouse orbit (free / turntable) | `settings.set_bindings` (input from the session) |
+| palette | Next mouse orbit style | `settings.set_bindings` (input from the session) |
+| palette | Mouse orbit: screen axes, taken at each press | `settings.set_bindings` `{"orbit":"screen_at_press"}` |
 | palette | Mouse orbit: free, past the poles | `settings.set_bindings` `{"orbit":"free"}` |
+| palette | Mouse orbit: nearest model axis, taken at each press | `settings.set_bindings` `{"orbit":"nearest_axis"}` |
+| palette | Mouse orbit: trackball, screen axes at every moment | `settings.set_bindings` `{"orbit":"trackball"}` |
 | palette | Mouse orbit: turntable, level horizon | `settings.set_bindings` `{"orbit":"turntable"}` |
+| palette | Mouse orbit: turn about the point under the cursor | `settings.set_bindings` `{"orbit_pivot":"cursor"}` |
+| palette | Mouse orbit: turn about the middle of the model | `settings.set_bindings` `{"orbit_pivot":"model"}` |
+| palette | Mouse orbit: turn about the middle of the view | `settings.set_bindings` `{"orbit_pivot":"view"}` |
+| palette | Level the horizon | `view.set_camera` `{"roll_deg":0.0}` |
 | palette | Busy indicator: plain ring | `settings.set_busy` `{"indicator":"ring"}` |
 | palette | Busy indicator: beer glass | `settings.set_busy` `{"indicator":"beer"}` |
 | palette | Model tree rows: compact | `settings.set_tree` `{"rows":"compact"}` |

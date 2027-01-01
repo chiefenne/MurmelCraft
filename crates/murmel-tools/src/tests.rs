@@ -1190,6 +1190,39 @@ fn orbit_about_a_pivot() {
     assert_eq!(e.diagnostics[0].code, "TOOL002");
 }
 
+/// Invariant: `axis` is the axis of the turn: two calls with the axis of
+/// the press leave it upright on the screen after a tilt between them,
+/// and an axis without a direction is refused. A preset keeps the orbit's
+/// style and turning point. Breaks when the tool drops the axis or a
+/// preset resets the orbit; the window test needs the window.
+#[test]
+fn orbit_about_the_axis_of_a_press() {
+    let mut s = session();
+    let style = "screen_at_press";
+    let set = json!({"orbit": style, "orbit_pivot": "model"});
+    call("settings.set_bindings", set, &mut s);
+    call("settings.set_bindings", json!({"preset": "fusion"}), &mut s);
+    assert_eq!(s.navigation.orbit.key(), style);
+    assert_eq!(s.navigation.orbit_pivot.key(), "model");
+    let up = s.camera.basis().1;
+    let axis: [f64; 3] = up.into();
+    for (yaw, pitch) in [(0.0, 30.0), (50.0, 0.0)] {
+        let input = json!({"style": style, "yaw_deg": yaw, "pitch_deg": pitch, "axis": axis});
+        assert!(call("view.orbit", input, &mut s).ok());
+    }
+    assert!(s.camera.basis().0.dot(up).abs() < 1e-9);
+    // Without a style a turn is about the up axis, so a script and the
+    // arrow keys keep the horizon whatever the mouse is set to.
+    call("view.standard", json!({"view": "iso"}), &mut s);
+    assert!(call("view.orbit", json!({"yaw_deg": 40.0}), &mut s).ok());
+    assert_eq!(s.camera.roll_deg, 0.0);
+    let none = json!({"yaw_deg": 5.0, "axis": [0.0, 0.0, 0.0]});
+    assert_eq!(
+        call("view.orbit", none, &mut s).diagnostics[0].code,
+        "TOOL002"
+    );
+}
+
 /// Invariant: every tool is either a journal step (JOURNALED) or listed
 /// in NOT_JOURNALED with a reason, never both. Breaks when a new tool
 /// that changes the view is added without deciding whether undo covers
