@@ -123,6 +123,7 @@ impl MurmelApp {
         if let Run::Window(_) = c.run {
             match c.id.as_str() {
                 "window.open" => self.open_dialog(),
+                "window.import" => self.import_dialog(),
                 "window.import_openfoam" => self.import_openfoam_dialog(),
                 "window.import_fluent" => self.import_fluent_dialog(),
                 "window.import_vtk" => self.import_vtk_dialog(),

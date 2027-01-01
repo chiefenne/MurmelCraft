@@ -411,6 +411,7 @@ mod tests {
         h.run_steps(3);
         let always = [
             "window.open",
+            "window.import",
             "window.import_step",
             "window.import_stl",
             "window.geometry_add",

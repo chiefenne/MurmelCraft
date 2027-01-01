@@ -433,6 +433,15 @@ pub fn commands() -> Vec<Command> {
         ),
         // File ▸ Import: the formats of other tools (the maintainer's
         // cards of 2026-11-25; no default key, Ctrl+Shift+O is free).
+        // The first takes every format in one dialog, as the toolbar's
+        // Import button does.
+        cmd(
+            "window.import",
+            "cmd-import",
+            "file",
+            &[],
+            Window(Some("mesh.open")),
+        ),
         cmd(
             "window.import_openfoam",
             "cmd-import-openfoam",

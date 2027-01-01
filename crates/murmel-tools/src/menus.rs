@@ -62,6 +62,8 @@ pub fn menus() -> Vec<Menu> {
                 Sub(
                     "menu-import",
                     vec![
+                        C("window.import"),
+                        S,
                         C("window.import_step"),
                         C("window.import_stl"),
                         C("window.import_vtk"),
@@ -726,6 +728,7 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "window.import",
                 "window.import_step",
                 "window.import_stl",
                 "window.import_vtk",

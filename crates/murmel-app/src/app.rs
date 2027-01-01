@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::focus::Region;
 use crate::i18n::{I18n, count};
+use crate::import;
 use crate::style::{self, color, icon};
 use crate::viewport::GpuView;
 
@@ -854,6 +855,41 @@ impl MurmelApp {
         }
     }
 
+    /// The toolbar's Import and File ▸ Import ▸ Import a file: one dialog
+    /// for every format of another tool, the other files greyed out
+    /// (macOS; Linux and Windows hide them), so the format need not be
+    /// said first (the maintainer's ask of 2027-01-01).
+    ///
+    /// An OpenFOAM mesh is a folder. The macOS dialog takes files and
+    /// folders at once; where the system's cannot, a `.foam` file in the
+    /// case stands for it, and Import ▸ OpenFOAM polyMesh takes folders.
+    pub(crate) fn import_dialog(&mut self) {
+        let dialog = |app: &Self, title: &str| {
+            import::ALL.iter().fold(
+                app.file_dialog(app.i18n.tr(title))
+                    .add_filter(app.i18n.tr("import-filter-all"), &import::every()),
+                |d, (key, endings)| d.add_filter(app.i18n.tr(key), endings),
+            )
+        };
+        #[cfg(target_os = "macos")]
+        let picked = {
+            let mut picked = dialog(self, "import-title-folders").pick_file_or_folder();
+            // Any other folder is a step on the way to a file: look into
+            // it, as the dialog does on a double-click.
+            while let Some(dir) = picked.as_deref().filter(|p| import::only_a_folder(p)) {
+                picked = dialog(self, "import-title-again")
+                    .set_directory(dir)
+                    .pick_file_or_folder();
+            }
+            picked
+        };
+        #[cfg(not(target_os = "macos"))]
+        let picked = dialog(self, "import-title").pick_file();
+        if let Some(p) = picked {
+            self.open_path(p);
+        }
+    }
+
     /// File ▸ Import ▸ OpenFOAM polyMesh: a case, `constant` or
     /// `polyMesh` folder.
     pub(crate) fn import_openfoam_dialog(&mut self) {
@@ -871,7 +907,7 @@ impl MurmelApp {
     pub(crate) fn import_fluent_dialog(&mut self) {
         let picked = self
             .file_dialog(self.i18n.tr("import-fluent-title"))
-            .add_filter(self.i18n.tr("import-filter-fluent"), &["msh", "MSH"])
+            .add_filter(self.i18n.tr("import-filter-fluent"), import::FLUENT)
             .pick_file();
         if let Some(p) = picked {
             self.open_path(p);
@@ -882,10 +918,7 @@ impl MurmelApp {
     pub(crate) fn import_vtk_dialog(&mut self) {
         let picked = self
             .file_dialog(self.i18n.tr("import-vtk-title"))
-            .add_filter(
-                self.i18n.tr("import-filter-vtk"),
-                &["vtu", "vtkhdf", "hdf", "h5"],
-            )
+            .add_filter(self.i18n.tr("import-filter-vtk"), import::VTK)
             .pick_file();
         if let Some(p) = picked {
             self.open_path(p);
@@ -899,10 +932,7 @@ impl MurmelApp {
     pub(crate) fn import_step_dialog(&mut self) {
         let picked = self
             .file_dialog(self.i18n.tr("import-step-title"))
-            .add_filter(
-                self.i18n.tr("import-filter-step"),
-                &["step", "stp", "STEP", "STP"],
-            )
+            .add_filter(self.i18n.tr("import-filter-step"), import::STEP)
             .pick_file();
         if let Some(p) = picked {
             self.open_path(p);
@@ -915,7 +945,7 @@ impl MurmelApp {
     pub(crate) fn import_stl_dialog(&mut self) {
         let picked = self
             .file_dialog(self.i18n.tr("import-stl-title"))
-            .add_filter(self.i18n.tr("import-filter-stl"), &["stl", "STL"])
+            .add_filter(self.i18n.tr("import-filter-stl"), import::STL)
             .pick_file();
         if let Some(p) = picked {
             self.open_path(p);
@@ -1154,7 +1184,7 @@ impl MurmelApp {
         }
     }
 
-    /// The groups of the toolbar: Open, View, Display, Clip and Select.
+    /// The groups of the toolbar: Open and Import, View, Display, Clip and Select.
     fn toolbar_groups(&mut self, ui: &mut Ui) {
         let secondary = color(self.palette(ui.ctx()).text_secondary);
         let open = self.i18n.tr("toolbar-open");
@@ -1171,6 +1201,16 @@ impl MurmelApp {
         self.focus.offer(Region::Toolbar, &b);
         if b.clicked() {
             self.open_dialog();
+        }
+        let import = self.i18n.tr("toolbar-import");
+        let b = ui.add(egui::Button::new(
+            RichText::new(format!("{}  {import}", icon::IMPORT)).size(13.0),
+        ));
+        let line = self.i18n.tr("toolbar-import-tip");
+        let b = self.tip_as(b, "window.import", None, Some(line));
+        b.widget_info(|| WidgetInfo::labeled(Role::Button, true, import.clone()));
+        if b.clicked() {
+            self.import_dialog();
         }
         ui.separator();
         self.group_label(ui, "view", secondary);
