@@ -1501,7 +1501,14 @@ fn the_liquid_in_the_window() {
         [murmel_engine::Item::Liquid]
     );
     for text in ["Volume drawn", "Pieces", "Thinner than the cells"] {
-        assert!(shows(&h, text), "{text}");
+        // (the row reads "Volume drawn (m³): …")
+        assert!(
+            h.root().children_recursive().any(|n| n
+                .accesskit_node()
+                .label()
+                .is_some_and(|l| l.starts_with(text))),
+            "{text}"
+        );
     }
     assert_eq!(problems(&h), Vec::<String>::new(), "Properties");
 

@@ -544,8 +544,9 @@ impl MurmelApp {
         // sliders, the next button) and Esc (leave it); the viewport and
         // a clicked button leave them to the view (docs/pitfalls.md).
         let widget_keys = self.focus.widget_keys();
-        let over_ride = self.session.riding.is_some()
-            && (egui::Popup::is_any_open(ctx) || self.ride.ask || self.color_edit.is_some());
+        let menu = egui::Popup::is_any_open(ctx);
+        let over_ride =
+            self.session.riding.is_some() && (self.ride.ask || self.color_edit.is_some());
         for (s, c) in keyed {
             // Only a text field keeps the keys; a clicked button must not
             // swallow F, H or Esc (docs/pitfalls.md). The palette and the
@@ -566,8 +567,9 @@ impl MurmelApp {
             if widget_keys && widget_key(&s) {
                 continue;
             }
-            // Esc closes what is open over a ride first, then the ride.
-            if s.logical_key == Key::Escape && over_ride {
+            // Esc closes an open menu first, and what is open over a ride
+            // before the ride.
+            if s.logical_key == Key::Escape && (menu || over_ride) {
                 continue;
             }
             if self.palette.is_some() && c.id != "window.palette" {

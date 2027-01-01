@@ -96,6 +96,13 @@ liquids from simulation results.
 | [US 11,217,002](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/11217002), surfaces from an implicit function and a mesh's vertices | active, priority 2020 | attributes of a second mesh's vertices carried to the surface by interpolation, and the surface displaced by them | there is no second mesh; the surface is moved only to give back volume |
 | [US 2015/0242545](https://patents.google.com/patent/US20150242545A1/en), a volume-of-fluid method aware of the geometry | application of 2014 | a flow solver: momentum equations, a level set carried by the flow, its correction within cells | nothing is solved or carried: one finished result is drawn |
 | [US 8,947,430](https://patents.google.com/patent/US8947430B1/en), particles drawn as a liquid in screen space | active | a picture of the particles' depth, smoothed, with a thickness | never used: the surface is made in space, not in the picture |
-| WO 2017/211684 | not read | – | the page could not be opened in five tries; to be read before stage 2 |
+| [US 12,437,479](https://patentsgazette.uspto.gov/week40/OG/html/1539-1/US12437479-20251007.html) and its parent US 11,954,802, polygon meshes with vertices found by iteration | active, priority 2022 | a mesh with vertices at estimated places in the voxels; for each voxel the volume that mesh takes up, its error against the voxel's value, and the vertices moved step by step until the errors are small | no mesh exists while the level is found, and what changes is the level of an implicit function, by windows about three cells wide and not cell by cell; the mesh is made once after, and then moved only by what each whole piece lost, never by a cell's error |
+| [US 12,597,210](https://patentsgazette.uspto.gov/week14/OG/html/1545-1/US12597210-20260407.html), polygon meshes with sub-cell features | active, filed 2024 | a grid of signed distances and the middles of its cells moved by the gradients at their corners | volumes and no distances; no middle of a cell is moved |
+| [US 2019/0304180](https://patents.justia.com/patent/20190304180) (WO 2017/211684), generating a mesh | application of 2017; the claims were not on the page read, its summary was | points spread through a given model until they rest, then joined to a mesh | no points are spread |
 
-No claim read covers what is done here.
+No claim read covers what is done here. The closest is US 12,437,479:
+moving the vertices of the surface until every cell holds its own volume is
+what it describes, and must not be added here. (That idea itself was
+published before, for volume fractions, by Anderson, Garth, Duchaineau and
+Joy 2010, "Smooth, Volume-Accurate Material Interface Reconstruction", IEEE
+TVCG.) This is a reading by the developers and no lawyer's opinion.
