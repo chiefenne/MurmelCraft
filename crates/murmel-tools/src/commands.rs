@@ -810,6 +810,27 @@ pub fn commands() -> Vec<Command> {
             Tool("settings.set_busy", json!({ "indicator": i })),
         ));
     }
+    // The unit of temperatures; the colour bar's menu has every quantity
+    // (the maintainer's ask of 2027-01-01).
+    for (name, unit) in [("celsius", "°C"), ("kelvin", "K"), ("fahrenheit", "°F")] {
+        v.push(cmd(
+            format!("display.set_unit:{name}"),
+            format!("cmd-unit-{name}"),
+            "view",
+            &[],
+            Tool(
+                "display.set_unit",
+                json!({"quantity": "temperature", "unit": unit}),
+            ),
+        ));
+    }
+    v.push(cmd(
+        "settings.set_units:reset",
+        "cmd-units-reset",
+        "view",
+        &[],
+        Tool("settings.set_units", json!({"reset": true})),
+    ));
     // The model tree's row height (the maintainer's card of 2026-12-08).
     for rows in murmel_engine::settings::TreeRows::ALL {
         v.push(cmd(
@@ -4159,6 +4180,10 @@ fn cutout_targets(s: &Session, t: &str) -> Option<Value> {
 }
 
 pub const NOT_IN_PALETTE: &[(&str, &str)] = &[
+    (
+        "settings.carry_over",
+        "the question at the first start of another version",
+    ),
     (
         "render.status",
         "the Render settings panel shows them; agents ask for it",

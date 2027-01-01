@@ -558,7 +558,10 @@ impl MurmelApp {
     }
 
     fn runs_plot_area(&mut self, ui: &mut Ui, calls: &mut Vec<(&'static str, Value)>) {
-        let view = self.session.runs.view(&self.i18n);
+        let view = self
+            .session
+            .runs
+            .view(&self.i18n, Some(&self.session.units));
         let dark = self.dark(ui.ctx());
         let colors = ChartColorsResolved::new(&self.session.tokens, dark);
         let p = self.palette(ui.ctx()).clone();

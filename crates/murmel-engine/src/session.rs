@@ -1523,6 +1523,13 @@ pub struct Session {
     pub defaults: crate::defaults::Defaults,
     /// Your formulas (`settings.keep_formula`, settings.toml).
     pub formulas: Vec<crate::calc::Formula>,
+    /// The units values are shown in: your defaults (`[units]` in
+    /// settings.toml) and the ones chosen for now ([`crate::shown_units`]).
+    pub units: crate::shown_units::Units,
+    /// The MurmelCraft the settings read are of (`version` in
+    /// settings.toml); `None`: one before 2027. Not this one: the window
+    /// asks whether to reuse them (`settings.carry_over`).
+    pub settings_version: Option<String>,
     /// Your named export looks (`export.preset_save`,
     /// `[export_presets.<name>]` in settings.toml).
     pub export_presets: crate::export_look::Presets,
@@ -1976,6 +1983,8 @@ impl Session {
             flow_waits: true,
             defaults: crate::defaults::Defaults::default(),
             formulas: Vec::new(),
+            units: Default::default(),
+            settings_version: Some(crate::settings::VERSION.into()),
             export_presets: Default::default(),
             keys: crate::keys::KeyMap::new(),
             help: crate::settings::Help::default(),

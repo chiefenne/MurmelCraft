@@ -98,6 +98,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | save a picture | Ctrl + Shift + E | `export.image` (`view.screenshot` for a quick one) |
 | save a movie | Ctrl + Shift + M | `export.movie` |
 | print or save a PDF page | Ctrl + P; File ▸ Export ▸ Export PDF page… | `export.pdf` |
+| read values in the units I think in (°C, bar, km/h), and keep that as my default | click the quantity on the colour bar, Unit; Settings ▸ Units | `display.set_unit`, `settings.set_units` |
 | keep my work | Ctrl + S | `session.save`, `session.load` |
 | type what I want and let an assistant do it ([chat.md](chat.md); no mesh needed) | Window ▸ Chat (Shift + S) | `chat.send` |
 | have a script, a FoehnCraft case or a table written into my project ([chat.md](chat.md#folders-and-files); no mesh needed) | ask in the chat; the project folder is the first row of *Folders and files* | `chat.set_project`, then `chat.send` |
@@ -153,6 +154,7 @@ murmel call view.screenshot --input '{"mesh": "foehncraft.vtu", "view": "iso", "
 | render mode: shaded with edges, shaded, wireframe, feature edges | keys 1 to 4 | `display.render_mode` |
 | colour by patch (default without results), role, cell type, zone, quality, solid | toolbar, Colour by | `display.color_by` `by` |
 | colour by block (KoflCraft block meshes, `BlockId`) and pull blocks apart | Colour by: category; explode | `display.color_by` `category`, `display.explode` |
+| values in °C, bar, km/h …: another unit for now, or as your default | click the quantity on the colour bar, Unit; Settings, Units | `display.set_unit`, `settings.set_units` |
 | quality histogram, only the worst cells | quality colouring; threshold slider | `inspect.quality`, `display.threshold` |
 | a patch's colour off and on, or a new colour | click or double-click its swatch | `display.color_switch`, `display.set_color` |
 | another colour from inside than from outside: STL and STEP geometries at once (grey, red), the volume mesh when asked; own colours, sides swapped | right-click the geometry, the mesh or a patch; Geometry, Inside colour; Settings, Colours | `display.sides`, `settings.set_colors` `field` `geometry`, `geometry_inside` |
@@ -167,6 +169,20 @@ Quality metrics: non-orthogonality (as OpenFOAM's checkMesh), skewness,
 volume ratio, face count. Field colouring: flat (the solver's cell
 values), smooth (the default) or banded, contour lines, nine colour maps
 (Rainbow Desaturated by default, the same as FoehnCraft and KoflCraft).
+
+**Units of the values shown.** Temperatures show in **°C**; everything
+else shows in the unit of the file (SI). Click the quantity's name on top
+of a colour bar: *Unit* lists the common units of that quantity (K, °C,
+°F; Pa, hPa, kPa, MPa, bar, atm, psi; m/s, km/h, mph, ft/s, kn; …) and
+switches at once (`display.set_unit`); *Keep … as my default* makes it
+your default, which Settings ▸ *Units* lists for every quantity
+(`settings.set_units`). The unit holds wherever the window or a picture
+shows the value: colour bar, Min and Max, iso values, probes, Properties,
+the ride's readout, plots and exported pictures. Files, CSV, formulas and
+the numbers of the tools stay in the file's unit. A unit chosen on the bar
+is undone with Ctrl + Z and kept in the session file. A field whose file
+states no unit is shown as it is; a temperature difference (a rise, an
+RMS) is converted by size only, never shifted by 273.15.
 
 ### 3. Results: slices, iso-surfaces, arrows, streamlines, derived fields, calculator ([post-processing § 4–9](post-processing.md#4-slices))
 
@@ -512,6 +528,14 @@ Your **defaults** are separate: right-click a value (arrow density, slice
 look, colour map, …) and save it as your default (`settings.set_default`);
 they live in `settings.toml`.
 
+**A new version keeps your settings, if you want.** The settings are not
+part of the program, so a new or fresh install finds those of the version
+before. At the first start of another version MurmelCraft asks once: *Keep
+my settings*, or *Start with the built-in settings*
+(`settings.carry_over`). Either way a copy of the old files stays beside
+them (`settings-1.1.0.toml`, `navigation-1.1.0.toml`). Chats and the list
+of recent files are not touched.
+
 **While you wait.** Work that takes longer than half a second beside the
 window (opening, converting, reading blocks, cutting, a movie, a range
 over all steps, `foehn post derive`) shows a **ring** beside the pointer,
@@ -815,6 +839,7 @@ A plane or cutout cuts everything unless its targets say otherwise
 | slices, iso-surfaces, arrows, streamlines | yes | yes | the display stays, the values change |
 | ride along a streamline | yes | yes | along the line of the step shown, not a particle's path through time |
 | schlieren | yes | yes | made again at every step |
+| units of the values shown (°C, bar, …) | yes | yes | also the parcels', the particles' and the probe history's |
 | colour range over all steps | – | yes | `range: steps` |
 | probe history and CSV | limited | yes | one result: the step shown only |
 | movie of the steps | – | yes | `export.movie` `motion: series` |
@@ -926,6 +951,7 @@ that list alone, and a test holds every command against it.
 | hover highlight, box selection and chain by double-click of block items | not built | click, Shift + click, the Blocks list |
 | the rock view while a key is held | not built (comes with the editor's own keys) | rest the pointer 2.5 s |
 | `--live` on Windows | not built (LIVE001) | `murmel mcp` headless |
+| units in the numbers tools return, in CSV files and in formulas | as in the file, on purpose: scripts and files stay in SI | read them in the window or a picture |
 | several windows for one `--live` agent | not built (LIVE003) | one window listens |
 | a derived quantity of a calculated field found by name | not found (FIELD005) | name it: `field.derive` `{"velocity": "U2"}` |
 | SpaceMouse on Windows and Linux | not built | macOS through the 3Dconnexion driver |
@@ -972,6 +998,9 @@ murmel run --script graded.json          # docs/recipes/everyday.md#porous-gradi
 
 # materials and light
 murmel run --script chrome.json          # docs/recipes/everyday.md#chrome-picture
+
+# values in your units (pictures; results stay in SI)
+murmel call settings.set_units --input '{"units": {"temperature": "°C", "pressure": "bar"}}'
 
 # large meshes
 murmel blocks make MESH --out FILE.vtkhdf [--block-cells N]

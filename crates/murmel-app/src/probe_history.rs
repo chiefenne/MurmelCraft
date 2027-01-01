@@ -289,7 +289,8 @@ impl MurmelApp {
         };
         let Some(k) = h.column(&name) else { return };
         let comp = self.history.component;
-        let unit = h.columns[k].unit.clone();
+        let shown = self.session.units.show(&name, h.columns[k].unit.as_deref());
+        let unit = shown.unit.clone();
         // x: the time when every step has one, else the step.
         let by_time = h.rows.iter().all(|r| r.time.is_some());
         let xs: Vec<f64> = h
@@ -312,7 +313,7 @@ impl MurmelApp {
                 (v, Component::Y) => *v.get(1)?,
                 (v, Component::Z) => *v.get(2)?,
             };
-            x.is_finite().then_some(x)
+            x.is_finite().then(|| shown.to(x))
         };
         let mut lo = f64::INFINITY;
         let mut hi = f64::NEG_INFINITY;

@@ -317,6 +317,12 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   looks: `center` or `{"at": [x, y, z]}`, left out for the way ahead. A
   recorded flight (format 1.54) has `aims`, the direction looked in at each
   of its points, and `look` is `flown` while the ride looks there.
+- **Units of the values shown** (format 1.55) are `units`, such as
+  `{"temperature": "K"}`: those chosen on a colour bar
+  (`display.set_unit`), left out while there are none. Your defaults are
+  settings, not part of the session, so a session opens in the units of
+  whoever opens it, except for those chosen. Every number in the file
+  stays in the unit of the mesh file.
 - **The flow space of a CAD part** (format 1.42) is `mesh.flow_space`,
   `{"choices": "…", "used": true}`: the openings, ducts and named walls
   as the text of the file `flow.save` writes (`koflcraft.flow-space`),

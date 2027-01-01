@@ -222,7 +222,8 @@ impl MurmelApp {
             m.surface.arrow_range,
         );
         let mut own: Vec<(&'static str, Value)> = Vec::new();
-        self.style_menu(ui, &style, range, false, &mut own);
+        let shown = self.shown(&a.field);
+        self.style_menu(ui, &style, range, &shown, false, &mut own);
         for (tool, mut input) in own {
             if tool == "field.style" || tool == "settings.set_default" {
                 input["field"] = json!(a.field);

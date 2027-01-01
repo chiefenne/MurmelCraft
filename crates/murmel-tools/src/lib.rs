@@ -65,6 +65,7 @@ mod step;
 mod stream;
 mod surface_values;
 mod tools;
+pub mod units;
 mod zone;
 
 use std::time::Instant;

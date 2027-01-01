@@ -26,6 +26,7 @@ const RECENT_ROWS: usize = 8;
 /// The sections of Settings the search finds, by their heading's key.
 pub(crate) const SETTINGS: &[&str] = &[
     "settings-theme",
+    "settings-units",
     "settings-tree",
     "settings-busy",
     "settings-navigation",

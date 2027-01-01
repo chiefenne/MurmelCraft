@@ -26,6 +26,14 @@ window, `murmel` and the MCP server.
   Inferno second, Rainbow Uniform for ranges symmetric about zero), each reversible, and a
   colour bar with its settings menu. Properties and probes show the
   values.
+- Units of the values shown: temperatures in °C, everything else in the
+  file's (SI) unit until you choose another on the colour bar's menu
+  (`display.set_unit`) or as your default in Settings ▸ Units
+  (`settings.set_units`): 16 quantities from pressure to heat flux. Files,
+  CSV and tool results stay in SI.
+- Settings outlive a version: the first start of another one asks whether
+  to keep them or start from the built-in ones, with a copy of the old
+  files either way (`settings.carry_over`).
 - File ▸ Open takes the files of our three tools (KoflCraft meshes,
   FoehnCraft results, MurmelCraft sessions and blocked meshes) and names
   the tool that wrote each one. Files of other tools come in through

@@ -94,26 +94,16 @@ pub fn session() -> Result<Session, String> {
         for p in problems {
             eprintln!("murmel mcp: warning: {p}");
         }
-        s.theme = st.theme;
         s.navigation = nav;
-        s.view_cube = st.view_cube;
-        s.spacemouse = st.spacemouse;
-        s.agents = st.agents.enabled;
-        s.defaults = st.defaults;
-        s.formulas = st.formulas;
-        s.export_presets = st.export_presets;
-        s.keys = st.keys;
-        murmel_tools::commands::adopt_new_keys(&mut s.keys, &st.keys_defaults);
-        s.help = st.help;
-        s.tree = st.tree;
-        s.busy = st.busy;
-        s.page = st.page;
-        s.memory_budget = st.memory.budget_gib;
-        s.convert_large = st.memory.convert_large;
-        murmel_engine::defaults::start_view(&mut s);
-        if let Err(e) = s.set_colors(st.colors) {
-            eprintln!("murmel mcp: warning: settings.toml colors: {e}");
+        // The assistant you chose for the window is not the one that calls.
+        let st = settings::Settings {
+            chat: Default::default(),
+            ..st
+        };
+        for e in murmel_tools::units::apply_settings(&mut s, st) {
+            eprintln!("murmel mcp: warning: {e}");
         }
+        murmel_engine::defaults::start_view(&mut s);
     }
     Ok(s)
 }

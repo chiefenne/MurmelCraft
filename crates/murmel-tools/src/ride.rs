@@ -147,13 +147,15 @@ pub fn readout_text(s: &Session, i18n: &murmel_engine::i18n::I18n) -> Option<Str
     };
     let mut parts = Vec::new();
     if let Some((v, unit)) = &r.speed {
-        let v = with(*v, unit.as_deref());
+        let u = s.units.show("velocity", unit.as_deref());
+        let v = with(u.to(*v), u.unit.as_deref());
         parts.push(i18n.tr_args("ride-readout-speed", &[("value", v.into())]));
     }
     let v = with(r.distance, Some(s.unit().name()));
     parts.push(i18n.tr_args("ride-readout-distance", &[("value", v.into())]));
     if let Some((name, v, unit)) = &r.value {
-        let v = with(*v, unit.as_deref());
+        let u = s.units.show(name, unit.as_deref());
+        let v = with(u.to(*v), u.unit.as_deref());
         parts.push(i18n.tr_args(
             "ride-readout-value",
             &[("name", name.clone().into()), ("value", v.into())],

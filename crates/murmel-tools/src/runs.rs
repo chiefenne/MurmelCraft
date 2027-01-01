@@ -312,7 +312,7 @@ pub(crate) fn runs_data(input: Value, s: &mut Session) -> Run {
     if s.runs.runs.is_empty() {
         return Err(no_runs());
     }
-    Ok(s.runs.view(&i18n()?).data())
+    Ok(s.runs.view(&i18n()?, None).data())
 }
 
 #[derive(Deserialize)]
@@ -347,7 +347,7 @@ pub(crate) fn runs_export(input: Value, s: &mut Session) -> Run {
     if s.runs.runs.is_empty() {
         return Err(no_runs());
     }
-    let view = s.runs.view(&i18n()?);
+    let view = s.runs.view(&i18n()?, Some(&s.units));
     let (w, h) = (e.width.unwrap_or(960.0), e.height.unwrap_or(540.0));
     if !(160.0..=4096.0).contains(&w) || !(120.0..=4096.0).contains(&h) {
         return Err(bad(format!(

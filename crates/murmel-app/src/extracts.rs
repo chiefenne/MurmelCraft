@@ -758,8 +758,9 @@ impl MurmelApp {
         };
         let f = m.fields.get(&c.field.name);
         let title = c.field.title(f.is_some_and(|f| f.is_vector()));
-        let mut value = number(c.value);
-        if let Some(u) = f.and_then(|f| f.unit.as_deref()) {
+        let shown = self.shown(&c.field.name);
+        let mut value = number(shown.to(c.value));
+        if let Some(u) = &shown.unit {
             value = format!("{value} {u}");
         }
         self.i18n.tr_args(
@@ -1312,7 +1313,7 @@ impl MurmelApp {
             if !c.enabled || c.field != shown.choice || ramp.hi <= ramp.lo {
                 continue;
             }
-            let t = ramp.position(c.value);
+            let t = ramp.position(ramp.shown.to(c.value));
             if !(0.0..=1.0).contains(&t) {
                 continue;
             }
@@ -1368,8 +1369,8 @@ impl MurmelApp {
     }
 }
 
-/// The value at height `y` of the bar, rounded to a tenth of the ticks'
-/// step, so a click gives a short number.
+/// The value of the file at height `y` of the bar, rounded to a tenth of
+/// the ticks' step in the unit shown, so a click gives a short number.
 pub(crate) fn bar_value(bar: Rect, ramp: &Ramp, y: f32) -> f64 {
     let t = ((bar.bottom() - y) / bar.height()).clamp(0.0, 1.0) as f64;
     let v = ramp.lo + t * (ramp.hi - ramp.lo);
@@ -1377,11 +1378,11 @@ pub(crate) fn bar_value(bar: Rect, ramp: &Ramp, y: f32) -> f64 {
         [a, b, ..] if b > a => (b - a) / 10.0,
         _ => (ramp.hi - ramp.lo) / 100.0,
     };
-    if step > 0.0 && step.is_finite() {
+    ramp.shown.from(if step > 0.0 && step.is_finite() {
         ((v / step).round() * step).clamp(ramp.lo, ramp.hi)
     } else {
         v
-    }
+    })
 }
 
 /// Hold `value` under `held` while its drag value changes, and give it
@@ -1431,6 +1432,7 @@ mod tests {
             bands: None,
             contours: Vec::new(),
             threshold: None,
+            shown: Default::default(),
         };
         let bar = Rect::from_min_size(Pos2::new(0.0, 0.0), egui::vec2(16.0, 100.0));
         assert_eq!(bar_value(bar, &ramp, 100.0), 0.0);

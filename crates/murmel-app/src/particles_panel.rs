@@ -302,10 +302,11 @@ impl MurmelApp {
                 calls.push(set(json!({ "slab": { "thickness": x } })));
             }
         }
-        if v.color.is_none() {
-            return;
-        }
+        let Some(choice) = &v.color else { return };
         ui.separator();
+        let unit = p.file.column(&choice.name).and_then(|c| c.unit);
+        let shown = self.session.units.show(&choice.name, unit);
+        self.unit_rows(ui, &shown, calls);
         // The colour map, its direction and the range.
         let label = self.i18n.tr("field-map");
         ui.label(RichText::new(&label).small());
@@ -342,7 +343,8 @@ impl MurmelApp {
             };
             (k, self.i18n.tr(&key))
         });
-        crate::field::range_rows(ui, &self.i18n, v.range, &modes, p.color_range(), &mut |x| {
+        let now = p.color_range();
+        crate::field::range_rows(ui, &self.i18n, v.range, &modes, now, &shown, &mut |x| {
             calls.push(set(x));
         });
     }

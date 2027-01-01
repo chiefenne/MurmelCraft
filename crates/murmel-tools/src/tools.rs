@@ -1615,7 +1615,7 @@ pub const MAX_CLIPS: usize = 8;
 
 // ---- settings -----------------------------------------------------------
 
-fn config_dir(s: &Session) -> Result<PathBuf, Diagnostic> {
+pub(crate) fn config_dir(s: &Session) -> Result<PathBuf, Diagnostic> {
     s.config_dir.clone().ok_or_else(|| {
         Diagnostic::new(
             "SET001",
@@ -1652,6 +1652,8 @@ pub(crate) fn save_session_settings(s: &Session) -> Result<PathBuf, Diagnostic> 
             defaults: s.defaults.clone(),
             formulas: s.formulas.clone(),
             export_presets: s.export_presets.clone(),
+            units: s.units.defaults.clone(),
+            version: s.settings_version.clone(),
             memory: murmel_engine::memory::Memory {
                 budget_gib: s.memory_budget,
                 convert_large: s.convert_large,
@@ -2012,6 +2014,8 @@ fn settings_get(_: Value, s: &mut Session) -> Run {
         "defaults": s.defaults,
         "defaultable": crate::defaults::defaultable(),
         "formulas": s.formulas,
+        "units": crate::units::units_json(&s.units),
+        "version": s.settings_version,
         "memory": memory_json(s),
         "keys": s.keys,
         "help": s.help,
@@ -3144,6 +3148,7 @@ pub const JOURNALED: &[&str] = &[
     "display.explode",
     "display.threshold",
     "field.style",
+    "display.set_unit",
     "slice.set",
     "slice.rotate",
     "slice.clear",
@@ -3348,6 +3353,8 @@ pub const NOT_JOURNALED: &[(&str, &str)] = &[
     ("help.get", READS_ONLY),
     ("settings.set_help", "settings are files, not undone"),
     ("settings.set_tree", "settings are files, not undone"),
+    ("settings.set_units", "settings are files, not undone"),
+    ("settings.carry_over", "settings are files, not undone"),
     ("settings.set_busy", "settings are files, not undone"),
     ("settings.set_chat", "settings are files, not undone"),
     (
@@ -4235,6 +4242,17 @@ pub static TOOLS: &[Tool] = &[
             )
         },
         run: field_style,
+    },
+    Tool {
+        id: "display.set_unit",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-display-set-unit",
+        summary: "Show the values of a quantity (temperature, pressure, velocity, …, or that of a field) in another unit for now: on every colour bar, in exported pictures and movies, in Min and Max, the iso-surfaces' labels, probes, Properties and plots of the window; null goes back to your default (settings.set_units). A temperature shows in °C unless you choose otherwise, everything else as the file has it. Numbers in tool calls and results stay in the file's unit (SI). A field whose file states no unit is never converted.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::units::set_unit_schema,
+        run: crate::units::display_set_unit,
     },
     Tool {
         id: "display.threshold",
@@ -6083,6 +6101,28 @@ pub static TOOLS: &[Tool] = &[
             )
         },
         run: settings_set_chat,
+    },
+    Tool {
+        id: "settings.set_units",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-settings-set-units",
+        summary: "Your default units, by quantity ({\"units\": {\"temperature\": \"°F\", \"pressure\": \"bar\"}}): null forgets one (°C for a temperature, else as the file has it), reset forgets them all. A default shows at once, in place of a unit chosen with display.set_unit. Writes [units] of settings.toml in the config folder.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::units::set_units_schema,
+        run: crate::units::settings_set_units,
+    },
+    Tool {
+        id: "settings.carry_over",
+        version: 1,
+        action: Action::WriteFiles,
+        label_key: "tool-settings-carry-over",
+        summary: "What becomes of the settings another MurmelCraft version saved, which the window asks at its first start: reuse true keeps them, false starts from the built-in settings and mouse bindings. Either way copies of settings.toml and navigation.toml stay beside them (settings-<version>.toml). Chats, recent files and remembered patch colours are not touched. Writes settings.toml (and navigation.toml) in the config folder.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::units::carry_over_schema,
+        run: crate::units::settings_carry_over,
     },
     Tool {
         id: "settings.set_tree",

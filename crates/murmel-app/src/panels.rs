@@ -1639,6 +1639,9 @@ impl MurmelApp {
             Some(Item::Probe(n)) => format!("{:?}", d.probe(n)),
             _ => String::new(),
         };
+        // Values show in your units: another unit, other rows.
+        let units = self.session.units.clone();
+        let state = format!("{state}{:?}{:?}", units.now, units.defaults);
         let key = (self.session.surface_revision, current, state);
         if self.session.mesh.is_none() {
             self.props = None;
@@ -1648,11 +1651,38 @@ impl MurmelApp {
             return;
         }
         let e = murmel_tools::call("inspect.item", json!({}), &mut self.session);
+        let list = |k: &str| e.result[k].as_array().cloned().unwrap_or_default();
+        let (mut rows, mut fields) = (list("rows"), list("fields"));
+        // A value of a field: an iso-surface's, the longest arrow's.
+        let field = rows
+            .iter()
+            .find(|r| r["key"] == "field")
+            .and_then(|r| r["value"].as_str().map(String::from));
+        if let Some(name) = field {
+            for r in &mut rows {
+                if matches!(r["key"].as_str(), Some("value" | "longest"))
+                    && let Some(v) = r["value"].as_f64()
+                {
+                    let shown = units.show(&name, r["unit"].as_str());
+                    r["value"] = json!(shown.to(v));
+                    r["unit"] = json!(shown.unit);
+                }
+            }
+        }
+        for f in &mut fields {
+            let shown = units.show(f["name"].as_str().unwrap_or(""), f["unit"].as_str());
+            for v in f["value"].as_array_mut().into_iter().flatten() {
+                if let Some(x) = v.as_f64() {
+                    *v = json!(shown.to(x));
+                }
+            }
+            f["unit"] = json!(shown.unit);
+        }
         self.props = e.ok().then(|| PropsCache {
             key,
             item: e.result["item"].as_str().unwrap_or("mesh").to_string(),
-            rows: e.result["rows"].as_array().cloned().unwrap_or_default(),
-            fields: e.result["fields"].as_array().cloned().unwrap_or_default(),
+            rows,
+            fields,
         });
     }
 

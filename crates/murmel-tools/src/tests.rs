@@ -9630,3 +9630,159 @@ fn the_mesh_surface_stands_for_the_mesh() {
     assert_eq!(shows(&t), (false, true), "and the next mesh again");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+fn shock(s: &mut Session) -> f64 {
+    let path = root().join("test-fixtures/vtkhdf/shock_fields.vtkhdf");
+    let e = call("mesh.open", json!({ "path": path }), s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let by = json!({"by": "field", "field": "temperature"});
+    let e = call("display.color_by", by, s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["field"]["unit"], "K", "results stay in SI");
+    e.result["field"]["range"][0].as_f64().unwrap()
+}
+
+/// The colour bar's lowest value and its unit.
+fn bar(s: &Session) -> (f64, String) {
+    match murmel_engine::Legend::of(s).unwrap().body {
+        murmel_engine::legend::Body::Ramp(r) => (r.lo, r.unit.unwrap_or_default()),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Invariant (the maintainer's ask of 2027-01-01): a temperature in
+/// kelvin shows in °C on the colour bar unless told otherwise, while tool
+/// results keep the file's unit; display.set_unit changes the bar, by
+/// quantity or by field, is undone like other display changes, comes
+/// back with the session, and refuses a unit of another quantity.
+/// Breaks when a bar prints file values, a result is converted, or the
+/// unit is not in the snapshot; the engine tests check the sums only.
+#[test]
+fn temperatures_show_in_celsius_and_switch() {
+    let mut s = session();
+    let lo = shock(&mut s);
+    let near = |a: (f64, String), v: f64, u: &str| {
+        assert!((a.0 - v).abs() < 1e-6 && a.1 == u, "{a:?} is not {v} {u}");
+    };
+    near(bar(&s), lo - 273.15, "°C");
+    let e = call(
+        "display.set_unit",
+        json!({"field": "temperature", "unit": "°F"}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    near(bar(&s), (lo - 273.15) * 1.8 + 32.0, "°F");
+    assert!(call("journal.undo", json!({}), &mut s).ok());
+    near(bar(&s), lo - 273.15, "°C");
+    let kelvin = json!({"quantity": "temperature", "unit": "K"});
+    assert!(call("display.set_unit", kelvin, &mut s).ok());
+    near(bar(&s), lo, "K");
+    for bad in [
+        json!({"quantity": "temperature", "unit": "bar"}),
+        json!({"quantity": "warmth", "unit": "K"}),
+        json!({"unit": "K"}),
+    ] {
+        let e = call("display.set_unit", bad.clone(), &mut s);
+        assert_eq!(e.diagnostics[0].code, "TOOL002", "{bad}");
+    }
+    near(bar(&s), lo, "K");
+
+    let dir = std::env::temp_dir().join(format!("murmel-units-s-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("a.murmel");
+    assert!(call("session.save", json!({"path": file}), &mut s).ok());
+    let mut t = session();
+    let e = call("session.load", json!({"path": file}), &mut t);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    near(bar(&t), lo, "K");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Invariant: settings.set_units is your default in settings.toml: it
+/// shows at once (over a unit chosen before), comes back at the next
+/// start beside the other settings, and null or reset gives the built-in
+/// unit again. Breaks when [units] is not saved with the rest or a unit
+/// chosen for now hides the new default.
+#[test]
+fn default_units_are_saved() {
+    let dir = std::env::temp_dir().join(format!("murmel-units-d-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut s = session();
+    s.config_dir = Some(dir.clone());
+    shock(&mut s);
+    assert!(call("settings.set_theme", json!({"theme": "light"}), &mut s).ok());
+    let kelvin = json!({"quantity": "temperature", "unit": "K"});
+    assert!(call("display.set_unit", kelvin, &mut s).ok());
+    let units = json!({"units": {"temperature": "°F", "pressure": "bar"}});
+    let e = call("settings.set_units", units, &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(bar(&s).1, "°F");
+
+    let (st, _, problems) = murmel_engine::settings::load(&dir, false);
+    assert!(problems.is_empty(), "{problems:?}");
+    let mut t = session();
+    assert!(crate::units::apply_settings(&mut t, st).is_empty());
+    assert_eq!(t.units.defaults, s.units.defaults);
+    assert_eq!(t.theme, murmel_engine::Theme::Light);
+
+    let e = call("settings.set_units", json!({"reset": true}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(bar(&s).1, "°C");
+    let (st, _, _) = murmel_engine::settings::load(&dir, false);
+    assert!(st.units.is_empty());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Invariant (the maintainer's card of 2027-01-01): settings of another
+/// version are asked about once. Keeping them keeps every value and
+/// writes this version; starting fresh writes the built-in ones; either
+/// way a copy of the old file stays beside them. A new computer is not
+/// asked. Breaks when the version is not written, when an answer loses
+/// the old file, or when a settings tool used before the answer marks
+/// the file as this version's.
+#[test]
+fn settings_of_another_version_are_kept_or_replaced() {
+    use murmel_engine::settings::{VERSION, load};
+    let base = std::env::temp_dir().join(format!("murmel-carry-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let start = |dir: &Path| {
+        let mut s = session();
+        s.config_dir = Some(dir.to_path_buf());
+        let (st, _, problems) = load(dir, false);
+        assert!(problems.is_empty(), "{problems:?}");
+        crate::units::apply_settings(&mut s, st);
+        s
+    };
+    let new = base.join("new");
+    std::fs::create_dir_all(&new).unwrap();
+    assert!(!crate::units::settings_of_another(&start(&new)));
+
+    for (reuse, version) in [(true, Some("1.0.0")), (false, None)] {
+        let dir = base.join(format!("{reuse}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let line = version.map_or(String::new(), |v| format!("version = \"{v}\"\n"));
+        let old = format!(
+            "format = \"murmelcraft.settings\"\n{line}theme = \"light\"\n\n[units]\npressure = \"bar\"\n"
+        );
+        std::fs::write(dir.join("settings.toml"), &old).unwrap();
+        let mut s = start(&dir);
+        assert!(crate::units::settings_of_another(&s));
+        // A settings tool before the answer does not answer it.
+        assert!(call("settings.set_agents", json!({"enabled": false}), &mut s).ok());
+        let mut s = start(&dir);
+        assert!(crate::units::settings_of_another(&s), "still asked");
+        let before = std::fs::read_to_string(dir.join("settings.toml")).unwrap();
+
+        let e = call("settings.carry_over", json!({ "reuse": reuse }), &mut s);
+        assert!(e.ok(), "{:?}", e.diagnostics);
+        let name = format!("settings-{}.toml", version.unwrap_or("earlier"));
+        let kept = std::fs::read_to_string(dir.join(name)).unwrap();
+        assert_eq!(kept, before, "the old file stays");
+        let (st, _, _) = load(&dir, false);
+        assert_eq!(st.version.as_deref(), Some(VERSION));
+        assert_eq!(st.theme == murmel_engine::Theme::Light, reuse);
+        assert_eq!(st.units.len(), usize::from(reuse));
+        assert!(!crate::units::settings_of_another(&start(&dir)), "once");
+    }
+    std::fs::remove_dir_all(&base).ok();
+}
