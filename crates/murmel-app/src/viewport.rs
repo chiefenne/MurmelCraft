@@ -978,14 +978,15 @@ impl MurmelApp {
         let p = self.session.tokens.palette(dark);
         let painter = ui.painter_at(rect);
         let body = egui::FontId::proportional(13.0);
-        // The hint to open something, while nothing is shown (a porous
-        // structure needs no mesh, and the hint lay over it).
-        if !self.session.has_scene() {
+        // What is being opened, while nothing is shown. An empty view
+        // stays empty (the maintainer's wish of 2027-01-01).
+        if !self.session.has_scene()
+            && let Some(text) = self.opening_text()
+        {
             painter.text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
-                self.opening_text()
-                    .unwrap_or_else(|| self.i18n.tr("viewport-empty")),
+                text,
                 body.clone(),
                 color(p.text_secondary),
             );
