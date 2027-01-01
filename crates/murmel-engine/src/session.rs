@@ -915,6 +915,10 @@ fn display_for_new_mesh(
     d.datums.clear();
     d.color_before = None;
     d.schlieren = None;
+    d.liquid = d.start_liquid.clone().and_then(|mut l| {
+        l.field = crate::liquid::find_field(mesh, fields)?;
+        Some(l)
+    });
     d.parcels = None;
     d.parcel_data = None;
     d.devices = None;
@@ -2359,6 +2363,19 @@ impl Session {
         Some(self.defaults.apply(Kind::FieldStyle, FieldStyle::default()))
     }
 
+    /// The liquid a two-phase result opens with, when the view default
+    /// `liquid` is saved.
+    pub fn start_liquid(&self) -> Option<crate::liquid::Liquid> {
+        use crate::defaults::{Kind, View};
+        self.defaults
+            .apply(Kind::View, View::default())
+            .liquid
+            .then(|| {
+                let l = crate::liquid::Liquid::new("");
+                self.defaults.apply(Kind::Liquid, l)
+            })
+    }
+
     /// Put a loaded mesh in place of the open one and fit the view. The
     /// surface built in advance (`Loaded::prepare`) is used when the
     /// display and the tokens are still the ones it was built for.
@@ -2376,6 +2393,7 @@ impl Session {
             self.hashing = Some(Hashing::start(l.mesh.files.clone(), dir, l.hash));
         }
         self.display.start_style = self.start_style();
+        self.display.start_liquid = self.start_liquid();
         let mut base = display_for_new_mesh(
             &self.display,
             &l.mesh,
@@ -2559,6 +2577,7 @@ impl Session {
         self.display.surfaces.clear();
         self.display.color_before = None;
         self.display.schlieren = None;
+        self.display.liquid = None;
         self.display
             .materials
             .retain(|&i, _| matches!(i, Item::Mesh | Item::MeshSurface));

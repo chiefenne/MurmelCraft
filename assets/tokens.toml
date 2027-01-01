@@ -138,6 +138,12 @@ geometry_inside = "#C65B4C"
 # Datum surfaces with no field to show: a warm sand, apart from the
 # geometry's grey and the iso-surfaces' colours.
 datum = "#C9AE7E"
+# The liquid of a two-phase result: a clear water blue, apart from the
+# parcels' maps and the grey of the geometry; where it is thinner than
+# the cells (shown on request) a warm orange, told apart by hue and by
+# lightness on both viewports.
+liquid = "#4C93C8"
+liquid_thin = "#F0A04B"
 # Porous structures (TPMS lattices, honeycombs; the Porous structure
 # panel): a warm ceramic ivory, apart from the geometry's grey and
 # the datum's sand, so the walls read as a part of their own.

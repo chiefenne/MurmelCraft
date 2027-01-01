@@ -929,6 +929,27 @@ fn a_slice_in_the_plane_of_a_geometry_clip_shows_whole() {
     }
 }
 
+/// The liquid of a two-phase result (the cards of 2027-01-01, stage 1):
+/// a jet 1.3 cells thick in one unbroken thread, two drops ahead of it and
+/// a flat pool, closed at the walls, where the liquid is thinner than the
+/// cells in its own colour. A thread that parts, a pool whose rim climbs
+/// the walls, open ends or normals turned inwards move pixels here.
+#[test]
+fn liquid_of_a_two_phase_result() {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    s.open(&root().join("test-fixtures/two-phase/jet.vtu"))
+        .unwrap();
+    s.camera.set_standard(StandardView::ISO);
+    s.fit();
+    s.display.mesh_look = murmel_engine::MeshLook::Outline;
+    let mut l = murmel_engine::liquid::Liquid::new("volume_fraction");
+    l.thin = true;
+    s.display.liquid = Some(l);
+    s.redraw();
+    check_session("liquid", &s);
+}
+
 /// Stage 2 of the plan of 2026-12-01 (cards 2 to 4): the geometry
 /// see-through at its 25 % with its feature edges, the iso-surface of
 /// speed inside it opaque and the one of pressure at half opacity,

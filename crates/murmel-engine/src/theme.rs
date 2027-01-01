@@ -137,6 +137,10 @@ pub struct FieldTokens {
     pub geometry_inside: Rgb,
     /// Datum surfaces without a field to show.
     pub datum: Rgb,
+    /// The liquid of a two-phase result, and where it is thinner than
+    /// the cells.
+    pub liquid: Rgb,
+    pub liquid_thin: Rgb,
     /// The walls of a porous structure's preview.
     pub porous: Rgb,
     /// A body's shadow in the line-of-sight schlieren image.
@@ -468,7 +472,7 @@ pub struct MeshColors {
     /// Field colouring and the colours of what draws inside the mesh
     /// (`none`, `edge`, `line`, `outline`, `arrow`, `stream`, `parcel`,
     /// `particle`, `device`, `device_line`, `block`, `block_read`, `geometry`,
-    /// `geometry_inside`, `datum`, `porous`, `edge_keep`, `edge_relax`, `edge_unmarked`, `edge_loose`,
+    /// `geometry_inside`, `datum`, `liquid`, `liquid_thin`, `porous`, `edge_keep`, `edge_relax`, `edge_unmarked`, `edge_loose`,
     /// `zone_stop`, `zone_poor`, `zone_cap`, `zone_ghost`, `solid_inside`,
     /// `solid_open`, `solid_doubt`) to a colour.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -608,6 +612,8 @@ impl Tokens {
                 "geometry" => &mut f.geometry,
                 "geometry_inside" => &mut f.geometry_inside,
                 "datum" => &mut f.datum,
+                "liquid" => &mut f.liquid,
+                "liquid_thin" => &mut f.liquid_thin,
                 "porous" => &mut f.porous,
                 "edge_keep" => &mut f.edge_keep,
                 "edge_relax" => &mut f.edge_relax,

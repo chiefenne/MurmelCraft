@@ -49,7 +49,7 @@
 //! front of it, its own file read again on loading (since 1.50), and its readout (1.51), the
 //! flight paths of your own (since 1.52), their shapes and where
 //! they look (since 1.53), the ways a recorded one looks (since 1.54), the
-//! user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
+//! liquid of a two-phase result (since 1.56), the user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
 //!
@@ -84,7 +84,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.55";
+pub const SESSION_VERSION: &str = "1.56";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -274,6 +274,9 @@ pub struct DisplayState {
     /// (1.28); its field is among the derived ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schlieren: Option<crate::schlieren::Schlieren>,
+    /// The liquid of a two-phase result (1.56).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub liquid: Option<crate::liquid::Liquid>,
     /// The spray parcels shown (1.12): their path relative to the
     /// session file's folder (as the mesh's), the absolute one beside.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -612,6 +615,7 @@ impl SessionFile {
                     Vec::new()
                 },
                 schlieren: d.schlieren.clone().filter(|_| s.mesh.is_some()),
+                liquid: d.liquid.clone().filter(|_| s.mesh.is_some()),
             },
             colors: s.colors.clone(),
             view_cube: s.view_cube.clone(),
@@ -1110,6 +1114,7 @@ impl Session {
         d.cutouts.clear();
         d.datums.clear();
         d.schlieren = None;
+        d.liquid = None;
         d.mesh_look = s.mesh_look;
         d.geometry = s.geometry.unwrap_or_default();
         d.mesh_surface = s.mesh_surface;
@@ -1449,6 +1454,20 @@ impl Session {
         if d.schlieren.is_none() {
             d.selection.retain(|&i| i != Item::Schlieren);
         }
+        // The liquid, if the field it is made from is there.
+        d.liquid = s.liquid.filter(|l| {
+            let there = self
+                .mesh
+                .as_ref()
+                .is_some_and(|m| crate::liquid::check(&m.mesh, &m.fields, &l.field).is_ok());
+            if !there {
+                missing.push(crate::liquid::LIQUID.into());
+            }
+            there
+        });
+        let liquid = d.liquid.is_some();
+        d.selection.retain(|&i| i != Item::Liquid || liquid);
+        d.colors.retain(|&i, _| i != Item::Liquid || liquid);
         let (ns, ni) = (d.slices.len(), d.isos.len());
         d.selection.retain(|&i| match i {
             Item::Slice(k) => (k as usize) < ns,
@@ -1477,6 +1496,7 @@ impl Session {
             Item::Arrows => arrows,
             Item::Parcels => parcels,
             Item::Devices => devices,
+            Item::Liquid => liquid,
             _ => false,
         });
         if (self.display.color_by == ColorBy::Field && self.display.field.is_none())

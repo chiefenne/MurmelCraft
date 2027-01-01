@@ -361,6 +361,18 @@ pub fn menus() -> Vec<Menu> {
                     ],
                 ),
                 Sub(
+                    "menu-liquid",
+                    vec![
+                        C("liquid.set:toggle"),
+                        S,
+                        C("liquid.set:solid"),
+                        C("liquid.set:field"),
+                        C("liquid.set:thin"),
+                        S,
+                        C("liquid.clear"),
+                    ],
+                ),
+                Sub(
                     "menu-schlieren",
                     vec![
                         C("schlieren.set:toggle"),

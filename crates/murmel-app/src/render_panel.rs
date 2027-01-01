@@ -144,6 +144,9 @@ impl MurmelApp {
         for k in 0..d.datums.len() {
             out.push(named(Item::Datum(k as u32), "render-target-datum", k + 1));
         }
+        if d.liquid.is_some() {
+            out.push((Item::Liquid.id(mesh), tr("tree-liquid")));
+        }
         if d.arrows.is_some() {
             out.push((Item::Arrows.id(mesh), tr("render-target-arrows")));
         }

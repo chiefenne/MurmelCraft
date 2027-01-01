@@ -52,6 +52,7 @@ fn item_json(s: &Session, item: Item) -> Option<Value> {
         Item::Stream(k) => serde_json::to_value(d.streams.get(k as usize)?),
         Item::Clip(k) => serde_json::to_value(d.clips.get(k as usize)?),
         Item::Region(k) => serde_json::to_value(d.regions.get(k as usize)?),
+        Item::Liquid => serde_json::to_value(d.liquid.as_ref()?),
         Item::Schlieren => serde_json::to_value(&d.schlieren.as_ref()?.image),
         _ => return None,
     };

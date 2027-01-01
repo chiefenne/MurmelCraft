@@ -6719,6 +6719,169 @@ fn run_monitor_tools() {
     assert_eq!(e.result["runs"]["spec"]["x"], "time");
 }
 
+/// Invariant: liquid.set finds the liquid's field by its name and shows a
+/// surface that keeps the cells' volume, in the four pieces there are (a
+/// jet, two drops, a pool); its eye, colouring, thin colour, opacity and own colour change it, a session file brings it back
+/// as it was, clearing forgets all of it, a field that is no share is
+/// refused, and the saved view default opens the next result with it.
+/// Breaks when the surface is not drawn from the liquid's body, the thin
+/// liquid keeps the other's colour, or the session drops a setting.
+#[test]
+fn liquid_shows_changes_and_comes_back() {
+    let mut s = session();
+    let dir = std::env::temp_dir().join(format!("murmel-liquid-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = root().join("test-fixtures/vtkhdf/channel_fields.vtkhdf");
+    assert!(call("mesh.open", json!({ "path": path }), &mut s).ok());
+    let e = call("liquid.set", json!({}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "LIQUID001");
+
+    let path = root().join("test-fixtures/two-phase/jet.vtu");
+    assert!(call("mesh.open", json!({ "path": path }), &mut s).ok());
+    for f in ["speed", "nothing"] {
+        let e = call("liquid.set", json!({ "field": f }), &mut s);
+        assert_eq!(e.diagnostics[0].code, "LIQUID002", "{f}");
+    }
+    let drawn = |s: &Session| {
+        let u = &s.mesh.as_ref().unwrap().surface;
+        u.item_faces
+            .iter()
+            .filter(|(i, _)| *i == murmel_engine::Item::Liquid)
+            .map(|(_, r)| r.len() / 3)
+            .sum::<usize>()
+    };
+    let e = call("liquid.set", json!({}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let l = &e.result["liquid"];
+    assert_eq!(l["field"], "volume_fraction");
+    let num = |k: &str| l[k].as_f64().unwrap();
+    assert!(
+        (num("volume_drawn") / num("volume") - 1.0).abs() < 0.02,
+        "{l}"
+    );
+    assert_eq!((&l["pieces"], &l["bubbles"]), (&json!(4), &json!(0)), "{l}");
+    assert!(num("thin_share") > 0.01 && num("thin_share") < 0.2, "{l}");
+    assert!(drawn(&s) > 500);
+
+    // Thin liquid in its own colour, the rest as it was.
+    let colours = |s: &Session| {
+        let u = &s.mesh.as_ref().unwrap().surface;
+        let r = &u
+            .item_faces
+            .iter()
+            .find(|(i, _)| *i == murmel_engine::Item::Liquid)
+            .unwrap()
+            .1;
+        let of = |i: u32| u.colors[u.indices[i as usize] as usize].map(f32::to_bits);
+        r.clone()
+            .map(of)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    };
+    assert_eq!(colours(&s), 1);
+    assert!(call("liquid.set", json!({"thin": true}), &mut s).ok());
+    assert_eq!(colours(&s), 2);
+
+    for (tool, input) in [
+        (
+            "display.set_color",
+            json!({"item": "liquid", "color": "#102030"}),
+        ),
+        ("display.opacity", json!({"item": "liquid", "opacity": 0.5})),
+    ] {
+        let e = call(tool, input, &mut s);
+        assert!(e.ok(), "{tool}: {:?}", e.diagnostics);
+    }
+    let n = drawn(&s);
+    let file = dir.join("jet.murmel");
+    let e = call("session.save", json!({ "path": file }), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let was = call("liquid.set", json!({}), &mut s).result["liquid"].clone();
+
+    assert!(call("liquid.set", json!({"enabled": false}), &mut s).ok());
+    assert_eq!(drawn(&s), 0);
+    assert!(call("liquid.clear", json!({}), &mut s).ok());
+    assert!(s.display.liquid.is_none() && s.display.colors.is_empty());
+    let e = call("liquid.clear", json!({}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "LIQUID003");
+
+    let mut t = session();
+    let e = call("session.load", json!({ "path": file }), &mut t);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let e = call("liquid.set", json!({}), &mut t);
+    assert_eq!(e.result["liquid"], was);
+    assert_eq!(drawn(&t), n);
+
+    // A flat clip plane cuts it; coloured by the field shown it takes the
+    // colour bar.
+    let e = call("liquid.set", json!({"color": "field"}), &mut t);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let by = json!({"by": "field", "field": "speed"});
+    assert!(call("display.color_by", by, &mut t).ok());
+    let cut = json!({"axis": "x", "offset": 0.0, "mode": "flat"});
+    assert!(call("clip.set", cut, &mut t).ok());
+    assert!(drawn(&t) < n);
+
+    // The view default opens the next two-phase result with it, in the
+    // look saved.
+    use murmel_engine::defaults::Kind;
+    s.defaults.set(Kind::View, "liquid", json!(true)).unwrap();
+    s.defaults.set(Kind::Liquid, "thin", json!(true)).unwrap();
+    assert!(call("mesh.open", json!({ "path": path }), &mut s).ok());
+    let l = s.display.liquid.clone().unwrap();
+    assert!(l.enabled && l.thin && l.field == "volume_fraction");
+    assert!(drawn(&s) > 500);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant: each step of a series draws its own liquid, with the look
+/// kept, and the step before shows its own again. Breaks when the surface
+/// is kept with the display instead of with the step's values.
+#[test]
+fn the_liquid_follows_a_series() {
+    let mut s = session();
+    let dir = std::env::temp_dir().join(format!("murmel-liquid-series-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = std::fs::read_to_string(root().join("test-fixtures/two-phase/jet.vtu")).unwrap();
+    // The second step without the two drops: cells ahead of the jet and
+    // above the pool emptied.
+    let (head, rest) = text
+        .split_once("Name=\"volume_fraction\" format=\"ascii\">\n")
+        .unwrap();
+    let (values, tail) = rest.split_once("\n</DataArray>").unwrap();
+    let later: Vec<&str> = values
+        .lines()
+        .enumerate()
+        .map(|(c, v)| if c % 24 >= 14 && c / 240 >= 3 { "0" } else { v })
+        .collect();
+    let later = format!(
+        "{head}Name=\"volume_fraction\" format=\"ascii\">\n{}\n</DataArray>{tail}",
+        later.join("\n")
+    );
+    for (step, text) in [(1, &text), (2, &later)] {
+        let vtu = dir.join("step.vtu");
+        std::fs::write(&vtu, text).unwrap();
+        assert!(call("mesh.open", json!({ "path": vtu }), &mut s).ok());
+        let out = dir.join(format!("fields_{step:06}.vtkhdf"));
+        let e = call("blocks.make", json!({ "out": out }), &mut s);
+        assert!(e.ok(), "{:?}", e.diagnostics);
+    }
+    std::fs::remove_file(dir.join("step.vtu")).unwrap();
+    let e = call("series.open", json!({ "path": dir }), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let e = call("liquid.set", json!({"thin": true}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["liquid"]["pieces"], 4);
+    for (step, pieces) in [(2, 2), (1, 4)] {
+        let e = call("series.go", json!({ "step": step }), &mut s);
+        assert!(e.ok(), "{:?}", e.diagnostics);
+        let e = call("liquid.set", json!({}), &mut s);
+        assert_eq!(e.result["liquid"]["pieces"], pieces, "step {step}");
+        assert_eq!(e.result["liquid"]["thin"], true);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Invariant (the maintainer's cards of 2026-12-09, stage 1):
 /// schlieren.set makes the image from the density, across the plane of a
 /// 2-D result, and shows it; it changes its look, light and source, hides
@@ -8648,7 +8811,7 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.55\""), "the session format of today");
+    assert!(text.contains("\"1.56\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);

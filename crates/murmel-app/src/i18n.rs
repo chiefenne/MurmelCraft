@@ -179,6 +179,7 @@ mod tests {
             "stream",
             "region",
             "schlieren",
+            "liquid",
         ] {
             assert!(t.has(&format!("props-area-{a}")));
         }

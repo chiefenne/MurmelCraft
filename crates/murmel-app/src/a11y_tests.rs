@@ -1468,6 +1468,48 @@ fn schlieren_image_in_the_window() {
     assert_eq!(problems(&h), Vec::<String>::new(), "hidden");
 }
 
+/// Invariant (the maintainer's cards of 2027-01-01, stage 1): on a
+/// two-phase result the tree offers "Add liquid", on another it does not;
+/// the row selects it, and Properties then states its volume and pieces;
+/// its eye hides it; every control has a clean name. Breaks if the offer
+/// shows where no field gives the liquid, the row loses its name, or
+/// Properties has no rows for it; the tool tests do not click.
+#[test]
+fn the_liquid_in_the_window() {
+    let mut h = harness();
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures");
+    h.state_mut()
+        .open_path(fixtures.join("vtkhdf/channel_fields.vtkhdf"));
+    h.run_steps(3);
+    assert!(!offers(
+        &mut h,
+        "Slices and surfaces",
+        "Add liquid (Alt + W)"
+    ));
+    h.state_mut().open_path(fixtures.join("two-phase/jet.vtu"));
+    h.run_steps(3);
+    add_from(&mut h, "Slices and surfaces", "Add liquid (Alt + W)");
+    h.run_steps(3);
+    let l = h.state().session.display.liquid.clone().unwrap();
+    assert!(l.enabled && l.field == "volume_fraction");
+    assert_eq!(problems(&h), Vec::<String>::new(), "the liquid");
+
+    h.get_by_role_and_label(Role::Button, "Liquid").click();
+    h.run_steps(3);
+    assert_eq!(
+        h.state().session.display.selection,
+        [murmel_engine::Item::Liquid]
+    );
+    for text in ["Volume drawn", "Pieces", "Thinner than the cells"] {
+        assert!(shows(&h, text), "{text}");
+    }
+    assert_eq!(problems(&h), Vec::<String>::new(), "Properties");
+
+    h.get_by_label("Hide Liquid").click();
+    h.run_steps(3);
+    assert!(!h.state().session.display.liquid_shown());
+}
+
 /// Invariant (the maintainer's cards 6 and 7 of 2026-12-09, stage 2):
 /// on a 3-D result "Add schlieren image" makes the image along the line
 /// of sight, its named "Line of sight" box ticked and the view

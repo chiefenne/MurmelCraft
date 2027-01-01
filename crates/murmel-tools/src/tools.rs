@@ -777,6 +777,7 @@ pub(crate) fn display_json(s: &Session) -> Value {
         "streams": (0..d.streams.len()).map(|k| crate::stream::stream_json(s, k)).collect::<Vec<_>>(),
         "ride": d.ride,
         "routes": d.routes,
+        "liquid": crate::liquid::liquid_json(s),
         "surfaces": (0..d.surfaces.len()).map(|k| crate::surface_values::surface_json(s, k)).collect::<Vec<_>>(),
     })
 }
@@ -1092,6 +1093,7 @@ fn display_opacity(input: Value, s: &mut Session) -> Run {
         | Item::Stream(_)
         | Item::Surface(_)
         | Item::Datum(_)
+        | Item::Liquid
         | Item::Parcels
         | Item::Devices => s.display.set_opacity(it, i.opacity),
         Item::Geometry(k) => {
@@ -1102,7 +1104,7 @@ fn display_opacity(input: Value, s: &mut Session) -> Run {
         _ => {
             return Err(Diagnostic::new(
                 "VIEW002",
-                "only results (slices, iso-surfaces, arrows, streamlines, surface values, datum surfaces, parcels, devices) and the geometries take an opacity",
+                "only results (slices, iso-surfaces, arrows, streamlines, surface values, datum surfaces, the liquid, parcels, devices) and the geometries take an opacity",
             ));
         }
     }
@@ -3222,6 +3224,8 @@ pub const JOURNALED: &[&str] = &[
     "cutout.clear",
     "datum.set",
     "datum.clear",
+    "liquid.set",
+    "liquid.clear",
     "display.set_color",
     "display.opacity",
     "render.set",
@@ -4381,7 +4385,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-display-visibility",
-        summary: "Show, hide or isolate items by id (mesh, zone:<name>, kind:<cell type>, patch:<name>, cell:<n>, face:<n>; on an overview, blocks: the boxes of its blocks), or show all; isolating cells or faces shows only them, and isolating results (slice:<n>, iso:<n>, stream:<n>, surface:<n>, datum:<n>, arrows, parcels, devices) switches the other results off while the geometry stays. Returns the hidden and isolated items and the visible counts.",
+        summary: "Show, hide or isolate items by id (mesh, zone:<name>, kind:<cell type>, patch:<name>, cell:<n>, face:<n>; on an overview, blocks: the boxes of its blocks), or show all; isolating cells or faces shows only them, and isolating results (slice:<n>, iso:<n>, stream:<n>, surface:<n>, datum:<n>, liquid, arrows, parcels, devices) switches the other results off while the geometry stays. Returns the hidden and isolated items and the visible counts.",
         outputs: &[],
         reads: &[],
         input_schema: || {
@@ -5204,7 +5208,7 @@ pub static TOOLS: &[Tool] = &[
         version: 1,
         action: Action::Read,
         label_key: "tool-render-material",
-        summary: "Set what surfaces are made of. item: all (left out: the material of every surface without one of its own), porous (the porous structure), floor (the floor under the model, render.set floor), or an item with faces: mesh (geometry:case), geometry:<n>, slice:<n>, iso:<n>, stream:<n>, surface:<n>, datum:<n>, arrows, parcels, devices; up to 15 items have their own (LOOK002). preset first (matte, satin, plastic, rubber, ceramic, chrome, steel, brushed_steel, aluminium, titanium, gold, copper, brass, glass; metals bring their colour, the others take the item's), then each value given over it: color (#rrggbb, or item for the item's own colour), metallic, roughness, clearcoat, clearcoat_roughness (0 to 1 each), opacity (0.05 to 1; below 1 the faces are blended as see-through results are). reset: an item back to the look of every surface, all back to matte. Metal, roughness and the clear coat show in every environment but the head light (render.set); a result coloured by a field stays matte. The result lists the look and the items' own materials.",
+        summary: "Set what surfaces are made of. item: all (left out: the material of every surface without one of its own), porous (the porous structure), floor (the floor under the model, render.set floor), or an item with faces: mesh (geometry:case), geometry:<n>, slice:<n>, iso:<n>, stream:<n>, surface:<n>, datum:<n>, liquid, arrows, parcels, devices; up to 15 items have their own (LOOK002). preset first (matte, satin, plastic, rubber, ceramic, chrome, steel, brushed_steel, aluminium, titanium, gold, copper, brass, glass; metals bring their colour, the others take the item's), then each value given over it: color (#rrggbb, or item for the item's own colour), metallic, roughness, clearcoat, clearcoat_roughness (0 to 1 each), opacity (0.05 to 1; below 1 the faces are blended as see-through results are). reset: an item back to the look of every surface, all back to matte. Metal, roughness and the clear coat show in every environment but the head light (render.set); a result coloured by a field stays matte. The result lists the look and the items' own materials.",
         outputs: &[],
         reads: &[],
         input_schema: crate::look::material_schema,
@@ -5341,6 +5345,28 @@ pub static TOOLS: &[Tool] = &[
         reads: &[],
         input_schema: crate::datum::datum_clear_schema,
         run: crate::datum::datum_clear,
+    },
+    Tool {
+        id: "liquid.set",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-liquid-set",
+        summary: "Show the liquid of a two-phase (volume-of-fluid) result as one closed surface that keeps its volume, or change it. field: the liquid's share of each cell, 0 to 1 (left out: volume_fraction, alpha.water and the like, found by name; LIQUID001 when none is). Unlike an iso-surface at one half, which loses threads, sheets and drops thinner than about three cells, the surface is placed so that every stretch of it encloses the volume its cells hold, on any cell shapes; liquid joined in the result stays joined, pieces apart in it stay apart; it is closed with lids where the liquid touches the boundary of the mesh, and the bumps of the cells' size are evened out without changing the volume. color: solid (display.set_color on liquid, else field colour liquid) or field (the field shown, on its colour bar). thin: liquid thinner than the cells, whose shape the cells do not resolve, in a colour of its own (field colour liquid_thin). enabled: its eye; left out, it shows. Flat clip planes cut it, hidden cells take their part of it away, display.opacity sees through it. It is made again at each step of a series. The result's liquid gives volume (the sum over the cells), volume_drawn (what the surface encloses), volume_mist (spread too thinly to be drawn), pieces, bubbles (gas enclosed in it), thin_share (the share of the volume thinner than the cells: no cell within two of it is filled to nine tenths) and triangles. A new one starts from your defaults (settings.set_default kind liquid); view default liquid opens two-phase results with it. Not on the overview of a large mesh: LIQUID002.",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::liquid::liquid_set_schema,
+        run: crate::liquid::liquid_set,
+    },
+    Tool {
+        id: "liquid.clear",
+        version: 1,
+        action: Action::Read,
+        label_key: "tool-liquid-clear",
+        summary: "Take the liquid's surface away, with its colour and opacity (LIQUID003 when none is there).",
+        outputs: &[],
+        reads: &[],
+        input_schema: crate::liquid::liquid_clear_schema,
+        run: crate::liquid::liquid_clear,
     },
     Tool {
         id: "schlieren.set",

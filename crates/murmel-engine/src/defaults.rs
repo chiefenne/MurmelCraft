@@ -77,6 +77,9 @@ pub enum Kind {
     /// edge angle and whether it is made along the line of sight (the
     /// maintainer's cards of 2026-12-09).
     Schlieren,
+    /// How the liquid of a two-phase result starts: its colouring and
+    /// whether liquid thinner than the cells is told apart.
+    Liquid,
     /// How exported pictures and movies start: size, background,
     /// overlays and print resolution (the maintainer's card of
     /// 2026-12-13, "Defaults + named presets").
@@ -103,7 +106,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 25] = [
+    pub const ALL: [Kind; 26] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -121,6 +124,7 @@ impl Kind {
         Kind::Prepare,
         Kind::Monitor,
         Kind::Schlieren,
+        Kind::Liquid,
         Kind::Export,
         Kind::Step,
         Kind::Blocking,
@@ -150,6 +154,7 @@ impl Kind {
             Kind::Prepare => "prepare",
             Kind::Monitor => "monitor",
             Kind::Schlieren => "schlieren",
+            Kind::Liquid => "liquid",
             Kind::Export => "export",
             Kind::Step => "step",
             Kind::Blocking => "blocking",
@@ -198,6 +203,7 @@ impl Kind {
                 "mesh_surface_lines",
                 "mesh_surface_outer_only",
                 "mesh_surface_color",
+                "liquid",
                 "environment",
                 "exposure",
                 "follow_view",
@@ -217,6 +223,7 @@ impl Kind {
             Kind::Prepare => &["detect_angle_deg"],
             Kind::Monitor => &["plots", "x", "x_log", "follow"],
             Kind::Schlieren => &["look", "sensitivity", "angle", "line_of_sight"],
+            Kind::Liquid => &["color", "thin"],
             Kind::Export => &crate::export_look::KEYS,
             Kind::Step => &["preset", "angle_deg", "wall_per_part"],
             Kind::Blocking => &crate::blocking::LOOK_KEYS,
@@ -240,6 +247,7 @@ impl Kind {
             Item::Region(_) => Kind::Region,
             Item::Parcels => Kind::Parcels,
             Item::Schlieren => Kind::Schlieren,
+            Item::Liquid => Kind::Liquid,
             _ => return None,
         })
     }
@@ -283,6 +291,7 @@ impl Kind {
             Kind::Prepare => serde_json::to_value(crate::features::PrepareSettings::default()),
             Kind::Monitor => serde_json::to_value(crate::monitor::MonitorSpec::default()),
             Kind::Schlieren => serde_json::to_value(crate::schlieren::Image::default()),
+            Kind::Liquid => serde_json::to_value(crate::liquid::Liquid::new("alpha")),
             Kind::Export => serde_json::to_value(crate::export_look::ExportLook::default()),
             Kind::Step => serde_json::to_value(crate::step::StepSettings::default()),
             Kind::Blocking => serde_json::to_value(crate::blocking::Look::default()),
@@ -352,6 +361,7 @@ impl Kind {
                 .map_err(|e| e.to_string())
                 .and_then(|i| i.check())
                 .map_err(serde::de::Error::custom),
+            Kind::Liquid => serde_json::from_value::<crate::liquid::Liquid>(item).map(|_| ()),
             Kind::Export => serde_json::from_value::<crate::export_look::ExportLook>(item)
                 .map_err(|e| e.to_string())
                 .and_then(|l| l.check())
@@ -538,6 +548,10 @@ pub struct View {
     pub mesh_surface_outer_only: bool,
     #[serde(default)]
     pub mesh_surface_color: crate::mesh_surface::SurfacePaint,
+    /// Whether a two-phase result opens with its liquid shown
+    /// ([`crate::liquid`]).
+    #[serde(default)]
+    pub liquid: bool,
     /// The render settings the window starts with ([`crate::look`]).
     #[serde(default)]
     pub environment: crate::look::Environment,
@@ -583,6 +597,7 @@ impl Default for View {
             mesh_surface_lines: Default::default(),
             mesh_surface_outer_only: false,
             mesh_surface_color: Default::default(),
+            liquid: false,
             environment: crate::look::Environment::default(),
             exposure: 0.0,
             follow_view: true,
@@ -629,6 +644,10 @@ impl View {
             mesh_surface_lines: s.display.mesh_surface.lines,
             mesh_surface_outer_only: s.display.mesh_surface.outer_only,
             mesh_surface_color: s.display.mesh_surface.color,
+            liquid: match &s.mesh {
+                Some(_) => s.display.liquid_shown(),
+                None => s.display.start_liquid.is_some(),
+            },
             environment: s.look.environment,
             exposure: s.look.exposure,
             follow_view: s.look.follow_view,
@@ -662,6 +681,10 @@ impl View {
         s.display.mesh_surface.lines = self.mesh_surface_lines;
         s.display.mesh_surface.outer_only = self.mesh_surface_outer_only;
         s.display.mesh_surface.color = self.mesh_surface_color;
+        s.display.start_liquid = self.liquid.then(|| {
+            let l = crate::liquid::Liquid::new("");
+            s.defaults.apply(Kind::Liquid, l)
+        });
         s.look = crate::look::Look {
             environment: self.environment,
             exposure: self.exposure,

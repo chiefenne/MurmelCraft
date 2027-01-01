@@ -1640,6 +1640,7 @@ impl FieldSet {
             range,
             origin,
             spans: Default::default(),
+            liquid: Default::default(),
         })
     }
 }
@@ -1671,6 +1672,9 @@ pub struct FieldValues {
     /// bin of cells ([`crate::bins`]), made the first time an
     /// iso-surface of these values is drawn.
     pub(crate) spans: crate::bins::Kept<crate::bins::Spans>,
+    /// The surface of the liquid these values are the share of, made the
+    /// first time it is drawn ([`crate::liquid`]).
+    pub(crate) liquid: crate::bins::Kept<std::sync::Arc<crate::liquid::Body>>,
 }
 
 impl FieldValues {

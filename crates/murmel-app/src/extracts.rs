@@ -11,10 +11,10 @@
 //! a tool.
 
 use egui::{Align, Layout, Pos2, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo};
-use murmel_engine::Item;
 use murmel_engine::extract::{IsoColor, MAX_ISOS, MAX_SLICES};
 use murmel_engine::glyph::{ArrowColor, Length, MAX_DENSITY, MAX_SCALE, MIN_DENSITY};
 use murmel_engine::legend::{Body, Legend, Owner, Ramp};
+use murmel_engine::{Item, Rgb};
 use serde_json::{Value, json};
 
 use crate::app::MurmelApp;
@@ -542,6 +542,102 @@ impl MurmelApp {
         action
     }
 
+    /// The row of the liquid of a two-phase result: the eye, its colour,
+    /// the label (a click selects it, a double-click fits it), and a
+    /// context menu with its colouring, the thin liquid, the opacity,
+    /// saving defaults and removing it.
+    fn liquid_row(
+        &self,
+        ui: &mut Ui,
+        look: &Look,
+        p: &murmel_engine::theme::Palette,
+        ramp_ends: Option<(Rgb, Rgb)>,
+    ) -> Option<(&'static str, Value)> {
+        let d = &self.session.display;
+        let l = d.liquid.as_ref()?;
+        let item = Item::Liquid;
+        let id = item.id(self.session.mesh_or_empty());
+        let label = self.i18n.tr("tree-liquid");
+        let secondary = color(p.text_secondary);
+        let mut action = None;
+        tree_ui::row_with(ui, look, |ui, sel| {
+            if self.eye(ui, l.enabled, &label, p).clicked() {
+                action = Some(("liquid.set", json!({"enabled": !l.enabled})));
+            }
+            tree_ui::glyph(ui, look, Some(icon::DROPLET));
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
+            let none = self.session.tokens.mesh.field.none;
+            let (a, b) = match l.color {
+                IsoColor::Solid => {
+                    let c = murmel_engine::extract::liquid_color(d, &self.session.tokens);
+                    (c, c)
+                }
+                IsoColor::Field => ramp_ends.unwrap_or((none, none)),
+            };
+            let half = Rect::from_min_max(rect.min, rect.center_bottom());
+            ui.painter().rect_filled(half, 0.0, color(a));
+            let rest = Rect::from_min_max(rect.center_top(), rect.max);
+            ui.painter().rect_filled(rest, 0.0, color(b));
+            let selected = d.is_selected(item);
+            *sel = selected;
+            let text = if l.enabled {
+                RichText::new(&label)
+            } else {
+                RichText::new(&label).color(secondary)
+            };
+            let r = tree_ui::name(ui, text);
+            r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label.clone()));
+            let r = r.on_hover_text(self.i18n.tr("tree-liquid-tip"));
+            if r.clicked() {
+                action = Some(("select.item", json!({ "item": id })));
+            }
+            if r.double_clicked() {
+                action = Some(("view.fit", json!({ "item": id })));
+            }
+            r.context_menu(|ui| {
+                for c in IsoColor::ALL {
+                    let text = self.i18n.tr(&format!("iso-color-{}", c.key()));
+                    if ui.radio(l.color == c, text).clicked() {
+                        action = Some(("liquid.set", json!({ "color": c.key() })));
+                        ui.close();
+                    }
+                }
+                if l.color == IsoColor::Solid
+                    && ui.button(self.i18n.tr("tree-color-edit")).clicked()
+                {
+                    action = Some(("window.color", json!({"item": id, "label": label})));
+                    ui.close();
+                }
+                ui.separator();
+                let mut thin = l.thin;
+                if ui
+                    .checkbox(&mut thin, self.i18n.tr("tree-liquid-thin"))
+                    .on_hover_text(self.i18n.tr("tree-liquid-thin-tip"))
+                    .clicked()
+                {
+                    action = Some(("liquid.set", json!({ "thin": thin })));
+                    ui.close();
+                }
+                ui.separator();
+                if let Some(a) = self.opacity_row(ui, item) {
+                    action = Some(a);
+                }
+                ui.separator();
+                if let Some(a) = self.default_entries(ui, item, &[]) {
+                    action = Some(a);
+                }
+                if let Some(a) = self.view_default_entries(ui, "liquid") {
+                    action = Some(a);
+                }
+                if ui.button(self.i18n.tr("tree-liquid-remove")).clicked() {
+                    action = Some(("liquid.clear", json!({})));
+                    ui.close();
+                }
+            });
+        });
+        action
+    }
+
     /// The label of the schlieren image: its look.
     pub(crate) fn schlieren_label(&self) -> String {
         let Some(x) = &self.session.display.schlieren else {
@@ -846,7 +942,13 @@ impl MurmelApp {
             + usize::from(d.devices.is_some() && d.device_data.is_some())
             + d.surfaces.len()
             + d.datums.len()
+            + usize::from(d.liquid.is_some())
             + usize::from(d.schlieren.is_some());
+        let liquid_new =
+            d.liquid.is_none()
+                && self.session.mesh.as_ref().is_some_and(|m| {
+                    murmel_engine::liquid::find_field(&m.mesh, &m.fields).is_some()
+                });
         let schlieren_new = murmel_tools::commands::schlieren_new(&self.session);
         // The +: every add, the streamline seeds, and the spray's files.
         let adds = [
@@ -873,6 +975,12 @@ impl MurmelApp {
                 "tree-datum-new",
                 "cmd-datum-new",
                 ("datum.set", json!({"new": true})),
+            ),
+            (
+                liquid_new,
+                "tree-liquid-new",
+                "tree-liquid-new-tip",
+                ("liquid.set", json!({})),
             ),
             (
                 d.schlieren.is_none() && schlieren_new.is_some(),
@@ -1286,6 +1394,9 @@ impl MurmelApp {
                     action = Some(a);
                 }
                 if let Some(a) = self.datum_rows(ui, look, p) {
+                    action = Some(a);
+                }
+                if let Some(a) = self.liquid_row(ui, look, p, ramp_ends) {
                     action = Some(a);
                 }
                 if let Some(a) = self.schlieren_rows(ui, look, p) {

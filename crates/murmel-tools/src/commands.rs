@@ -1712,6 +1712,60 @@ pub fn commands() -> Vec<Command> {
             (!s.display.datums.is_empty()).then(|| json!({"all": true}))
         }),
     ));
+    // The liquid of a two-phase result: Alt + W shows it, from the
+    // liquid's share of the cells found by its name, or hides it again.
+    v.push(cmd(
+        "liquid.set:toggle",
+        "cmd-liquid-toggle",
+        "slice",
+        &["Alt+W"],
+        Dynamic("liquid.set", |s| {
+            let m = s.mesh.as_ref()?;
+            match &s.display.liquid {
+                Some(l) => Some(json!({"enabled": !l.enabled})),
+                None => murmel_engine::liquid::find_field(&m.mesh, &m.fields).map(|_| json!({})),
+            }
+        }),
+    ));
+    for c in murmel_engine::IsoColor::ALL {
+        v.push(cmd(
+            format!("liquid.set:{}", c.key()),
+            format!("cmd-liquid-{}", c.key()),
+            "slice",
+            &[],
+            Dynamic(
+                "liquid.set",
+                match c {
+                    murmel_engine::IsoColor::Solid => |s| {
+                        s.display.liquid.as_ref()?;
+                        Some(json!({"color": "solid"}))
+                    },
+                    murmel_engine::IsoColor::Field => |s| {
+                        s.display.liquid.as_ref()?;
+                        Some(json!({"color": "field"}))
+                    },
+                },
+            ),
+        ));
+    }
+    v.push(cmd(
+        "liquid.set:thin",
+        "cmd-liquid-thin",
+        "slice",
+        &[],
+        Dynamic("liquid.set", |s| {
+            Some(json!({"thin": !s.display.liquid.as_ref()?.thin}))
+        }),
+    ));
+    v.push(cmd(
+        "liquid.clear",
+        "cmd-liquid-clear",
+        "slice",
+        &[],
+        Dynamic("liquid.clear", |s| {
+            s.display.liquid.as_ref().map(|_| json!({}))
+        }),
+    ));
     // Vector arrows: Alt + V shows them (on the slices; the field shown
     // if it is a vector, else the file's first) or hides them again.
     v.push(cmd(
@@ -4936,6 +4990,15 @@ mod tests {
                 s,
             );
             assert!(e.ok(), "{:?}", e.diagnostics);
+            // The share of a liquid (the channel has none), for the
+            // liquid's commands.
+            let e = crate::call(
+                "field.calculate",
+                json!({"name": "volume_fraction", "formula": "0.5 + 0 * pressure"}),
+                s,
+            );
+            assert!(e.ok(), "{:?}", e.diagnostics);
+            assert!(crate::call("liquid.set", json!({"enabled": false}), s).ok());
             // A slice selected, so its settings can become the defaults.
             assert!(crate::call("select.item", json!({"item": "slice:1", "add": true}), s).ok());
             assert!(crate::call("select.item", json!({"item": "measure:1", "add": true}), s).ok());

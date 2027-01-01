@@ -263,11 +263,12 @@ fn target(s: &Session, id: Option<&str>) -> Result<Target, Diagnostic> {
                 | Item::Stream(_)
                 | Item::Surface(_)
                 | Item::Datum(_)
+                | Item::Liquid
                 | Item::Arrows
                 | Item::Parcels
                 | Item::Devices => Ok(Target::Item(it)),
                 _ => Err(bad(format!(
-                    "{id} takes no material of its own: the mesh (geometry:case), its surface (geometry:surface), the added geometries and the results with faces (slices, iso-surfaces, streamlines, surface values, datum surfaces, arrows, parcels, devices) do, and all, porous and floor"
+                    "{id} takes no material of its own: the mesh (geometry:case), its surface (geometry:surface), the added geometries and the results with faces (slices, iso-surfaces, streamlines, surface values, datum surfaces, the liquid, arrows, parcels, devices) do, and all, porous and floor"
                 ))),
             }
         }
