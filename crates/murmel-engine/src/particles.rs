@@ -16,7 +16,9 @@
 //!   scale: at scale 1 neighbours of an undisturbed fluid touch.
 //! - **The liquid's surface.** Instead of spheres the fluid can show as
 //!   the surface of the liquid it stands for, and a section shows the
-//!   field on a plane through it ([`murmel_mesh::liquid`]). Both are made
+//!   field on a plane through it ([`murmel_mesh::liquid`]), keeping the
+//!   particles' volume (docs/liquid.md). Of a run with several fluids it
+//!   is the one asked for, else the densest. Both are made
 //!   on the CPU when the particles, the filter or the detail changes; a
 //!   new colour or a moved section makes only its own part again.
 //! - **Which.** The fluid, the walls or both, one body when asked for,
@@ -28,7 +30,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use murmel_mesh::liquid::{Grid, Liquid};
+use murmel_mesh::liquid::{Facts, Grid, Liquid};
 use murmel_mesh::particles::{NO_VALUE, Particles as File};
 use murmel_mesh::{Bounds, Component, MeshError, par};
 use serde::{Deserialize, Serialize};
@@ -200,6 +202,10 @@ pub struct ParticleView {
     pub enabled: bool,
     #[serde(default)]
     pub show: Show,
+    /// Only the particles of this fluid, of a run with several. `None`:
+    /// every fluid as spheres, the densest as the liquid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fluid: Option<u32>,
     /// Only the particles of this body.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<u32>,
@@ -216,6 +222,9 @@ pub struct ParticleView {
     /// section: 1, 2 or 4.
     #[serde(default = "two")]
     pub detail: u32,
+    /// Whether liquid thinner than two particles has a colour of its own.
+    #[serde(default)]
+    pub thin: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<Section>,
     /// The colour map; `None` as the field colouring chooses.
@@ -235,12 +244,14 @@ impl ParticleView {
             path,
             enabled: true,
             show: Show::Fluid,
+            fluid: None,
             body: None,
             color: None,
             scale: 1.0,
             slab: None,
             form: Form::Spheres,
             detail: 2,
+            thin: false,
             section: None,
             map: None,
             reverse: false,
@@ -311,7 +322,7 @@ pub struct Sheet {
     /// The place about the file's origin and the field's value.
     pub vertices: Vec<[f32; 4]>,
     /// The normal, and 1 on the section, which its own plane does not
-    /// cut.
+    /// cut, −1 where the liquid is thinner than two particles.
     pub normals: Vec<[f32; 4]>,
     pub triangles: Vec<[u32; 3]>,
     range: Range,
@@ -338,9 +349,22 @@ impl Sheet {
 struct Made {
     grid: Grid,
     surface: Liquid,
-    volume: f64,
-    /// The cells along a spacing it was made with.
-    detail: u32,
+    thin: Vec<bool>,
+    /// The fluid it is, of a run with several.
+    fluid: Option<u32>,
+}
+
+/// What is said of the liquid drawn.
+#[derive(Clone, Copy, Debug)]
+pub struct LiquidFacts {
+    pub facts: Facts,
+    /// The vertices of its surface.
+    pub vertices: usize,
+    /// The detail it was made with, less than asked for when that was too
+    /// large.
+    pub detail: u32,
+    /// The fluid it is, of a run with several.
+    pub fluid: Option<u32>,
 }
 
 fn next_id() -> u64 {
@@ -385,6 +409,8 @@ pub struct ParticleDraw {
     pub solid: [f32; 3],
     /// The colour of a particle without a value.
     pub none: [f32; 3],
+    /// The colour of thin liquid, where it is told apart.
+    pub thin: Option<[f32; 3]>,
     /// Planes that take particles away where `n · x + d > 0`: the clip
     /// planes, then the slab's and the section's.
     pub planes: Vec<[f32; 4]>,
@@ -416,6 +442,23 @@ fn read(f: &File, choice: &FieldChoice) -> Result<(Vec<f32>, Range), MeshError> 
     .into_iter()
     .fold(None, joined);
     Ok((v, r))
+}
+
+/// The fluid of the highest mean density: the liquid of a run with a gas
+/// (the first where the file has no density).
+fn densest(f: &File) -> u32 {
+    let (Some(of), Ok(rho)) = (&f.fluid, f.scalar("density", Component::Magnitude)) else {
+        return 0;
+    };
+    let mut sum = [(0.0f64, 0.0f64); 256];
+    for (i, (n, r)) in of.iter().zip(&rho).enumerate() {
+        if f.kind.as_ref().is_none_or(|k| k[i] != 1) && *r < NO_VALUE {
+            let s = &mut sum[usize::from(*n)];
+            *s = (s.0 + f64::from(*r), s.1 + 1.0);
+        }
+    }
+    let mean = |n: usize| sum[n].0 / sum[n].1.max(1.0);
+    (1..256).fold(0, |m, n| if mean(n) > mean(m) { n } else { m }) as u32
 }
 
 impl Particles {
@@ -477,7 +520,8 @@ impl Particles {
     fn build(&mut self, view: ParticleView, fresh: bool) -> Result<(), MeshError> {
         let old = self.view.clone();
         let recolor = fresh || view.color != old.color;
-        let which = fresh || view.show != old.show || view.body != old.body;
+        let which =
+            fresh || view.show != old.show || view.body != old.body || view.fluid != old.fluid;
         // What can fail comes first.
         let values = match &view.color {
             Some(c) if recolor => {
@@ -515,7 +559,9 @@ impl Particles {
                         Some(x) => m.grid.values(l, x, NO_VALUE),
                         None => vec![NO_VALUE; l.points.len()],
                     };
-                    let normals = l.normals.iter().map(|n| [n[0], n[1], n[2], 0.0]);
+                    let normals = l.normals.iter().zip(&m.thin);
+                    let normals =
+                        normals.map(|(n, t)| [n[0], n[1], n[2], if *t { -1.0 } else { 0.0 }]);
                     self.surface = Some(Arc::new(Sheet::new(
                         &l.points,
                         &at,
@@ -533,8 +579,7 @@ impl Particles {
                     .is_some_and(|o| (o.normal, o.at) == (s.normal, s.at));
                 if recolor || new_liquid || !same || self.section.is_none() {
                     let at = s.at - dot(s.normal, self.file.origin);
-                    let cells = (v.detail as usize).max(2);
-                    let c = m.grid.section(s.normal, at, cells, values, NO_VALUE);
+                    let c = m.grid.section(s.normal, at, values, NO_VALUE);
                     let n = s.normal.map(|x| x as f32);
                     let normals = vec![[n[0], n[1], n[2], 1.0]; c.points.len()];
                     self.section = Some(Arc::new(Sheet::new(
@@ -556,8 +601,12 @@ impl Particles {
         let f = &*self.file;
         let kind = f.kind.as_deref();
         let body = view.body.zip(f.body.as_deref());
+        let which = (f.fluids() > 1).then(|| view.fluid.unwrap_or_else(|| densest(f)));
+        let fluid = which.zip(f.fluid.as_deref());
         let keep = |i: usize| {
-            Show::Fluid.keeps(kind.map_or(0, |k| k[i])) && body.is_none_or(|(b, of)| of[i] == b)
+            Show::Fluid.keeps(kind.map_or(0, |k| k[i]))
+                && body.is_none_or(|(b, of)| of[i] == b)
+                && fluid.is_none_or(|(n, of)| u32::from(of[i]) == n)
         };
         let (mut lo, mut hi, mut n) = ([f32::MAX; 3], [f32::MIN; 3], 0usize);
         for (_, p) in f.points.iter().enumerate().filter(|(i, _)| keep(*i)) {
@@ -577,21 +626,22 @@ impl Particles {
                 message: "the particles lie in one plane (a two-dimensional run), which has no liquid surface or section; show them as spheres".into(),
             });
         }
-        let mut grid = Grid::new(&f.points, keep, f.spacing);
-        let mut detail = view.detail;
-        let surface = loop {
-            let l = grid.surface(detail as usize);
-            if l.points.len() <= MAX_VERTICES || detail == 1 {
-                break l;
+        let volume = f.volumes();
+        let mut detail = view.detail as usize;
+        loop {
+            let grid = Grid::new(&f.points, keep, |i| volume[i], detail);
+            let surface = grid.surface();
+            if surface.points.len() > MAX_VERTICES && grid.cells() > 1 {
+                detail = grid.cells() / 2;
+                continue;
             }
-            detail /= 2;
-        };
-        Ok(Some(Made {
-            volume: surface.volume(),
-            grid,
-            surface,
-            detail,
-        }))
+            return Ok(Some(Made {
+                thin: grid.thin(&surface),
+                grid,
+                surface,
+                fluid: which,
+            }));
+        }
     }
 
     /// Whether anything stands for the particles in the view: spheres,
@@ -604,15 +654,18 @@ impl Particles {
                 .any(|s| !s.triangles.is_empty())
     }
 
-    /// The liquid shown: its volume, the vertices of its surface, and the
-    /// detail it was made with (less than asked for when it was too
-    /// large).
-    pub fn liquid(&self) -> Option<(f64, usize, u32)> {
+    /// The liquid shown.
+    pub fn liquid(&self) -> Option<LiquidFacts> {
         let m = self.liquid.as_ref()?;
-        Some((m.volume, m.surface.points.len(), m.detail))
+        Some(LiquidFacts {
+            facts: m.surface.facts,
+            vertices: m.surface.points.len(),
+            detail: m.grid.cells() as u32,
+            fluid: m.fluid,
+        })
     }
 
-    /// The particles that pass the kind and body filters.
+    /// The particles that pass the kind, fluid and body filters.
     fn filtered(&self) -> Vec<[f32; 4]> {
         if self.absent {
             return Vec::new();
@@ -622,11 +675,14 @@ impl Particles {
         let values = self.values.as_ref().map(|x| x.1.as_slice());
         let kind = f.kind.as_deref();
         let body = v.body.zip(f.body.as_deref());
+        let fluid = v.fluid.zip(f.fluid.as_deref());
         let parts = par::map(f.len(), GRAIN, |r| {
             let mut out = Vec::with_capacity(r.len());
             for i in r {
                 let p = f.points[i];
-                if v.sphere(kind.map_or(0, |k| k[i]))
+                let k = kind.map_or(0, |k| k[i]);
+                if v.sphere(k)
+                    && (k == 1 || fluid.is_none_or(|(n, of)| u32::from(of[i]) == n))
                     && body.is_none_or(|(b, of)| of[i] == b)
                     && p.iter().all(|x| x.is_finite())
                 {
@@ -715,6 +771,7 @@ impl Particles {
         origin: [f64; 3],
         solid: Rgb,
         none: Rgb,
+        thin: Rgb,
         clips: impl Iterator<Item = ([f64; 3], f64)>,
     ) -> Option<ParticleDraw> {
         let filled = |s: &Option<Arc<Sheet>>| s.clone().filter(|s| !s.triangles.is_empty());
@@ -764,6 +821,7 @@ impl Particles {
             paint,
             solid: solid.linear(),
             none: none.linear(),
+            thin: self.view.thin.then(|| thin.linear()),
             planes,
             corners: [rel(b.min), rel(b.max)],
         })
@@ -800,6 +858,7 @@ mod tests {
             spacing: 1.0,
             step: 1,
             time: 0.1,
+            ..Made::default()
         };
         write_particles(&path, &m).unwrap();
         let f = File::read(&path).unwrap();
@@ -876,6 +935,76 @@ mod tests {
         assert_eq!((p.view(), p.color_range()), (&before, Some((0.0, 1.0))));
     }
 
+    /// A block of water, 6 by 6 by 6 particles of 1 mm, beside a block of
+    /// air whose particles are twice as large, and a thread of water one
+    /// particle thick above.
+    fn two_fluids(name: &str) -> Particles {
+        let mut m = Made {
+            spacing: 2e-3,
+            ..Made::default()
+        };
+        let mut add = |p: [f64; 3], size: f64, fluid: u8| {
+            m.points.push(p.map(|x| x * 1e-3));
+            m.volume.push((size * 1e-3).powi(3));
+            m.density.push(if fluid == 1 { 1000.0 } else { 1.2 });
+            m.fluid.push(fluid);
+        };
+        for i in 0..216 {
+            let at = [i % 6, i / 6 % 6, i / 36].map(f64::from);
+            add(at, 1.0, 1);
+            if i < 125 {
+                let at = [i % 5, i / 5 % 5, i / 25].map(f64::from);
+                add([7.0 + 2.0 * at[0], 2.0 * at[1], 2.0 * at[2]], 2.0, 0);
+            }
+        }
+        for i in 0..12 {
+            add([f64::from(i), 3.0, 12.0], 1.0, 1);
+        }
+        let n = m.points.len();
+        (m.velocity, m.pressure) = (vec![[1.0, 0.0, 0.0]; n], vec![0.0; n]);
+        (m.kind, m.body, m.surface) = (vec![0; n], vec![0; n], vec![0; n]);
+        let path =
+            std::env::temp_dir().join(format!("murmel-{name}-{}.vtkhdf", std::process::id()));
+        write_particles(&path, &m).unwrap();
+        let f = File::read(&path).unwrap();
+        Particles::new(f, ParticleView::new(path)).unwrap()
+    }
+
+    /// Invariant: of a run with two fluids the liquid is the denser one,
+    /// with the volume of its own particles and not of the spacing cubed,
+    /// and the thread of it is the thin part; the other fluid is drawn
+    /// when asked for; as spheres all show until one is named. Breaks if
+    /// the gas wrapped the water, or the file's volumes were left unread;
+    /// the mesh crate's tests know one fluid.
+    #[test]
+    fn the_densest_fluid_is_the_liquid() {
+        let mut p = two_fluids("two-fluids");
+        assert_eq!(p.drawn_count(), 216 + 125 + 12);
+        let mut v = p.view().clone();
+        v.form = Form::Surface;
+        v.thin = true;
+        p.set(v.clone()).unwrap();
+        let l = p.liquid().unwrap();
+        assert_eq!((l.fluid, l.facts.pieces), (Some(1), 2));
+        assert!((l.facts.volume / 228e-9 - 1.0).abs() < 1e-5, "{l:?}");
+        assert!((l.facts.drawn / 228e-9 - 1.0).abs() < 0.02, "{l:?}");
+        assert!((l.facts.thin - 12.0 / 228.0).abs() < 0.02, "{l:?}");
+        // The marks lie on the thread alone.
+        let s = p.surface.as_ref().unwrap();
+        let middle = 5e-3 - p.file.origin[2] as f32;
+        for (x, n) in s.vertices.iter().zip(&s.normals) {
+            assert_eq!(n[3] < 0.0, x[2] > middle + 3e-3, "{x:?} {n:?}");
+        }
+        v.fluid = Some(0);
+        p.set(v.clone()).unwrap();
+        let l = p.liquid().unwrap();
+        assert_eq!(l.fluid, Some(0));
+        assert!((l.facts.drawn / 1000e-9 - 1.0).abs() < 0.02, "{l:?}");
+        v.form = Form::Spheres;
+        p.set(v).unwrap();
+        assert_eq!(p.drawn_count(), 125);
+    }
+
     /// Invariant: what is drawn is relative to the mesh's origin, the
     /// planes too, and the slab's planes keep its particles. Breaks if
     /// particles sat beside the mesh they were computed with.
@@ -891,7 +1020,7 @@ mod tests {
         p.set(v.clone()).unwrap();
         let c = Rgb([255; 3]);
         let origin = [100.0, 0.0, 0.0];
-        let d = p.drawn(origin, c, c, std::iter::empty()).unwrap();
+        let d = p.drawn(origin, c, c, c, std::iter::empty()).unwrap();
         let kept: Vec<f32> = d
             .instances
             .items
@@ -902,6 +1031,6 @@ mod tests {
         assert_eq!(kept, [-98.0]);
         v.enabled = false;
         p.set(v).unwrap();
-        assert!(p.drawn(origin, c, c, std::iter::empty()).is_none());
+        assert!(p.drawn(origin, c, c, c, std::iter::empty()).is_none());
     }
 }

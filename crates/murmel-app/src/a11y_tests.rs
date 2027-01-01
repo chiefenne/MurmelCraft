@@ -6825,6 +6825,11 @@ fn sph_particles_without_a_mesh() {
     assert_eq!(problems(&h), Vec::<String>::new(), "with a slab");
     h.get_by_label("Liquid surface").click();
     h.run_steps(3);
+    assert!(named_from(&h, "Volume drawn "), "the liquid's facts");
+    h.get_by_role_and_label(Role::CheckBox, "Tell thin liquid apart")
+        .click();
+    h.run_steps(3);
+    assert!(view(&h).thin);
     h.get_by_role_and_label(Role::CheckBox, "Section").click();
     h.run_steps(3);
     assert_eq!(view(&h).form, murmel_engine::particles::Form::Surface);
@@ -6840,7 +6845,7 @@ fn sph_particles_without_a_mesh() {
     h.get_by_role_and_label(Role::CheckBox, "Shown").click();
     h.run_steps(3);
     assert!(!view(&h).enabled);
-    assert_eq!(undo(&h), before + 5);
+    assert_eq!(undo(&h), before + 6);
     assert!(
         !named_from(&h, "Colour bar of the SPH particles: "),
         "no bar while hidden"

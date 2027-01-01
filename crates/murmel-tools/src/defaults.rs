@@ -122,6 +122,10 @@ pub(crate) fn settings_set_default(input: Value, s: &mut Session) -> Run {
                     .series
                     .as_ref()
                     .and_then(|r| serde_json::to_value(r.playback).ok()),
+                Kind::Particles => s
+                    .particles
+                    .as_ref()
+                    .and_then(|p| serde_json::to_value(p.view()).ok()),
                 Kind::Monitor => serde_json::to_value(&s.runs.spec).ok(),
                 Kind::Ride => s
                     .display

@@ -31,6 +31,7 @@ use crate::extract::{Iso, MeshLook, Slice};
 use crate::field::{FieldChoice, FieldStyle};
 use crate::glyph::Arrows;
 use crate::parcel::ParcelView;
+use crate::particles::ParticleView;
 use crate::region::{Region, Shape};
 use crate::series::Playback;
 use crate::session::Session;
@@ -55,6 +56,9 @@ pub enum Kind {
     Reference,
     /// The look of spray parcels.
     Parcels,
+    /// How SPH particles start: as spheres or as the liquid's surface, how
+    /// fine, and their colours.
+    Particles,
     /// The speed and axis of rotation the turbomachinery fields start
     /// from when the result's case does not give them (the axis point
     /// and zone belong to one mesh).
@@ -106,7 +110,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 26] = [
+    pub const ALL: [Kind; 27] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -117,6 +121,7 @@ impl Kind {
         Kind::View,
         Kind::Reference,
         Kind::Parcels,
+        Kind::Particles,
         Kind::Rotation,
         Kind::Player,
         Kind::Derived,
@@ -147,6 +152,7 @@ impl Kind {
             Kind::View => "view",
             Kind::Reference => "reference",
             Kind::Parcels => "parcels",
+            Kind::Particles => "particles",
             Kind::Rotation => "rotation",
             Kind::Player => "player",
             Kind::Derived => "derived",
@@ -217,6 +223,7 @@ impl Kind {
             Kind::Reference => &crate::derive::REFERENCE_KEYS,
             Kind::Rotation => &["rpm", "axis"],
             Kind::Parcels => &["size", "scale", "map", "reverse"],
+            Kind::Particles => &["form", "detail", "thin", "scale", "map", "reverse"],
             Kind::Player => &["rate", "loop"],
             Kind::Derived => &["mean"],
             Kind::Patches => &["feature_angle_deg", "normal_angle_deg", "brush_px"],
@@ -284,6 +291,7 @@ impl Kind {
             Kind::View => serde_json::to_value(View::default()),
             Kind::Reference => serde_json::to_value(Reference::default()),
             Kind::Parcels => serde_json::to_value(ParcelView::new("p".into())),
+            Kind::Particles => serde_json::to_value(ParticleView::new("p".into())),
             Kind::Rotation => serde_json::to_value(crate::turbo::Turning::default()),
             Kind::Player => serde_json::to_value(Playback::default()),
             Kind::Derived => serde_json::to_value(crate::derive::DerivedChoice::default()),
@@ -334,6 +342,7 @@ impl Kind {
             Kind::View => serde_json::from_value::<View>(item).map(|_| ()),
             Kind::Reference => serde_json::from_value::<Reference>(item).map(|_| ()),
             Kind::Parcels => serde_json::from_value::<ParcelView>(item).map(|_| ()),
+            Kind::Particles => serde_json::from_value::<ParticleView>(item).map(|_| ()),
             Kind::Rotation => serde_json::from_value::<crate::turbo::Turning>(item)
                 .map_err(|e| e.to_string())
                 .and_then(|t| {
@@ -413,6 +422,13 @@ impl Kind {
                 Err(format!("arrows.scale = {value} must be above 0"))
             }
             (Kind::Arrows, "scale") => within(0.0, crate::glyph::MAX_SCALE),
+            (Kind::Particles, "scale") if number <= 0.0 => {
+                Err(format!("particles.scale = {value} must be above 0"))
+            }
+            (Kind::Particles, "scale") => within(0.0, crate::particles::MAX_SCALE),
+            (Kind::Particles, "detail") if !matches!(number as u32, 1 | 2 | 4) => {
+                Err(format!("particles.detail = {value} is not 1, 2 or 4"))
+            }
             (Kind::Parcels, "scale") if number <= 0.0 => {
                 Err(format!("parcels.scale = {value} must be above 0"))
             }
@@ -442,7 +458,7 @@ impl Kind {
                 crate::field::MAX_BANDS as f64,
             ),
             (Kind::FieldStyle, "line_count") => within(1.0, crate::field::MAX_LINES as f64),
-            (Kind::FieldStyle | Kind::Parcels, "map") => match value.as_str() {
+            (Kind::FieldStyle | Kind::Parcels | Kind::Particles, "map") => match value.as_str() {
                 Some(m) if crate::colormap::get(m).is_none() => Err(format!(
                     "no colour map {m}; there are {}",
                     crate::colormap::ids().join(", ")
@@ -920,6 +936,8 @@ mod tests {
                 Kind::FieldStyle => json!({"map": "viridis"}),
                 Kind::Parcels => json!({"size": "diameter", "scale": 2.0, "map": "inferno",
                                        "reverse": true}),
+                Kind::Particles => json!({"form": "surface", "detail": 4, "thin": true,
+                                         "scale": 2.0, "map": "inferno", "reverse": true}),
                 Kind::Export => json!({"width": 1920, "height": 1080, "scale": 2.0,
                                       "color": "#FFFFFF", "top": "#000000", "bottom": "#FFFFFF",
                                       "angle": 45.0, "theme": "light", "dpi": 300.0,

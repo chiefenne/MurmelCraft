@@ -8811,7 +8811,7 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.56\""), "the session format of today");
+    assert!(text.contains("\"1.57\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);
@@ -9148,7 +9148,14 @@ fn particle_surface_and_section() {
     assert_eq!(p["drawn"].as_u64(), Some(walls), "the walls stay spheres");
     let want = fluid as f64 * p["spacing"].as_f64().unwrap().powi(3);
     let volume = p["liquid"]["volume"].as_f64().unwrap();
-    assert!((volume / want - 1.0).abs() < 0.1, "{volume} of {want}");
+    assert!((volume / want - 1.0).abs() < 1e-3, "{volume} of {want}");
+    let drawn = p["liquid"]["volume_drawn"].as_f64().unwrap();
+    assert!((drawn / want - 1.0).abs() < 0.02, "{drawn} of {want}");
+    assert!(p["liquid"]["pieces"].as_u64().unwrap() >= 1);
+    let e = call("particles.set", json!({"thin": true}), &mut s);
+    assert_eq!(e.result["particles"]["thin"], true);
+    let e = call("particles.set", json!({"fluid": 0}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "SPH002", "the file has one fluid");
     s.camera.set_standard(murmel_engine::StandardView::ISO);
     let e = call("particles.set", json!({"section": {"axis": "y"}}), &mut s);
     let section = e.result["particles"]["section"].clone();
@@ -9173,8 +9180,8 @@ fn particle_surface_and_section() {
     assert!(call("session.load", json!({ "path": file }), &mut s).ok());
     let back = s.particles.as_ref().unwrap();
     assert_eq!(
-        (back.view().section, back.view().form),
-        (view.section, view.form)
+        (back.view().section, back.view().form, back.view().thin),
+        (view.section, view.form, true)
     );
     assert!(back.liquid().is_some());
     for bad in [
@@ -9199,6 +9206,22 @@ fn particle_surface_and_section() {
     let e = call("particles.set", json!({"form": "surface"}), &mut s);
     assert_eq!(e.diagnostics[0].code, "SPH004");
     assert_eq!(*s.particles.as_ref().unwrap().view(), before);
+    // The surface as your default: a run opens with it, a flat one still
+    // opens, as spheres.
+    let mut s = session();
+    s.config_dir = Some(dir.clone());
+    let given = json!({"kind": "particles", "values": {"form": "surface", "detail": 1}});
+    assert!(call("settings.set_default", given, &mut s).ok());
+    for (file, form) in [
+        ("sph/particles_000000.vtkhdf", "surface"),
+        ("flat.vtkhdf", "spheres"),
+    ] {
+        let e = call("particles.open", json!({ "path": dir.join(file) }), &mut s);
+        assert!(e.ok(), "{:?}", e.diagnostics);
+        let p = &e.result["particles"];
+        assert_eq!((&p["form"], &p["detail"]), (&json!(form), &json!(1)));
+        assert!(call("particles.clear", json!({}), &mut s).ok());
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

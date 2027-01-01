@@ -26,6 +26,7 @@ struct Uniform {
     range: [f32; 4],
     solid: [f32; 4],
     none: [f32; 4],
+    thin: [f32; 4],
     planes: [[f32; 4]; PLANES],
 }
 
@@ -298,6 +299,7 @@ impl ParticlesGpu {
                 d.section_plane.map_or(0.0, |k| (k + 1) as f32),
             ],
             none: crate::f32x3(d.none),
+            thin: d.thin.map_or([0.0; 4], |c| [c[0], c[1], c[2], 1.0]),
             planes,
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));

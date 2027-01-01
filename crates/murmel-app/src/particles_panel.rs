@@ -5,6 +5,7 @@
 //! `particles.set`, `particles.clear`), and nothing here needs a mesh.
 
 use egui::{RichText, Role, Ui, WidgetInfo};
+use murmel_engine::defaults::Kind;
 use murmel_engine::particles::{Cut, Form, MAX_SCALE, Show};
 use serde_json::{Value, json};
 
@@ -159,6 +160,27 @@ impl MurmelApp {
                 }
             });
         }
+        if f.fluids() > 1 {
+            let label = self.i18n.tr("particles-fluid");
+            let name = |n: Option<u32>| match n {
+                Some(n) => self
+                    .i18n
+                    .tr_args("particles-fluid-n", &[("n", f64::from(n + 1).into())]),
+                None => self.i18n.tr("particles-fluid-all"),
+            };
+            ui.horizontal(|ui| {
+                ui.label(&label);
+                let fluids = (0..f.fluids() as u32).map(Some);
+                crate::field::pick(ui, "particles-fluid", &label, &name(v.fluid), |ui| {
+                    for n in std::iter::once(None).chain(fluids) {
+                        let on = v.fluid == n;
+                        if ui.selectable_label(on, name(n)).clicked() && !on {
+                            calls.push(set(json!({ "fluid": n })));
+                        }
+                    }
+                });
+            });
+        }
         if let Some(bodies) = &f.body {
             let label = self.i18n.tr("particles-body");
             let mut on = v.body.is_some();
@@ -240,10 +262,34 @@ impl MurmelApp {
                 }
             });
         }
-        if let Some((volume, _, _)) = p.liquid() {
-            let volume = crate::panels::number(volume);
-            let args = [("volume", volume.into())];
-            ui.label(RichText::new(self.i18n.tr_args("particles-liquid", &args)).small());
+        if v.form == Form::Surface {
+            let mut thin = v.thin;
+            let text = self.i18n.tr("particles-thin");
+            if ui.checkbox(&mut thin, text).changed() {
+                calls.push(set(json!({ "thin": thin })));
+            }
+        }
+        if let Some(l) = p.liquid() {
+            let (facts, number) = (l.facts, crate::panels::number);
+            let say =
+                |key: &str, name: &str, x: String| self.i18n.tr_args(key, &[(name, x.into())]);
+            let mut lines = vec![say("particles-liquid", "volume", number(facts.volume))];
+            if let Some(n) = l.fluid.filter(|_| v.fluid.is_none()) {
+                lines.push(say("particles-liquid-fluid", "n", (n + 1).to_string()));
+            }
+            if v.form == Form::Surface {
+                lines.push(say("particles-liquid-drawn", "volume", number(facts.drawn)));
+                let pieces = [("pieces", facts.pieces.into())];
+                lines.push(self.i18n.tr_args("particles-liquid-pieces", &pieces));
+                let percent = number((facts.thin * 1000.0).round() / 10.0);
+                lines.push(say("particles-liquid-thin", "percent", percent));
+            }
+            if l.detail < v.detail {
+                lines.push(self.i18n.tr("particles-liquid-coarser"));
+            }
+            for line in lines {
+                ui.label(RichText::new(line).small());
+            }
         }
         // The section: its axis, place and whether it cuts.
         let step = f.spacing * 0.25;
@@ -301,6 +347,11 @@ impl MurmelApp {
             {
                 calls.push(set(json!({ "slab": { "thickness": x } })));
             }
+        }
+        ui.separator();
+        let save = json!({ "kind": Kind::Particles.key() });
+        if let Some(c) = self.kind_all_default_entries(ui, Kind::Particles, save) {
+            calls.push(c);
         }
         let Some(choice) = &v.color else { return };
         ui.separator();
