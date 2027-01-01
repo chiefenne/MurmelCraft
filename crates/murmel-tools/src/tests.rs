@@ -1207,10 +1207,15 @@ fn orbit_about_the_axis_of_a_press() {
     let up = s.camera.basis().1;
     let axis: [f64; 3] = up.into();
     for (yaw, pitch) in [(0.0, 30.0), (50.0, 0.0)] {
-        let input = json!({"yaw_deg": yaw, "pitch_deg": pitch, "axis": axis});
+        let input = json!({"style": style, "yaw_deg": yaw, "pitch_deg": pitch, "axis": axis});
         assert!(call("view.orbit", input, &mut s).ok());
     }
     assert!(s.camera.basis().0.dot(up).abs() < 1e-9);
+    // Without a style a turn is about the up axis, so a script and the
+    // arrow keys keep the horizon whatever the mouse is set to.
+    call("view.standard", json!({"view": "iso"}), &mut s);
+    assert!(call("view.orbit", json!({"yaw_deg": 40.0}), &mut s).ok());
+    assert_eq!(s.camera.roll_deg, 0.0);
     let none = json!({"yaw_deg": 5.0, "axis": [0.0, 0.0, 0.0]});
     assert_eq!(
         call("view.orbit", none, &mut s).diagnostics[0].code,

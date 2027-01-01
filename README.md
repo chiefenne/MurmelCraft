@@ -148,8 +148,8 @@ with what (with combination matrices and a command card) is in the
 - **Look and measure.** Picking with a Properties panel, measurements with
   snapping, probes with history plots, regions of interest, a model tree
   with saved views, undo and redo, session files.
-- **Navigation.** Orbit about the cursor in five styles (free, screen
-  axes, nearest axis, trackball, turntable), three
+- **Navigation.** Orbit about the cursor in five styles (screen axes,
+  free, nearest axis, trackball, turntable), three
   projection modes, a view cube, mouse presets (three-button, Apple,
   Fusion, ParaView), a 3Dconnexion SpaceMouse (macOS), and every shortcut
   configurable with a clash warning.

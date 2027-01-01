@@ -345,7 +345,8 @@ struct Orbit {
     /// Turn about this world point instead of the target.
     #[serde(default)]
     pivot: Option<[f64; 3]>,
-    /// The axes to turn about; the navigation setting when left out.
+    /// The axes to turn about; when left out, turntable if the mouse is
+    /// set to it, else free.
     #[serde(default)]
     style: Option<OrbitStyle>,
     /// screen_at_press and nearest_axis: the axis of the turn, as the
@@ -364,7 +365,14 @@ fn view_orbit(input: Value, s: &mut Session) -> Run {
         finite(i.yaw_deg, "yaw_deg")?,
         finite(i.pitch_deg, "pitch_deg")?,
     );
-    let style = i.style.unwrap_or(s.navigation.orbit);
+    // A turn by given angles (a script, an assistant, the arrow keys) is
+    // about the up axis whatever the mouse's style: the styles that follow
+    // the screen would lean the horizon, and a script's result would hang
+    // on the settings. The window names the style of its drags.
+    let style = i.style.unwrap_or(match s.navigation.orbit {
+        OrbitStyle::Turntable => OrbitStyle::Turntable,
+        _ => OrbitStyle::Free,
+    });
     // The free orbit reverses the turn while upside down; a drag keeps
     // the direction it started with, even after it crosses a pole.
     let dyaw = match i.upside_down {
@@ -3827,7 +3835,7 @@ pub static TOOLS: &[Tool] = &[
         version: 3,
         action: Action::Read,
         label_key: "tool-view-orbit",
-        summary: "Turn the camera (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space). The tilt is about the screen right axis; style says what the turn is about: free (the default setting) the up axis, with no stop at the poles (upside down, the turn is reversed); screen_at_press the screen's up axis as it was when the drag began; nearest_axis the model axis (X, Y or Z) nearest to the screen's up at that moment; trackball the screen's up axis as it is at every step; turntable the up axis, the tilt stopping at the poles. axis (screen_at_press, nearest_axis) gives the axis of a drag under way, left out it is taken from the view now; upside_down (free) keeps the turn direction a drag started with.",
+        summary: "Turn the camera (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space). The tilt is about the screen right axis; style says what the turn is about: free (when left out, unless the mouse is set to turntable) the up axis, with no stop at the poles (upside down, the turn is reversed); screen_at_press the screen's up axis as it was when the drag began; nearest_axis the model axis (X, Y or Z) nearest to the screen's up at that moment; trackball the screen's up axis as it is at every step; turntable the up axis, the tilt stopping at the poles. axis (screen_at_press, nearest_axis) gives the axis of a drag under way, left out it is taken from the view now; upside_down (free) keeps the turn direction a drag started with.",
         outputs: &[],
         reads: &[],
         input_schema: || {

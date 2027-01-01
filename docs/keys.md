@@ -185,8 +185,8 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Perspective | `view.set_camera` `{"projection":"perspective"}` |
 | palette | Orthographic | `view.set_camera` `{"projection":"orthographic"}` |
 | palette | Next mouse orbit style | `settings.set_bindings` (input from the session) |
-| palette | Mouse orbit: free, past the poles | `settings.set_bindings` `{"orbit":"free"}` |
 | palette | Mouse orbit: screen axes, taken at each press | `settings.set_bindings` `{"orbit":"screen_at_press"}` |
+| palette | Mouse orbit: free, past the poles | `settings.set_bindings` `{"orbit":"free"}` |
 | palette | Mouse orbit: nearest model axis, taken at each press | `settings.set_bindings` `{"orbit":"nearest_axis"}` |
 | palette | Mouse orbit: trackball, screen axes at every moment | `settings.set_bindings` `{"orbit":"trackball"}` |
 | palette | Mouse orbit: turntable, level horizon | `settings.set_bindings` `{"orbit":"turntable"}` |

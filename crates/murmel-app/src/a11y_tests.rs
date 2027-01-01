@@ -4322,7 +4322,12 @@ fn zoom_box_by_key_and_drag() {
 #[test]
 fn orbit_by_the_screen_axes_of_each_press() {
     let mut h = harness();
-    h.get_by_label("Mouse orbit: Free orbit").click();
+    h.get_by_label("Mouse orbit: Screen axes").click();
+    h.run_steps(3);
+    h.get_by_label("Turntable").click();
+    h.run_steps(3);
+    assert_eq!(h.state().session.navigation.orbit.key(), "turntable");
+    h.get_by_label("Mouse orbit: Turntable").click();
     h.run_steps(3);
     h.get_by_label("Screen axes").click();
     h.run_steps(3);

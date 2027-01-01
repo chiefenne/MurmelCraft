@@ -7,8 +7,8 @@ the axis a sideways drag turns about:
 
 | `orbit` | In the window | The axis | When it is taken | Horizon |
 |---|---|---|---|---|
-| `free` (default) | Free orbit | the world's up (Z), reversed while upside down | fixed | never leans, may be upside down |
-| `screen_at_press` | Screen axes | the screen's up | when the button goes down | may lean |
+| `screen_at_press` (default) | Screen axes | the screen's up | when the button goes down | may lean |
+| `free` | Free orbit | the world's up (Z), reversed while upside down | fixed | never leans, may be upside down |
 | `nearest_axis` | Nearest axis | X, Y or Z, the one nearest to the screen's up | when the button goes down | stands along a model axis, unless the view leaned before |
 | `trackball` | Trackball | the screen's up | at every step | leans after circles of the mouse |
 | `turntable` | Turntable | the world's up (Z); the tilt stops at the poles | fixed | level |
@@ -21,7 +21,9 @@ roll to zero.
 
 The axis taken at the press is `Camera::press_axis`; the window passes it
 with every step as `axis` of `view.orbit`. Without that the style would be
-the trackball.
+the trackball. `view.orbit` without a `style` (scripts, assistants, the
+arrow keys) turns about the world's up, as `free`, or as `turntable` when
+the mouse is set to it.
 
 ## Sources
 

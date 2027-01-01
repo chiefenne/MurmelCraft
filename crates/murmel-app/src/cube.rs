@@ -531,7 +531,7 @@ impl MurmelApp {
             .session
             .camera
             .drag_orbit(nav.orbit, dx, dy, nav.orbit_speed);
-        let mut input = json!({"yaw_deg": yaw, "pitch_deg": pitch});
+        let mut input = json!({"yaw_deg": yaw, "pitch_deg": pitch, "style": nav.orbit});
         if let Some(p) = self.orbit_pivot {
             input["pivot"] = json!(p);
         }

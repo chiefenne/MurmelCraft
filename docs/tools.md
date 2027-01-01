@@ -14,7 +14,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `mesh.info` | 1 | read | Counts, zones, patches, metadata and evidence of the open mesh. |
 | `view.get_camera` | 1 | read | The camera: target, distance, yaw, pitch, roll, the cube view it looks along, projection, eye and viewport. |
 | `view.set_camera` | 1 | read | Set any of target, distance, yaw, pitch, roll, projection, field of view and viewport size. |
-| `view.orbit` | 3 | read | Turn the camera (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space). The tilt is about the screen right axis; style says what the turn is about: free (the default setting) the up axis, with no stop at the poles (upside down, the turn is reversed); screen_at_press the screen's up axis as it was when the drag began; nearest_axis the model axis (X, Y or Z) nearest to the screen's up at that moment; trackball the screen's up axis as it is at every step; turntable the up axis, the tilt stopping at the poles. axis (screen_at_press, nearest_axis) gives the axis of a drag under way, left out it is taken from the view now; upside_down (free) keeps the turn direction a drag started with. |
+| `view.orbit` | 3 | read | Turn the camera (yaw) and tilt it (pitch), in degrees, about the target or about a world point pivot (the window passes the point under the cursor, or the centre of the shown faces over empty space). The tilt is about the screen right axis; style says what the turn is about: free (when left out, unless the mouse is set to turntable) the up axis, with no stop at the poles (upside down, the turn is reversed); screen_at_press the screen's up axis as it was when the drag began; nearest_axis the model axis (X, Y or Z) nearest to the screen's up at that moment; trackball the screen's up axis as it is at every step; turntable the up axis, the tilt stopping at the poles. axis (screen_at_press, nearest_axis) gives the axis of a drag under way, left out it is taken from the view now; upside_down (free) keeps the turn direction a drag started with. |
 | `view.pan` | 1 | read | Move the view by a drag in pixels (x right, y down); the scene follows the pointer. |
 | `view.zoom` | 1 | read | Scale the camera distance by factor (below 1 zooms in), keeping the point under cursor_ndc (-1..1, y up) in place. |
 | `view.zoom_box` | 1 | read | Rubber-band zoom: the box between the corners from_ndc and to_ndc (-1..1, y up, in either order) moves to the centre and fills the view, kept whole. In perspective it zooms at the depth of the mesh inside the box (returned as surface_point), else at the target's depth. Returns the camera and the distance factor. |
@@ -514,8 +514,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     },
     "style": {
       "enum": [
-        "free",
         "screen_at_press",
+        "free",
         "nearest_axis",
         "trackball",
         "turntable"
@@ -9785,8 +9785,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     },
     "orbit": {
       "enum": [
-        "free",
         "screen_at_press",
+        "free",
         "nearest_axis",
         "trackball",
         "turntable"

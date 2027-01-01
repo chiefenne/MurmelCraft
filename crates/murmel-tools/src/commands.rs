@@ -764,8 +764,8 @@ pub fn commands() -> Vec<Command> {
             Some(json!({"show": s.display.hide_handles}))
         }),
     ));
-    // How a mouse orbit turns (the maintainer's card of 2026-12-05: free
-    // by default; more styles to try on 2027-01-01): the switch steps
+    // How a mouse orbit turns (the maintainer's card of 2027-01-01:
+    // screen axes by default): the switch steps
     // through the styles, so one key compares them.
     v.push(cmd(
         "settings.orbit:toggle",

@@ -50,10 +50,11 @@ pub enum Gesture {
 #[serde(rename_all = "snake_case")]
 pub enum OrbitStyle {
     /// Turn about the world up axis, with no stop at the poles.
-    #[default]
     Free,
     /// Turn about the axis that pointed up on the screen when the button
-    /// went down; the next press takes the screen as it then is.
+    /// went down; the next press takes the screen as it then is (the
+    /// default, the maintainer's card of 2027-01-01).
+    #[default]
     ScreenAtPress,
     /// Turn about the model axis (X, Y or Z) that was nearest to the
     /// screen's up when the button went down.
@@ -69,8 +70,8 @@ pub enum OrbitStyle {
 impl OrbitStyle {
     /// In the order the window lists them and the switch steps through.
     pub const ALL: [OrbitStyle; 5] = [
-        OrbitStyle::Free,
         OrbitStyle::ScreenAtPress,
+        OrbitStyle::Free,
         OrbitStyle::NearestAxis,
         OrbitStyle::Trackball,
         OrbitStyle::Turntable,
