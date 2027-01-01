@@ -1,0 +1,1 @@
+- **Security update.** The D-Bus library behind the accessibility tree on Linux (`zbus`) goes to 5.19.3, which fixes a deadlock that could stop a service from answering (RUSTSEC-2026-0752).
