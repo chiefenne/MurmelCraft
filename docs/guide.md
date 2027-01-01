@@ -106,6 +106,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | have the assistant compute something with a Python script, fenced in and asked first ([chat.md](chat.md#python-scripts)) | ask in the chat; Chat settings ▸ *Python for scripts* | `settings.set_chat` with `python`, then `chat.send` |
 | go from a few numbers to a result: mesh, case, run and a field of my own ([a pipe with fins](chat.md#an-example-a-pipe-with-fins)) | ask in the chat, with a project folder and all three programs | `chat.send` |
 | let the assistant look something up online, with its sources ([chat.md](chat.md#search-the-web)) | the globe in the chat's message box | `settings.set_chat` with `web` |
+| choose how the mouse turns the view: free, by the screen's axes at each press, by the nearest model axis, trackball or turntable, and about which point ([orbit.md](orbit.md)) | toolbar, the list beside the projection | `settings.set_bindings` with `orbit`, `orbit_pivot` |
 | let an assistant outside the window do it | Settings ▸ Agents | `murmel mcp`, `murmel mcp --live` |
 
 Not sure which entry it is? Press **S** (or Ctrl + K) and type: the search

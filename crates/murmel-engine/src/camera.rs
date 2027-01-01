@@ -441,6 +441,18 @@ impl Camera {
         self.snapped = false;
     }
 
+    /// Turn by `dyaw` about the world axis `axis` (a unit vector), then
+    /// tilt by `dpitch` about the screen right axis, with no stop.
+    fn turn_and_tilt(&mut self, axis: DVec3, dyaw: f64, dpitch: f64) {
+        let (right, _) = self.basis();
+        let back = self.to_eye();
+        let yaw = glam::DQuat::from_axis_angle(axis, dyaw.to_radians());
+        let right = yaw * right;
+        let q = glam::DQuat::from_axis_angle(right, -dpitch.to_radians()) * yaw;
+        self.set_frame(right, q * back);
+        self.snapped = false;
+    }
+
     /// Free orbit, turntable-like and without the stop at the poles (as
     /// Blender's turntable does): turn by `dyaw` about the world up axis,
     /// then tilt by `dpitch` about the screen right axis. The tilt goes
@@ -448,14 +460,46 @@ impl Camera {
     /// the turn is reversed, so a drag to the right still turns the model
     /// to the right on screen. Upright it is exactly [`Camera::orbit`].
     pub fn orbit_free(&mut self, dyaw: f64, dpitch: f64) {
+        let axis = if self.upside_down() {
+            -DVec3::Z
+        } else {
+            DVec3::Z
+        };
+        self.turn_and_tilt(axis, dyaw, dpitch);
+    }
+
+    /// Trackball: one turn about an axis in the screen plane, `dyaw` about
+    /// the screen's up and `dpitch` about its right, as both are now (the
+    /// two-axis valuator of Chen, Mountford and Sellen, SIGGRAPH 1988).
+    pub fn orbit_trackball(&mut self, dyaw: f64, dpitch: f64) {
         let (right, up) = self.basis();
         let back = self.to_eye();
-        let sign = if up.z < 0.0 { -1.0 } else { 1.0 };
-        let yaw = glam::DQuat::from_axis_angle(DVec3::Z, sign * dyaw.to_radians());
-        let right = yaw * right;
-        let q = glam::DQuat::from_axis_angle(right, -dpitch.to_radians()) * yaw;
-        self.set_frame(right, q * back);
+        let q = glam::DQuat::from_scaled_axis(up * dyaw.to_radians() - right * dpitch.to_radians());
+        self.set_frame(q * right, q * back);
         self.snapped = false;
+    }
+
+    /// The world axis a sideways drag turns about for a style that takes
+    /// it from the screen when the button goes down and keeps it until the
+    /// button is let go; `None` for the other styles. It points up on the
+    /// screen, so the model follows the pointer whichever way it lies.
+    pub fn press_axis(&self, style: OrbitStyle) -> Option<[f64; 3]> {
+        let up = self.basis().1;
+        match style {
+            OrbitStyle::ScreenAtPress => Some(up.into()),
+            OrbitStyle::NearestAxis => {
+                // Ties (a view from a corner) go to Z, then Y, whatever
+                // the last digit says.
+                let mut best = DVec3::Z;
+                for a in [DVec3::Y, DVec3::X] {
+                    if up.dot(a).abs() > up.dot(best).abs() + 1e-6 {
+                        best = a;
+                    }
+                }
+                Some((best * up.dot(best).signum()).into())
+            }
+            _ => None,
+        }
     }
 
     /// The screen's up shows world down: the view went over a pole.
@@ -467,13 +511,16 @@ impl Camera {
     /// pixels (y down) at `speed` degrees per pixel. The turntable's yaw
     /// and pitch are about the level frame, so the drag is turned back by
     /// the roll and the scene follows the pointer on a rolled screen. The
-    /// free orbit already tilts about the screen's right axis, so it takes
-    /// the drag as it is; turning it by the roll there (180 degrees once
-    /// over a pole) would send the view straight back over the pole.
+    /// other styles already tilt about the screen's right axis, so they
+    /// take the drag as it is; turning it by the roll there (180 degrees
+    /// once over a pole) would send the view straight back over the pole.
     pub fn drag_orbit(&self, style: OrbitStyle, dx: f64, dy: f64, speed: f64) -> (f64, f64) {
         let up = -dy;
         let (lx, lup) = match style {
-            OrbitStyle::Free => (dx, up),
+            OrbitStyle::Free
+            | OrbitStyle::ScreenAtPress
+            | OrbitStyle::NearestAxis
+            | OrbitStyle::Trackball => (dx, up),
             OrbitStyle::Turntable => {
                 let (s, c) = self.roll_deg.to_radians().sin_cos();
                 (dx * c + up * s, -dx * s + up * c)
@@ -482,11 +529,27 @@ impl Camera {
         (-lx * speed, -lup * speed)
     }
 
-    /// Orbit in the given style.
-    pub fn orbit_with(&mut self, style: OrbitStyle, dyaw: f64, dpitch: f64) {
+    /// Orbit in the given style. `axis` is the turning axis of a drag
+    /// under way ([`Camera::press_axis`] at its start); without it a style
+    /// that needs one takes it from the view as it is now.
+    pub fn orbit_with(
+        &mut self,
+        style: OrbitStyle,
+        axis: Option<[f64; 3]>,
+        dyaw: f64,
+        dpitch: f64,
+    ) {
         match style {
             OrbitStyle::Free => self.orbit_free(dyaw, dpitch),
             OrbitStyle::Turntable => self.orbit(dyaw, dpitch),
+            OrbitStyle::Trackball => self.orbit_trackball(dyaw, dpitch),
+            OrbitStyle::ScreenAtPress | OrbitStyle::NearestAxis => {
+                let axis = axis
+                    .or_else(|| self.press_axis(style))
+                    .and_then(|a| DVec3::from(a).try_normalize())
+                    .unwrap_or(DVec3::Z);
+                self.turn_and_tilt(axis, dyaw, dpitch);
+            }
         }
     }
 
@@ -494,13 +557,20 @@ impl Camera {
     /// instead of the target (UI spec: the camera orbits about the point
     /// under the cursor). Eye and target turn rigidly about the pivot, so
     /// the pivot stays where it is on the screen.
-    pub fn orbit_about(&mut self, style: OrbitStyle, dyaw: f64, dpitch: f64, pivot: [f64; 3]) {
+    pub fn orbit_about(
+        &mut self,
+        style: OrbitStyle,
+        axis: Option<[f64; 3]>,
+        dyaw: f64,
+        dpitch: f64,
+        pivot: [f64; 3],
+    ) {
         let frame = |c: &Camera| {
             let (r, u) = c.basis();
             glam::DMat3::from_cols(r, u, c.to_eye())
         };
         let before = frame(self);
-        self.orbit_with(style, dyaw, dpitch);
+        self.orbit_with(style, axis, dyaw, dpitch);
         // The turn that took the old frame to the new one.
         let q = frame(self) * before.transpose();
         let p = DVec3::from(pivot);
@@ -713,12 +783,12 @@ mod tests {
     /// Invariant: orbiting about a pivot keeps the pivot where it is on
     /// the screen and its distance to the eye, and turns the view like a
     /// plain orbit; with the pivot at the target it is a plain orbit, in
-    /// both orbit styles. Breaks when the target is not turned with the
+    /// every orbit style. Breaks when the target is not turned with the
     /// eye (the pivot would slide across the screen); the plain orbit
     /// tests do not move the target.
     #[test]
     fn orbit_about_keeps_the_pivot_in_place() {
-        for style in [OrbitStyle::Turntable, OrbitStyle::Free] {
+        for style in OrbitStyle::ALL {
             let mut c = Camera::default();
             c.set_standard(StandardView::ISO);
             c.roll(30.0);
@@ -730,8 +800,8 @@ mod tests {
             };
             let before = screen(&c);
             let mut plain = c.clone();
-            plain.orbit_with(style, 25.0, -10.0);
-            c.orbit_about(style, 25.0, -10.0, pivot);
+            plain.orbit_with(style, None, 25.0, -10.0);
+            c.orbit_about(style, None, 25.0, -10.0, pivot);
             let after = screen(&c);
             assert!((before.0 - after.0).abs() < 1e-9, "{before:?} {after:?}");
             assert!((before.1 - after.1).abs() < 1e-9);
@@ -739,8 +809,8 @@ mod tests {
             assert_eq!((c.yaw_deg, c.pitch_deg), (plain.yaw_deg, plain.pitch_deg));
             let mut t = plain.clone();
             let mut u = plain.clone();
-            t.orbit_with(style, -5.0, 5.0);
-            u.orbit_about(style, -5.0, 5.0, u.target);
+            t.orbit_with(style, None, -5.0, 5.0);
+            u.orbit_about(style, None, -5.0, 5.0, u.target);
             assert!((DVec3::from(t.target) - DVec3::from(u.target)).length() < 1e-12);
         }
     }
@@ -806,6 +876,50 @@ mod tests {
         assert!(down.basis().1.z < 0.0, "not upside down");
         let (a, b) = (slide(&mut up), slide(&mut down));
         assert!(a * b > 0.0 && a.abs() > 1e-6, "{a} {b}");
+    }
+
+    /// Invariant: the styles that take their axis at the press turn about
+    /// it for the whole drag. ScreenAtPress: a sideways drag leaves the
+    /// axis that pointed up at the press pointing up, wherever the view
+    /// starts, and turning sideways after tilting still turns about it
+    /// (the near side does not roll). NearestAxis: that axis is X, Y or Z
+    /// with its sign, the one nearest to the screen's up. Breaks when the
+    /// axis is read again at every step (the trackball) or is the world's
+    /// up (the free orbit).
+    #[test]
+    fn press_axis_holds_for_the_drag() {
+        let mut c = Camera::default();
+        c.orbit_free(40.0, 35.0);
+        c.roll(25.0);
+        let up = c.basis().1;
+        let axis = c.press_axis(OrbitStyle::ScreenAtPress);
+        assert_eq!(axis.map(DVec3::from), Some(up));
+        for (dy, dp) in [(70.0, 0.0), (0.0, 30.0), (-110.0, 0.0), (0.0, -30.0)] {
+            c.orbit_with(OrbitStyle::ScreenAtPress, axis, dy, dp);
+            // No part of the axis points sideways: it stays upright.
+            assert!(c.basis().0.dot(up).abs() < 1e-9, "{dy} {dp}");
+        }
+        assert!((c.basis().1 - up).length() < 1e-9, "level again");
+        assert!(c.basis().1.z < 0.99, "not the world's up");
+        // The trackball does tip it over, by the same drags.
+        let mut t = Camera::default();
+        let up = t.basis().1;
+        for (dy, dp) in [(70.0, 0.0), (0.0, 30.0), (-110.0, 0.0), (0.0, -30.0)] {
+            t.orbit_trackball(dy, dp);
+        }
+        assert!(t.basis().0.dot(up).abs() > 0.1);
+
+        let near = |v: StandardView, roll: f64| {
+            let mut c = Camera::default();
+            c.set_standard(v);
+            c.roll(roll);
+            c.press_axis(OrbitStyle::NearestAxis)
+        };
+        assert_eq!(near(StandardView::ISO, 0.0), Some([0.0, 0.0, 1.0]));
+        assert_eq!(near(StandardView::FRONT, 180.0), Some([0.0, 0.0, -1.0]));
+        // From the top the back of the model is up on the screen.
+        assert_eq!(near(StandardView::TOP, 0.0), Some([0.0, 1.0, 0.0]));
+        assert_eq!(Camera::default().press_axis(OrbitStyle::Free), None);
     }
 
     fn unit_box() -> Bounds {
