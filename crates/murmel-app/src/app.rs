@@ -352,36 +352,11 @@ impl MurmelApp {
         let mut error = None;
         if let Some(dir) = settings::config_dir() {
             let (st, nav, problems) = settings::load(&dir, cfg!(target_os = "macos"));
-            session.theme = st.theme;
             session.navigation = nav;
-            session.view_cube = st.view_cube;
-            session.spacemouse = st.spacemouse;
-            session.agents = st.agents.enabled;
-            session.defaults = st.defaults;
-            session.formulas = st.formulas;
-            session.export_presets = st.export_presets;
-            session.keys = st.keys;
-            murmel_tools::commands::adopt_new_keys(&mut session.keys, &st.keys_defaults);
-            session.help = st.help;
-            session.tree = st.tree;
-            session.busy = st.busy;
-            session.page = st.page;
-            session.chat.provider = st.chat.provider;
-            session.chat.pictures = st.chat.pictures;
-            session.chat.web = st.chat.web;
-            session.chat.python.clone_from(&st.chat.python);
-            session.chat.models = st.chat.models;
-            session.chat.local_url = st.chat.local_url;
-            session.chat.cost_cap_usd = st.chat.cost_cap_usd;
-            session.chat.text_size = st.chat.text_size;
-            session.memory_budget = st.memory.budget_gib;
-            session.convert_large = st.memory.convert_large;
+            let mut problems = problems;
+            problems.extend(murmel_tools::units::apply_settings(&mut session, st));
             murmel_engine::defaults::start_view(&mut session);
             session.load_patch_colors();
-            let mut problems = problems;
-            if let Err(e) = session.set_colors(st.colors) {
-                problems.push(format!("settings.toml colors: {e}"));
-            }
             problems.extend(murmel_tools::commands::key_problems(&session.keys));
             if let Some(p) = problems.into_iter().next() {
                 error = Some(Diagnostic::new("SET001", p));
@@ -1818,6 +1793,8 @@ impl MurmelApp {
                             }
                         }
                         ui.add_space(8.0);
+                        self.units_settings(ui);
+                        ui.add_space(8.0);
                         self.settings_heading(ui, "settings-tree");
                         ui.horizontal(|ui| {
                             for rows in murmel_engine::settings::TreeRows::ALL {
@@ -2325,6 +2302,7 @@ impl eframe::App for MurmelApp {
         self.shortcuts_window(&ctx);
         self.history_window(&ctx);
         self.about_window(&ctx);
+        self.carry_over_window(&ctx);
         self.tricks_window(&ctx);
         self.duck_window(&ctx);
         self.page_setup_window(&ctx);

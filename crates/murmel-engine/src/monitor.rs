@@ -218,8 +218,11 @@ pub struct ViewLine {
     pub hue: usize,
     pub dash: Dash,
     pub width: f64,
-    /// (x, y) in the table's units.
+    /// (x, y): x in the table's unit, y in `unit`.
     pub points: Vec<[f64; 2]>,
+    /// How y came from the table's values.
+    #[serde(skip)]
+    pub values: crate::shown_units::Shown,
 }
 
 /// A plot placed: its axes (none for a side without lines) and lines.
@@ -404,8 +407,9 @@ impl Monitor {
         Ok(())
     }
 
-    /// Place what the spec shows.
-    pub fn view(&self, i18n: &I18n) -> View {
+    /// Place what the spec shows, in `units` (`None`: as in the tables,
+    /// for data).
+    pub fn view(&self, i18n: &I18n, units: Option<&crate::shown_units::Units>) -> View {
         let shown: Vec<&Shown> = self.runs.iter().filter(|s| !s.hidden).collect();
         let mut notes = Vec::new();
         let mut plots = Vec::new();
@@ -448,6 +452,13 @@ impl Monitor {
                         };
                     }
                     let mut pts = table.points(xc, c);
+                    let column = &table.columns[c];
+                    let unit = Some(column.unit.as_str()).filter(|u| !u.is_empty());
+                    let values =
+                        units.map_or_else(Default::default, |u| u.show(&column.name, unit));
+                    for q in &mut pts {
+                        q[1] = values.to(q[1]);
+                    }
                     let log = match t.side {
                         Side::Left => p.left.log,
                         Side::Right => p.right.log,
@@ -505,7 +516,8 @@ impl Monitor {
                         run: s.run.id.clone(),
                         column: t.column.clone(),
                         table: table.name.clone(),
-                        unit: table.columns[c].unit.clone(),
+                        unit: values.unit.clone().unwrap_or_else(|| column.unit.clone()),
+                        values,
                         side: t.side,
                         hue,
                         dash,
@@ -598,11 +610,12 @@ fn side_axis(lines: &[ViewLine], side: Side, spec: &AxisSpec, x: &Axis) -> Optio
             }
         }
     }
+    // The limits are given in the table's unit.
     if let Some(v) = spec.min {
-        lo = v;
+        lo = on[0].values.to(v);
     }
     if let Some(v) = spec.max {
-        hi = v;
+        hi = on[0].values.to(v);
     }
     let mut units: Vec<&str> = on.iter().map(|l| l.unit.as_str()).collect();
     units.sort();
@@ -1114,7 +1127,7 @@ mod tests {
         m.open(&fx.join("cavity-transient/run.jsonl")).unwrap();
         m.open(&fx.join("cavity-32/flow.log")).unwrap();
         m.open(&fx.join("cavity-48/flow.log")).unwrap();
-        let v = m.view(&i18n);
+        let v = m.view(&i18n, None);
         let drawn: Vec<(&str, &str)> = v.plots[0]
             .lines
             .iter()
@@ -1147,7 +1160,7 @@ mod tests {
         // the two rules; no other test looks at hues.
         let i18n = I18n::english().unwrap();
         let mut m = monitor(&[run("r1", "a", 1.0), run("r2", "b", 2.0)]);
-        let v = m.view(&i18n);
+        let v = m.view(&i18n, None);
         let l = &v.plots[0].lines;
         assert_eq!(l.len(), 4);
         assert_eq!((l[0].hue, l[0].dash), (0, Dash::Solid));
@@ -1155,14 +1168,14 @@ mod tests {
         assert_eq!((l[2].hue, l[2].dash), (0, Dash::Dash));
         assert_eq!(l[2].name, "b · ResU");
         m.spec.plots[0].traces.truncate(1);
-        let v = m.view(&i18n);
+        let v = m.view(&i18n, None);
         let l = &v.plots[0].lines;
         assert_eq!((l[0].hue, l[1].hue), (0, 1));
         assert_eq!(l[1].dash, Dash::Solid);
         assert_eq!(l[1].name, "b");
         // A run's own hue wins when the hue tells runs apart.
         m.runs[1].style.hue = Some(4);
-        assert_eq!(m.view(&i18n).plots[0].lines[1].hue, 4);
+        assert_eq!(m.view(&i18n, None).plots[0].lines[1].hue, 4);
     }
 
     #[test]
@@ -1173,7 +1186,7 @@ mod tests {
         let mut m = monitor(&[run("r1", "a", 1000.0)]);
         m.spec.plots[0].left.log = false;
         m.spec.plots[0].traces[1].side = Side::Right;
-        let v = m.view(&i18n);
+        let v = m.view(&i18n, None);
         let (l, r) = (
             v.plots[0].left.as_ref().unwrap(),
             v.plots[0].right.as_ref().unwrap(),
@@ -1257,5 +1270,29 @@ mod tests {
         let rows = |k: usize| m.runs[k].run.table("residuals").unwrap().rows.len();
         assert_eq!((rows(0), rows(1), rows(2)), (80, 80, 80));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Invariant (the maintainer's card of 2027-01-01): a monitored
+    /// temperature draws in °C with its axis named so, limits given in
+    /// kelvin included, while the view for data keeps the table's values.
+    /// Broken by converting the points and not the axis, or both views.
+    #[test]
+    fn temperatures_draw_in_celsius() {
+        let i18n = I18n::english().unwrap();
+        let mut r = run("r1", "a", 1.0);
+        let c = r.tables[0].columns.len() - 1;
+        r.tables[0].columns[c].name = "Outlet temperature".into();
+        r.tables[0].columns[c].unit = "K".into();
+        let mut m = monitor(&[r]);
+        m.spec.plots[0].traces.drain(..1);
+        m.spec.plots[0].left.log = false;
+        m.spec.plots[0].left.min = Some(273.15);
+        let units = crate::shown_units::Units::default();
+        let (shown, data) = (m.view(&i18n, Some(&units)), m.view(&i18n, None));
+        let (a, b) = (&shown.plots[0].lines[0], &data.plots[0].lines[0]);
+        assert_eq!((a.unit.as_str(), b.unit.as_str()), ("°C", "K"));
+        assert!((a.points[0][1] - (b.points[0][1] - 273.15)).abs() < 1e-9);
+        let axis = shown.plots[0].left.as_ref().unwrap();
+        assert!(axis.min.abs() < 1e-9, "{axis:?}");
     }
 }

@@ -131,9 +131,11 @@ impl MurmelApp {
     pub(crate) fn probe_shown(&self, p: &murmel_engine::measure::Probe) -> Option<String> {
         let m = self.session.mesh.as_ref()?;
         let s = murmel_engine::inspect::probe_shown(m, &self.session.display, p)?;
-        Some(match &s.unit {
-            Some(u) => format!("{} {} {u}", s.title, number(s.value)),
-            None => format!("{} {}", s.title, number(s.value)),
+        let shown = self.session.units.show(&s.title, s.unit.as_deref());
+        let value = number(shown.to(s.value));
+        Some(match &shown.unit {
+            Some(u) => format!("{} {value} {u}", s.title),
+            None => format!("{} {value}", s.title),
         })
     }
 

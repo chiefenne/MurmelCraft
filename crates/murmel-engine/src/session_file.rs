@@ -36,7 +36,7 @@
 //! (since 1.34), the sun, shadows and ambient occlusion (since 1.35), smooth shading
 //! and its crease angle (since 1.36), the up direction and the floor (since
 //! 1.37), scenery and scale factors among the added geometries (since 1.38), the
-//! SPH particles shown, with or without a mesh (since 1.39; as the
+//! units chosen for now (since 1.55), the SPH particles shown, with or without a mesh (since 1.39; as the
 //! liquid's surface and with a section since 1.40), the resolution the
 //! faces of a STEP file are cut at (since 1.41), the openings marked on
 //! it and whether its flow space is shown (since 1.42), the parts of an
@@ -84,7 +84,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.54";
+pub const SESSION_VERSION: &str = "1.55";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -378,6 +378,10 @@ pub struct SessionFile {
     /// as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<crate::look::Look>,
+    /// The units chosen on the colour bars (1.55), by quantity; without
+    /// them values show in your default units.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub units: crate::shown_units::Chosen,
     /// The SPH particles shown (1.39), with or without a mesh: their path
     /// relative to the session file's folder, the absolute one beside.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -625,6 +629,7 @@ impl SessionFile {
             }),
             chats: s.chat.chats.clone(),
             look: (s.look != crate::look::Look::default()).then_some(s.look),
+            units: s.units.now.clone(),
             particles: s.particles.as_ref().map(|p| {
                 let abs = absolute(&p.view().path);
                 crate::particles::ParticleView {
@@ -1044,6 +1049,7 @@ impl Session {
         if let Some(l) = f.look {
             self.look = l.checked();
         }
+        self.units.now = crate::shown_units::checked(&f.units).unwrap_or_default();
         // The derived fields first, so the display finds them.
         for m in f.derived {
             let name = m.field().to_string();
@@ -1556,6 +1562,7 @@ mod tests {
                 material: crate::look::Preset::Chrome.material(),
                 ..Default::default()
             }),
+            units: Default::default(),
             particles: None,
             particles_absolute: None,
             blocking: Some(BlockingRef {

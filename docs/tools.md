@@ -44,6 +44,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `field.catalogue` | 1 | read | What can be derived from the open result (field.derive): for each quantity its group (vortices, pressure), field name, formula, unit, inputs (the field each reads now and the fields that could be it), the reference values it uses, the inputs missing, whether the file has the field already and the recipe of the field when it is derived; the reference values a new field starts from, with where each came from (case, defaults or built_in); your formulas (formulas, each with whether its field is computed now), the fields computed from formulas (calculated, with the fields each reads and whether it is kept among your formulas) and the calculator's functions (field.calculate). |
 | `field.calculate` | 1 | read | Compute the field of a formula of your own from the open result's fields and add it to them, as field.derive does (saved in sessions as its formula and computed again on loading). name: the field it makes (a letter or _ first, then letters, digits and _; not a field of the file or of a derived quantity). formula: numbers, pi, the coordinates x, y, z and the position vector pos (of each cell centroid, node or face centre), field names bare or quoted ("p rgh"; a field wins over a built-in name), + - * / ^, the comparisons < <= > >= (1 or 0), components U.x U.y U.z, vectors [a, b, c], and the functions sqrt abs exp log log10 sin cos tan asin acos atan atan2 sinh cosh tanh sign floor ceil min max if(c, a, b) mag dot cross grad curl div (field.catalogue lists them with their arguments). The result is a scalar or a vector; it sits wherever every field it reads is (cells, nodes, boundary faces), in the cells when it takes a derivative (grad, curl and div are least-squares gradients, exact for linear fields) or when no one place has every field (node fields then as each cell's mean). Values that are not finite are no value (no_value counts them). formula left out: your formula of that name (settings.keep_formula). Computing a field again replaces it and computes every field made from it again (made_again); a formula reading its own field, or one made from it, is refused. remove: true removes it (refused while an item or another field is made from it). Errors say the column. |
 | `field.style` | 1 | read | Set how a field is drawn (the one chosen now, or `field`): mode flat (one colour per cell, the solver's values), smooth (node values rebuilt from the cells' least-squares gradients, the default) or banded (bands steps, 2 to 64, default 12); contour lines on or off (lines) and how many (line_count, 1 to 64, default 12, splitting the range into line_count + 1 even steps); the colour map (map: an id of field.list or auto, which takes rainbow_desaturated, or rainbow_uniform for a range centred on zero) and reverse; the colour range (range: field, the whole field's min to max, the default; shown, what is drawn now; symmetric, -max|v| to +max|v|; fixed, min to max, a bound left out keeping the range shown now). reset starts from the default style. Each field keeps its own style. |
+| `display.set_unit` | 1 | read | Show the values of a quantity (temperature, pressure, velocity, …, or that of a field) in another unit for now: on every colour bar, in exported pictures and movies, in Min and Max, the iso-surfaces' labels, probes, Properties and plots of the window; null goes back to your default (settings.set_units). A temperature shows in °C unless you choose otherwise, everything else as the file has it. Numbers in tool calls and results stay in the file's unit (SI). A field whose file states no unit is never converted. |
 | `display.threshold` | 1 | read | Hide the cells whose quality metric is below value, so only the bad cells and the faces around them show; null shows them again. Switches the colouring to quality (and to metric, if given). |
 | `display.set_color` | 1 | read | Set the colour (#RRGGBB) of an item of the open mesh (mesh, zone:<name>, kind:<cell type>, patch:<name>, iso:<n>, arrows, stream:<n>, an added geometry:<n>), or null to go back to the colour mode's own; the mesh and zone colours show in solid, a zone colour also in zone, a patch colour in solid and patch, a cell-type colour in cell_type, an iso-surface's, the arrows' and a streamline set's colours when they are solid, an added geometry's always. |
 | `display.opacity` | 1 | read | Set how opaque a result is drawn, 0.05 to 1 (1 opaque, the default): slice:<n>, iso:<n>, surface:<n>, arrows, stream:<n> (its tubes and arrowheads; lines stay opaque), parcels or devices; geometry:case (or mesh) sets the geometry's see-through opacity (geometry.set). See-through results and the see-through geometry are blended without sorting (weighted blended order-independent transparency), so any number of them overlap. |
@@ -197,6 +198,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `chat.forget_read` | 1 | read | Take a folder or file out of the list of what the programs of the chat may read beside the project folder (path as listed by chat.list). |
 | `chat.show` | 1 | read | The entries of a chat (the one shown unless id names another), from entry from on: your lines, the answers, each call with its state and result, the questions and notes. |
 | `settings.set_chat` | 1 | write-files | Choose the chat's assistant (provider: commands, claude-code, local, anthropic, openai, codex), the model of that assistant (model; empty for its default; chat.models lists them), a local server of your own (local_url, its base URL up to /v1; empty: Ollama or LM Studio, found by themselves), whether pictures of the view go to it (pictures, on by default), whether it may search the web with its own search (web, on by default; Claude Code, Codex, the Claude API and the OpenAI API have one), the Python that runs its scripts (python, the full path of the program; empty: the project's .venv, else the first found), the most one chat may cost with an API key (cost_cap_usd, US dollars at list prices; 0: no cap) and how large the conversation's text is in the window (text_size: small, normal, large). Applied live; writes settings.toml in the config folder. |
+| `settings.set_units` | 1 | write-files | Your default units, by quantity ({"units": {"temperature": "°F", "pressure": "bar"}}): null forgets one (°C for a temperature, else as the file has it), reset forgets them all. A default shows at once, in place of a unit chosen with display.set_unit. Writes [units] of settings.toml in the config folder. |
+| `settings.carry_over` | 1 | write-files | What becomes of the settings another MurmelCraft version saved, which the window asks at its first start: reuse true keeps them, false starts from the built-in settings and mouse bindings. Either way copies of settings.toml and navigation.toml stay beside them (settings-<version>.toml). Chats, recent files and remembered patch colours are not touched. Writes settings.toml (and navigation.toml) in the config folder. |
 | `settings.set_tree` | 1 | write-files | How tall the model tree's rows are: rows compact (22 points), normal (26, the default) or roomy (32). Writes settings.toml in the config folder. |
 | `settings.set_busy` | 1 | write-files | What the window shows while work goes on beside it: indicator ring (a plain ring, the default) or beer (a German Maß that fills); motion false keeps it still while the progress is not known (true by default). Writes settings.toml in the config folder. |
 | `settings.set_page` | 1 | write-files | The page of export.pdf and of Print (File > Page setup): paper (a4, a3, letter), orientation (landscape, portrait), margin_mm (0 to 50), header (title and a line above the view), dpi (72 to 600) and theme (light by default: dark backgrounds print badly); reset starts from the built-in page. Writes [page] in settings.toml. |
@@ -3201,6 +3204,51 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     }
   },
   "required": [],
+  "type": "object"
+}
+```
+
+### `display.set_unit`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "field": {
+      "description": "instead of quantity: the quantity of this field of the result",
+      "type": "string"
+    },
+    "quantity": {
+      "enum": [
+        "temperature",
+        "temperature_difference",
+        "pressure",
+        "stress",
+        "velocity",
+        "length",
+        "time",
+        "density",
+        "dynamic_viscosity",
+        "kinematic_viscosity",
+        "heat_flux",
+        "heat_transfer",
+        "specific_energy",
+        "mass",
+        "mass_flow",
+        "fraction"
+      ]
+    },
+    "unit": {
+      "description": "one of the quantity's units (settings.get lists them under units), such as °C, K or °F; null: your default again",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "unit"
+  ],
   "type": "object"
 }
 ```
@@ -9134,6 +9182,196 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     }
   },
   "required": [],
+  "type": "object"
+}
+```
+
+### `settings.set_units`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "reset": {
+      "description": "first forget every default of yours",
+      "type": "boolean"
+    },
+    "units": {
+      "additionalProperties": false,
+      "properties": {
+        "density": {
+          "enum": [
+            "kg/m³",
+            "g/cm³",
+            "lb/ft³",
+            null
+          ]
+        },
+        "dynamic_viscosity": {
+          "enum": [
+            "Pa s",
+            "mPa s",
+            "cP",
+            null
+          ]
+        },
+        "fraction": {
+          "enum": [
+            "-",
+            "%",
+            "ppm",
+            null
+          ]
+        },
+        "heat_flux": {
+          "enum": [
+            "W/m²",
+            "kW/m²",
+            "MW/m²",
+            "W/cm²",
+            "BTU/(h ft²)",
+            null
+          ]
+        },
+        "heat_transfer": {
+          "enum": [
+            "W/(m² K)",
+            "kW/(m² K)",
+            "BTU/(h ft² °F)",
+            null
+          ]
+        },
+        "kinematic_viscosity": {
+          "enum": [
+            "m²/s",
+            "mm²/s",
+            "cSt",
+            null
+          ]
+        },
+        "length": {
+          "enum": [
+            "m",
+            "cm",
+            "mm",
+            "µm",
+            "in",
+            "ft",
+            null
+          ]
+        },
+        "mass": {
+          "enum": [
+            "kg",
+            "g",
+            "mg",
+            "µg",
+            "lb",
+            null
+          ]
+        },
+        "mass_flow": {
+          "enum": [
+            "kg/s",
+            "g/s",
+            "kg/h",
+            "lb/s",
+            null
+          ]
+        },
+        "pressure": {
+          "enum": [
+            "Pa",
+            "hPa",
+            "kPa",
+            "MPa",
+            "mbar",
+            "bar",
+            "atm",
+            "psi",
+            null
+          ]
+        },
+        "specific_energy": {
+          "enum": [
+            "m²/s²",
+            "J/kg",
+            "kJ/kg",
+            null
+          ]
+        },
+        "stress": {
+          "enum": [
+            "Pa",
+            "mPa",
+            "kPa",
+            "MPa",
+            "psi",
+            null
+          ]
+        },
+        "temperature": {
+          "enum": [
+            "K",
+            "°C",
+            "°F",
+            null
+          ]
+        },
+        "temperature_difference": {
+          "enum": [
+            "K",
+            "°C",
+            "°F",
+            null
+          ]
+        },
+        "time": {
+          "enum": [
+            "s",
+            "ms",
+            "µs",
+            "min",
+            "h",
+            null
+          ]
+        },
+        "velocity": {
+          "enum": [
+            "m/s",
+            "cm/s",
+            "mm/s",
+            "km/h",
+            "ft/s",
+            "mph",
+            "kn",
+            null
+          ]
+        }
+      },
+      "required": [],
+      "type": "object"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `settings.carry_over`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "reuse": {
+      "description": "true: keep the settings; false: start from the built-in ones",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "reuse"
+  ],
   "type": "object"
 }
 ```

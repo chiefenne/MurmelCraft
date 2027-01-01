@@ -167,6 +167,13 @@ impl MurmelApp {
             return;
         }
         ui.separator();
+        let unit = v
+            .color
+            .as_ref()
+            .and_then(|c| d.parcel_data.as_deref()?.field(&c.name)?.unit.as_deref());
+        let name = v.color.as_ref().map_or("", |c| c.name.as_str());
+        let shown = self.session.units.show(name, unit);
+        self.unit_rows(ui, &shown, calls);
         // The colour map, its direction and the range, kept with the
         // parcels.
         let label = self.i18n.tr("field-map");
@@ -214,7 +221,7 @@ impl MurmelApp {
             })
             .collect();
         let now = murmel_engine::parcel::color_range(d, None);
-        crate::field::range_rows(ui, &self.i18n, v.range, &modes, now, &mut |x| {
+        crate::field::range_rows(ui, &self.i18n, v.range, &modes, now, &shown, &mut |x| {
             calls.push(set(x));
         });
     }

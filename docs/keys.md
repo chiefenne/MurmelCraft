@@ -197,6 +197,10 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Level the horizon | `view.set_camera` `{"roll_deg":0.0}` |
 | palette | Busy indicator: plain ring | `settings.set_busy` `{"indicator":"ring"}` |
 | palette | Busy indicator: beer glass | `settings.set_busy` `{"indicator":"beer"}` |
+| palette | Temperature in °C | `display.set_unit` `{"quantity":"temperature","unit":"°C"}` |
+| palette | Temperature in K | `display.set_unit` `{"quantity":"temperature","unit":"K"}` |
+| palette | Temperature in °F | `display.set_unit` `{"quantity":"temperature","unit":"°F"}` |
+| palette | Units: back to the built-in ones | `settings.set_units` `{"reset":true}` |
 | palette | Model tree rows: compact | `settings.set_tree` `{"rows":"compact"}` |
 | palette | Model tree rows: normal | `settings.set_tree` `{"rows":"normal"}` |
 | palette | Model tree rows: roomy | `settings.set_tree` `{"rows":"roomy"}` |

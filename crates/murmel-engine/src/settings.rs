@@ -20,6 +20,9 @@ use crate::theme::{MeshColors, Theme};
 
 pub const SETTINGS_FORMAT: &str = "murmelcraft.settings";
 
+/// This MurmelCraft's version, as settings.toml keeps it.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// The platform's config folder for MurmelCraft, if one can be found.
 pub fn config_dir() -> Option<PathBuf> {
     if let Some(d) = std::env::var_os("MURMEL_CONFIG_DIR") {
@@ -65,6 +68,11 @@ pub fn cache_dir() -> Option<PathBuf> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub format: String,
+    /// The MurmelCraft whose settings these are. Another one asks at its
+    /// first start whether to reuse them (`settings.carry_over`, the
+    /// maintainer's card of 2027-01-01); a file from before 2027 has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
     #[serde(default)]
     pub theme: Theme,
     /// Mesh colours that replace the built-in tokens.
@@ -87,6 +95,10 @@ pub struct Settings {
     /// [`crate::export_look`]).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub export_presets: crate::export_look::Presets,
+    /// The units values are shown in (`[units]`, [`crate::shown_units`]),
+    /// by quantity.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub units: crate::shown_units::Chosen,
     /// The memory budget (`[memory]`, [`crate::memory`]).
     #[serde(default, skip_serializing_if = "Memory::is_default")]
     pub memory: Memory,
@@ -452,6 +464,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             format: SETTINGS_FORMAT.into(),
+            version: Some(VERSION.into()),
             theme: Theme::default(),
             colors: MeshColors::default(),
             view_cube: CubeSettings::default(),
@@ -459,6 +472,7 @@ impl Default for Settings {
             defaults: Defaults::default(),
             formulas: Vec::new(),
             export_presets: Default::default(),
+            units: Default::default(),
             memory: Memory::default(),
             keys: KeyMap::new(),
             keys_defaults: KeyMap::new(),
@@ -472,16 +486,48 @@ impl Default for Settings {
     }
 }
 
+/// The settings in `text`. Where one part cannot be read (written by
+/// another version, or by hand), only that part starts from its default,
+/// so the next save keeps the rest.
+fn read_settings(text: &str, problems: &mut Vec<String>) -> Settings {
+    let whole = match toml::from_str(text) {
+        Ok(s) => return s,
+        Err(e) => e,
+    };
+    let Ok(table) = text.parse::<toml::Table>() else {
+        problems.push(format!("settings.toml: {whole}"));
+        return Settings::default();
+    };
+    let part = |k: &str, v: &toml::Value| {
+        let mut one = toml::Table::new();
+        one.insert("format".into(), SETTINGS_FORMAT.into());
+        one.insert(k.into(), v.clone());
+        one
+    };
+    let mut kept = toml::Table::new();
+    kept.insert("format".into(), SETTINGS_FORMAT.into());
+    for (k, v) in &table {
+        match part(k, v).try_into::<Settings>() {
+            Ok(_) => {
+                kept.insert(k.clone(), v.clone());
+            }
+            Err(e) => problems.push(format!("settings.toml {k}: {}", e.message())),
+        }
+    }
+    kept.try_into().unwrap_or_default()
+}
+
 /// Read `settings.toml` and `navigation.toml` from `dir`; a missing file
-/// gives the default, a broken one an error naming it.
+/// gives the default, a broken part its default and an error naming it.
 pub fn load(dir: &Path, macos: bool) -> (Settings, Navigation, Vec<String>) {
     let mut problems = Vec::new();
     let settings = match std::fs::read_to_string(dir.join("settings.toml")) {
-        Ok(t) => toml::from_str(&t).unwrap_or_else(|e| {
-            problems.push(format!("settings.toml: {e}"));
-            Settings::default()
-        }),
-        Err(_) => Settings::default(),
+        Ok(t) => read_settings(&t, &mut problems),
+        // Mouse bindings alone are settings of a version not known.
+        Err(_) => Settings {
+            version: (!dir.join("navigation.toml").exists()).then(|| VERSION.into()),
+            ..Settings::default()
+        },
     };
     let nav = match std::fs::read_to_string(dir.join("navigation.toml")) {
         Ok(t) => Navigation::from_toml(&t).unwrap_or_else(|e| {
@@ -507,4 +553,62 @@ pub fn save_settings(dir: &Path, s: &Settings) -> Result<PathBuf, String> {
 
 pub fn save_navigation(dir: &Path, n: &Navigation) -> Result<PathBuf, String> {
     write(dir, "navigation.toml", &n.to_toml()?)
+}
+
+/// Copy `settings.toml` and `navigation.toml` of `dir` beside themselves
+/// as `settings-<version>.toml` and `navigation-<version>.toml` (with a
+/// number when that name is taken): the copies written.
+pub fn back_up(dir: &Path, version: Option<&str>) -> Result<Vec<PathBuf>, String> {
+    let mark: String = version
+        .unwrap_or("earlier")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "._+-".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let mut out = Vec::new();
+    for stem in ["settings", "navigation"] {
+        let from = dir.join(format!("{stem}.toml"));
+        if !from.exists() {
+            continue;
+        }
+        let to = std::iter::once(format!("{stem}-{mark}.toml"))
+            .chain((2..).map(|n| format!("{stem}-{mark}-{n}.toml")))
+            .map(|n| dir.join(n))
+            .find(|p| !p.exists())
+            .unwrap_or_else(|| dir.join(format!("{stem}-{mark}.toml")));
+        std::fs::copy(&from, &to).map_err(|e| format!("{}: {e}", to.display()))?;
+        out.push(to);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Invariant: one part another version wrote and this one cannot read
+    /// costs that part only, and is named; before 2027 the whole file fell
+    /// back to the defaults, and the next save lost it.
+    #[test]
+    fn a_part_that_cannot_be_read_leaves_the_rest() {
+        let text = "format = \"murmelcraft.settings\"\nversion = \"9.9.9\"\ntheme = \"light\"\n\
+            later = 3\n[tree]\nrows = \"roomy\"\nlater = 1\n\
+            [units]\npressure = \"bar\"\n";
+        let mut problems = Vec::new();
+        let s = read_settings(text, &mut problems);
+        assert_eq!(s.theme, Theme::Light);
+        assert_eq!(s.version.as_deref(), Some("9.9.9"));
+        assert_eq!(s.tree, Tree::default());
+        assert_eq!(s.units[&crate::shown_units::Quantity::Pressure], "bar");
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("tree"), "{problems:?}");
+        // No TOML at all: the defaults, and it is said.
+        let s = read_settings("theme = ", &mut problems);
+        assert_eq!((s, problems.len()), (Settings::default(), 2));
+    }
 }

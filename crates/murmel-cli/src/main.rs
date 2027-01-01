@@ -82,28 +82,13 @@ fn session() -> Result<Session, String> {
         for p in problems {
             eprintln!("warning: {p}");
         }
-        s.theme = st.theme;
         s.navigation = nav;
         // All of the file, so a settings tool run here writes it back
         // whole.
-        s.view_cube = st.view_cube;
-        s.spacemouse = st.spacemouse;
-        s.agents = st.agents.enabled;
-        s.defaults = st.defaults;
-        s.formulas = st.formulas;
-        s.export_presets = st.export_presets;
-        s.keys = st.keys;
-        murmel_tools::commands::adopt_new_keys(&mut s.keys, &st.keys_defaults);
-        s.help = st.help;
-        s.tree = st.tree;
-        s.busy = st.busy;
-        s.page = st.page;
-        s.memory_budget = st.memory.budget_gib;
-        s.convert_large = st.memory.convert_large;
-        murmel_engine::defaults::start_view(&mut s);
-        if let Err(e) = s.set_colors(st.colors) {
-            eprintln!("warning: settings.toml colors: {e}");
+        for e in murmel_tools::units::apply_settings(&mut s, st) {
+            eprintln!("warning: {e}");
         }
+        murmel_engine::defaults::start_view(&mut s);
     }
     Ok(s)
 }

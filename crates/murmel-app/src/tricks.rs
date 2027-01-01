@@ -85,6 +85,10 @@ impl MurmelApp {
 
     /// The window, and the look at the start whether it is wanted.
     pub(crate) fn tricks_window(&mut self, ctx: &egui::Context) {
+        // The question about old settings comes first.
+        if self.asks_settings() {
+            return;
+        }
         let empty = self.opening.is_none() && !self.session.has_scene();
         if !std::mem::replace(&mut self.tricks.asked, true)
             && self.session.help.tricks

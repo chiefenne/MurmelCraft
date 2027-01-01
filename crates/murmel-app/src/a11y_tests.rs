@@ -1861,6 +1861,8 @@ fn the_glass_can_be_switched_on() {
     );
     h.state_mut().settings_open = true;
     h.run_steps(3);
+    h.get_by_label("Beer glass").scroll_to_me();
+    h.run_steps(8);
     h.get_by_label("Beer glass").click();
     h.run_steps(2);
     assert_eq!(now(&h).indicator, Indicator::Beer);
@@ -3232,7 +3234,7 @@ fn run_monitor_window_compares_runs() {
     h.run_steps(2);
     // These steady runs have no time column: the x axis is time, and a
     // note says why their lines are left out.
-    let view = h.state().session.runs.view(&h.state().i18n);
+    let view = h.state().session.runs.view(&h.state().i18n, None);
     assert!(
         view.notes.iter().any(|n| n.contains("has no time column")),
         "a note says why the lines are left out"
@@ -8273,4 +8275,132 @@ fn the_mesh_surface_has_a_row_of_its_own() {
     h.run_steps(3);
     let d = &h.state().session.display;
     assert!(d.geometry.shown && !d.mesh_surface_on());
+}
+
+/// Invariant (the maintainer's ask of 2027-01-01): the colour bar's menu
+/// shows a temperature's range in °C, switches the unit (Min and Max
+/// follow, the range drawn stays), and keeps the new unit as the default
+/// in settings.toml; Settings ▸ Units then shows it and changes it. A Min
+/// typed in the shown unit reaches the tool in the file's. Breaks when
+/// the menu prints or stores the wrong side of the conversion; the tool
+/// tests check the tools, not the numbers typed.
+#[test]
+fn units_switch_on_the_colour_bar_and_in_settings() {
+    let dir = std::env::temp_dir().join(format!("murmel-app-units-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut h = harness();
+    h.state_mut().session.config_dir = Some(dir.clone());
+    h.state_mut().session.settings_version = Some(murmel_engine::settings::VERSION.into());
+    let result = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-fixtures/vtkhdf/shock_fields.vtkhdf");
+    h.state_mut().open_path(result);
+    h.state_mut().call(
+        "display.color_by",
+        serde_json::json!({"by": "field", "field": "temperature"}),
+    );
+    h.run_steps(3);
+    let low = |h: &Harness<'_, MurmelApp>| {
+        h.get_by_role_and_label(Role::SpinButton, "Min")
+            .accesskit_node()
+            .numeric_value()
+            .unwrap()
+    };
+    h.get_by_label("Field settings: temperature").click();
+    h.run_steps(3);
+    let celsius = low(&h);
+    h.get_by_label("Unit: K").click();
+    h.run_steps(3);
+    let kelvin = low(&h);
+    assert!(
+        (kelvin - celsius - 273.15).abs() < 0.02,
+        "{kelvin} {celsius}"
+    );
+    assert!(h.state().session.units.defaults.is_empty(), "for now only");
+    h.get_by_label("Keep K as my default").click();
+    h.run_steps(3);
+    let (st, _, _) = murmel_engine::settings::load(&dir, false);
+    assert_eq!(st.units.values().collect::<Vec<_>>(), ["K"]);
+    assert!(!named(&h, "Keep K as my default"), "it is the default now");
+    assert_eq!(problems(&h), Vec::<String>::new(), "the menu");
+
+    // A bound set in °C is stored in kelvin.
+    h.get_by_label("Unit: °C").click();
+    h.run_steps(3);
+    let min = h.get_by_role_and_label(Role::SpinButton, "Min");
+    min.click();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::SpinButton, "Min")
+        .type_text("-10");
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    match h.state().session.field_style().range {
+        murmel_engine::RangeMode::Fixed { min, .. } => {
+            assert!((min - 263.15).abs() < 1e-9, "{min}");
+        }
+        ref other => panic!("{other:?}"),
+    }
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+
+    h.state_mut().settings_open = true;
+    h.run_steps(3);
+    h.get_by_label("Temperature: K").click();
+    h.run_steps(3);
+    h.get_by_label("°F").click();
+    h.run_steps(3);
+    assert!(named(&h, "Temperature: °F"));
+    assert!(h.state().session.units.now.is_empty(), "it shows at once");
+    // The other quantities open below the usual three.
+    assert!(!named(&h, "Density: As in the file"));
+    h.get_by_label("Other quantities").click();
+    h.run_steps(8);
+    assert!(named(&h, "Density: As in the file"));
+    h.get_by_label("Reset to the built-in units").scroll_to_me();
+    h.run_steps(8);
+    h.get_by_label("Reset to the built-in units").click();
+    h.run_steps(3);
+    assert!(named(&h, "Temperature: °C"));
+    assert_eq!(problems(&h), Vec::<String>::new(), "Settings");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Invariant (the maintainer's card of 2027-01-01): settings of another
+/// version bring one question, before anything else opens over the
+/// window; Keep leaves them, the built-in settings replace them, and it
+/// is gone after either. Breaks when the question is not drawn, lets the
+/// window behind be used first, or comes back.
+#[test]
+fn settings_of_another_version_ask_once() {
+    for keep in [true, false] {
+        let dir =
+            std::env::temp_dir().join(format!("murmel-app-carry-{}-{keep}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = "format = \"murmelcraft.settings\"\nversion = \"1.0.0\"\ntheme = \"light\"\n";
+        std::fs::write(dir.join("settings.toml"), old).unwrap();
+        let mut h = harness();
+        assert!(!named(&h, "Keep my settings"), "no folder, no question");
+        let (st, _, _) = murmel_engine::settings::load(&dir, false);
+        h.state_mut().session.config_dir = Some(dir.clone());
+        murmel_tools::units::apply_settings(&mut h.state_mut().session, st);
+        h.run_steps(3);
+        assert!(named(&h, "Keep my settings"));
+        assert_eq!(problems(&h), Vec::<String>::new(), "the question");
+        let answer = ["Start with the built-in settings", "Keep my settings"][usize::from(keep)];
+        h.get_by_label(answer).click();
+        h.run_steps(3);
+        assert!(!named(&h, "Keep my settings"), "asked once");
+        let light = h.state().session.theme == murmel_engine::Theme::Light;
+        assert_eq!(light, keep);
+        let (st, _, _) = murmel_engine::settings::load(&dir, false);
+        assert_eq!(
+            st.version.as_deref(),
+            Some(murmel_engine::settings::VERSION)
+        );
+        assert!(dir.join("settings-1.0.0.toml").exists(), "a copy stays");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

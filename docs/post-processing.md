@@ -53,6 +53,12 @@ the boundary patches) are all read; `velocity_x`, `velocity_y` and
 `velocity_z` are read as one vector `velocity`. The file's units, its
 time, step or iteration show in `field.list` and in the Properties.
 
+Temperatures show in °C, everything else in the file's unit. Click the
+quantity on the colour bar to see it in another common unit, and *Keep …
+as my default* to start with that one from now on (Settings ▸ Units;
+`display.set_unit`, `settings.set_units`). Tools, CSV files and formulas
+stay in the file's unit.
+
 An OpenFOAM `polyMesh` opens as a mesh; its time folders are not read as
 fields yet.
 

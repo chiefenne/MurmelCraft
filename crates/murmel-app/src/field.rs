@@ -12,6 +12,7 @@ use egui::containers::menu::{MenuButton, MenuConfig};
 use egui::{Color32, Pos2, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo};
 use murmel_engine::field::{self, Component};
 use murmel_engine::legend::{Body, Ramp};
+use murmel_engine::shown_units::Shown;
 use murmel_engine::{FieldMode, Legend, RangeMode};
 use serde_json::{Value, json};
 
@@ -281,7 +282,8 @@ impl MurmelApp {
         }
         ui.separator();
         let range = self.session.field_range();
-        self.style_menu(ui, &st, range, true, &mut calls);
+        let shown = self.shown(&name);
+        self.style_menu(ui, &st, range, &shown, true, &mut calls);
         for (tool, mut input) in calls {
             if tool == "field.style" || tool == "settings.set_default" {
                 input["field"] = json!(name);
@@ -293,16 +295,19 @@ impl MurmelApp {
     /// The settings of a field's style, shared by the field legend and the
     /// streamlines' colour bars: colouring and bands, contour lines (when
     /// `lines`), the colour map and its direction, and the range; `range`
-    /// is the range shown, for the automatic map's name. Pushes the
+    /// is the range shown, for the automatic map's name, `shown` the unit
+    /// it is shown in. Pushes the
     /// `field.style` calls (the caller names the field).
     pub(crate) fn style_menu(
         &self,
         ui: &mut Ui,
         st: &murmel_engine::FieldStyle,
         range: Option<(f64, f64)>,
+        shown: &Shown,
         lines: bool,
         calls: &mut Vec<(&'static str, Value)>,
     ) {
+        self.unit_rows(ui, shown, calls);
         // Colouring, bands and contour lines.
         ui.label(RichText::new(self.i18n.tr("field-mode")).small());
         ui.horizontal(|ui| {
@@ -408,7 +413,7 @@ impl MurmelApp {
             .iter()
             .map(|&k| (k, self.i18n.tr(&format!("field-range-{k}"))))
             .collect();
-        range_rows(ui, &self.i18n, st.range, &modes, range, &mut |v| {
+        range_rows(ui, &self.i18n, st.range, &modes, range, shown, &mut |v| {
             calls.push(("field.style", v));
         });
         ui.separator();
@@ -502,7 +507,7 @@ pub(crate) fn pick<R>(
 
 /// The range of a colour bar: every mode in a list (`modes`: key and
 /// text), always in view, and Min and Max that show the range drawn now
-/// (`now`) and fix it when typed or dragged. Pushes the inputs of the
+/// (`now`), in the unit `shown`, and fix it when typed or dragged. Pushes the inputs of the
 /// owner's tool (`{"range": k}`, or `{"min", "max"}`, which fixes it).
 pub(crate) fn range_rows(
     ui: &mut Ui,
@@ -510,6 +515,7 @@ pub(crate) fn range_rows(
     range: RangeMode,
     modes: &[(&str, String)],
     now: Option<(f64, f64)>,
+    values: &Shown,
     push: &mut dyn FnMut(Value),
 ) {
     let label = i18n.tr("field-range");
@@ -525,6 +531,7 @@ pub(crate) fn range_rows(
         _ => now,
     };
     let Some((min, max)) = shown else { return };
+    let (min, max) = (values.to(min), values.to(max));
     let (mut lo, mut hi) = (min, max);
     let speed = ((max - min).abs() / 200.0).max(f64::MIN_POSITIVE);
     ui.horizontal(|ui| {
@@ -538,6 +545,11 @@ pub(crate) fn range_rows(
         }
     });
     if (lo, hi) != (min, max) && lo < hi && lo.is_finite() && hi.is_finite() {
-        push(json!({"min": lo, "max": hi}));
+        // The bound left alone keeps its exact value.
+        let keep = |new: f64, old: f64, k: usize| match shown {
+            Some(r) if new == old => [r.0, r.1][k],
+            _ => values.from(new),
+        };
+        push(json!({"min": keep(lo, min, 0), "max": keep(hi, max, 1)}));
     }
 }

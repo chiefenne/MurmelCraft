@@ -13,6 +13,7 @@ use crate::display::{ColorBy, Display, Item, all_items};
 use crate::i18n::I18n;
 use crate::quality::Metric;
 use crate::session::Session;
+use crate::shown_units::{Shown, Units};
 use crate::theme::{Rgb, Tokens};
 
 /// Most ticks a ramp gets from [`Legend::of`].
@@ -89,6 +90,9 @@ pub struct Ramp {
     pub contours: Vec<f64>,
     /// Colour mode quality: cells better than this value are hidden.
     pub threshold: Option<f64>,
+    /// How the values of the file became those of the bar: `lo`, `hi`,
+    /// `ticks` and `contours` are in the unit shown.
+    pub shown: Shown,
 }
 
 /// What the legend shows.
@@ -149,7 +153,7 @@ impl Legend {
             Some(m) => Self::mesh_bars(s, m),
             None => s
                 .surface()
-                .and_then(|f| parcel_bar(&s.display, f))
+                .and_then(|f| parcel_bar(&s.display, &s.units, f))
                 .map(|l| (Owner::Parcels, l))
                 .into_iter()
                 .collect(),
@@ -173,8 +177,10 @@ impl Legend {
             };
             let f = m.fields.get(&choice.name);
             let title = choice.title(f.is_some_and(|f| f.is_vector()));
-            let unit = f.and_then(|f| f.unit.clone());
-            let Some(legend) = own_bar(d, &choice.name, title, unit, range) else {
+            let shown = s
+                .units
+                .show(&choice.name, f.and_then(|f| f.unit.as_deref()));
+            let Some(legend) = own_bar(d, &choice.name, title, shown, range) else {
                 continue;
             };
             if repeats(&legend) {
@@ -193,9 +199,10 @@ impl Legend {
         if let Some(a) = arrows {
             let range =
                 crate::glyph::color_range(d, &m.mesh, Some(&m.fields), m.surface.arrow_range);
-            let unit = m.fields.get(&a.field).and_then(|f| f.unit.clone());
+            let unit = m.fields.get(&a.field).and_then(|f| f.unit.as_deref());
+            let shown = s.units.show(&a.field, unit);
             let legend =
-                range.and_then(|r| own_bar(d, &a.field, a.magnitude().title(true), unit, r));
+                range.and_then(|r| own_bar(d, &a.field, a.magnitude().title(true), shown, r));
             if let Some(legend) = legend {
                 // The part in the plane has a bar of its own whatever the
                 // mesh shows.
@@ -206,14 +213,14 @@ impl Legend {
                 }
             }
         }
-        out.extend(parcel_bar(d, &m.surface).map(|l| (Owner::Parcels, l)));
+        out.extend(parcel_bar(d, &s.units, &m.surface).map(|l| (Owner::Parcels, l)));
         out
     }
 }
 
 /// The colour bar of the parcels drawn into `surface`: their field's
 /// values are not the gas's, so their bar is always their own.
-fn parcel_bar(d: &Display, surface: &crate::surface::Surface) -> Option<Legend> {
+fn parcel_bar(d: &Display, units: &Units, surface: &crate::surface::Surface) -> Option<Legend> {
     let (v, p) = (d.parcels.as_ref()?, d.parcel_data.as_deref()?);
     let choice = v.color.as_ref().filter(|_| surface.parcels > 0)?;
     let (lo, hi) = crate::parcel::color_range(d, surface.parcel_range)?;
@@ -224,16 +231,11 @@ fn parcel_bar(d: &Display, surface: &crate::surface::Surface) -> Option<Legend> 
             key: "legend-parcels".into(),
             field: choice.title(f.is_some_and(|f| f.is_vector())),
         },
-        body: Body::Ramp(Ramp {
-            stops: map.legend_stops(v.reverse),
-            lo,
-            hi,
-            ticks: ticks(lo, hi, MAX_TICKS),
-            unit: f.and_then(|f| f.unit.clone()),
-            bands: None,
-            contours: Vec::new(),
-            threshold: None,
-        }),
+        body: Body::Ramp(Ramp::new(
+            map.legend_stops(v.reverse),
+            (lo, hi),
+            units.show(&choice.name, f.and_then(|f| f.unit.as_deref())),
+        )),
     })
 }
 
@@ -250,16 +252,11 @@ fn particle_bar(s: &Session) -> Option<Legend> {
             key: "legend-particles".into(),
             field: choice.title(column.components == 3),
         },
-        body: Body::Ramp(Ramp {
-            stops: map.legend_stops(v.reverse),
-            lo,
-            hi,
-            ticks: ticks(lo, hi, MAX_TICKS),
-            unit: column.unit.map(str::to_string),
-            bands: None,
-            contours: Vec::new(),
-            threshold: None,
-        }),
+        body: Body::Ramp(Ramp::new(
+            map.legend_stops(v.reverse),
+            (lo, hi),
+            s.units.show(&choice.name, column.unit),
+        )),
     })
 }
 
@@ -269,7 +266,7 @@ fn own_bar(
     d: &Display,
     name: &str,
     title: String,
-    unit: Option<String>,
+    shown: Shown,
     (lo, hi): (f64, f64),
 ) -> Option<Legend> {
     let style = d.style_of(name);
@@ -277,19 +274,13 @@ fn own_bar(
     Some(Legend {
         title: Label::Text(title),
         body: Body::Ramp(Ramp {
-            stops: map.legend_stops(style.reverse),
-            lo,
-            hi,
-            ticks: ticks(lo, hi, MAX_TICKS),
-            unit,
             bands: (style.mode == crate::field::FieldMode::Banded).then_some(
                 style
                     .bands
                     .clamp(crate::field::MIN_BANDS, crate::field::MAX_BANDS)
                     as usize,
             ),
-            contours: Vec::new(),
-            threshold: None,
+            ..Ramp::new(map.legend_stops(style.reverse), (lo, hi), shown)
         }),
     })
 }
@@ -428,6 +419,7 @@ fn quality(d: &Display, t: &Tokens) -> Option<Legend> {
             bands: None,
             contours: Vec::new(),
             threshold: d.threshold,
+            shown: Shown::default(),
         }),
     })
 }
@@ -464,25 +456,23 @@ fn field(s: &Session) -> Option<Legend> {
                 bands: None,
                 contours: style.contours((lo, hi)),
                 threshold: None,
+                shown: Shown::default(),
             }),
         });
     }
+    let shown = s.units.show(&v.choice.name, v.unit.as_deref());
+    let contours = style.contours((lo, hi));
     Some(Legend {
         title: Label::Text(v.choice.title(v.vector)),
         body: Body::Ramp(Ramp {
-            stops: map.legend_stops(reverse),
-            lo,
-            hi,
-            ticks: ticks(lo, hi, MAX_TICKS),
-            unit: v.unit.clone(),
+            contours: contours.into_iter().map(|c| shown.to(c)).collect(),
             bands: (style.mode == crate::field::FieldMode::Banded).then_some(
                 style
                     .bands
                     .clamp(crate::field::MIN_BANDS, crate::field::MAX_BANDS)
                     as usize,
             ),
-            contours: style.contours((lo, hi)),
-            threshold: None,
+            ..Ramp::new(map.legend_stops(reverse), (lo, hi), shown)
         }),
     })
 }
@@ -506,6 +496,22 @@ pub fn even_stops(colors: &[Rgb]) -> Vec<(f32, Rgb)> {
 }
 
 impl Ramp {
+    /// A bar over the values `lo..hi` of a file, in the unit `shown`.
+    pub fn new(stops: Vec<(f32, Rgb)>, (lo, hi): (f64, f64), shown: Shown) -> Ramp {
+        let (lo, hi) = (shown.to(lo), shown.to(hi));
+        Ramp {
+            stops,
+            lo,
+            hi,
+            ticks: ticks(lo, hi, MAX_TICKS),
+            unit: shown.unit.clone(),
+            bands: None,
+            contours: Vec::new(),
+            threshold: None,
+            shown,
+        }
+    }
+
     /// The colour at `t` (0 low end, 1 high end), mixed linearly in sRGB
     /// between the two stops around it, as `Tokens::quality_color` mixes
     /// the faces' colours.
@@ -731,6 +737,7 @@ mod tests {
             bands: None,
             contours: Vec::new(),
             threshold: None,
+            shown: Shown::default(),
         };
         for x in [0.0, 0.1, 0.37, 0.5, 0.82, 1.0] {
             assert_eq!(r.sample(x), t.quality_color(x), "at {x}");

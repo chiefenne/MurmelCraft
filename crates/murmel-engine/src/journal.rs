@@ -28,6 +28,8 @@ pub struct Snapshot {
     pub porous_material: Option<crate::look::Material>,
     /// How the SPH particles are drawn (`particles.set`).
     pub particles: Option<crate::particles::ParticleView>,
+    /// The units chosen for now (`display.set_unit`).
+    pub units: crate::shown_units::Chosen,
 }
 
 impl Snapshot {
@@ -46,6 +48,7 @@ impl Snapshot {
             look: s.look,
             porous_material: s.porous_material,
             particles: s.particles.as_ref().map(|p| p.view().clone()),
+            units: s.units.now.clone(),
         }
     }
 
@@ -73,6 +76,7 @@ impl Snapshot {
             None => s.camera = self.camera,
         }
         s.look = self.look;
+        s.units.now = self.units;
         s.porous_material = self.porous_material;
         let mut d = self.display;
         d.selection = std::mem::take(&mut s.display.selection);
