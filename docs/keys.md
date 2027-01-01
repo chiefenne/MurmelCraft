@@ -144,6 +144,7 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | `Ctrl + Alt + C` | Copy the view with the export look | window, then `export.preview` |
 | `Ctrl + P` | Print… | window |
 | `F1` | Manual | window |
+| palette | Import a file… | window, then `mesh.open` |
 | palette | OpenFOAM polyMesh… | window, then `mesh.open` |
 | palette | Fluent mesh… | window, then `mesh.open` |
 | palette | VTK file… | window, then `mesh.open` |

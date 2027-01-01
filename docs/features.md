@@ -29,7 +29,8 @@ window, `murmel` and the MCP server.
 - File ▸ Open takes the files of our three tools (KoflCraft meshes,
   FoehnCraft results, MurmelCraft sessions and blocked meshes) and names
   the tool that wrote each one. Files of other tools come in through
-  File ▸ Import: OpenFOAM meshes (a case, `constant` or `polyMesh` folder,
+  Import, a toolbar button whose one dialog lists every format and greys
+  out the rest (File ▸ Import has one entry per format too): OpenFOAM meshes (a case, `constant` or `polyMesh` folder,
   or a `.foam` file in the case; ascii, binary and gzip files,
   `cellZones`, KoflCraft's `export … openfoam` too, whose evidence is
   checked file by file), Fluent meshes (`.msh`, ASCII or binary, 3D,

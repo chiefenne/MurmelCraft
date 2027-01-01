@@ -5,7 +5,9 @@ app-name = MurmelCraft
 app-no-file = No mesh open
 
 toolbar-open = Open
-toolbar-open-tip = Open a KoflCraft mesh, a FoehnCraft result or a MurmelCraft session ({ $key-window-open }); other tools' files: File, Import
+toolbar-open-tip = Open a KoflCraft mesh, a FoehnCraft result or a MurmelCraft session ({ $key-window-open }); other tools' files come in with Import
+toolbar-import = Import
+toolbar-import-tip = Bring in a file of another tool: STEP, STL, VTK, Fluent or OpenFOAM
 # File ▸ Open lists only the files of our three tools; others are greyed out.
 open-filter-ours = MurmelCraft, KoflCraft and FoehnCraft files (.murmel, .vtu, .vtkhdf, .flow.toml)
 open-filter-session = MurmelCraft sessions (.murmel)
@@ -15,6 +17,11 @@ open-filter-flow = Flow space files (.flow.toml)
 open-filter-devices = FoehnCraft injector devices (.vtu)
 open-filter-geometry = Geometries (.stl, .step, .vtu, .vtkhdf)
 # File ▸ Import: the formats of other tools.
+import-title = Import a STEP, STL, VTK or Fluent file
+import-title-folders = Import a STEP, STL, VTK or Fluent file, or an OpenFOAM case folder
+import-title-again = This folder holds no OpenFOAM mesh. Pick a file in it, or an OpenFOAM case folder
+import-filter-all = All files MurmelCraft can import (.step, .stl, .vtu, .vtkhdf, .msh, .foam)
+import-filter-openfoam = OpenFOAM cases (.foam)
 import-openfoam-title = Import an OpenFOAM polyMesh (a case, constant or polyMesh folder)
 import-vtk-title = Import a VTK file
 import-filter-vtk = VTK files (.vtu, .vtkhdf, .hdf, .h5)
@@ -833,6 +840,7 @@ group-selection = Selection
 group-clip = Clip
 group-settings = Settings
 cmd-open = Open…
+cmd-import = Import a file…
 cmd-import-openfoam = OpenFOAM polyMesh…
 cmd-import-vtk = VTK file…
 cmd-import-fluent = Fluent mesh…

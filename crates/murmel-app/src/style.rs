@@ -151,6 +151,8 @@ pub fn install(ctx: &egui::Context, tokens: &Tokens) {
 /// font `assets/icons/lucide-subset.ttf`).
 pub mod icon {
     pub const FOLDER_OPEN: &str = "\u{E247}";
+    // the toolbar's Import button (2027-01-01)
+    pub const IMPORT: &str = "\u{E22F}";
     pub const SCAN: &str = "\u{E257}";
     pub const HOUSE: &str = "\u{E0F8}";
     pub const BOX: &str = "\u{E065}";

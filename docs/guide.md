@@ -41,7 +41,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | I want to… | Window | Tool |
 |---|---|---|
 | open a KoflCraft mesh or a FoehnCraft result | File ▸ Open (Ctrl + O), or drop the file | `mesh.open` |
-| bring in a CAD model (STEP) or an OpenFOAM, Fluent, VTK or STL file | File ▸ Import ▸ … | `mesh.open` |
+| bring in a CAD model (STEP) or an OpenFOAM, Fluent, VTK or STL file | Import (toolbar, next to Open): one dialog for every format; or File ▸ Import ▸ … | `mesh.open` |
 | set how finely the faces of a STEP model are cut | Prepare for meshing ▸ Flow space | `step.set_resolution` |
 | take the flow space out of a part drawn as metal | Prepare for meshing ▸ Flow space ▸ Auto or Mark openings, then Use the flow space | `flow.propose`, `flow.mark`, `flow.use`, `flow.save` |
 | take the water side and the air side out of an assembly | Prepare for meshing ▸ Flow space ▸ Auto, name the spaces, Close or Keep each gap | `flow.propose`, `flow.gap`, `flow.space`, `flow.save` |
@@ -118,6 +118,11 @@ Each part says what to do in the window, the tools behind it, and a
 reference pages linked in each heading have the rest.
 
 ### 1. Open and import meshes ([post-processing § 1](post-processing.md#1-open-a-result), [surface-file.md](surface-file.md))
+
+The toolbar's **Import** (also File ▸ Import ▸ Import a file…) opens one
+dialog for every format of other tools; the rows below name the entry for
+one format alone. An OpenFOAM folder can be picked in it on macOS; on Linux
+and Windows pick the case's `.foam` file there, or use the OpenFOAM entry.
 
 | File | Window | What you get |
 |---|---|---|

@@ -19,6 +19,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - Open the charts of a run… → `charts.open`
 - Open run… → `runs.open`
 - **Import** ▸
+  - Import a file… → `mesh.open`
   - STEP model… → `mesh.open`
   - STL surface… → `mesh.open`
   - VTK file… → `mesh.open`

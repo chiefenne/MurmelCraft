@@ -111,6 +111,15 @@ fn every_control_has_a_clean_name() {
     assert!(named(&h, "Cells: 776"), "property row");
     h.get_by_label("fluid, 776 cells");
     h.get_by_label("Theme: Dark");
+    // The maintainer's ask of 2027-01-01: Import is next to Open.
+    let (open, import) = (
+        h.get_by_label("Open").rect(),
+        h.get_by_label("Import").rect(),
+    );
+    assert!(
+        (0.0..20.0).contains(&(import.left() - open.right())) && import.top() == open.top(),
+        "Open {open:?}, Import {import:?}"
+    );
     // A patch selected, the clip on and the quality colouring: more
     // rows, the clip group and the quality legend.
     h.state_mut()

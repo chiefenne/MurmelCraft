@@ -45,6 +45,7 @@ mod foehn_rows;
 mod heal_step;
 mod help_panel;
 mod i18n;
+mod import;
 mod lines_step;
 mod measure;
 mod menus;
