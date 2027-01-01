@@ -137,6 +137,15 @@ five-hole nozzle of its gallery 341, copied unchanged:
 |---|---|
 | `spray-device/devices.vtu` | FoehnCraft's device layout (D345): one device without a surface, 5 hole axes (lines) and 5 injector cones (closed polylines of 37 points), cell fields `device`, `part`, `hole`, `injector` |
 
+## A two-phase result (`two-phase/`)
+
+`two-phase/jet.vtu` was written by `two-phase/make.py` (ours, MIT): the
+liquid's share of 2880 hexahedra for made-up shapes, not a computed flow.
+
+| File | What it checks |
+|---|---|
+| `two-phase/jet.vtu` | `liquid.set`: a jet 1.3 cells thick, two drops ahead of it and a pool, as `volume_fraction`; `speed` to colour them by |
+
 ## Runs for the Run monitor (`runs/`)
 
 Written by FoehnCraft (MIT, github.com/chiefenne/Foehncraft) 1.7.0 at

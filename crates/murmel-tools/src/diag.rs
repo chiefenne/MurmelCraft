@@ -295,6 +295,28 @@ const OWN: &[Code] = &[
         fix: Some("Give sizes above zero and an axis that is not zero."),
     },
     Code {
+        code: "LIQUID001",
+        severity: Severity::Error,
+        meaning: "No field of the result is named as the liquid's share of the cells.",
+        fix: Some(
+            "Name the field with liquid.set field (field.list lists them), or open a two-phase result with volume_fraction.",
+        ),
+    },
+    Code {
+        code: "LIQUID002",
+        severity: Severity::Error,
+        meaning: "The liquid cannot be made from this: the field is missing, has several components or values outside 0 to 1, or the mesh has no cells (a surface, or the overview of a large mesh).",
+        fix: Some(
+            "Name a field with the liquid's share of each cell, 0 to 1, on a mesh with cells (a region of an overview has them).",
+        ),
+    },
+    Code {
+        code: "LIQUID003",
+        severity: Severity::Error,
+        meaning: "There is no liquid to take away.",
+        fix: Some("Show it with liquid.set."),
+    },
+    Code {
         code: "SCHL001",
         severity: Severity::Error,
         meaning: "The schlieren image cannot be made: the result has no density or temperature field, the field named in source is not a scalar in the cells or at the nodes, or a value is out of range.",

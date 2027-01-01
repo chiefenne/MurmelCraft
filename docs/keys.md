@@ -84,6 +84,7 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | `Alt + I` | Add an iso-surface | `iso.set` (input from the session) |
 | `Alt + U` | Add surface values (the field on every patch) | `surface.set` (input from the session) |
 | `Alt + D` | Add a datum surface | `datum.set` (input from the session) |
+| `Alt + W` | Liquid: show or hide | `liquid.set` (input from the session) |
 | `Alt + V` | Vector arrows: show or hide | `arrows.set` (input from the session) |
 | `Alt + K` | Schlieren image: show or hide | `schlieren.set` (input from the session) |
 | `Alt + Shift + K` | Schlieren image: along the line of sight or on the planes | `schlieren.set` (input from the session) |
@@ -369,6 +370,10 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Datum surface: show or hide | `datum.set` (input from the session) |
 | palette | Remove the datum surface | `datum.clear` (input from the session) |
 | palette | Remove all datum surfaces | `datum.clear` (input from the session) |
+| palette | Liquid: solid colour | `liquid.set` (input from the session) |
+| palette | Liquid: coloured by the field shown | `liquid.set` (input from the session) |
+| palette | Liquid: tell thin liquid apart | `liquid.set` (input from the session) |
+| palette | Remove the liquid | `liquid.clear` (input from the session) |
 | palette | Vector arrows: on the surface too, or not | `arrows.set` (input from the session) |
 | palette | Vector arrows: only the part in the slice, or all of it | `arrows.set` (input from the session) |
 | palette | Vector arrows: more of them | `arrows.set` (input from the session) |

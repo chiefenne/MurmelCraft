@@ -280,6 +280,29 @@ colour mode showed when you added them, it comes back once you remove
 them, or once the last slice, datum surface or iso-surface that still
 shows the field is gone too.
 
+### The liquid of a two-phase result
+
+| What | Window | Tool |
+|---|---|---|
+| Show it or hide it | Alt + W; Results, Liquid; the tree's Add liquid | `liquid.set` |
+| Another field as the liquid's share | (tool or script) | `liquid.set` `field` |
+| One colour, or by the field shown | right-click its row | `liquid.set` `color`, `display.set_color` on `liquid` |
+| Liquid thinner than the cells in a colour of its own | right-click its row, Tell thin liquid apart | `liquid.set` `thin` |
+| See-through; remove | right-click its row | `display.opacity`, `liquid.clear` |
+| Open two-phase results with it | right-click its row, save as default | `settings.set_default` kind `view`, `liquid` |
+
+A volume-of-fluid result holds the liquid's share of each cell
+(`volume_fraction` in FoehnCraft's files, `alpha.water` from OpenFOAM). An
+iso-surface at one half loses threads, sheets and drops thinner than about
+three cells: of a thread one cell thick it keeps a tenth. The liquid's
+surface follows the liquid instead and keeps its volume everywhere, on any
+cell shape. It is closed, with lids where the liquid touches a wall or an
+opening. Select its row to read in Properties the volume in the cells, the
+volume drawn, the number of pieces and bubbles, and the share thinner than
+the cells: there the volume is right, but the shape is finer than the
+cells can show. How it is made, and its limits, are in
+[liquid.md](liquid.md).
+
 ## 6. Vector arrows
 
 | What | Window | Tool |

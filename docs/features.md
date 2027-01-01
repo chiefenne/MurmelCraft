@@ -87,6 +87,10 @@ window, `murmel` and the MCP server.
 - Datum surfaces (`datum.set`, Alt + D): the field shown on a box,
   sphere or cylinder, cut through the cells as slices are, or on an
   added geometry (a sensor or a car body inside the domain).
+- The liquid of a two-phase result (`liquid.set`, Alt + W) as one closed
+  surface that keeps its volume, down to threads and drops one cell thick,
+  on any cell shape; its volume, pieces and bubbles stated, and liquid
+  thinner than the cells told apart on request ([liquid.md](liquid.md)).
 - Schlieren and shadowgraph (`schlieren.set`, Alt + K): a compressible
   result as a schlieren system sees it, on the walls, slices and 2-D
   results: exponential (Quirk and Karni), knife edge at any angle, colour

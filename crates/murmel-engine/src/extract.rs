@@ -1567,6 +1567,114 @@ pub(crate) fn append_datums(
     }
 }
 
+/// Draw the liquid of `display` ([`crate::liquid`]) into `s`: its
+/// surface in the cells shown, cut by the flat clip planes, in its
+/// colour (where the liquid is thinner than the cells in one of its own,
+/// when asked) or by the field shown.
+pub(crate) fn append_liquid(
+    s: &mut Surface,
+    mesh: &Mesh,
+    fields: Option<&FieldSet>,
+    tokens: &Tokens,
+    display: &Display,
+    shown: &[bool],
+) {
+    let (Some(liquid), Some(fields)) = (display.liquid.as_ref().filter(|l| l.enabled), fields)
+    else {
+        return;
+    };
+    let Some(body) = crate::liquid::body(mesh, fields, liquid) else {
+        return;
+    };
+    let flat: Vec<Bound> = display
+        .active_clips()
+        .filter(|c| c.mode == ClipMode::Flat)
+        .map(Bound::from)
+        .collect();
+    let regions = display
+        .region_cells
+        .as_deref()
+        .filter(|rc| rc.cuts_flat() && rc.regions == display.regions);
+    let borders = |c: u32| regions.map_or(&[][..], |rc| rc.borders_of(c as usize));
+    let field = match liquid.color {
+        IsoColor::Field => display.field_values(),
+        IsoColor::Solid => None,
+    };
+    let values = field.map(|f| body.values(mesh, fields, f));
+    let mix = tokens.mesh.selection_mix.clamp(0.0, 1.0);
+    let picked = selected(display, Item::Liquid);
+    let paint = |rgb: Rgb, cell: u32| Paint {
+        color: if picked {
+            mixed(rgb, tokens.mesh.selection, mix)
+        } else {
+            rgb
+        }
+        .linear(),
+        edge: None,
+        flat: field.map(|f| f.flat(cell, NO_CELL)),
+        sel_mix: if picked { mix } else { 0.0 },
+        cell,
+        hue: None,
+    };
+    let thick = if field.is_some() {
+        tokens.mesh.field.none
+    } else {
+        liquid_color(display, tokens)
+    };
+    let mut out = Out {
+        s,
+        span: Span(None),
+        seen: HashSet::new(),
+    };
+    let f0 = out.s.indices.len() as u32;
+    for t in body.triangles() {
+        let cell = t.cell();
+        if !shown.get(cell as usize).copied().unwrap_or(false) {
+            continue;
+        }
+        let ids = t.corners();
+        let verts: Vec<Vx> = (0..3)
+            .map(|k| Vx {
+                p: t.place(ids[k]),
+                v: values.as_ref().map_or(f64::NAN, |v| v[ids[k] as usize]),
+                n: t.normal(k),
+                key: None,
+                w: NO_VECTOR,
+                s: NO_VECTOR,
+            })
+            .collect();
+        let rgb = if liquid.thin && t.thin() {
+            tokens.mesh.field.liquid_thin
+        } else {
+            thick
+        };
+        let mut paint = paint(rgb, cell);
+        if liquid.thin && t.thin() {
+            paint.flat = None;
+        }
+        out.poly(&clip_flat(verts, &flat, borders(cell)), &paint);
+    }
+    let f1 = out.s.indices.len() as u32;
+    if f1 > f0 {
+        out.s.item_faces.push((Item::Liquid, f0..f1));
+    }
+    if let Some((lo, hi)) = out.span.0 {
+        s.field_range = Some(match s.field_range {
+            Some((a, b)) => (a.min(lo), b.max(hi)),
+            None => (lo, hi),
+        });
+    }
+}
+
+/// The colour of the liquid without a field: its own, else the token's.
+pub fn liquid_color(display: &Display, tokens: &Tokens) -> Rgb {
+    display
+        .colors
+        .get(&Item::Liquid)
+        .copied()
+        .unwrap_or(tokens.mesh.field.liquid)
+}
+
 /// The cell of `mesh` holding `p` and the field `f` there (its node
 /// values weighted by inverse distance, as a probe reads them): from the
 /// cell whose centroid is nearest, it and the cells around it are tested

@@ -64,6 +64,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | show the field on the walls | Alt + U | `surface.set` |
 | compute vorticity, Q, λ₂, Cp, … | Derived fields… (search or Colour by) | `field.derive`, `field.foehn_derive` |
 | compute my own formula | Field calculator… | `field.calculate` |
+| see the liquid of a two-phase (VOF) result, threads and drops included | Alt + W | `liquid.set` |
 | see a compressible flow as a schlieren image | Alt + K (Alt + Shift + K: line of sight) | `schlieren.set` |
 | look inside the domain | Alt + T (see-through), Alt + O (cutout), G (hide geometry) | `geometry.set`, `cutout.set` |
 | work on part of a large mesh | Alt + R | `region.set` |
@@ -205,6 +206,7 @@ RMS) is converted by size only, never shifted by 273.15.
 | derived fields | Derived fields… | `field.derive` | vorticity, Q, λ₂, helicity, total pressure, Cp, density gradient, turbomachinery, turbulence, wall distance, statistics |
 | FoehnCraft's own quantities (y+, wall shear, heat flux, …) | Derived fields…, rows marked FoehnCraft | `field.foehn_derive` | runs the installed `foehn post derive` |
 | your own formula | Field calculator… | `field.calculate`, `settings.keep_formula` | `mag(U)`, `p - 101325`, `grad`, `curl`, `div` |
+| the liquid of a two-phase result, one closed surface that keeps its volume | Alt + W; right-click its row for its colour and the thin liquid | `liquid.set` | Properties: volume, pieces, bubbles, share thinner than the cells ([how](liquid.md)) |
 | schlieren, shadowgraph | Alt + K; Alt + Shift + K | `schlieren.set` | on planes, or along the line of sight (3-D) |
 | the volume mesh's surface alone, hollow, beside STL and STEP geometries | Shift + T | `geometry.surface` | in the mesh's place, not together with it |
 | see-through geometry, cutouts, added geometries (up to 16, several files at once) | Alt + T, Alt + O, Shift + G | `geometry.set`, `cutout.set`, `geometry.add` | |
@@ -520,7 +522,7 @@ Linux server.
 Ctrl + S (`session.save`) writes a `.murmel` file (readable JSON): the mesh
 (and its digest), camera, display, clip planes, slices, iso-surfaces,
 arrows, streamlines, surface values, datum surfaces, cutouts, added
-geometries, schlieren, parcels, SPH particles, devices, the time series and its step,
+geometries, schlieren, the liquid, parcels, SPH particles, devices, the time series and its step,
 regions, measurements, probes, saved views, each field's style, and how
 each derived and calculated field was made. File ▸ Open loads it
 (`session.load`); a changed mesh gives the warning SESS003.
@@ -774,6 +776,7 @@ Overview: a blocked VTKHDF file beyond the memory budget, no region read.
 | clip planes | yes | yes | yes | yes | yes | yes | yes | yes | |
 | result fields (colour, slices, iso, arrows, streamlines) | limited | limited | yes | no | no | yes | no | limited | KoflCraft meshes: only the data in the file; OF and Fluent: mesh only; overview: see matrix B |
 | derived fields, calculator | limited | limited | yes | no | no | yes | no | limited | needs the input fields; overview: see matrix B |
+| liquid of a two-phase result | – | – | yes | no | no | yes | no | no | needs the liquid's share in the cells (LIQUID001, LIQUID002) |
 | schlieren on planes / line of sight | – | – | yes | no | no | yes | no | no | needs a density or temperature in the cells (SCHL001, SCHL004) |
 | picking, measuring | yes | yes | yes | yes | yes | yes | yes | limited | overview: faces only until a region reads cells |
 | probes | yes | yes | yes | yes | yes | yes | no | yes | STL: no cells (MEAS002); overview: reads the block |
@@ -798,6 +801,7 @@ Overview: a blocked VTKHDF file beyond the memory budget, no region read.
 | datum surfaces | yes | no | yes | overview: accepted but not drawn yet |
 | derived fields (`field.derive`) | yes | no | yes | overview: refused (FIELD005, no cell velocity or pressure) |
 | field calculator | yes | limited | yes | overview: boundary fields only, no `grad`, `curl`, `div` (FIELD013) |
+| liquid of a two-phase result | yes | no | ? | overview: LIQUID002; with a region untested |
 | schlieren on planes | yes | no | yes | overview: SCHL001 |
 | schlieren along the line of sight | yes | no | no | SCHL004, also with a region |
 | quality colouring, threshold | yes | no | yes | |
@@ -816,6 +820,7 @@ Overview: a blocked VTKHDF file beyond the memory budget, no region read.
 | probes | yes | yes | yes | yes | a typed point is found in the whole mesh, also in the cut-away part or outside the region |
 | slices, iso-surfaces, arrows | yes | yes | yes | yes | arrows are cut as their slice; region: only its cells |
 | surface values, datum surfaces | ? | yes | yes | yes | documented for flat planes; crinkle untested |
+| liquid of a two-phase result | yes | yes | yes | yes | cut open, not capped; its volume stays that of the whole |
 | streamlines | yes | yes | yes | yes | region: lines stop at its border |
 | ride along a streamline | yes | yes | yes | yes | it flies along the whole line, also where a clip plane or cutout cut the mesh away |
 | spray parcels, devices | yes | yes | ? | yes | parcels on the cut-away side are left out |
@@ -839,6 +844,7 @@ A plane or cutout cuts everything unless its targets say otherwise
 | derived and calculated fields | yes | yes | made again from each step's values |
 | slices, iso-surfaces, arrows, streamlines | yes | yes | the display stays, the values change |
 | ride along a streamline | yes | yes | along the line of the step shown, not a particle's path through time |
+| liquid of a two-phase result | yes | yes | made again at every step, its look kept |
 | schlieren | yes | yes | made again at every step |
 | units of the values shown (°C, bar, …) | yes | yes | also the parcels', the particles' and the probe history's |
 | colour range over all steps | – | yes | `range: steps` |
@@ -889,7 +895,7 @@ that list alone, and a test holds every command against it.
 | view, fit, zoom to box, saved views, SpaceMouse | – |
 | clip planes, cutouts | regions, threshold, exploded view: they pick from its cells |
 | add, show, hide, colour and fade geometries and scenery | patches, feature lines, problem zones, Prepare for meshing: they work on its faces |
-| porous structures, SPH particles, parcels, devices, time series of them | slices, iso-surfaces, datum surfaces: cut through its cells |
+| porous structures, SPH particles, parcels, devices, time series of them | slices, iso-surfaces, datum surfaces, the liquid: cut through its cells |
 | render settings, materials, light | field colouring, derived fields, calculator, arrows, streamlines, schlieren, surface values: they read its fields |
 | pictures, movies, print, PDF, sessions | measurements and probes: their points snap to it |
 | Run monitor, spray charts, chat, settings | – |
@@ -907,6 +913,7 @@ that list alone, and a test holds every command against it.
 | a flight you know the places of, seen as you say | `route.record` with `places`, `aims`, `seconds` → `ride.set` with `route` → `export.movie` ride |
 | flight through a passage | `stream.set` → `ride.set` → `ride.stop`, `ride.keep` per place to look around → `export.movie` ride |
 | wall values | `surface.set` → `display.color_by` `y_plus` or `wall_shear_stress` (`field.foehn_derive` when the file has none) |
+| two-phase (VOF) run | `series.open` folder → `liquid.set` → `inspect.item` `liquid` for its volume → `export.movie` series |
 | compressible flow | `mesh.open` → `schlieren.set` look knife_edge → (3-D) `line_of_sight` → `export.image` |
 | spray run | `series.open` folder → `parcels.set` colour by diameter → `charts.show` → `export.movie` series |
 | SPH run | `series.open` folder → `particles.set` form surface, colour, section or slab and a fixed range → `export.movie` series |
@@ -930,6 +937,7 @@ that list alone, and a test holds every command against it.
 | Fluent results (`.dat`, `.cas.h5`, `.msh.h5`) | not built | export VTK from the solver; Fluent's HDF5 format needs a sample file |
 | derived fields, schlieren and grad formulas on an overview | refused | draw a box, sphere or slab region first |
 | schlieren along the line of sight on an overview, also with a region | refused (SCHL004) | open the mesh whole, or use schlieren on planes in a region |
+| the liquid of a two-phase result on an overview | refused (LIQUID002) | open the mesh whole |
 | datum surfaces on an overview | accepted, not drawn | a region, or a slice |
 | zone, patch or picked-cell regions on an overview | refused (REGION004) | a box, sphere or slab around them |
 | patch edits on a volume mesh | refused (PATCH005) | name the patches on the STL before meshing |
@@ -1038,6 +1046,7 @@ murmel --version                          # the version in one line
 | Ctrl + S (Blocking panel open) | save the blocking | Q, X, E, B, S, V (Blocking panel open) | Corners, Section, Extrude, Connect, Split, Move |
 | Delete or Backspace (Blocking panel open; the Mac's delete key) | delete the selected blocks or corners | Esc (Blocking panel open) | clear the next block's corners or the first face, else Select |
 | Alt + K | schlieren | Shift + L | run monitor |
+| Alt + W | liquid of a two-phase result | | |
 | B, L | field colouring, contour lines | Space | play the series |
 | Ctrl + Shift + E | export image | Ctrl + Shift + M | export movie |
 | Ctrl + S | save session | Ctrl + Z, Ctrl + Shift + Z | undo, redo |

@@ -1,0 +1,6 @@
+[
+  {"tool": "mesh.open", "input": {"path": "test-fixtures/two-phase/jet.vtu"}},
+  {"tool": "geometry.set", "input": {"look": "outline"}},
+  {"tool": "liquid.set", "input": {"thin": true}},
+  {"tool": "export.image", "input": {"legend": false, "axes": false}}
+]

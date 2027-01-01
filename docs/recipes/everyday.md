@@ -26,6 +26,7 @@ when it was written.
 | [A gyroid whose walls and cells change across the part](#porous-grading) |
 | [A chrome picture in studio light](#chrome-picture) |
 | [The particles of an SPH run: a picture, a slab, the liquid's surface, a movie](#sph-particles) |
+| [The liquid of a two-phase run: a picture, its volume, a movie](#two-phase-liquid) |
 | [Check a block topology for KoflCraft and see it](#check-blocking) |
 | [Start a blocking on an STL: corners tied to the wall](#blocking-corners) |
 | [Block a duct: a section swept along it, a face extruded](#blocking-build) |
@@ -585,6 +586,31 @@ red inside, cut open.
 "features"}` adds the creases, and `{"look": "see_through"}` lets a slice
 inside show through. In the window: Shift + T, or the eye of Mesh surface
 in the model tree.
+
+<a id="two-phase-liquid"></a>
+## The liquid of a two-phase run: a picture, its volume, a movie
+
+A run's folder with a `fields_<step>.vtkhdf` per step that holds
+`volume_fraction`. Alt + W shows the liquid in the window; the same from a
+script:
+
+```json
+[
+  {"tool": "series.open", "input": {"path": "run"}},
+  {"tool": "geometry.set", "input": {"look": "outline"}},
+  {"tool": "liquid.set", "input": {"thin": true}},
+  {"tool": "inspect.item", "input": {"item": "liquid"}},
+  {"tool": "export.image", "input": {"path": "liquid.png", "width": 1600, "height": 900}},
+  {"tool": "liquid.set", "input": {"thin": false, "color": "field"}},
+  {"tool": "export.movie", "input": {"motion": "series", "path": "liquid.mp4"}}
+]
+```
+
+`inspect.item` lists the volume in the cells, the volume drawn, the pieces
+and the share thinner than the cells, which `thin` colours orange: trust
+its volume, not its exact shape. To try it without a run, open
+`test-fixtures/two-phase/jet.vtu` with `mesh.open` in place of
+`series.open` and leave the movie out.
 
 <a id="check-blocking"></a>
 ## Check a block topology for KoflCraft and see it

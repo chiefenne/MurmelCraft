@@ -99,6 +99,7 @@ impl MurmelApp {
                 | Item::Cutout(_)
                 | Item::Datum(_)
                 | Item::Schlieren
+                | Item::Liquid
                 | Item::Region(_) => {}
             }
         }
@@ -1722,6 +1723,7 @@ impl MurmelApp {
             }
             None if c.item == "arrows" => self.i18n.tr("props-area-arrows"),
             None if c.item == "blocks" => self.i18n.tr("props-area-blocks"),
+            None if c.item == "liquid" => self.i18n.tr("props-area-liquid"),
             None if c.item == "schlieren" => self.i18n.tr("props-area-schlieren"),
             None => self.i18n.tr("props-area-mesh"),
         };

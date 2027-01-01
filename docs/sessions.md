@@ -323,6 +323,11 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   settings, not part of the session, so a session opens in the units of
   whoever opens it, except for those chosen. Every number in the file
   stays in the unit of the mesh file.
+- **The liquid of a two-phase result** (format 1.56) is `display.liquid`:
+  the `field` with the liquid's share, `enabled`, `color` (`solid` or
+  `field`) and `thin`, left out while it is off. The surface is made again
+  on loading; its colour and opacity are with those of the other items
+  (`liquid`).
 - **The flow space of a CAD part** (format 1.42) is `mesh.flow_space`,
   `{"choices": "…", "used": true}`: the openings, ducts and named walls
   as the text of the file `flow.save` writes (`koflcraft.flow-space`),

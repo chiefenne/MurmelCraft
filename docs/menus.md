@@ -268,6 +268,12 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Datum surface: show or hide → `datum.set`
   - Remove the datum surface → `datum.clear`
   - Remove all datum surfaces → `datum.clear`
+- **Liquid** ▸
+  - Liquid: show or hide `Alt + W` → `liquid.set`
+  - Liquid: solid colour → `liquid.set`
+  - Liquid: coloured by the field shown → `liquid.set`
+  - Liquid: tell thin liquid apart → `liquid.set`
+  - Remove the liquid → `liquid.clear`
 - **Schlieren** ▸
   - Schlieren image: show or hide `Alt + K` → `schlieren.set`
   - Schlieren image: exponential → `schlieren.set`

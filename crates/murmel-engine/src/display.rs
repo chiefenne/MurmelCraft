@@ -169,6 +169,9 @@ pub enum Item {
     /// The surface of the volume mesh ([`crate::mesh_surface`],
     /// `geometry:surface`).
     MeshSurface,
+    /// The liquid of a two-phase result (`liquid`), when
+    /// `Display::liquid` is set.
+    Liquid,
 }
 
 impl Item {
@@ -202,6 +205,7 @@ impl Item {
             Item::Devices => "devices".into(),
             Item::Blocks => "blocks".into(),
             Item::Schlieren => "schlieren".into(),
+            Item::Liquid => crate::liquid::LIQUID.into(),
             Item::Surface(i) => format!("surface:{}", i + 1),
             Item::Geometry(i) => format!("geometry:{}", i + 1),
             Item::Cutout(i) => format!("cutout:{}", i + 1),
@@ -233,6 +237,9 @@ impl Item {
         }
         if id == "schlieren" {
             return Some(Item::Schlieren);
+        }
+        if id == crate::liquid::LIQUID {
+            return Some(Item::Liquid);
         }
 
         let (area, name) = id.split_once(':')?;
@@ -420,6 +427,9 @@ pub struct Display {
     /// Whether a mesh opens as its surface (the view default
     /// `mesh_surface`).
     pub start_surface: bool,
+    /// The liquid a two-phase result opens with, its field left open (the
+    /// view default `liquid`).
+    pub start_liquid: Option<crate::liquid::Liquid>,
     /// The clip planes (`clip.set`), in the order they were added. A cell
     /// shows when every enabled plane keeps it; flat planes slice.
     pub clips: Vec<Clip>,
@@ -492,6 +502,9 @@ pub struct Display {
     /// colouring it took the place of; its field is made with the
     /// result's ([`crate::schlieren`]).
     pub schlieren: Option<crate::schlieren::Schlieren>,
+    /// The liquid of a two-phase result as one closed surface
+    /// (`liquid.set`, [`crate::liquid`]).
+    pub liquid: Option<crate::liquid::Liquid>,
     /// Their traces, made when their seeds, field or limits change
     /// (`Session::redraw`); `None` while there are none.
     pub stream_traces: Option<Arc<Traces>>,
@@ -703,6 +716,7 @@ impl Display {
                     | Item::Arrows
                     | Item::Parcels
                     | Item::Devices
+                    | Item::Liquid
             )
         };
         if v == Visibility::Isolate && items.iter().any(result) {
@@ -749,6 +763,11 @@ impl Display {
                 (Item::Devices, Some(on)) => {
                     if let Some(p) = &mut self.devices {
                         p.enabled = on;
+                    }
+                }
+                (Item::Liquid, Some(on)) => {
+                    if let Some(l) = &mut self.liquid {
+                        l.enabled = on;
                     }
                 }
                 (Item::Blocks, Some(on)) => self.show_blocks = on,
@@ -825,6 +844,7 @@ impl Display {
                             | Item::Region(_)
                             | Item::Stream(_)
                             | Item::MeshSurface
+                            | Item::Liquid
                     )
             })
             .collect();
@@ -1076,6 +1096,7 @@ impl Display {
             Item::Devices => self.devices.is_some(),
             Item::Blocks => self.block_boxes.is_some(),
             Item::Schlieren => self.schlieren.is_some(),
+            Item::Liquid => self.liquid.is_some(),
             Item::Region(k) => (k as usize) < self.regions.len(),
             Item::Stream(k) => (k as usize) < self.streams.len(),
             Item::Surface(k) => (k as usize) < self.surfaces.len(),
@@ -1434,6 +1455,12 @@ impl Display {
             || self.blocks_shown()
             || self.surfaces_shown()
             || self.datums_shown()
+            || self.liquid_shown()
+    }
+
+    /// Whether the liquid of a two-phase result is drawn.
+    pub fn liquid_shown(&self) -> bool {
+        self.liquid.as_ref().is_some_and(|l| l.enabled)
     }
 
     /// Put the colour mode back that surface values took the place of
@@ -1454,7 +1481,11 @@ impl Display {
             || !self.surfaces.is_empty()
             || !self.slices.is_empty()
             || !self.datums.is_empty()
-            || self.isos.iter().any(|i| i.color == crate::IsoColor::Field);
+            || self.isos.iter().any(|i| i.color == crate::IsoColor::Field)
+            || self
+                .liquid
+                .as_ref()
+                .is_some_and(|l| l.color == crate::IsoColor::Field);
         if !worn {
             self.color_by = before;
             self.color_before = None;
@@ -1843,6 +1874,9 @@ impl Display {
         if self.devices.as_ref().is_some_and(|p| p.enabled) {
             v.push(Item::Devices);
         }
+        if self.liquid_shown() {
+            v.push(Item::Liquid);
+        }
         v
     }
 
@@ -1866,6 +1900,9 @@ impl Display {
         }
         if let Some(a) = &mut self.arrows {
             a.enabled &= keep(Item::Arrows);
+        }
+        if let Some(l) = &mut self.liquid {
+            l.enabled &= keep(Item::Liquid);
         }
         if let Some(p) = &mut self.parcels {
             p.enabled &= keep(Item::Parcels);
@@ -2029,6 +2066,7 @@ impl Display {
             | Item::Cutout(_)
             | Item::Datum(_)
             | Item::MeshSurface
+            | Item::Liquid
             | Item::Schlieren => false,
         }
     }

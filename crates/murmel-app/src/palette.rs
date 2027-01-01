@@ -228,6 +228,7 @@ impl MurmelApp {
                 Item::Iso(k) => self.iso_label(k as usize),
                 Item::Surface(k) => self.surface_label(k as usize),
                 Item::Datum(k) => self.datum_label(k as usize),
+                Item::Liquid => self.i18n.tr("tree-liquid"),
                 Item::Stream(k) => self.stream_label(k as usize),
                 Item::Region(k) => self.region_label(k as usize),
                 Item::Arrows => self.arrows_label(),

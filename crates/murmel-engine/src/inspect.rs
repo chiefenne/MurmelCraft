@@ -310,6 +310,14 @@ fn round(v: f64, digits: i32) -> f64 {
     (v * s).round() / s
 }
 
+/// `v` to six significant digits.
+fn sig(v: f64) -> f64 {
+    if v == 0.0 || !v.is_finite() {
+        return 0.0;
+    }
+    round(v, 5 - v.abs().log10().floor() as i32)
+}
+
 fn vec3(v: [f64; 3], digits: i32) -> Value {
     json!(v.map(|x| round(x, digits) + 0.0))
 }
@@ -929,6 +937,30 @@ fn rows_in_metres(open: &OpenMesh, display: &Display, item: Item) -> Vec<Row> {
                 v.push(row("field", f.name.clone()));
             }
             v.push(row("enabled", d.enabled));
+            v
+        }
+        Item::Liquid => {
+            let Some(l) = &display.liquid else {
+                return Vec::new();
+            };
+            let mut v = vec![
+                row("id", crate::liquid::LIQUID),
+                row("field", l.field.clone()),
+            ];
+            if let Some(b) = crate::liquid::body(m, &open.fields, l) {
+                let f = b.facts;
+                v.push(unit("liquid_volume", sig(f.volume), "m³"));
+                v.push(unit("liquid_drawn", sig(f.drawn), "m³"));
+                if f.volume > 0.0 {
+                    let off = 100.0 * (f.drawn - f.volume) / f.volume;
+                    v.push(unit("liquid_error", round(off, 2), "%"));
+                }
+                v.push(row("liquid_pieces", f.pieces));
+                v.push(row("liquid_bubbles", f.bubbles));
+                v.push(unit("liquid_thin", round(100.0 * f.thin, 2), "%"));
+                v.push(row("triangles", b.triangle_count()));
+            }
+            v.push(row("enabled", l.enabled));
             v
         }
         Item::Schlieren => {

@@ -190,3 +190,24 @@ tab's, with the 13 changes and 4 new rows of the Final design worked in
 What M1 has and how it was checked is in the help page
 [blocking.md](../assets/help/en/blocking.md) and in [guide.md](guide.md);
 the order of the stages is the plan doc's Final design tab.
+
+## 4. Liquids and gases without Blender
+
+Decided by the maintainer on 2027-01-01 (thread "Render SPH and VOF
+liquid", plan doc *Liquids in MurmelCraft: SPH and VOF without Blender*,
+eight cards). Six stages, one pull request each. How the surface is made is
+in [liquid.md](liquid.md).
+
+| Id | Status | Requirement | Card | Stage |
+|---|---|---|---|---|
+| LQ-01 | D | One surface for both kinds of solver: the liquid of a volume-of-fluid result and that of SPH particles, closed, smooth and with the volume the result holds (95 to 105 % for threads, sheets and drops from one cell or two particles up). | 1 | 1: VOF; 2: SPH |
+| LQ-02 | D | Every cell shape, lids where the liquid touches walls and openings, pieces joined or apart as in the result. | 1 | 1 |
+| LQ-03 | D | The result states the volume in the cells and the volume drawn, the number of pieces, and the share of liquid thinner than the cells. | 2 | 1 |
+| LQ-04 | D | Liquid thinner than a cell is drawn; a switch colours it. | 2 | 1 |
+| LQ-05 | D | Results open as before; the liquid is one click away, and opening with it can be saved as the default. It follows a time series and is kept in sessions. | 2 | 1 |
+| LQ-06 | D | SPH: several particle sizes in one run and the choice of the fluid; a million particles in about a second a step. |  | 2 |
+| LQ-07 | D | Live look: water, oil, syrup, fuel, milk and metal as presets, and glass that bends what lies behind it. Field colours stay matte. | 3 | 3 |
+| LQ-08 | D | Ray-traced pictures in the picture dialog and `export.image`, by a path tracer of our own on the GPU, with progress and Stop. | 3, 4 | 4 |
+| LQ-09 | D | No foam, spray or mist that the result does not hold. | 5 | all |
+| LQ-10 | D | Movies from the stored steps only, no steps made up between them; a stopped movie goes on where it stopped; drops and parcels in the same look; a sky from an own `.hdr` file. | 6 | 5 |
+| LQ-11 | D | Flames, smoke and fog ray traced from the result's fields. | 7 | 6 |
