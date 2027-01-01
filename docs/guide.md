@@ -524,8 +524,9 @@ it failed; both can be kept still. Neither is ever in an exported picture
 or movie.
 
 **Tips and tricks.** When the window starts empty, a small window shows
-one trick, a new one each time, with *Try it* where a click can show it;
-it leaves when you open something. Its box, or the one in Settings ▸
+one trick, a new one each time, with *Try it* where a click can show it
+(a line says what it did, then the next trick comes); it leaves when you
+open something. Its box, or the one in Settings ▸
 *Tips*, turns that off (`settings.set_help`), and Help ▸ *Tips and tricks*
 brings it back.
 

@@ -13,7 +13,7 @@ The manual opens in the **Help panel** at the right of the window. It lists the 
 
 The Help menu also has:
 
-- **Tips and tricks** shows one trick at a time, with *Try it* where a click can show it. A trick also appears, a new one each time, when the window starts empty; *Show a trick when MurmelCraft starts* turns that off, there or in Settings.
+- **Tips and tricks** shows one trick at a time, with *Try it* where a click can show it: a line says what it did, and the next trick follows. A trick also appears, a new one each time, when the window starts empty; *Show a trick when MurmelCraft starts* turns that off, there or in Settings.
 - **Tool reference** lists every tool that the window, the command line and agents share.
 - **Connect an agent** explains `murmel mcp`.
 - **Report an issue** opens the issue tracker.

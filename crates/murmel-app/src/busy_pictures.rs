@@ -4,6 +4,7 @@
 
 use egui::{Pos2, pos2};
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use murmel_busy::Shown;
 use murmel_engine::settings::Indicator;
 
@@ -65,6 +66,10 @@ fn busy_pictures() {
         h.state_mut().open_tricks();
         h.run_steps(3);
         let file = out(&format!("tricks-{theme}.png"));
+        h.render().unwrap().save(file).unwrap();
+        h.get_by_label("Try it").click();
+        h.run_steps(3);
+        let file = out(&format!("tricks-tried-{theme}.png"));
         h.render().unwrap().save(file).unwrap();
         h.state_mut().tricks = Default::default();
 
