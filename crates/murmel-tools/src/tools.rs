@@ -1238,6 +1238,9 @@ fn select_clear(_: Value, s: &mut Session) -> Run {
 #[serde(deny_unknown_fields)]
 struct AtInput {
     ndc: [f64; 2],
+    /// Look past what is drawn see-through to the first opaque thing.
+    #[serde(default)]
+    opaque: bool,
 }
 
 #[derive(Deserialize)]
@@ -1254,6 +1257,7 @@ struct PickInput {
 fn hit_json(
     s: &Session,
     ndc: [f64; 2],
+    opaque: bool,
 ) -> Result<Option<(murmel_engine::pick::Hit, Value)>, Diagnostic> {
     for v in ndc {
         finite(v, "ndc")?;
@@ -1264,7 +1268,12 @@ fn hit_json(
     let Some(surface) = s.surface() else {
         return Ok(None);
     };
-    let Some(hit) = murmel_engine::pick::pick(surface, &s.camera, ndc, s.aspect()) else {
+    let hit = if opaque {
+        murmel_engine::pick::pick_opaque(surface, &s.display, &s.camera, ndc, s.aspect())
+    } else {
+        murmel_engine::pick::pick(surface, &s.camera, ndc, s.aspect())
+    };
+    let Some(hit) = hit else {
         return Ok(None);
     };
     let mesh = s.mesh_or_empty();
@@ -1293,14 +1302,14 @@ fn hit_json(
 
 fn inspect_at(input: Value, s: &mut Session) -> Run {
     let i: AtInput = parse(input)?;
-    let hit = hit_json(s, i.ndc)?;
+    let hit = hit_json(s, i.ndc, i.opaque)?;
     Ok(json!({"hit": hit.map(|h| h.1)}))
 }
 
 fn select_pick(input: Value, s: &mut Session) -> Run {
     let i: PickInput = parse(input)?;
     let target = i.target.unwrap_or(s.display.pick);
-    let hit = hit_json(s, i.ndc)?;
+    let hit = hit_json(s, i.ndc, false)?;
     let none = murmel_mesh::NO_CELL;
     let picked = hit.as_ref().and_then(|(h, _)| match target {
         PickTarget::Cell if h.cell != none => Some(Item::Cell(h.cell)),
@@ -5789,15 +5798,18 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         id: "inspect.at",
-        version: 1,
+        version: 2,
         action: Action::Read,
         label_key: "tool-inspect-at",
-        summary: "What lies under a screen point ndc (-1..1, y up), without selecting: the point, the cell with its type and zone, the face with its patch and role (null when nothing is there). The hover tooltip and the cursor coordinates use it.",
+        summary: "What lies under a screen point ndc (-1..1, y up), without selecting: the point, the cell with its type and zone, the face with its patch and role (null when nothing is there). opaque looks past see-through faces to the first opaque thing (a slice inside the faded geometry), which an orbit turns about; with nothing opaque there, the nearest. The hover tooltip and the cursor coordinates use it.",
         outputs: &[],
         reads: &[],
         input_schema: || {
             object(
-                json!({"ndc": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}}),
+                json!({
+                    "ndc": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                    "opaque": {"type": "boolean"}
+                }),
                 &["ndc"],
             )
         },

@@ -174,7 +174,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `select.item` | 2 | read | Select an item by id (mesh, zone:<name>, kind:<cell type>, patch:<name>, cell:<n>, face:<n>); add puts it beside the selection (Shift; again takes it out). Its faces are tinted, a cell or face is outlined, and inspect.item shows the last one selected. |
 | `select.pick` | 1 | read | Select the cell (or, with target face, the face) under a screen point ndc (-1..1, y up), as drawn now (clip and hidden items included); add keeps the selection (Shift). A section of a flat cut picks its cell. Nothing under the point clears the selection unless add. Returns hit and picked. |
 | `select.filter` | 1 | read | Choose what a click in the viewport picks: cell (the default) or face. |
-| `inspect.at` | 1 | read | What lies under a screen point ndc (-1..1, y up), without selecting: the point, the cell with its type and zone, the face with its patch and role (null when nothing is there). The hover tooltip and the cursor coordinates use it. |
+| `inspect.at` | 2 | read | What lies under a screen point ndc (-1..1, y up), without selecting: the point, the cell with its type and zone, the face with its patch and role (null when nothing is there). opaque looks past see-through faces to the first opaque thing (a slice inside the faded geometry), which an orbit turns about; with nothing opaque there, the nearest. The hover tooltip and the cursor coordinates use it. |
 | `inspect.quality` | 1 | read | Statistics of a cell quality metric over all cells (the current one when left out): min, max, mean and a histogram of bins equal-width bins (default 20); with above, the number of cells at or above that value. |
 | `select.clear` | 1 | read | Clear the selection. |
 | `inspect.item` | 1 | read | The property rows of an item (the selection, or the mesh when nothing is selected): the same data as the Properties panel; with results, the field values of a cell, a boundary face (its boundary values and its cell's) or a probe (interpolated at its point). |
@@ -8752,6 +8752,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "maxItems": 2,
       "minItems": 2,
       "type": "array"
+    },
+    "opaque": {
+      "type": "boolean"
     }
   },
   "required": [

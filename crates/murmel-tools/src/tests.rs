@@ -1223,6 +1223,42 @@ fn orbit_about_the_axis_of_a_press() {
     );
 }
 
+/// Invariant: `inspect.at` with `opaque` looks through the geometry the
+/// first results fade to the slice inside it; without, it names the wall
+/// in front; faded itself, or with the geometry as solid faces, the slice
+/// no longer comes first, and with nothing opaque there the wall answers.
+/// Breaks when the opacity is read for the wrong part of the surface or
+/// the fallback is missing.
+#[test]
+fn inspect_at_looks_through_what_is_faded() {
+    let mut s = session();
+    let path = root().join("test-fixtures/channel/foehncraft.vtu");
+    assert!(call("mesh.open", json!({ "path": path }), &mut s).ok());
+    assert!(call("slice.set", json!({"axis": "y"}), &mut s).ok());
+    call("view.standard", json!({"view": "front"}), &mut s);
+    assert!(s.display.see_through(), "the first slice fades the mesh");
+    let b = s.mesh.as_ref().unwrap().mesh.bounds();
+    let (wall, mid) = (b.min[1], b.center()[1]);
+    let y = |s: &mut Session, opaque: bool| {
+        let e = call(
+            "inspect.at",
+            json!({"ndc": [0.01, 0.02], "opaque": opaque}),
+            s,
+        );
+        e.result["hit"]["point"][1].as_f64().unwrap()
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    assert!(near(y(&mut s, false), wall));
+    assert!(near(y(&mut s, true), mid), "the slice");
+    let fade = json!({"item": "slice:1", "opacity": 0.5});
+    assert!(call("display.opacity", fade, &mut s).ok());
+    assert!(near(y(&mut s, true), wall), "nothing opaque");
+    let fade = json!({"item": "slice:1", "opacity": 1.0});
+    assert!(call("display.opacity", fade, &mut s).ok());
+    assert!(call("display.mesh_look", json!({"look": "faces"}), &mut s).ok());
+    assert!(near(y(&mut s, true), wall), "a solid wall hides the slice");
+}
+
 /// Invariant: every tool is either a journal step (JOURNALED) or listed
 /// in NOT_JOURNALED with a reason, never both. Breaks when a new tool
 /// that changes the view is added without deciding whether undo covers
