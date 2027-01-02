@@ -12,30 +12,22 @@ slides in its `approved.txt`), the patch picking and SpaceMouse pictures by
 [tools/readme-patches](../tools/readme-patches/README.md), the Run monitor
 by [tools/readme-runs](../tools/readme-runs/README.md), the chat and Ratsch
 pictures by the ignored tests `readme_chat` (`crates/murmel-app`) and
-`readme_picture` (`crates/ratsch`). The README's
+`readme_picture` (`crates/ratsch`); the quick start's and the blocking
+guide's pictures are those of the two pages. The README's
 picture grid uses the same pictures, scaled down
 (`assets/readme/grid/`).
 
-Contents:
-[Slideshow](#slideshow) ·
-[Mesh](#mesh) ·
-[Cell types under a clip plane](#cell-types-under-a-clip-plane) ·
-[Streamlines](#streamlines) ·
-[Vorticity iso-surface and slices](#vorticity-iso-surface-and-slices) ·
-[Region of interest](#region-of-interest) ·
-[Measure and probe](#measure-and-probe) ·
-[Light theme](#light-theme) ·
-[Patch picking](#patch-picking) ·
-[SpaceMouse](#spacemouse) ·
-[Spray parcels](#spray-parcels) ·
-[Spray series](#spray-series) ·
-[Spray device](#spray-device) ·
-[Spray charts](#spray-charts) ·
-[SPH particles](#sph-particles) ·
-[Pipe with fins](#pipe-with-fins) ·
-[Run monitor](#run-monitor) ·
-[Chat in the window](#chat-in-the-window) ·
-[Ratsch](#ratsch)
+New here? The [quick start](quickstart.md) shows the window step by step;
+the [recipes](recipes.md) have scripts to copy.
+
+| Topic | Entries |
+|---|---|
+| The tour | [slideshow](#slideshow) · [light theme](#light-theme) |
+| Meshes | [mesh](#mesh) · [cell types under a clip plane](#cell-types-under-a-clip-plane) · [region of interest](#region-of-interest) |
+| Results | [streamlines](#streamlines) · [vorticity iso-surface and slices](#vorticity-iso-surface-and-slices) · [a slice with arrows](#a-slice-with-arrows) · [the surface of one temperature](#one-temperature) · [measure and probe](#measure-and-probe) · [pipe with fins](#pipe-with-fins) |
+| Sprays and particles | [spray parcels](#spray-parcels) · [spray series](#spray-series) · [spray device](#spray-device) · [spray charts](#spray-charts) · [SPH particles](#sph-particles) |
+| Before the mesh | [patch picking](#patch-picking) · [blocking editor](#blocking-editor) |
+| Runs, chat and devices | [run monitor](#run-monitor) · [chat in the window](#chat-in-the-window) · [Ratsch](#ratsch) · [SpaceMouse](#spacemouse) |
 
 ## Slideshow
 
@@ -72,6 +64,24 @@ Three speed slices through the box and a smooth iso-surface of the vorticity mag
 
 <p align="center"><a href="../assets/readme/tour/05-vorticity-iso-slices.png"><img src="../assets/readme/tour/05-vorticity-iso-slices.png" width="880" alt="Three slices across the box coloured by speed and an orange iso-surface of the vorticity magnitude wrapping the jet from the bend"></a></p>
 
+## A slice with arrows
+
+A slice across the pipe junction of the [quick start](quickstart.md#3-cut-through-the-pipe),
+coloured by temperature, with velocity arrows in its plane: the water goes
+up along the wall and down in the middle, which mixes hot and cold.
+
+
+<p align="center"><a href="images/quickstart/swirl.jpg"><img src="images/quickstart/swirl.jpg" width="880" alt="The MurmelCraft window with a slice across the half pipe, warm in the middle and cold at the wall; arrows go up along the wall and down in the middle"></a></p>
+
+<a id="one-temperature"></a>
+## The surface of one temperature
+
+The iso-surface of 320 K in the same junction, inside the see-through pipe:
+where the hot branch meets the cold pipe ([quick start, step 4](quickstart.md#4-where-is-it-hotter-than-)).
+
+
+<p align="center"><a href="images/quickstart/hot-core.jpg"><img src="images/quickstart/hot-core.jpg" width="880" alt="A see-through pipe junction coloured by temperature, red branch, blue main pipe, and the orange surface of 320 K starting at the branch and reaching a little way downstream"></a></p>
+
 ## Region of interest
 
 A sphere region of interest cut flat, coloured cell by cell by speed: only its cells are shown and computed.
@@ -99,6 +109,17 @@ Naming the boundary patches of an STL before KoflCraft meshes it (Boundaries ▸
 
 
 <p align="center"><a href="../assets/readme/patch-picking.png"><img src="../assets/readme/patch-picking.png" width="880" alt="The MurmelCraft window naming the patches of KoflCraft's Manifold STL: the inlet cap is blue and the outlet named; the Smooth tool has taken the whole inlet pipe wall with its bend in one click, shown in pink and stopping at the inlet cap and at the box; the name popup reads pipe_wall with the role Wall; the patch panel on the right lists the pick tools Flat, Smooth, Normal, Box and Brush, the edge angle of 30 degrees and the patches"></a></p>
+
+## Blocking editor
+
+Blocks for KoflCraft's block mesher, built by hand on an STL: sweep a
+section of the duct, extrude faces, connect, split, set the cells. Here the
+tee of the [blocking guide](blocking-tutorial.md), six blocks, checked and
+saved; `kofl mesh` makes the grid. On `main` (from the release after 1.1.0
+on) the editor also opens the blocks of a 2D part in a flat view.
+
+
+<p align="center"><a href="images/blocking-tutorial/10-the-tee-built-by-hand.png"><img src="images/blocking-tutorial/10-the-tee-built-by-hand.png" width="880" alt="The MurmelCraft window with a see-through tee and six blocks drawn on it in violet, one edge picked in pink; the Blocking panel on the right lists the tools, the picked edge with its 9 cells, and the check: passed, 2816 cells"></a></p>
 
 ## SpaceMouse
 

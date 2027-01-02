@@ -48,8 +48,8 @@ How it works:
   public. The other captures stay in the script's work folder for review.
 - The gallery page shows the slideshow with
   `<img src="../assets/readme/tour.webp" width="880">`.
-- [make_grid.py](make_grid.py) scales six approved pictures to 1200 pixels
-  wide JPEG for the README's 3 x 2 picture grid (`assets/readme/grid/`),
+- [make_grid.py](make_grid.py) scales nine public pictures to 1200 pixels
+  wide JPEG for the README's 3 x 3 picture grid (`assets/readme/grid/`),
   only scaled, never cropped; run it after the stills change.
 
 What bit us:

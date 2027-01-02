@@ -12,41 +12,6 @@
   New here? Take the <b><a href="https://github.com/chiefenne/Foehncraft/blob/main/docs/quickstart.md">FoehnCraft quick start</a></b>, from an STL file to a picture of the flow in about half an hour. Then the <b><a href="docs/quickstart.md">MurmelCraft quick start</a></b> looks closer at that result.
 </p>
 
-<table>
-  <tr>
-    <td><a href="docs/gallery.md#streamlines"><img src="assets/readme/grid/04-streamlines.jpg" alt="Streamline tubes coloured by speed run from the inlet pipe of the Manifold through its bend into the box" width="290" height="181"></a></td>
-    <td><a href="docs/gallery.md#vorticity-iso-surface-and-slices"><img src="assets/readme/grid/05-vorticity-iso-slices.jpg" alt="Three speed slices across the box of the Manifold and an orange iso-surface of the vorticity magnitude" width="290" height="181"></a></td>
-    <td><a href="docs/gallery.md#cell-types-under-a-clip-plane"><img src="assets/readme/grid/02-cell-types-clip.jpg" alt="The Manifold coloured by cell type under a flat clip plane with its slide arrow and tilt arcs: prism layers along the walls, polyhedra in the core" width="290" height="181"></a></td>
-  </tr>
-  <tr>
-    <td><a href="docs/gallery.md#patch-picking"><img src="assets/readme/grid/patch-picking.jpg" alt="Naming the patches of the Manifold STL: the Smooth tool has taken the whole inlet pipe wall in one click, with the name popup and the patch panel" width="290" height="181"></a></td>
-    <td><a href="docs/gallery.md#measure-and-probe"><img src="assets/readme/grid/07-measure-probe.jpg" alt="The Manifold coloured by wall shear stress with two measurements and a probe whose values fill the Properties panel" width="290" height="181"></a></td>
-    <td><a href="docs/gallery.md#run-monitor"><img src="assets/readme/grid/run-monitor.jpg" alt="The Run monitor comparing three FoehnCraft runs of the lid-driven cavity on 32, 48 and 64 cells: residuals on a log axis, the largest velocity on the right axis, a probe and the lowest pressure below, beside the cavity's velocity field" width="290" height="181"></a></td>
-  </tr>
-</table>
-
-<sub>Screenshots of the window, each linked to its entry in the
-[gallery](docs/gallery.md): streamline tubes from the inlet; speed slices
-with a smooth vorticity iso-surface; cell types under a clip plane with its
-drag handles; naming the boundary patches of an STL; measurements and a
-probe on the wall shear stress; the Run monitor comparing three FoehnCraft
-runs of the lid-driven cavity. The first five show a laminar FoehnCraft run
-(Re = 167) on KoflCraft's Manifold mesh, 229,615 polyhedra and prisms. The
-gallery also has the [slideshow](docs/gallery.md#slideshow), the light
-theme, the SpaceMouse and the sprays; how
-the pictures are made is in [tools/readme-tour](tools/readme-tour/README.md).</sub>
-
-<p align="center">
-  <b><a href="docs/quickstart.md">Quick start</a></b> ·
-  <b><a href="#install">Install</a></b> ·
-  <b><a href="docs/features.md">What works today</a></b> ·
-  <b><a href="docs/gallery.md">Gallery</a></b> ·
-  <b><a href="docs/chats.md">Example chats</a></b> ·
-  <b><a href="#connect-an-ai-assistant-claude-chatgpt-others">Connect an assistant</a></b> ·
-  <b><a href="docs/post-processing.md">Post-processing guide</a></b> ·
-  <b><a href="#documentation">Documentation</a></b>
-</p>
-
 ---
 
 > **Status: release 1.1.0 (tag `v1.1.0`).** New in 1.1.0: broken STL surfaces
@@ -68,7 +33,76 @@ the pictures are made is in [tools/readme-tour](tools/readme-tour/README.md).</s
 [![Rust 1.98+](https://img.shields.io/badge/rust-1.98%2B-orange.svg)](#install)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## Ask in a chat
+<p align="center">
+  <b><a href="docs/quickstart.md">Quick start</a></b> ·
+  <b><a href="#install">Install</a></b> ·
+  <b><a href="docs/features.md">What works today</a></b> ·
+  <b><a href="docs/gallery.md">Gallery</a></b> ·
+  <b><a href="docs/recipes.md">Recipes</a></b> ·
+  <b><a href="docs/chats.md">Example chats</a></b> ·
+  <b><a href="#connect-an-ai-assistant-claude-chatgpt-others">Connect an assistant</a></b> ·
+  <b><a href="#documentation">Documentation</a></b>
+</p>
+
+<p align="center">
+  <a href="docs/gallery.md#slideshow"><img src="assets/readme/tour.webp" width="900" alt="A slideshow of the MurmelCraft window on a FoehnCraft result for KoflCraft's Manifold mesh, seven slides: the mesh, cell types under a clip plane, streamline tubes, speed slices with a vorticity iso-surface, a sphere region of interest, wall shear stress with measurements and a probe, and banded pressure in the light theme"></a>
+</p>
+
+<sub>The window in seven slides: a laminar FoehnCraft run (Re = 167) on
+KoflCraft's Manifold mesh, 229,615 polyhedra and prisms
+([gallery](docs/gallery.md#slideshow)).</sub>
+
+## Gallery
+
+<table>
+  <tr>
+    <td><a href="docs/gallery.md#streamlines"><img src="assets/readme/grid/04-streamlines.jpg" alt="Streamline tubes coloured by speed run from the inlet pipe of the Manifold through its bend into the box" width="290" height="181"></a></td>
+    <td><a href="docs/gallery.md#one-temperature"><img src="assets/readme/grid/hot-core.jpg" alt="A see-through pipe junction coloured by temperature, with the orange surface of 320 K where the hot branch enters the cold pipe" width="290" height="180"></a></td>
+    <td><a href="docs/gallery.md#pipe-with-fins"><img src="assets/readme/grid/finned-pipe.jpg" alt="A section across a pipe with eight fins, coloured by temperature" width="290" height="181"></a></td>
+  </tr>
+  <tr>
+    <td><a href="docs/gallery.md#spray-device"><img src="assets/readme/grid/spray-device.jpg" alt="The ECN Spray G injector tip with its eight plumes of drops" width="290" height="133"></a></td>
+    <td><a href="docs/gallery.md#sph-particles"><img src="assets/readme/grid/sph-surface.jpg" alt="The water of a particle run as one smooth surface, coloured by speed" width="290" height="163"></a></td>
+    <td><a href="docs/gallery.md#measure-and-probe"><img src="assets/readme/grid/07-measure-probe.jpg" alt="The Manifold coloured by wall shear stress with two measurements and a probe" width="290" height="181"></a></td>
+  </tr>
+  <tr>
+    <td><a href="docs/gallery.md#patch-picking"><img src="assets/readme/grid/patch-picking.jpg" alt="Naming the patches of the Manifold STL with the Smooth tool, the name popup and the patch panel" width="290" height="181"></a></td>
+    <td><a href="docs/gallery.md#blocking-editor"><img src="assets/readme/grid/blocking-editor.jpg" alt="The Blocking editor: a see-through tee with six blocks built by hand and the Blocking panel" width="290" height="205"></a></td>
+    <td><a href="docs/gallery.md#run-monitor"><img src="assets/readme/grid/run-monitor.jpg" alt="The Run monitor comparing three FoehnCraft runs of the lid-driven cavity" width="290" height="181"></a></td>
+  </tr>
+</table>
+
+<sub>Each picture is linked to its entry. **See a result:** streamlines; the
+surface of one temperature in the quick start's pipe junction; a pipe with
+fins. **Sprays, particles, numbers:** the ECN Spray G injector; water as
+particles; measurements and a probe. **Prepare and watch:** naming the
+patches of an STL; blocks built by hand for KoflCraft; the Run
+monitor.</sub>
+
+**[The whole gallery, sorted by topic →](docs/gallery.md)**
+
+## Quick start
+
+Hot water mixes into cold water in a pipe junction. The
+[FoehnCraft quick start](https://github.com/chiefenne/Foehncraft/blob/main/docs/quickstart.md)
+takes you from the STL to that result in about half an hour; the
+[MurmelCraft quick start](docs/quickstart.md) then shows in about 20
+minutes why the two mix. The finished result is there to download, so you
+can also start with the window.
+
+<p align="center">
+  <a href="docs/quickstart.md"><img src="docs/images/quickstart/swirl.jpg" width="800" alt="The MurmelCraft window with a slice across the pipe, coloured by temperature, warm in the middle; arrows go up along the wall and down in the middle"></a>
+</p>
+
+| Step | What you learn |
+|---|---|
+| [1](docs/quickstart.md#1-the-parts-of-the-window) | the parts of the window |
+| [2](docs/quickstart.md#2-switch-between-quantities) | speed, pressure, turbulence: one click each |
+| [3](docs/quickstart.md#3-cut-through-the-pipe) | slices, and arrows on them |
+| [4](docs/quickstart.md#4-where-is-it-hotter-than-) | a surface of one temperature |
+| [5](docs/quickstart.md#5-find-any-command-with-the-search) | the search, the fastest way to everything |
+
+## From one question to a picture of the flow
 
 > *"Open the FoehnCraft result of the Manifold and show me how the air
 > moves through the box. Is there a recirculation?"*
@@ -171,8 +205,7 @@ with what (with combination matrices and a command card) is in the
   open window); a search that runs every command (S); F6 regions, a focus
   ring, screen-reader names and WCAG AA contrast.
 
-**[The full list, with the tools and keys of each feature →](docs/features.md)** ·
-[gallery](docs/gallery.md)
+**[The full list, with the tools and keys of each feature →](docs/features.md)**
 
 ## Install
 
@@ -315,23 +348,23 @@ release paths and what to do when it does not connect:
 
 ## Documentation
 
-| Kind | Where |
-|---|---|
-| **Quick start**: the window, slices, surfaces and the search, with the result of the FoehnCraft quick start | [docs/quickstart.md](docs/quickstart.md) |
-| Install and update on macOS, Linux and Windows; the Kraxn installer | [docs/install.md](docs/install.md), [docs/kraxn.md](docs/kraxn.md) |
-| Which tool for what, how to call it, what works with what | [docs/guide.md](docs/guide.md), [docs/recipes.md](docs/recipes.md) |
-| Everything on `main` now, and the pictures of the window | [docs/features.md](docs/features.md), [docs/gallery.md](docs/gallery.md) |
-| Post-processing step by step (fields, slices, iso-surfaces, arrows, streamlines) | [docs/post-processing.md](docs/post-processing.md) |
-| Boundary patches of an STL; the surface file | [docs/patches.md](docs/patches.md), [docs/surface-file.md](docs/surface-file.md) |
-| Keys, menus, mouse and SpaceMouse | [docs/keys.md](docs/keys.md), [docs/menus.md](docs/menus.md), [docs/spacemouse.md](docs/spacemouse.md) |
-| Session files, picture and movie export | [docs/sessions.md](docs/sessions.md), [docs/export.md](docs/export.md) |
-| The chat: assistants, what runs and what asks | [docs/chat.md](docs/chat.md) |
-| Large meshes and the blocked VTKHDF layout | [docs/performance.md](docs/performance.md), [docs/blocked-vtkhdf.md](docs/blocked-vtkhdf.md) |
-| AI assistants: setup, the MCP server, recorded chats | [docs/agents.md](docs/agents.md), [docs/mcp.md](docs/mcp.md), [docs/chats.md](docs/chats.md) |
-| Tools of the window, the CLI and the MCP server | [docs/tools.md](docs/tools.md) |
-| Keyboard and screen-reader use | [docs/accessibility.md](docs/accessibility.md) |
-| Changes and releases | [CHANGELOG.md](CHANGELOG.md), [docs/release.md](docs/release.md) |
-| Rules for agents and contributors | [AGENTS.md](AGENTS.md), [docs/pitfalls.md](docs/pitfalls.md) |
+| Kind | What it is for | Where |
+|---|---|---|
+| **Quick start** | start here: the window, slices, surfaces and the search, with the result of the FoehnCraft quick start | [docs/quickstart.md](docs/quickstart.md) |
+| Install | install and update on macOS, Linux and Windows; the Kraxn installer | [docs/install.md](docs/install.md), [docs/kraxn.md](docs/kraxn.md) |
+| Guide | which tool for what, how to call it, what works with what | [docs/guide.md](docs/guide.md) |
+| Recipes | short scripts for everyday tasks | [docs/recipes.md](docs/recipes.md) |
+| Results | fields, slices, iso-surfaces, arrows and streamlines step by step; a ride along a streamline; liquids | [docs/post-processing.md](docs/post-processing.md), [docs/streamline-ride.md](docs/streamline-ride.md), [docs/liquid.md](docs/liquid.md) |
+| Before the mesh | name the patches of an STL, the surface file, broken surfaces, blocks by hand | [docs/patches.md](docs/patches.md), [docs/surface-file.md](docs/surface-file.md), [docs/prepare-for-meshing.md](docs/prepare-for-meshing.md), [docs/blocking-tutorial.md](docs/blocking-tutorial.md) |
+| Pictures and sessions | picture and movie export, ray-traced pictures, session files | [docs/export.md](docs/export.md), [docs/ray-tracing.md](docs/ray-tracing.md), [docs/sessions.md](docs/sessions.md) |
+| Keys and mouse | every key and menu, orbit styles, the SpaceMouse, keyboard and screen-reader use | [docs/keys.md](docs/keys.md), [docs/menus.md](docs/menus.md), [docs/orbit.md](docs/orbit.md), [docs/spacemouse.md](docs/spacemouse.md), [docs/accessibility.md](docs/accessibility.md) |
+| Assistants | the chat in the window, setup of an assistant, the MCP server, recorded chats | [docs/chat.md](docs/chat.md), [docs/agents.md](docs/agents.md), [docs/mcp.md](docs/mcp.md), [docs/chats.md](docs/chats.md) |
+| Large meshes | speed, memory and the blocked VTKHDF layout | [docs/performance.md](docs/performance.md), [docs/blocked-vtkhdf.md](docs/blocked-vtkhdf.md) |
+| Reference | every tool of the window, the command line and the MCP server | [docs/tools.md](docs/tools.md) |
+| Features and pictures | everything on `main` now, and what it looks like | [docs/features.md](docs/features.md), [docs/gallery.md](docs/gallery.md) |
+| Contributing | rules for agents and contributors, requirements, lessons, releases | [AGENTS.md](AGENTS.md), [docs/requirements.md](docs/requirements.md), [docs/pitfalls.md](docs/pitfalls.md), [docs/release.md](docs/release.md) |
+
+The [changelog](CHANGELOG.md) lists every release.
 
 ## How it is built
 
@@ -343,13 +376,19 @@ command line and the MCP server share, built step by step with a coding
 agent in a study, plan, build, check loop. The look is our own: own design
 tokens, open-licence fonts and icons.
 
-## Why the name
+## Why a marmot, and why the name
 
 The *Murmeltier* (marmot) is the lookout of the Alps: it sits up on a
 rock and watches the valley. MurmelCraft watches over the meshes of
 KoflCraft and the flows of Foehncraft.
 
-## License
+## Contributing
+
+The project has one maintainer. Comments and wishes are welcome as
+[GitHub issues](https://github.com/chiefenne/MurmelCraft/issues).
+[AGENTS.md](AGENTS.md) has the rules every pull request follows.
+
+## Licence
 
 MIT licence ([LICENSE](LICENSE)). Fonts Inter and JetBrains Mono (SIL OFL
 1.1), icons Lucide (ISC); see [assets/PROVENANCE.md](assets/PROVENANCE.md).

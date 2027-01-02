@@ -13,11 +13,15 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets/readme/grid"
-# grid name -> approved source picture
+# grid name -> approved source picture (all are public in the gallery, the
+# quick start or the blocking guide already)
 GRID = {
     "04-streamlines": "assets/readme/tour/04-streamlines.png",
-    "05-vorticity-iso-slices": "assets/readme/tour/05-vorticity-iso-slices.png",
-    "02-cell-types-clip": "assets/readme/tour/02-cell-types-clip.png",
+    "hot-core": "docs/images/quickstart/hot-core.jpg",
+    "finned-pipe": "assets/readme/finned-pipe-temperature.png",
+    "spray-device": "assets/readme/spray-device.png",
+    "sph-surface": "assets/readme/sph-surface.png",
+    "blocking-editor": "docs/images/blocking-tutorial/10-the-tee-built-by-hand.png",
     "patch-picking": "assets/readme/patch-picking.png",
     "07-measure-probe": "assets/readme/tour/07-measure-probe.png",
     "run-monitor": "assets/readme/run-monitor.png",
