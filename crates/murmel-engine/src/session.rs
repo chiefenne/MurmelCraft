@@ -3911,9 +3911,25 @@ impl Session {
                     -(0..3).map(|k| c.normal[k] * c.origin[k]).sum::<f64>(),
                 )
             });
-        self.particles
-            .as_ref()?
-            .drawn(origin, c.particle, c.none, c.liquid_thin, clips)
+        let p = self.particles.as_ref()?;
+        let mut d = p.drawn(origin, c.particle, c.none, c.liquid_thin, clips)?;
+        d.material = p.view().material.unwrap_or(self.look.material);
+        Some(d)
+    }
+
+    /// Whether a clear body (water, glass) may be drawn, which bends the
+    /// light: with a lit environment and a material that does.
+    pub fn clear_bodies(&self) -> bool {
+        let bends = |m: &crate::look::Material| m.bends().is_some();
+        self.look.physical()
+            && (bends(&self.look.material)
+                || self.display.materials.values().any(bends)
+                || self
+                    .particles
+                    .as_ref()
+                    .and_then(|p| p.view().material.as_ref())
+                    .is_some_and(bends)
+                || self.rider_drawn().is_some_and(|d| bends(&d.material)))
     }
 
     /// The materials drawn ([`crate::look`]): slot 0 the look of every

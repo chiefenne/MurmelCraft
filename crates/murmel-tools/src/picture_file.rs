@@ -143,7 +143,7 @@ pub fn write_in(
     };
     let file = File::create(path).map_err(|e| io(&e))?;
     let out = BufWriter::new(file);
-    let p = pieces(look, tile, band);
+    let p = pieces(look, tile, band, s.clear_bodies());
     let made = match format {
         Format::Png => {
             let mut enc = png::Encoder::new(out, look.width, look.height);

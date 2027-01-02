@@ -2,8 +2,10 @@
 covers = ["render.*", "window.render*"]
 related = ["porous", "geometry", "export"]
 chapter = "display"
+picture = "render.png"
+shot = "shots/render.json"
 +++
-How surfaces are lit and what they are made of: the head light, a studio, a soft box or the outdoors, with an exposure, and materials such as chrome, steel, gold, plastic, ceramic or glass for every surface or for one item.
+How surfaces are lit and what they are made of: the head light, a studio, a soft box or the outdoors, with an exposure, and materials such as chrome, steel, gold, plastic, ceramic, water or glass for every surface or for one item.
 
 <!-- more -->
 
@@ -15,7 +17,8 @@ How surfaces are lit and what they are made of: the head light, a studio, a soft
 - **Floor**: a visible floor under the model, across its **Up direction** (X, Y, Z or their opposites; it also sets where the ground and the sun's height are measured from). **Floor height** raises or lowers it, and the material list's **Floor** entry gives it any material. It takes the shadows, fades away seen from below, and is not picked, cut or part of Fit.
 - **Smooth shading** (on unless switched off, with every light) blends the normal at each point from the faces meeting there, so a curved surface looks curved; its outline stays as meshed. **Sharp edges from** is the angle above which two faces keep an edge between them (30° unless changed).
 - **Material of**: every surface, the porous structure, the geometry, an added geometry or a result with faces (slices, iso-surfaces, streamlines, surface values, datum surfaces, arrows). An item without its own takes every surface's; a change gives it its own. **Material…** in an item's right-click menu opens the panel on it.
-- **Presets** give the usual materials in one click: metals bring their own colour, the others keep the item's. **Own colour**, **Metal**, **Roughness**, **Clear coat** and **Opacity** change it further.
+- **Presets** give the usual materials in one click: metals and liquids (water, oil, fuel, syrup, milk, liquid metal) bring their own colour, the others keep the item's. **Own colour**, **Metal**, **Roughness**, **Clear coat** and **Opacity** change it further.
+- **Clear: bends the light** makes water or glass of it: what lies behind is seen bent through it, the rim mirrors, and the colour deepens with the way through (**Colour depth**). The **Index of refraction** is 1.333 for water and 1.52 for glass. Not with the head light. The liquid of a two-phase result and of SPH particles are in the list too.
 - Results coloured by a field stay matte, so their colours read as the colour bar says.
 - **Save as my default** keeps the light, exposure, the sun and its shadows and the material of every surface for the next start (Settings lists them under the view).
 - The panel docks at the right edge; **Detach** moves it into a window of its own, **Dock** or closing that window puts it back.

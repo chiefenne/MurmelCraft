@@ -23,7 +23,7 @@ struct ViewUniform {
     color: [f32; 4],
     clips: [[f32; 4]; MAX_PREVIEW_PLANES],
     /// The walls' material ([`murmel_engine::look::Material::uniform`]).
-    material: [[f32; 4]; 2],
+    material: [[f32; 4]; 3],
     /// File units in one unit of the viewer, 1 in a housing.
     scale: [f32; 4],
 }
@@ -377,7 +377,7 @@ impl PorousGpu {
             ],
             color: [d.color[0], d.color[1], d.color[2], 1.0],
             clips,
-            material: d.material.uniform(),
+            material: d.material.uniform(1.0),
             scale: [d.view, f32::from(u8::from(d.housed.is_some())), 0.0, 0.0],
         };
         queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&u));

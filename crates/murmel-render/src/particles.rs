@@ -7,7 +7,7 @@ use bytemuck::{Pod, Zeroable};
 use murmel_engine::particles::{ParticleDraw, Sheet};
 use wgpu::util::DeviceExt;
 
-use crate::{DEPTH, FORMAT, SAMPLES};
+use crate::{DEPTH, FORMAT, SAMPLES, refract};
 
 /// Planes the shader takes: the clip planes a session may have, and the
 /// two of the slab and the section's.
@@ -17,6 +17,12 @@ const PIECE: usize = 8 << 20;
 /// Below this radius in pixels a sphere's own depth cannot be told from
 /// a disc's.
 const SMALL_PX: f32 = 2.5;
+
+/// A vertex or instance of four numbers, in place 0 or 1.
+const ATTRS: [[wgpu::VertexAttribute; 1]; 2] = [
+    wgpu::vertex_attr_array![0 => Float32x4],
+    wgpu::vertex_attr_array![1 => Float32x4],
+];
 
 /// `ParticleView` in the shader.
 #[repr(C)]
@@ -44,6 +50,11 @@ pub(crate) struct ParticlesGpu {
     id: Option<u64>,
     small: bool,
     sheets: [Option<SheetGpu>; 2],
+    /// The surface of a clear liquid ([`crate::refract`]), made when
+    /// there is one; the shader and the layout for it.
+    clear: Option<refract::Faces>,
+    shader: wgpu::ShaderModule,
+    layout: wgpu::BindGroupLayout,
 }
 
 /// A sheet uploaded: its id, vertices, normals, corners and their number.
@@ -77,6 +88,13 @@ impl SheetGpu {
             ),
             count: 3 * s.triangles.len() as u32,
         }
+    }
+
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_vertex_buffer(1, self.normals.slice(..));
+        pass.set_index_buffer(self.corners.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..self.count, 0, 0..1);
     }
 }
 
@@ -154,19 +172,15 @@ impl ParticlesGpu {
                 .into(),
             ),
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("murmel-particles"),
             bind_group_layouts: &[Some(globals), Some(&layout)],
             immediate_size: 0,
         });
-        let attrs = [
-            wgpu::vertex_attr_array![0 => Float32x4],
-            wgpu::vertex_attr_array![1 => Float32x4],
-        ];
         let pipeline = |vertex: &str, fragment: &str, buffers: &[_]| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("murmel-particles"),
-                layout: Some(&layout),
+                layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some(vertex),
@@ -203,7 +217,7 @@ impl ParticlesGpu {
             Some(wgpu::VertexBufferLayout {
                 array_stride: 16,
                 step_mode,
-                attributes: &attrs[k],
+                attributes: &ATTRS[k],
             })
         };
         let instance = [numbers(0, wgpu::VertexStepMode::Instance)];
@@ -222,6 +236,53 @@ impl ParticlesGpu {
             id: None,
             small: false,
             sheets: [None, None],
+            clear: None,
+            shader,
+            layout,
+        }
+    }
+
+    /// Make the pipelines of a clear liquid, unless made.
+    pub(crate) fn prepare_clear(
+        &mut self,
+        device: &wgpu::Device,
+        globals: &wgpu::BindGroupLayout,
+        layouts: &refract::Layouts,
+    ) {
+        if self.clear.is_some() {
+            return;
+        }
+        let corner = [0, 1].map(|k| {
+            Some(wgpu::VertexBufferLayout {
+                array_stride: 16,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &ATTRS[k],
+            })
+        });
+        let entries = refract::Entries {
+            module: &self.shader,
+            points: [
+                "vs_sheet",
+                "fs_sheet_layer",
+                "fs_sheet_clear_depth",
+                "fs_sheet_clear",
+            ],
+            buffers: &corner,
+            own: Some(&self.layout),
+        };
+        self.clear = Some(layouts.faces(device, globals, &entries, Default::default()));
+    }
+
+    /// Draw the clear liquid's surface for a step of its light; groups 0
+    /// and the step's own must be bound.
+    pub(crate) fn draw_clear(&self, pass: &mut wgpu::RenderPass<'_>, step: refract::Step) {
+        let Some(pipeline) = self.clear.as_ref().and_then(|c| c.pipeline(step)) else {
+            return;
+        };
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(1, &self.bind_group, &[]);
+        if let Some(s) = &self.sheets[0] {
+            s.draw(pass);
         }
     }
 
@@ -311,10 +372,7 @@ impl ParticlesGpu {
         if self.sheets.iter().any(Option::is_some) {
             pass.set_pipeline(&self.sheet);
             for s in self.sheets.iter().flatten() {
-                pass.set_vertex_buffer(0, s.vertices.slice(..));
-                pass.set_vertex_buffer(1, s.normals.slice(..));
-                pass.set_index_buffer(s.corners.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..s.count, 0, 0..1);
+                s.draw(pass);
             }
         }
         if self.pieces.is_empty() {

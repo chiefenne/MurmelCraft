@@ -17,13 +17,17 @@ use crate::app::MurmelApp;
 use crate::porous_panel::slider;
 use crate::style::color;
 
+/// The index of refraction a material starts to bend light with.
+const WATER: f64 = 1.333;
+
 /// The panel's state.
 #[derive(Debug, Default)]
 pub struct RenderPanel {
     pub open: bool,
     /// In a window of its own, not docked.
     pub own: bool,
-    /// Whose material the panel changes: `all`, `porous` or an item id.
+    /// Whose material the panel changes: `all`, `porous`, `particles` or
+    /// an item id.
     pub target: String,
     /// Why the last change was refused (the tool's message).
     pub error: Option<String>,
@@ -46,8 +50,14 @@ impl MurmelApp {
     /// A "Material…" button for an item's menu: opens the panel on its
     /// material.
     pub(crate) fn material_entry(&self, ui: &mut Ui, item: Item) {
+        self.material_entry_of(ui, item.id(self.session.mesh_or_empty()));
+    }
+
+    /// [`Self::material_entry`] for a target of the panel that is no
+    /// item (`particles`).
+    pub(crate) fn material_entry_of(&self, ui: &mut Ui, target: String) {
         if ui.button(self.i18n.tr("render-material-of-item")).clicked() {
-            *self.render.asked.borrow_mut() = Some(item.id(self.session.mesh_or_empty()));
+            *self.render.asked.borrow_mut() = Some(target);
             ui.close();
         }
     }
@@ -99,6 +109,9 @@ impl MurmelApp {
         let mut out = vec![("all".to_string(), tr("render-target-all"))];
         if self.session.porous.is_some() {
             out.push(("porous".into(), tr("render-target-porous")));
+        }
+        if self.session.particles.is_some() {
+            out.push(("particles".into(), tr("render-target-particles")));
         }
         if self.session.look.floor.shown {
             out.push(("floor".into(), tr("render-target-floor")));
@@ -163,6 +176,10 @@ impl MurmelApp {
                 Some(m) => (m, true),
                 None => (s.look.material, false),
             },
+            "particles" => {
+                let own = s.particles.as_ref().and_then(|p| p.view().material);
+                (own.unwrap_or(s.look.material), own.is_some())
+            }
             id => {
                 let own = Item::parse(id, s.mesh_or_empty())
                     .and_then(|i| s.display.materials.get(&i).copied());
@@ -464,6 +481,58 @@ impl MurmelApp {
                         let mut v = json!({});
                         v[field] = json!(x);
                         calls.push(("render.material", item(v)));
+                    }
+                }
+                // A clear body: how much it bends the light, and how deep
+                // its colour goes.
+                let mut clear = m.refraction.is_some();
+                if ui
+                    .checkbox(&mut clear, self.i18n.tr("render-clear"))
+                    .on_hover_text(self.i18n.tr("render-clear-tip"))
+                    .changed()
+                {
+                    let n = if clear { WATER } else { 0.0 };
+                    calls.push(("render.material", item(json!({"refraction": n}))));
+                }
+                if let Some(n) = m.refraction {
+                    let mut n = f64::from(n);
+                    let (lo, hi) = (
+                        f64::from(murmel_engine::look::MIN_REFRACTION),
+                        f64::from(murmel_engine::look::MAX_REFRACTION),
+                    );
+                    if slider(
+                        ui,
+                        self.i18n.tr("render-refraction"),
+                        &mut n,
+                        lo..=hi,
+                        false,
+                    ) {
+                        calls.push(("render.material", item(json!({"refraction": n}))));
+                    }
+                    let size = self
+                        .session
+                        .scene_bounds()
+                        .radius()
+                        .max(f64::from(f32::MIN_POSITIVE));
+                    let mut auto = m.tint_depth.is_none();
+                    if ui
+                        .checkbox(&mut auto, self.i18n.tr("render-tint-auto"))
+                        .changed()
+                    {
+                        let d = if auto { 0.0 } else { 0.2 * size };
+                        calls.push(("render.material", item(json!({"tint_depth": d}))));
+                    }
+                    if let Some(d) = m.tint_depth {
+                        let mut d = f64::from(d);
+                        if slider(
+                            ui,
+                            self.i18n.tr("render-tint-depth"),
+                            &mut d,
+                            1e-3 * size..=10.0 * size,
+                            true,
+                        ) {
+                            calls.push(("render.material", item(json!({"tint_depth": d}))));
+                        }
                     }
                 }
                 ui.horizontal_wrapped(|ui| {

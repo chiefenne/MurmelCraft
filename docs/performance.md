@@ -1937,3 +1937,14 @@ from their papers only, **not measured**. A screen-space surface would be
 faster on a graphics card, but has no volume, no section and no closed
 mesh. The surface is made on the CPU; a version on the graphics card is not
 built.
+
+Clear liquids (`render.material` `water`, drawn as
+[liquid.md](liquid.md#the-look-water-oil-and-glass) says), same machine, a
+spray of 83,000 triangles at 1400 × 700: a turned picture takes 3.2 s as
+water and 1.8 s as milk, which is opaque, on llvmpipe. So the bent light
+costs about 1.3 s of a CPU there. **No graphics card has been measured**, and
+neither has a liquid of a million triangles. While the view turns and a
+frame takes longer than 33 ms, the window draws the nearest clear body
+alone. The passes need about 100 bytes of graphics memory for each pixel, so
+pictures with clear bodies larger than 4096 pixels a side are drawn in
+tiles.

@@ -6729,6 +6729,22 @@ fn render_settings_from_the_panel() {
         h.state().session.look.material.preset(),
         Some(Preset::Chrome)
     );
+    // a clear body's rows, its colour depth by hand once asked for
+    h.get_by_label("Water").click();
+    h.run_steps(3);
+    let made = |h: &Harness<'_, MurmelApp>| h.state().session.look.material;
+    assert_eq!(made(&h).preset(), Some(Preset::Water));
+    let auto = "Colour depth by the size of the model";
+    h.get_by_role_and_label(Role::CheckBox, auto).scroll_to_me();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::CheckBox, auto).click();
+    h.run_steps(3);
+    assert!(made(&h).tint_depth.is_some_and(|d| d > 0.0));
+    assert_eq!(problems(&h), Vec::<String>::new(), "a clear body");
+    h.get_by_role_and_label(Role::CheckBox, "Clear: bends the light")
+        .click();
+    h.run_steps(3);
+    assert_eq!(made(&h).refraction, None);
     assert!(h.state().render.open && !h.state().render.own);
     h.get_by_label("Detach").click();
     h.run_steps(3);
@@ -6830,6 +6846,11 @@ fn sph_particles_without_a_mesh() {
         .click();
     h.run_steps(3);
     assert!(view(&h).thin);
+    h.get_by_label("Material…").click();
+    h.run_steps(3);
+    assert_eq!(h.state().render.target, "particles");
+    h.state_mut().render.open = false;
+    h.run_steps(3);
     h.get_by_role_and_label(Role::CheckBox, "Section").click();
     h.run_steps(3);
     assert_eq!(view(&h).form, murmel_engine::particles::Form::Surface);

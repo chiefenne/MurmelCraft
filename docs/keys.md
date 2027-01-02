@@ -233,6 +233,12 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Material of every surface: Copper | `render.material` `{"preset":"copper"}` |
 | palette | Material of every surface: Brass | `render.material` `{"preset":"brass"}` |
 | palette | Material of every surface: Glass | `render.material` `{"preset":"glass"}` |
+| palette | Material of every surface: Water | `render.material` `{"preset":"water"}` |
+| palette | Material of every surface: Oil | `render.material` `{"preset":"oil"}` |
+| palette | Material of every surface: Fuel | `render.material` `{"preset":"fuel"}` |
+| palette | Material of every surface: Syrup | `render.material` `{"preset":"syrup"}` |
+| palette | Material of every surface: Milk | `render.material` `{"preset":"milk"}` |
+| palette | Material of every surface: Liquid metal | `render.material` `{"preset":"liquid_metal"}` |
 | palette | Geometry: see-through | `geometry.set` (input from the session) |
 | palette | Geometry: faint outline | `geometry.set` (input from the session) |
 | palette | Geometry: faces | `geometry.set` (input from the session) |

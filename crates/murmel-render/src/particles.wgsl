@@ -10,7 +10,8 @@
 // drawn a pixel wide, so a fine run does not break up into noise.
 //
 // Shading is the head light's in every environment: a colour that stands
-// for a value is not tinted by the lights (as the mesh's fields).
+// for a value is not tinted by the lights (as the mesh's fields). The
+// liquid's surface in one colour is drawn in its material.
 
 struct ParticleView {
     // xyz added to the instances' places, w the radius
@@ -188,7 +189,7 @@ fn fs_particle_small(f: ParticleOut) -> SmallFrag {
 // Centroid: a triangle seen edge on would otherwise be shaded outside
 // itself, where its place passes a cut and its value is off the scale.
 struct SheetOut {
-    @builtin(position) clip: vec4<f32>,
+    @builtin(position) @invariant clip: vec4<f32>,
     @location(0) @interpolate(perspective, centroid) world: vec3<f32>,
     @location(1) @interpolate(perspective, centroid) normal: vec3<f32>,
     // the field's value, and how much of the vertices about have none
@@ -210,18 +211,74 @@ fn vs_sheet(@location(0) at: vec4<f32>, @location(1) normal: vec4<f32>) -> Sheet
     return o;
 }
 
-@fragment
-fn fs_sheet(f: SheetOut) -> @location(0) vec4<f32> {
+// Whether the sheet's planes or a cutout take the fragment away.
+fn sheet_cut(f: SheetOut) -> bool {
     for (var i = 0u; i < u32(pv.range.w); i = i + 1u) {
         if (f.section > 0.5 && i + 1u == u32(pv.solid.w)) {
             continue;
         }
         if (dot(pv.planes[i].xyz, f.world) + pv.planes[i].w > 0.0) {
-            discard;
+            return true;
         }
     }
-    if (cut_out(f.world, RESULT)) {
+    return cut_out(f.world, RESULT);
+}
+
+// Whether the liquid is drawn in its material: not with the head light,
+// not where its colour says something (a field's value, thin liquid) and
+// not on a section.
+fn sheet_made(f: SheetOut) -> bool {
+    return look_physical() && pv.range.z < 0.5 && f.section < 0.5
+        && !(pv.thin.w > 0.5 && f.section < -0.5);
+}
+
+fn sheet_clear(f: SheetOut) -> bool {
+    return sheet_made(f) && clear_slot(PARTICLE_SLOT);
+}
+
+fn sheet_normal(f: SheetOut, gx: vec3<f32>, gy: vec3<f32>) -> vec3<f32> {
+    return seen_normal(f.normal, gx, gy, f.world);
+}
+
+@fragment
+fn fs_sheet_layer(f: SheetOut, @builtin(front_facing) facing: bool) -> @location(0) u32 {
+    let n = sheet_normal(f, dpdx(f.world), dpdy(f.world));
+    if (!sheet_clear(f) || sheet_cut(f)) {
         discard;
+    }
+    between(f.clip);
+    return pack_face(n, PARTICLE_SLOT, facing);
+}
+
+@fragment
+fn fs_sheet_clear_depth(f: SheetOut) {
+    if (!sheet_clear(f) || sheet_cut(f)) {
+        discard;
+    }
+}
+
+@fragment
+fn fs_sheet_clear(f: SheetOut) -> @location(0) vec4<f32> {
+    let n = sheet_normal(f, dpdx(f.world), dpdy(f.world));
+    if (!sheet_clear(f) || sheet_cut(f)) {
+        discard;
+    }
+    return bent(f.world, n, PARTICLE_SLOT, vec2<i32>(f.clip.xy), true);
+}
+
+@fragment
+fn fs_sheet(f: SheetOut) -> @location(0) vec4<f32> {
+    let seen = sheet_normal(f, dpdx(f.world), dpdy(f.world));
+    if (sheet_cut(f) || sheet_clear(f)) {
+        discard;
+    }
+    if (sheet_made(f)) {
+        let m = material_at(PARTICLE_SLOT);
+        var base = pv.solid.rgb;
+        if (m.own) {
+            base = m.base;
+        }
+        return vec4<f32>(shade_pbr(base, m, seen, f.world, 1.0, 1.0), 1.0);
     }
     var v = f.value.x;
     if (f.value.y > 0.0) {

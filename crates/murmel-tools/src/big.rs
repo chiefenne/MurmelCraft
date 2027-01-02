@@ -36,26 +36,42 @@ pub struct Pieces {
     pub whole: bool,
     pub tile: u32,
     pub rows: u32,
+    /// Output pixels drawn round each piece and left out again: what a
+    /// clear body near its rim bends the light to.
+    pub margin: u32,
 }
+
+/// The widest side of a render with clear bodies (water, glass), whose
+/// layers take about 100 bytes a pixel on the graphics card.
+const CLEAR_SIDE: u32 = 4096;
 
 /// The pieces of `look` in tiles at most `tile` wide and bands of `band`
 /// rows when the picture is larger than one render (or than `tile` and
-/// `band`, which tests make small).
-pub fn pieces(look: &Look, tile: u32, band: u32) -> Pieces {
+/// `band`, which tests make small). `clear`: it shows clear bodies.
+pub fn pieces(look: &Look, tile: u32, band: u32, clear: bool) -> Pieces {
     let k = look.supersample.max(1);
     let (w, h) = (look.width, look.height);
-    let whole = w * k <= MAX_SIDE && h * k <= MAX_SIDE && w <= tile && h <= tile;
+    let side = if clear { CLEAR_SIDE } else { MAX_SIDE };
+    let whole = w * k <= side && h * k <= side && w <= tile && h <= tile;
+    // An eighth of the picture, but half of a render stays for the piece.
+    let margin = if clear && !whole {
+        (w.max(h) / 8).min(side / k / 4)
+    } else {
+        0
+    };
     if whole {
         Pieces {
             whole,
             tile: w,
             rows: h,
+            margin,
         }
     } else {
         Pieces {
             whole,
-            tile: tile.min(MAX_SIDE / k).max(1),
-            rows: band.min(MAX_SIDE / k).max(1),
+            tile: tile.min(side / k - 2 * margin).max(1),
+            rows: band.min(side / k - 2 * margin).max(1),
+            margin,
         }
     }
 }
@@ -82,15 +98,18 @@ pub fn bands(
             let mut x0 = 0;
             while x0 < w {
                 let cols = p.tile.min(w - x0);
+                let (left, top) = (p.margin.min(x0), p.margin.min(y0));
+                let wide = left + cols + p.margin.min(w - x0 - cols);
+                let high = top + rows + p.margin.min(h - y0 - rows);
                 let part = (!p.whole).then_some(Tile {
                     full: [k * w, k * h],
-                    origin: [k * x0, k * y0],
+                    origin: [k * (x0 - left), k * (y0 - top)],
                 });
-                let shot = sampled(o, s, look, [cols, rows], part)?;
+                let shot = sampled(o, s, look, [wide, high], part)?;
                 adapter = shot.adapter;
                 tiles += 1;
                 for y in 0..rows as usize {
-                    let from = 4 * y * cols as usize;
+                    let from = 4 * ((y + top as usize) * wide as usize + left as usize);
                     let to = 4 * (y * w as usize + x0 as usize);
                     strip[to..to + 4 * cols as usize]
                         .copy_from_slice(&shot.rgba[from..from + 4 * cols as usize]);

@@ -223,7 +223,9 @@ impl Kind {
             Kind::Reference => &crate::derive::REFERENCE_KEYS,
             Kind::Rotation => &["rpm", "axis"],
             Kind::Parcels => &["size", "scale", "map", "reverse"],
-            Kind::Particles => &["form", "detail", "thin", "scale", "map", "reverse"],
+            Kind::Particles => &[
+                "form", "detail", "thin", "scale", "map", "reverse", "material",
+            ],
             Kind::Player => &["rate", "loop"],
             Kind::Derived => &["mean"],
             Kind::Patches => &["feature_angle_deg", "normal_angle_deg", "brush_px"],
@@ -475,11 +477,12 @@ impl Kind {
                 f64::from(crate::look::MIN_EXPOSURE),
                 f64::from(crate::look::MAX_EXPOSURE),
             ),
-            (Kind::View, "material") => {
+            (Kind::View | Kind::Particles, "material") => {
                 match serde_json::from_value::<crate::look::Material>(value.clone()) {
                     Ok(m) if m.checked() == m => Ok(()),
                     _ => Err(format!(
-                        "view.material = {value}: metallic, roughness and the clear coat are 0 to 1, the opacity {} to 1",
+                        "{}.material = {value}: metallic, roughness and the clear coat are 0 to 1, the opacity {} to 1",
+                        self.key(),
                         crate::look::MIN_OPACITY
                     )),
                 }
@@ -937,7 +940,8 @@ mod tests {
                 Kind::Parcels => json!({"size": "diameter", "scale": 2.0, "map": "inferno",
                                        "reverse": true}),
                 Kind::Particles => json!({"form": "surface", "detail": 4, "thin": true,
-                                         "scale": 2.0, "map": "inferno", "reverse": true}),
+                                         "scale": 2.0, "map": "inferno", "reverse": true,
+                                         "material": crate::look::Preset::Water.material()}),
                 Kind::Export => json!({"width": 1920, "height": 1080, "scale": 2.0,
                                       "color": "#FFFFFF", "top": "#000000", "bottom": "#FFFFFF",
                                       "angle": 45.0, "theme": "light", "dpi": 300.0,

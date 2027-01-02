@@ -53,9 +53,9 @@ struct Globals {
     cam_right: vec4<f32>,
     cam_up: vec4<f32>,
     cam_back: vec4<f32>,
-    // The materials, two vectors each (murmel_engine::look::Material::
+    // The materials, three vectors each (murmel_engine::look::Material::
     // uniform): slot 0 the look's, then the items' own.
-    materials: array<vec4<f32>, 32>,
+    materials: array<vec4<f32>, 48>,
     // Shadows (shadow.rs, look.wgsl): x 1 when the sun's map holds its
     // shadows, y the ambient occlusion's strength (0 without its maps),
     // z 1 for the ground's shadow, w the radius of the scene.
@@ -79,7 +79,7 @@ struct Globals {
     // material; its colour without one of its own, w how much of it
     // shows.
     floor_at: vec4<f32>,
-    floor_material: array<vec4<f32>, 2>,
+    floor_material: array<vec4<f32>, 3>,
     floor_color: vec4<f32>,
     sun_proj: mat4x4<f32>,
     ao_proj: array<mat4x4<f32>, 24>,
@@ -95,7 +95,13 @@ struct Globals {
     // The object in front of a ride (rider.rs): from its own coordinates
     // to the surface's, and its material.
     rider: mat4x4<f32>,
-    rider_material: array<vec4<f32>, 2>,
+    rider_material: array<vec4<f32>, 3>,
+    // The SPH liquid's material (particles.wgsl).
+    particle_material: array<vec4<f32>, 3>,
+    // From clip space back to the model (refract.wgsl).
+    view_inverse: mat4x4<f32>,
+    // x 1 on a see-through background, y the size of an SPH particle
+    view_kind: vec4<f32>,
 };
 
 // The kind of what is drawn, as the planes' and cutouts' kinds count
@@ -218,7 +224,7 @@ struct FaceIn {
 };
 
 struct FaceOut {
-    @builtin(position) clip: vec4<f32>,
+    @builtin(position) @invariant clip: vec4<f32>,
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) color: vec3<f32>,
@@ -257,7 +263,7 @@ fn rider_out(v: FaceIn) -> FaceOut {
     o.value = vec4<f32>(0.0);
     o.uncut = 1u;
     o.slot = RIDER_SLOT;
-    o.alpha = g.rider_material[1].w;
+    o.alpha = solid_opacity(material_at(RIDER_SLOT));
     o.kind = 0u;
     o.inside = vec4<f32>(0.0);
     return o;
@@ -279,7 +285,7 @@ fn face_out(v: FaceIn, inst: u32) -> FaceOut {
     let q = floor(vw * 0.5);
     o.value = vec4<f32>(v.value.xyz, select(0.0, 1.0, vw - 2.0 * q > 0.5));
     o.slot = u32(v.material + 0.5);
-    o.alpha = select(g.alpha.x, 1.0 - q / 255.0, inst == 2u) * material_at(o.slot).opacity;
+    o.alpha = select(g.alpha.x, 1.0 - q / 255.0, inst == 2u) * solid_opacity(material_at(o.slot));
     o.kind = select(select(RESULT, GEOMETRY, inst != 2u || geo), 0u, scenery);
     o.inside = vec4<f32>(linear_of(v.inside.xyz), v.inside.w);
     return o;
@@ -309,7 +315,7 @@ fn vs_face_front(v: FaceIn, @builtin(instance_index) inst: u32) -> FaceOut {
 @fragment
 fn fs_face(f: FaceOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let c = face_rgb(f, front);
-    if (f.alpha < 0.999) {
+    if (f.alpha < 0.999 || is_clear(f)) {
         discard;
     }
     return vec4<f32>(c, 1.0);
@@ -477,7 +483,7 @@ fn vs_floor(@builtin(vertex_index) i: u32) -> GroundOut {
 // shadowed as the faces are, fading out towards its rim.
 @fragment
 fn fs_floor(f: GroundOut) -> @location(0) vec4<f32> {
-    let m = material_of(g.floor_material[0], g.floor_material[1]);
+    let m = material_of(g.floor_material[0], g.floor_material[1], g.floor_material[2]);
     var color = g.floor_color.xyz;
     if (m.own) {
         color = m.base;

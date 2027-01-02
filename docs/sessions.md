@@ -125,7 +125,8 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   with `cut` `none`, `above` or `below`; an older file has spheres and no
   section. Since format 1.57 `fluid` is the number of the fluid that shows
   (left out: all of them, the densest as the liquid) and `thin` tells thin
-  liquid apart; an older file has neither. The surface is made again, never stored. The particles are read from their file
+  liquid apart; an older file has neither. Since format 1.58 `material` is
+  what the liquid's surface is made of (left out: as every surface). The surface is made again, never stored. The particles are read from their file
   again on loading; a file that cannot be read is skipped as
   `particles:<path>`.
 - **Injector devices** (format 1.20) are `display.devices`: `{"path":

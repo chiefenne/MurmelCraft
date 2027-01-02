@@ -50,7 +50,8 @@
 //! flight paths of your own (since 1.52), their shapes and where
 //! they look (since 1.53), the ways a recorded one looks (since 1.54), the
 //! liquid of a two-phase result (since 1.56), the fluid and the thin liquid
-//! of SPH particles (since 1.57), the user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
+//! of SPH particles (since 1.57), what bends the light in a material and the
+//! material of SPH particles (since 1.58), the user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
 //!
@@ -85,7 +86,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.57";
+pub const SESSION_VERSION: &str = "1.58";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
