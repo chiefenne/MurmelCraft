@@ -1900,25 +1900,27 @@ The liquid's surface and section, same machine (4 threads, detail 2):
 
 | Stage | 0.92 M particles, ms | 9.0 M particles, ms |
 |---|---:|---:|
-| surface (sorted, made, smoothed, coloured) | 598 | 3,928 |
-| surface, another colour | 53 | 269 |
-| section, shown or moved | 13 | 61 to 68 |
-| next frame, llvmpipe | 229 | 685 |
+| surface (sorted, level found, made, smoothed, coloured) | 1,310 to 1,430 | 8,550 |
+| surface, another colour | 87 | 515 |
+| section, shown or moved | 14 | 50 to 60 |
+| next frame, llvmpipe | 186 | 591 |
 
 The surface is made when a step or the detail changes, not when the view,
-the section, the map or the range does. The particles are sorted into a
-grid; each spreads a cubic B-spline over it, divided by how many
-neighbours it has, so a drop alone is as dense as the pool. Only blocks
-near the free surface are filled. The surface is the 0.6 level (surface
-nets: one vertex in each cell it crosses), smoothed, with the shape the
-smoothing would shrink given back.
+the section, the map or the range does. Since stage 2 of the liquids it
+keeps the volume of the particles everywhere ([how](liquid.md#the-liquid-of-sph-particles));
+that takes about twice as long as the surface before it, which had one
+level for all and took 0.6 s and 3.9 s. Only blocks near the free surface
+are filled, and most of the time goes into the level of the particles near
+it, so a ragged splash costs more than a calm pool: a million particles in
+one cube take about 0.9 s.
 
-Methods of computer graphics were compared first. splashsurf 0.15 (MIT; an
+Methods of computer graphics were compared first, **with the surface as it
+was before that** and not again since. splashsurf 0.15 (MIT; an
 SPH density field, marching cubes and weighted smoothing, the common choice
 for films) ran on the same particles with the same cell size and 25
 smoothing rounds. The mesh stage alone, 4 threads:
 
-| | MurmelCraft | splashsurf 0.15 |
+| | MurmelCraft, then | splashsurf 0.15 |
 |---|---:|---:|
 | 0.92 M particles | about 0.42 s | about 0.46 s |
 | 9.0 M particles | 3.2 to 3.8 s | 4.0 s |
@@ -1927,8 +1929,9 @@ smoothing rounds. The mesh stage alone, 4 threads:
 | the same ball: volume | +0.5 % | −1.4 % |
 | ball of 10 spacings across: volume | −1 to −2 % | −29 % |
 
-So speed and smoothness are about equal; the gain is the volume of small
-drops, and no new dependency. The averaged positions of Zhu and Bridson,
+So speed and smoothness were about equal; the gain was the volume of small
+drops, and no new dependency. Now the volume is kept in threads and single
+drops too, at the price of the time above. The averaged positions of Zhu and Bridson,
 the stretched kernels of Yu and Turk and screen-space surfaces were weighed
 from their papers only, **not measured**. A screen-space surface would be
 faster on a graphics card, but has no volume, no section and no closed

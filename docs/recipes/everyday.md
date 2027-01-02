@@ -483,7 +483,7 @@ murmel run --script sph.json
 `form` `surface` shows the liquid as one closed surface and `section` the
 field on a plane through it, with the side you look from taken away (`cut`
 `none`, `above` or `below` to choose). A liquid of a million particles
-takes about 0.8 s a step on four threads; `"detail": 1` is faster for a
+takes about 1.4 s a step on four threads; `"detail": 1` is faster for a
 long movie but may tear the thinnest threads, `"detail": 4` finer for one
 picture. The surface keeps the particles' volume: the result's `liquid`
 states both volumes, the pieces and the share thinner than two particles,

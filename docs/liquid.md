@@ -110,7 +110,8 @@ lone particle at 0.4 of its volume and tore threads.)
 Of a run with several fluids the liquid is the one of the highest mean
 density, or the one chosen (`fluid`). `thin_share` is the liquid that is
 nowhere near filled to 0.85: thinner than about two particles. 0.9 million
-particles take about 0.8 s on four cores; the times are in
+particles of a ragged splash take about 1.4 s on four cloud cores; the
+times are in
 [performance.md](performance.md#sph-particles).
 
 Limits:
