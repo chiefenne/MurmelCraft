@@ -1,7 +1,7 @@
 # The README slideshow
 
 `assets/readme/tour.webp` (the slideshow on the
-[gallery page](../../docs/gallery.md#slideshow)), its stills
+[gallery page](../../docs/gallery/movies.md#slideshow)), its stills
 (assets/readme/tour/) and the README's picture grid (assets/readme/grid/)
 are screenshots of
 the real window, made on Linux without a screen. To make them again, or
