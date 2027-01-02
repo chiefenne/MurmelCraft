@@ -943,6 +943,7 @@ impl MurmelApp {
             + d.surfaces.len()
             + d.datums.len()
             + usize::from(d.liquid.is_some())
+            + usize::from(d.gas.is_some())
             + usize::from(d.schlieren.is_some());
         let liquid_new =
             d.liquid.is_none()
@@ -981,6 +982,12 @@ impl MurmelApp {
                 "tree-liquid-new",
                 "tree-liquid-new-tip",
                 ("liquid.set", json!({})),
+            ),
+            (
+                has_fields && d.gas.is_none(),
+                "tree-gas-new",
+                "tree-gas-new-tip",
+                ("window.gas", json!({})),
             ),
             (
                 d.schlieren.is_none() && schlieren_new.is_some(),
@@ -1397,6 +1404,9 @@ impl MurmelApp {
                     action = Some(a);
                 }
                 if let Some(a) = self.liquid_row(ui, look, p, ramp_ends) {
+                    action = Some(a);
+                }
+                if let Some(a) = self.gas_row(ui, look, p) {
                     action = Some(a);
                 }
                 if let Some(a) = self.schlieren_rows(ui, look, p) {

@@ -65,6 +65,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | compute vorticity, Q, λ₂, Cp, … | Derived fields… (search or Colour by) | `field.derive`, `field.foehn_derive` |
 | compute my own formula | Field calculator… | `field.calculate` |
 | see the liquid of a two-phase (VOF) result, threads and drops included | Alt + W | `liquid.set` |
+| see flames, smoke, fog or a flame front as they would look | Alt + G; Add fire, smoke or fog… in the tree | `gas.set` |
 | see a compressible flow as a schlieren image | Alt + K (Alt + Shift + K: line of sight) | `schlieren.set` |
 | look inside the domain | Alt + T (see-through), Alt + O (cutout), G (hide geometry) | `geometry.set`, `cutout.set` |
 | work on part of a large mesh | Alt + R | `region.set` |
@@ -210,6 +211,7 @@ RMS) is converted by size only, never shifted by 273.15.
 | FoehnCraft's own quantities (y+, wall shear, heat flux, …) | Derived fields…, rows marked FoehnCraft | `field.foehn_derive` | runs the installed `foehn post derive` |
 | your own formula | Field calculator… | `field.calculate`, `settings.keep_formula` | `mag(U)`, `p - 101325`, `grad`, `curl`, `div` |
 | the liquid of a two-phase result, one closed surface that keeps its volume | Alt + W; right-click its row for its colour and the thin liquid | `liquid.set` | Properties: volume, pieces, bubbles, share thinner than the cells ([how](liquid.md)) |
+| flames, smoke and fog from the result's fields: fire in the colour of its temperature, a glow in your own colour, smoke, fog | Alt + G; its window has each part's field, range, steepness, brightness or density | `gas.set` | Properties: the fields, and how far light gets in smoke and fog ([how and its limits](ray-tracing.md#flames-smoke-and-fog)) |
 | schlieren, shadowgraph | Alt + K; Alt + Shift + K | `schlieren.set` | on planes, or along the line of sight (3-D) |
 | the volume mesh's surface alone, hollow, beside STL and STEP geometries | Shift + T | `geometry.surface` | in the mesh's place, not together with it |
 | see-through geometry, cutouts, added geometries (up to 16, several files at once) | Alt + T, Alt + O, Shift + G | `geometry.set`, `cutout.set`, `geometry.add` | |
@@ -527,7 +529,7 @@ Linux server.
 Ctrl + S (`session.save`) writes a `.murmel` file (readable JSON): the mesh
 (and its digest), camera, display, clip planes, slices, iso-surfaces,
 arrows, streamlines, surface values, datum surfaces, cutouts, added
-geometries, schlieren, the liquid, parcels, SPH particles, devices, the time series and its step,
+geometries, schlieren, the liquid, flames and smoke, parcels, SPH particles, devices, the time series and its step,
 regions, measurements, probes, saved views, each field's style, and how
 each derived and calculated field was made. File ▸ Open loads it
 (`session.load`); a changed mesh gives the warning SESS003.
@@ -771,7 +773,7 @@ change, and session files keep the light and the items' materials
 (format 1.34), the sun and its shadows (format 1.35) and smooth
 shading (format 1.36) the floor and up direction (format 1.37), which added geometries are scenery and their size factors (format 1.38). SPH
 particles are kept since format 1.39, their surface and section since 1.40,
-clear materials and the particles' own since 1.58, your own sky since 1.59.
+clear materials and the particles' own since 1.58, your own sky since 1.59, flames and smoke since 1.60.
 
 ## What works with what
 
@@ -798,6 +800,7 @@ Overview: a blocked VTKHDF file beyond the memory budget, no region read.
 | result fields (colour, slices, iso, arrows, streamlines) | limited | limited | yes | no | no | yes | no | limited | KoflCraft meshes: only the data in the file; OF and Fluent: mesh only; overview: see matrix B |
 | derived fields, calculator | limited | limited | yes | no | no | yes | no | limited | needs the input fields; overview: see matrix B |
 | liquid of a two-phase result | – | – | yes | no | no | yes | no | no | needs the liquid's share in the cells (LIQUID001, LIQUID002) |
+| flames, smoke and fog | – | – | yes | no | no | yes | no | no | needs a field in the cells or at the nodes (GAS001, GAS002) |
 | schlieren on planes / line of sight | – | – | yes | no | no | yes | no | no | needs a density or temperature in the cells (SCHL001, SCHL004) |
 | picking, measuring | yes | yes | yes | yes | yes | yes | yes | limited | overview: faces only until a region reads cells |
 | probes | yes | yes | yes | yes | yes | yes | no | yes | STL: no cells (MEAS002); overview: reads the block |
@@ -823,6 +826,7 @@ Overview: a blocked VTKHDF file beyond the memory budget, no region read.
 | derived fields (`field.derive`) | yes | no | yes | overview: refused (FIELD005, no cell velocity or pressure) |
 | field calculator | yes | limited | yes | overview: boundary fields only, no `grad`, `curl`, `div` (FIELD013) |
 | liquid of a two-phase result | yes | no | ? | overview: LIQUID002; with a region untested |
+| flames, smoke and fog | yes | no | yes | overview: GAS002; with a region: its cells only |
 | schlieren on planes | yes | no | yes | overview: SCHL001 |
 | schlieren along the line of sight | yes | no | no | SCHL004, also with a region |
 | quality colouring, threshold | yes | no | yes | |
@@ -842,6 +846,7 @@ Overview: a blocked VTKHDF file beyond the memory budget, no region read.
 | slices, iso-surfaces, arrows | yes | yes | yes | yes | arrows are cut as their slice; region: only its cells |
 | surface values, datum surfaces | ? | yes | yes | yes | documented for flat planes; crinkle untested |
 | liquid of a two-phase result | yes | yes | yes | yes | cut open, not capped; its volume stays that of the whole |
+| flames, smoke and fog | yes | yes | yes | yes | cut flat at the plane also with crinkle; region: only its cells |
 | streamlines | yes | yes | yes | yes | region: lines stop at its border |
 | ride along a streamline | yes | yes | yes | yes | it flies along the whole line, also where a clip plane or cutout cut the mesh away |
 | spray parcels, devices | yes | yes | ? | yes | parcels on the cut-away side are left out |
@@ -866,6 +871,7 @@ A plane or cutout cuts everything unless its targets say otherwise
 | slices, iso-surfaces, arrows, streamlines | yes | yes | the display stays, the values change |
 | ride along a streamline | yes | yes | along the line of the step shown, not a particle's path through time |
 | liquid of a two-phase result | yes | yes | made again at every step, its look kept |
+| flames, smoke and fog | yes | yes | made again from each step's values; give From and To yourself, so that the steps compare |
 | schlieren | yes | yes | made again at every step |
 | units of the values shown (°C, bar, …) | yes | yes | also the parcels', the particles' and the probe history's |
 | colour range over all steps | – | yes | `range: steps` |
@@ -916,7 +922,7 @@ that list alone, and a test holds every command against it.
 | view, fit, zoom to box, saved views, SpaceMouse | – |
 | clip planes, cutouts | regions, threshold, exploded view: they pick from its cells |
 | add, show, hide, colour and fade geometries and scenery | patches, feature lines, problem zones, Prepare for meshing: they work on its faces |
-| porous structures, SPH particles, parcels, devices, time series of them | slices, iso-surfaces, datum surfaces, the liquid: cut through its cells |
+| porous structures, SPH particles, parcels, devices, time series of them | slices, iso-surfaces, datum surfaces, the liquid, flames and smoke: made from its cells |
 | render settings, materials, light | field colouring, derived fields, calculator, arrows, streamlines, schlieren, surface values: they read its fields |
 | pictures, movies, print, PDF, sessions | measurements and probes: their points snap to it |
 | Run monitor, spray charts, chat, settings | – |
@@ -935,6 +941,7 @@ that list alone, and a test holds every command against it.
 | flight through a passage | `stream.set` → `ride.set` → `ride.stop`, `ride.keep` per place to look around → `export.movie` ride |
 | wall values | `surface.set` → `display.color_by` `y_plus` or `wall_shear_stress` (`field.foehn_derive` when the file has none) |
 | two-phase (VOF) run | `series.open` folder → `liquid.set` → `inspect.item` `liquid` for its volume → `export.movie` series |
+| fire or explosion | `mesh.open` → `geometry.add` what stands round it → `gas.set` fire, then smoke → `render.set` a light, exposure below 0 → `export.image` `ray_traced` |
 | compressible flow | `mesh.open` → `schlieren.set` look knife_edge → (3-D) `line_of_sight` → `export.image` |
 | spray run | `series.open` folder → `parcels.set` colour by diameter → `charts.show` → `export.movie` series |
 | SPH run | `series.open` folder → `particles.set` form surface, colour, section or slab and a fixed range → `export.movie` series |
@@ -959,6 +966,8 @@ that list alone, and a test holds every command against it.
 | derived fields, schlieren and grad formulas on an overview | refused | draw a box, sphere or slab region first |
 | schlieren along the line of sight on an overview, also with a region | refused (SCHL004) | open the mesh whole, or use schlieren on planes in a region |
 | the liquid of a two-phase result on an overview | refused (LIQUID002) | open the mesh whole |
+| flames, smoke and fog on an overview | refused (GAS002) | a region |
+| light of the flames on what stands round them in the live picture | not drawn | Ray traced in the Export image window |
 | a ray-traced picture of the porous structure, a blocking's lines or the line-of-sight image | the first two left out, the last drawn as always | leave Ray traced off |
 | datum surfaces on an overview | accepted, not drawn | a region, or a slice |
 | zone, patch or picked-cell regions on an overview | refused (REGION004) | a box, sphere or slab around them |
@@ -1070,6 +1079,7 @@ murmel --version                          # the version in one line
 | Delete or Backspace (Blocking panel open; the Mac's delete key) | delete the selected blocks or corners | Esc (Blocking panel open) | clear the next block's corners or the first face, else Select |
 | Alt + K | schlieren | Shift + L | run monitor |
 | Alt + W | liquid of a two-phase result | | |
+| Alt + G | flames, smoke and fog | | |
 | B, L | field colouring, contour lines | Space | play the series |
 | Ctrl + Shift + E | export image | Ctrl + Shift + M | export movie |
 | Ctrl + S | save session | Ctrl + Z, Ctrl + Shift + Z | undo, redo |

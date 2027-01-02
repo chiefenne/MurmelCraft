@@ -101,6 +101,7 @@ pages!(
     "cutout",
     "datum",
     "schlieren",
+    "gas",
     "liquid",
     "measure",
     "probes",

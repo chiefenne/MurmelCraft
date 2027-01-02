@@ -863,6 +863,9 @@ impl MurmelApp {
                 &d.planes,
             )
         });
+        // Flames, smoke and fog: their grid by id.
+        let gas = self.session.gas_drawn();
+        let gas_key = gas.as_ref().map(|d| (d.grid.id, &d.clips));
         // The render settings and the materials drawn.
         let look = self.session.look;
         let materials = self.session.material_slots();
@@ -903,7 +906,7 @@ impl MurmelApp {
         let rider = self.session.rider_drawn();
         let rider_key = rider.as_ref().map(murmel_engine::rider::RiderDraw::key);
         let key = format!(
-            "{cam:?}|{rider_key:?}|{blocks_key:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{porous_key:?}|{particles_key:?}|{sight_key:?}|{px:?}|{dark}|{clear}|{:?}|{edges}|{clear_layers}|{field:?}|{}|{look:?}|{:?}|{materials:?}",
+            "{cam:?}|{rider_key:?}|{blocks_key:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{porous_key:?}|{particles_key:?}|{sight_key:?}|{px:?}|{dark}|{clear}|{:?}|{edges}|{clear_layers}|{field:?}|{}|{look:?}|{:?}|{materials:?}|{gas_key:?}",
             display.render_mode,
             display.geometry_alpha(),
             self.session.sky.as_ref().map(|k| k.id)
@@ -935,6 +938,7 @@ impl MurmelApp {
                     iso: iso.as_ref(),
                     porous: porous.as_ref(),
                     particles: particles.as_ref(),
+                    gas: gas.as_ref(),
                     geometry_alpha: self.session.display.geometry_alpha(),
                     sight: sight.as_ref(),
                     blocks: blocks.as_ref(),

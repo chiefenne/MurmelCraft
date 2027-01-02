@@ -612,38 +612,46 @@ impl Tracer {
             count: None,
         };
         let read = wgpu::BufferBindingType::Storage { read_only: true };
+        let mut entries = crate::gas::layout_entries(6, wgpu::ShaderStages::COMPUTE).to_vec();
+        entries.extend([
+            buffer(
+                0,
+                wgpu::BufferBindingType::Uniform,
+                Some(size_of::<Run>() as u64),
+            ),
+            buffer(1, read, None),
+            buffer(2, read, None),
+            buffer(3, read, None),
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            buffer(
+                4,
+                wgpu::BufferBindingType::Storage { read_only: false },
+                None,
+            ),
+        ]);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("murmel-trace"),
-            entries: &[
-                buffer(
-                    0,
-                    wgpu::BufferBindingType::Uniform,
-                    Some(size_of::<Run>() as u64),
-                ),
-                buffer(1, read, None),
-                buffer(2, read, None),
-                buffer(3, read, None),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 5,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                buffer(
-                    4,
-                    wgpu::BufferBindingType::Storage { read_only: false },
-                    None,
-                ),
-            ],
+            entries: &entries,
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("murmel-trace"),
             source: wgpu::ShaderSource::Wgsl(
-                format!("{}\n{}", crate::shader_source(), include_str!("trace.wgsl")).into(),
+                format!(
+                    "{}\n{}\n{}",
+                    crate::shader_source(),
+                    include_str!("gas.wgsl"),
+                    include_str!("trace.wgsl")
+                )
+                .into(),
             ),
         });
         let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -773,7 +781,7 @@ impl Tracer {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        globals: &wgpu::BindGroup,
+        (globals, gas): (&wgpu::BindGroup, &crate::gas::GasGpu),
         view: &View<'_>,
         set: &Setting,
         trace: &Trace,
@@ -875,6 +883,7 @@ impl Tracer {
                     binding: 5,
                     resource: wgpu::BindingResource::TextureView(&self.sky.1),
                 });
+                entries.extend(gas.entries(6));
                 let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("murmel-trace"),
                     layout: &self.layout,
@@ -913,16 +922,16 @@ impl Tracer {
                     }
                 }
                 let sums = read(device, queue, &sums, bytes)?;
-                let gain = set.exposure.exp2();
+                let how = Bring {
+                    gain: set.exposure.exp2(),
+                    white: trace.white,
+                    film: view.gas.is_some_and(|d| d.grid.emits > 0.0),
+                    transparent: view.transparent,
+                };
                 for (y, row) in sums.chunks(4 * bw as usize).enumerate() {
                     for (x, s) in row.as_chunks::<4>().0.iter().enumerate() {
                         let at = 4 * ((y0 as usize + y) * w as usize + x0 as usize + x);
-                        out[at..at + 4].copy_from_slice(&screen(
-                            s,
-                            gain,
-                            trace.white,
-                            view.transparent,
-                        ));
+                        out[at..at + 4].copy_from_slice(&screen(s, how));
                     }
                 }
             }
@@ -1014,8 +1023,42 @@ fn tone(c: [f32; 3]) -> [f32; 3] {
     })
 }
 
+/// The tone mapping of a picture with a gas that gives light, as
+/// look.wgsl's `tone_film`.
+fn tone_film(c: [f32; 3]) -> [f32; 3] {
+    let start = 0.6;
+    let low = c[0].min(c[1]).min(c[2]);
+    let offset = if low < 0.08 {
+        low - 6.25 * low * low
+    } else {
+        0.04
+    };
+    c.map(|x| {
+        let x = x - offset;
+        let over = (x - start).max(0.0) / (1.0 - start);
+        x.min(start) + (1.0 - start) * (1.0 - (-over).exp())
+    })
+}
+
+/// How a traced picture's light is brought to the screen.
+#[derive(Clone, Copy)]
+struct Bring {
+    gain: f32,
+    white: bool,
+    /// A gas in it gives light ([`tone_film`]).
+    film: bool,
+    transparent: bool,
+}
+
 /// A pixel of the screen from its sums (trace.wgsl).
-fn screen(s: &[[f32; 4]; 4], gain: f32, white: bool, transparent: bool) -> [u8; 4] {
+fn screen(s: &[[f32; 4]; 4], how: Bring) -> [u8; 4] {
+    let Bring {
+        gain,
+        white,
+        film,
+        transparent,
+    } = how;
+    let tone: fn([f32; 3]) -> [f32; 3] = if film { tone_film } else { tone };
     let n = s[3][3].max(1.0);
     let light: [f32; 3] = std::array::from_fn(|k| s[0][k] / n);
     let lit = if white {

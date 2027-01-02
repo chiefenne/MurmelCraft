@@ -31,6 +31,7 @@ pub mod field;
 pub mod flat;
 pub mod flow_space;
 pub mod foehn;
+pub mod gas;
 pub mod geometry;
 pub mod glyph;
 mod gradient;

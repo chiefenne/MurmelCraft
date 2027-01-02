@@ -40,6 +40,8 @@ pub const MESH: &[(&str, &str)] = &[
     ("stream.*", FIELDS),
     ("schlieren.*", FIELDS),
     ("liquid.*", FIELDS),
+    ("gas.*", FIELDS),
+    ("window.gas", FIELDS),
     ("surface.*", FIELDS),
     ("region.*", CELLS),
     ("geometry.surface", FACES),

@@ -392,6 +392,8 @@ pub(crate) fn same_display(a: &Display, b: &Display) -> bool {
         routes: Vec::new(),
         // The plane handles are painted by the window over the picture.
         hide_handles: false,
+        // The gas is no surface: the renderer draws it from its grid.
+        gas: None,
         ..d.clone()
     };
     same(&a.quality, &b.quality)
@@ -401,6 +403,8 @@ pub(crate) fn same_display(a: &Display, b: &Display) -> bool {
         && same(&a.parcel_data, &b.parcel_data)
         && same(&a.device_data, &b.device_data)
         && same(&a.block_cuts, &b.block_cuts)
+        // (the mesh gives way to what is shown inside it)
+        && a.gas_shown() == b.gas_shown()
         && bare(a) == bare(b)
 }
 
@@ -919,6 +923,7 @@ fn display_for_new_mesh(
         l.field = crate::liquid::find_field(mesh, fields)?;
         Some(l)
     });
+    d.gas = None;
     d.parcels = None;
     d.parcel_data = None;
     d.devices = None;
@@ -1627,6 +1632,8 @@ pub struct Session {
     /// The line-of-sight schlieren image's work between frames
     /// ([`crate::sight`]).
     pub(crate) sight: crate::sight::SightSlot,
+    /// The grid of the gas last drawn ([`crate::gas`]).
+    pub(crate) gas: crate::gas::GasSlot,
     /// The last check of the Heal step ([`crate::heal`]).
     pub(crate) heal_slot: crate::heal::Slot,
     /// The search tree of the slice through a surface ([`crate::solid`]).
@@ -2032,6 +2039,7 @@ impl Session {
             extras_preview: None,
             slice_grid: None,
             sight: crate::sight::SightSlot::default(),
+            gas: crate::gas::GasSlot::default(),
             heal_slot: crate::heal::Slot::default(),
             solid_slot: crate::solid::Slot::default(),
             preview_grids_wait: false,
@@ -2592,6 +2600,7 @@ impl Session {
         self.display.color_before = None;
         self.display.schlieren = None;
         self.display.liquid = None;
+        self.display.gas = None;
         self.display
             .materials
             .retain(|&i, _| matches!(i, Item::Mesh | Item::MeshSurface));
@@ -3853,6 +3862,18 @@ impl Session {
                 .map(|x| x.faces.clone())
                 .collect(),
             clips: preview_clips(d, s.origin, Item::Iso(k as u32)),
+        })
+    }
+
+    /// The flames, smoke and fog drawn now ([`crate::gas`]), relative to
+    /// the surface's origin; `None` without any.
+    pub fn gas_drawn(&self) -> Option<crate::gas::GasDraw> {
+        let g = self.display.gas.as_ref().filter(|g| g.shown())?;
+        let m = self.mesh.as_ref()?;
+        let origin = m.surface.origin;
+        Some(crate::gas::GasDraw {
+            grid: self.gas.grid(&m.mesh, &m.fields, g, origin)?,
+            clips: preview_clips(&self.display, origin, Item::Gas),
         })
     }
 

@@ -6719,6 +6719,116 @@ fn run_monitor_tools() {
     assert_eq!(e.result["runs"]["spec"]["x"], "time");
 }
 
+/// Invariant (the maintainer's card 7 of 2027-01-01): gas.set finds the
+/// fields of fire and smoke by their names, keeps the numbers given and
+/// makes the others from the field's range; a part without a field of its
+/// name is refused until one is named, nonsense is refused and changes
+/// nothing; a session file brings all of it back, a saved default is
+/// where the next part starts, and clearing one part keeps the others.
+/// Breaks when the parts share a number, a refusal leaves half a change,
+/// or the session drops one. The engine's tests do not go through the
+/// tools.
+#[test]
+fn gas_shows_changes_and_comes_back() {
+    let mut s = session();
+    let dir = std::env::temp_dir().join(format!("murmel-gas-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let ok = |tool: &str, input: serde_json::Value, s: &mut Session| {
+        let e = call(tool, input.clone(), s);
+        assert!(e.ok(), "{tool} {input}: {:?}", e.diagnostics);
+        e.result
+    };
+    let code = |input: serde_json::Value, s: &mut Session| {
+        call("gas.set", input, s).diagnostics[0].code.to_string()
+    };
+    let path = root().join("test-fixtures/two-phase/jet.vtu");
+    ok("mesh.open", json!({ "path": path }), &mut s);
+    assert_eq!(code(json!({"part": "fire"}), &mut s), "GAS001");
+    assert_eq!(code(json!({}), &mut s), "TOOL002");
+    assert!(s.display.gas.is_none(), "a refusal shows nothing");
+    for (name, formula) in [
+        ("temperature", "300 + 70000 * x"),
+        ("soot", "1e-3 * z / 0.012"),
+    ] {
+        ok(
+            "field.calculate",
+            json!({"name": name, "formula": formula}),
+            &mut s,
+        );
+    }
+
+    let g = ok("gas.set", json!({"part": "fire"}), &mut s)["gas"].clone();
+    assert_eq!(g["fire"]["field"], "temperature");
+    assert_eq!(g["fire"]["from"], 1300.0);
+    let to = g["fire"]["to"].as_f64().unwrap();
+    assert!((1900.0..2000.0).contains(&to), "{to}");
+    assert!(g["smoke"].is_null());
+    let g = ok(
+        "gas.set",
+        json!({"part": "smoke", "density": 5, "color": "#102030"}),
+        &mut s,
+    );
+    assert_eq!(g["gas"]["smoke"]["field"], "soot");
+    // 5: a fiftieth of the longest side lets 37 % through.
+    let depth = g["gas"]["smoke"]["depth"].as_f64().unwrap();
+    assert!((depth - 0.024 / 50.0).abs() < 1e-6, "{depth}");
+    assert_eq!(g["gas"]["fire"]["to"], to, "the fire stays");
+    let g = ok(
+        "gas.set",
+        json!({"part": "glow", "field": "speed", "from": 7, "to": 6}),
+        &mut s,
+    );
+    assert_eq!(
+        (&g["gas"]["glow"]["from"], &g["gas"]["glow"]["to"]),
+        (&json!(7.0), &json!(6.0))
+    );
+
+    let before = s.display.gas.clone();
+    for (bad, want) in [
+        (json!({"part": "glow", "from": 2, "to": 2}), "GAS002"),
+        (json!({"part": "glow", "field": "nothing"}), "FIELD002"),
+        (json!({"part": "smoke", "density": -1}), "GAS002"),
+        (json!({"part": "smoke", "brightness": 1}), "TOOL002"),
+        (json!({"part": "fire", "color": "#ffffff"}), "TOOL002"),
+        (json!({"part": "fire", "temperature": "nothing"}), "GAS002"),
+        (json!({"density": 2}), "TOOL002"),
+    ] {
+        assert_eq!(code(bad.clone(), &mut s), want, "{bad}");
+        assert_eq!(s.display.gas, before, "{bad}");
+    }
+    assert!(s.gas_drawn().is_some());
+
+    // The session brings it back; hidden it stays hidden.
+    ok(
+        "gas.set",
+        json!({"enabled": false, "detail": "fine"}),
+        &mut s,
+    );
+    assert!(s.gas_drawn().is_none());
+    let file = dir.join("s.murmel");
+    ok("session.save", json!({ "path": file }), &mut s);
+    let kept = s.display.gas.clone();
+    let mut again = session();
+    ok("session.load", json!({ "path": file }), &mut again);
+    assert_eq!(again.display.gas, kept);
+
+    // A saved default is where a new part starts.
+    ok("gas.clear", json!({"part": "glow"}), &mut s);
+    assert!(s.display.gas.as_ref().unwrap().smoke.is_some());
+    assert_eq!(
+        call("gas.clear", json!({"part": "glow"}), &mut s).diagnostics[0].code,
+        "GAS003"
+    );
+    // (kept for this session alone: the test has no settings folder)
+    let keep = json!({"item": "gas", "keys": ["smoke_density"]});
+    let e = call("settings.set_default", keep, &mut s);
+    assert_eq!(e.diagnostics[0].code, "SET001");
+    ok("gas.clear", json!({}), &mut s);
+    let g = ok("gas.set", json!({"part": "smoke"}), &mut s);
+    assert_eq!(g["gas"]["smoke"]["density"], 5.0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Invariant: liquid.set finds the liquid's field by its name and shows a
 /// surface that keeps the cells' volume, in the four pieces there are (a
 /// jet, two drops, a pool); its eye, colouring, thin colour, opacity and own colour change it, a session file brings it back
@@ -8969,7 +9079,7 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.59\""), "the session format of today");
+    assert!(text.contains("\"1.60\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);

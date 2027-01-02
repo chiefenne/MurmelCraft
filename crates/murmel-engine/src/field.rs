@@ -493,6 +493,8 @@ pub struct FieldSet {
     bins: OnceLock<Arc<crate::bins::CellBins>>,
     /// The cells on the grid of a slice's preview ([`crate::slice_preview`]).
     voxels: OnceLock<Arc<crate::slice_preview::Voxels>>,
+    /// The same on the finer grid of a gas ([`crate::gas::Detail`]).
+    voxels_fine: OnceLock<Arc<crate::slice_preview::Voxels>>,
     /// Values made once per field and component (colour mode field and
     /// every iso-surface ask for them again on each redraw).
     cache: ValueCache,
@@ -542,6 +544,7 @@ impl FieldSet {
             grid: OnceLock::new(),
             bins: OnceLock::new(),
             voxels: OnceLock::new(),
+            voxels_fine: OnceLock::new(),
             cache: ValueCache::default(),
             derived: Vec::new(),
             volume_ranges: HashMap::new(),
@@ -706,6 +709,9 @@ impl FieldSet {
         }
         if let Some(v) = from.voxels.get() {
             let _ = self.voxels.set(v.clone());
+        }
+        if let Some(v) = from.voxels_fine.get() {
+            let _ = self.voxels_fine.set(v.clone());
         }
     }
 
@@ -1037,12 +1043,25 @@ impl FieldSet {
     /// The cells of `mesh` on the grid of a slice's preview
     /// ([`crate::slice_preview`]), made once.
     pub(crate) fn voxels(&self, mesh: &Mesh) -> &crate::slice_preview::Voxels {
-        self.voxels.get_or_init(|| {
+        self.voxels_of(mesh, crate::gas::Detail::Normal)
+    }
+
+    /// The same grid at a detail of a gas ([`crate::gas`]).
+    pub(crate) fn voxels_of(
+        &self,
+        mesh: &Mesh,
+        detail: crate::gas::Detail,
+    ) -> &crate::slice_preview::Voxels {
+        let slot = match detail {
+            crate::gas::Detail::Normal => &self.voxels,
+            crate::gas::Detail::Fine => &self.voxels_fine,
+        };
+        slot.get_or_init(|| {
             let _phase = murmel_mesh::profile::span("field.voxels");
             let t = self.topology(mesh);
             Arc::new(crate::slice_preview::Voxels::build(
                 mesh,
-                crate::slice_preview::VOXELS,
+                detail.voxels(),
                 |c| t.nodes_of(c),
                 |c| t.centre.get(c).copied().unwrap_or([f64::NAN; 3]),
             ))
@@ -1641,6 +1660,7 @@ impl FieldSet {
             origin,
             spans: Default::default(),
             liquid: Default::default(),
+            smooth: Default::default(),
         })
     }
 }
@@ -1675,6 +1695,9 @@ pub struct FieldValues {
     /// The surface of the liquid these values are the share of, made the
     /// first time it is drawn ([`crate::liquid`]).
     pub(crate) liquid: crate::bins::Kept<std::sync::Arc<crate::liquid::Body>>,
+    /// These values on the grid of a gas, by its detail
+    /// ([`crate::gas`]).
+    pub(crate) smooth: [crate::bins::Kept<std::sync::Arc<Vec<f32>>>; 2],
 }
 
 impl FieldValues {

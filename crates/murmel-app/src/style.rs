@@ -185,6 +185,7 @@ pub mod icon {
     pub const SLICE_Z: &str = "\u{E37A}";
     pub const WAVES: &str = "\u{E283}";
     pub const DROPLET: &str = "\u{E0B8}";
+    pub const FLAME: &str = "\u{E0D7}";
     pub const SPLINE: &str = "\u{E38F}";
     pub const ARROW: &str = "\u{E498}";
     pub const PAINTBRUSH: &str = "\u{E2E7}";

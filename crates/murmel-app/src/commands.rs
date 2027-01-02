@@ -152,6 +152,7 @@ impl MurmelApp {
                 "window.export_again" => self.export_again(),
                 "window.export_movie" => self.open_movie(),
                 "window.derived" => self.open_derived(),
+                "window.gas" => self.gas.open = true,
                 "window.porous" => self.open_porous(),
                 "window.particles" => self.show_particles = !self.show_particles,
                 "window.particles_open" => self.particles_open_dialog(),

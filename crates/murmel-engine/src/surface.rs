@@ -1857,6 +1857,7 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
                 | Item::Datum(_)
                 | Item::MeshSurface
                 | Item::Liquid
+                | Item::Gas
         )
     };
     let mesh_items =
@@ -1884,6 +1885,7 @@ pub fn extras_only(old: &Display, new: &Display) -> bool {
         added: new.added.clone(),
         datums: new.datums.clone(),
         liquid: new.liquid.clone(),
+        gas: new.gas.clone(),
         parcels: new.parcels.clone(),
         parcel_data: new.parcel_data.clone(),
         devices: new.devices.clone(),
@@ -2648,6 +2650,7 @@ fn selected(mesh: &Mesh, display: &Display, poly: &Poly) -> bool {
         | Item::Cutout(_)
         | Item::Datum(_)
         | Item::Liquid
+        | Item::Gas
         | Item::Schlieren => false,
     })
 }

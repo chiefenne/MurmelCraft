@@ -1573,6 +1573,75 @@ fn the_liquid_in_the_window() {
     assert!(!h.state().session.display.liquid_shown());
 }
 
+/// Invariant (the maintainer's card 7 of 2027-01-01): "Add fire, smoke
+/// or fog…" opens the window; ticking Fire there shows it from the
+/// temperature, its controls have clean names, its numbers and the eye of
+/// its row go through gas.set, and unticking hides it. Breaks if a
+/// control loses its name or changes the picture behind the tools' back;
+/// the tool tests do not click.
+#[test]
+fn fire_and_smoke_in_the_window() {
+    let mut h = harness();
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-fixtures");
+    h.state_mut().open_path(fixtures.join("two-phase/jet.vtu"));
+    h.state_mut().call(
+        "field.calculate",
+        serde_json::json!({"name": "temperature", "formula": "300 + 70000 * x"}),
+    );
+    h.run_steps(3);
+    add_from(&mut h, "Slices and surfaces", "Add fire, smoke or fog…");
+    h.run_steps(3);
+    assert!(h.state().gas.open && h.state().session.display.gas.is_none());
+    h.get_by_role_and_label(Role::CheckBox, "Fire").click();
+    h.run_steps(3);
+    let fire = |h: &Harness<'_, MurmelApp>| {
+        h.state()
+            .session
+            .display
+            .gas
+            .as_ref()
+            .and_then(|g| g.fire.clone())
+            .unwrap()
+    };
+    assert!(fire(&h).enabled && fire(&h).field.name == "temperature");
+    // Glow takes the first field there is: none has its name.
+    h.get_by_role_and_label(Role::CheckBox, "Glow").click();
+    h.run_steps(3);
+    for name in [
+        "Fire: Field: temperature",
+        "Glow: Colour",
+        "From",
+        "Steepness",
+    ] {
+        assert!(h.query_all_by_label(name).next().is_some(), "{name}");
+    }
+    assert_eq!(problems(&h), Vec::<String>::new(), "the window");
+
+    h.get_by_role_and_label(Role::CheckBox, "Fire").click();
+    h.run_steps(3);
+    assert!(!fire(&h).enabled && h.state().session.gas_drawn().is_some());
+    h.get_by_label("Hide Fire, smoke and fog").click();
+    h.run_steps(3);
+    assert!(h.state().session.gas_drawn().is_none());
+    h.get_by_role_and_label(Role::Button, "Fire, smoke and fog")
+        .click();
+    h.run_steps(3);
+    assert_eq!(
+        h.state().session.display.selection,
+        [murmel_engine::Item::Gas]
+    );
+    // The status line names it, not the mesh, once the import's notice
+    // is gone.
+    h.state_mut().notice = None;
+    h.run_steps(2);
+    let status = (h.root().children_recursive())
+        .find(|n| n.accesskit_node().role() == Role::Status)
+        .and_then(|n| n.accesskit_node().label())
+        .unwrap();
+    assert!(status.contains("Selected Fire, smoke and fog"), "{status}");
+    assert_eq!(problems(&h), Vec::<String>::new(), "Properties");
+}
+
 /// Invariant (the maintainer's cards 6 and 7 of 2026-12-09, stage 2):
 /// on a 3-D result "Add schlieren image" makes the image along the line
 /// of sight, its named "Line of sight" box ticked and the view

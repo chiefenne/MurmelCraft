@@ -91,6 +91,11 @@ window, `murmel` and the MCP server.
   surface that keeps its volume, down to threads and drops one cell thick,
   on any cell shape; its volume, pieces and bubbles stated, and liquid
   thinner than the cells told apart on request ([liquid.md](liquid.md)).
+- Flames, smoke and fog from the fields of a result (`gas.set`, Alt + G):
+  fire in the colour of its temperature by Planck's law, a glow in a colour
+  of your own, smoke and fog that take and scatter light; in the window and
+  ray traced, where flames light what stands round them
+  ([ray-tracing.md](ray-tracing.md#flames-smoke-and-fog)).
 - Schlieren and shadowgraph (`schlieren.set`, Alt + K): a compressible
   result as a schlieren system sees it, on the walls, slices and 2-D
   results: exponential (Quirk and Karni), knife edge at any angle, colour

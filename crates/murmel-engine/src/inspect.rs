@@ -963,6 +963,32 @@ fn rows_in_metres(open: &OpenMesh, display: &Display, item: Item) -> Vec<Row> {
             v.push(row("enabled", l.enabled));
             v
         }
+        Item::Gas => {
+            let Some(g) = &display.gas else {
+                return Vec::new();
+            };
+            let mut v = vec![row("id", crate::gas::GAS)];
+            for (k, p) in g.parts().filter(|(_, p)| p.enabled) {
+                use crate::gas::Kind;
+                let key = match k {
+                    Kind::Fire => "gas_fire",
+                    Kind::Glow => "gas_glow",
+                    Kind::Smoke => "gas_smoke",
+                    Kind::Fog => "gas_fog",
+                };
+                let between = format!("{}: {} … {}", p.field.name, sig(p.from), sig(p.to));
+                v.push(row(key, between));
+                // How deep 37 % of the light gets where it is full.
+                let depth = sig(crate::gas::depth(m, p.amount));
+                match k {
+                    Kind::Smoke => v.push(unit("gas_smoke_depth", depth, "m")),
+                    Kind::Fog => v.push(unit("gas_fog_depth", depth, "m")),
+                    Kind::Fire | Kind::Glow => {}
+                }
+            }
+            v.push(row("enabled", g.enabled));
+            v
+        }
         Item::Schlieren => {
             let Some(x) = &display.schlieren else {
                 return Vec::new();

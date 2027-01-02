@@ -37,6 +37,7 @@ workflows. Pictures are in the [gallery](gallery.md), every tool input in
 | [Fly along a recorded flight](recipes/everyday.md#fly-recorded) | [Everyday work](recipes/everyday.md) |
 | [The particles of an SPH run: a picture, a slab, the liquid's surface, a movie](recipes/everyday.md#sph-particles) | [Everyday work](recipes/everyday.md) |
 | [The liquid of a two-phase run: a picture, its volume, a movie](recipes/everyday.md#two-phase-liquid) | [Everyday work](recipes/everyday.md) |
+| [A fire with its smoke, and the light it throws](recipes/everyday.md#fire-and-smoke) | [Everyday work](recipes/everyday.md) |
 | [Check a block topology for KoflCraft and see it](recipes/everyday.md#check-blocking) | [Everyday work](recipes/everyday.md) |
 | [Start a blocking on an STL: corners tied to the wall](recipes/everyday.md#blocking-corners) | [Everyday work](recipes/everyday.md) |
 | [Block a duct: a section swept along it, a face extruded](recipes/everyday.md#blocking-build) | [Everyday work](recipes/everyday.md) |

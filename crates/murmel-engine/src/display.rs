@@ -172,6 +172,8 @@ pub enum Item {
     /// The liquid of a two-phase result (`liquid`), when
     /// `Display::liquid` is set.
     Liquid,
+    /// Flames, smoke and fog (`gas`), when `Display::gas` is set.
+    Gas,
 }
 
 impl Item {
@@ -206,6 +208,7 @@ impl Item {
             Item::Blocks => "blocks".into(),
             Item::Schlieren => "schlieren".into(),
             Item::Liquid => crate::liquid::LIQUID.into(),
+            Item::Gas => crate::gas::GAS.into(),
             Item::Surface(i) => format!("surface:{}", i + 1),
             Item::Geometry(i) => format!("geometry:{}", i + 1),
             Item::Cutout(i) => format!("cutout:{}", i + 1),
@@ -240,6 +243,9 @@ impl Item {
         }
         if id == crate::liquid::LIQUID {
             return Some(Item::Liquid);
+        }
+        if id == crate::gas::GAS {
+            return Some(Item::Gas);
         }
 
         let (area, name) = id.split_once(':')?;
@@ -505,6 +511,9 @@ pub struct Display {
     /// The liquid of a two-phase result as one closed surface
     /// (`liquid.set`, [`crate::liquid`]).
     pub liquid: Option<crate::liquid::Liquid>,
+    /// Flames, smoke and fog from the result's fields (`gas.set`,
+    /// [`crate::gas`]).
+    pub gas: Option<crate::gas::Gas>,
     /// Their traces, made when their seeds, field or limits change
     /// (`Session::redraw`); `None` while there are none.
     pub stream_traces: Option<Arc<Traces>>,
@@ -717,6 +726,7 @@ impl Display {
                     | Item::Parcels
                     | Item::Devices
                     | Item::Liquid
+                    | Item::Gas
             )
         };
         if v == Visibility::Isolate && items.iter().any(result) {
@@ -768,6 +778,11 @@ impl Display {
                 (Item::Liquid, Some(on)) => {
                     if let Some(l) = &mut self.liquid {
                         l.enabled = on;
+                    }
+                }
+                (Item::Gas, Some(on)) => {
+                    if let Some(g) = &mut self.gas {
+                        g.enabled = on;
                     }
                 }
                 (Item::Blocks, Some(on)) => self.show_blocks = on,
@@ -845,6 +860,7 @@ impl Display {
                             | Item::Stream(_)
                             | Item::MeshSurface
                             | Item::Liquid
+                            | Item::Gas
                     )
             })
             .collect();
@@ -1097,6 +1113,7 @@ impl Display {
             Item::Blocks => self.block_boxes.is_some(),
             Item::Schlieren => self.schlieren.is_some(),
             Item::Liquid => self.liquid.is_some(),
+            Item::Gas => self.gas.is_some(),
             Item::Region(k) => (k as usize) < self.regions.len(),
             Item::Stream(k) => (k as usize) < self.streams.len(),
             Item::Surface(k) => (k as usize) < self.surfaces.len(),
@@ -1456,6 +1473,12 @@ impl Display {
             || self.surfaces_shown()
             || self.datums_shown()
             || self.liquid_shown()
+            || self.gas_shown()
+    }
+
+    /// Whether flames, smoke or fog are drawn.
+    pub fn gas_shown(&self) -> bool {
+        self.gas.as_ref().is_some_and(|g| g.shown())
     }
 
     /// Whether the liquid of a two-phase result is drawn.
@@ -1877,6 +1900,9 @@ impl Display {
         if self.liquid_shown() {
             v.push(Item::Liquid);
         }
+        if self.gas_shown() {
+            v.push(Item::Gas);
+        }
         v
     }
 
@@ -1903,6 +1929,9 @@ impl Display {
         }
         if let Some(l) = &mut self.liquid {
             l.enabled &= keep(Item::Liquid);
+        }
+        if let Some(g) = &mut self.gas {
+            g.enabled &= keep(Item::Gas);
         }
         if let Some(p) = &mut self.parcels {
             p.enabled &= keep(Item::Parcels);
@@ -2067,6 +2096,7 @@ impl Display {
             | Item::Datum(_)
             | Item::MeshSurface
             | Item::Liquid
+            | Item::Gas
             | Item::Schlieren => false,
         }
     }

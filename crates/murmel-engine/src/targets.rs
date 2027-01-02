@@ -107,6 +107,7 @@ pub fn is_result(item: Item) -> bool {
             | Item::Parcels
             | Item::Devices
             | Item::Liquid
+            | Item::Gas
     )
 }
 
@@ -126,7 +127,8 @@ const ARROWS: u32 = DATUMS + MAX_DATUMS as u32;
 const PARCELS: u32 = ARROWS + 1;
 const DEVICES: u32 = PARCELS + 1;
 const LIQUID: u32 = DEVICES + 1;
-const _: () = assert!(LIQUID < u128::BITS);
+const GAS: u32 = LIQUID + 1;
+const _: () = assert!(GAS < u128::BITS);
 
 fn bit(item: Item) -> Option<u32> {
     let within = |k: u32, start: u32, n: usize| ((k as usize) < n).then_some(start + k);
@@ -142,6 +144,7 @@ fn bit(item: Item) -> Option<u32> {
         Item::Parcels => Some(PARCELS),
         Item::Devices => Some(DEVICES),
         Item::Liquid => Some(LIQUID),
+        Item::Gas => Some(GAS),
         _ => None,
     }
 }
@@ -160,6 +163,7 @@ fn item_of(b: u32) -> Option<Item> {
         PARCELS => Item::Parcels,
         DEVICES => Item::Devices,
         LIQUID => Item::Liquid,
+        GAS => Item::Gas,
         _ => return None,
     })
 }
@@ -226,6 +230,7 @@ pub fn id(item: Item) -> String {
         Item::Parcels => "parcels".into(),
         Item::Devices => "devices".into(),
         Item::Liquid => crate::liquid::LIQUID.into(),
+        Item::Gas => crate::gas::GAS.into(),
         _ => String::new(),
     }
 }
@@ -239,6 +244,7 @@ pub fn parse(id: &str) -> Option<Item> {
         "parcels" => Item::Parcels,
         "devices" => Item::Devices,
         crate::liquid::LIQUID => Item::Liquid,
+        crate::gas::GAS => Item::Gas,
         _ => {
             let (area, n) = id.split_once(':')?;
             if area == "geometry" && n == crate::geometry::CASE {
@@ -297,7 +303,13 @@ mod tests {
         all.extend((0..MAX_SURFACES as u32).map(Item::Surface));
         all.extend((0..MAX_STREAMS as u32).map(Item::Stream));
         all.extend((0..MAX_DATUMS as u32).map(Item::Datum));
-        all.extend([Item::Arrows, Item::Parcels, Item::Devices, Item::Liquid]);
+        all.extend([
+            Item::Arrows,
+            Item::Parcels,
+            Item::Devices,
+            Item::Liquid,
+            Item::Gas,
+        ]);
         let set = ItemSet::of(&all).unwrap();
         assert_eq!(set.items(), all);
         for &i in &all {

@@ -3789,3 +3789,233 @@ fn a_traced_parcel_is_a_whole_sphere() {
     assert!((far - 1.0).abs() < 0.01, "{far:.3}");
     assert!(live < 0.95);
 }
+
+/// A flame with smoke above it from two fields, as the live picture
+/// shows them: the flame's colour goes from red at its rim to orange
+/// inside, the smoke darkens what is behind it, and the box's
+/// edges before the gas stay sharp. The tests of the law of light use an
+/// even gas and no colour of a temperature; the wrong place of the grid,
+/// a mirrored axis or a lost black body colour moves pixels only here.
+#[test]
+fn a_flame_and_its_smoke() {
+    use murmel_engine::calc::Formula;
+    use murmel_engine::gas::{Detail, Gas, Kind, Part, Start};
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    s.open(&root().join("test-fixtures/two-phase/jet.vtu"))
+        .unwrap();
+    let wide = "((z - 0.006) ^ 2 + (y - 0.005) ^ 2)";
+    for (name, formula) in [
+        (
+            "temperature",
+            format!("300 + 1900 * exp(-{wide} / (0.001 + 0.1 * x) ^ 2) * max(0, 1 - x / 0.02)"),
+        ),
+        (
+            "soot",
+            format!("exp(-{wide} / (0.001 + 0.13 * x) ^ 2) * max(0, x - 0.01) / 0.01"),
+        ),
+    ] {
+        s.calculate(Formula {
+            name: name.into(),
+            formula,
+            unit: None,
+        })
+        .unwrap();
+    }
+    let mut g = Gas::new(Detail::Normal);
+    for (k, name, from, to) in [
+        (Kind::Fire, "temperature", 900.0, 2200.0),
+        (Kind::Smoke, "soot", 0.0, 1.0),
+    ] {
+        let (amount, power, color) = Start::default().of(k);
+        *g.part_mut(k) = Some(Part {
+            field: murmel_engine::FieldChoice {
+                name: name.into(),
+                component: murmel_mesh::Component::Magnitude,
+            },
+            from,
+            to,
+            enabled: true,
+            power,
+            amount,
+            color,
+            temperature: None,
+        });
+    }
+    s.display.gas = Some(g);
+    s.display.mesh_look = murmel_engine::MeshLook::Outline;
+    s.camera.set_standard(StandardView::ISO);
+    s.fit();
+    s.redraw();
+    check_session("flame-and-smoke", &s);
+}
+
+/// The channel of `field_session` seen from the front in parallel light,
+/// full of a gas that is as strong everywhere.
+fn gas_session(kind: murmel_engine::gas::Kind, amount: f64, color: [u8; 3]) -> Session {
+    use murmel_engine::gas::{Detail, Gas, Part};
+    let mut s = field_session("pressure", murmel_mesh::Component::Magnitude);
+    s.display.color_by = ColorBy::Solid;
+    let mut g = Gas::new(Detail::Normal);
+    *g.part_mut(kind) = Some(Part {
+        field: s.display.field.clone().unwrap(),
+        from: -1e9,
+        to: -1e8,
+        enabled: true,
+        power: 1.0,
+        amount,
+        color: murmel_engine::theme::Rgb(color),
+        temperature: None,
+    });
+    s.display.gas = Some(g);
+    s.camera.projection = murmel_engine::Projection::Orthographic;
+    s.camera.set_standard(StandardView::FRONT);
+    s.redraw();
+    s.fit();
+    s
+}
+
+/// `s` with a gas that is nowhere.
+fn without_gas(s: &Session) -> Session {
+    let mut s = s.clone();
+    for k in murmel_engine::gas::Kind::ALL {
+        if let Some(p) = s.display.gas.as_mut().unwrap().part_mut(k) {
+            (p.from, p.to) = (1e8, 1e9);
+        }
+    }
+    s
+}
+
+/// The mean of the picture's middle, in linear light.
+fn middle(rgba: &[u8]) -> [f64; 3] {
+    let linear = |c: u8| ((f64::from(c) / 255.0 + 0.055) / 1.055).powf(2.4);
+    let mut sum = [0.0; 3];
+    for y in 152..168 {
+        for x in 226..254 {
+            for (k, to) in sum.iter_mut().enumerate() {
+                *to += linear(rgba[4 * (y * 480 + x) + k]);
+            }
+        }
+    }
+    sum.map(|v| v / (16.0 * 28.0))
+}
+
+/// How deep the channel is from the front, in lengths of its longest
+/// side.
+fn depth_of(s: &Session) -> f64 {
+    let b = s.mesh.as_ref().unwrap().mesh.bounds();
+    let side = [0, 1, 2].map(|k| b.max[k] - b.min[k]);
+    side[1] / side[0].max(side[1]).max(side[2])
+}
+
+/// Invariant: an even gas lets through the share of light the law of
+/// Beer and Lambert says, and shines as its light summed over the way
+/// says, in the live picture and the traced one alike. Breaks when a
+/// density is taken per step or per grid cell, when a collision is thrown
+/// with the wrong chance, or when light given before one counts twice. A
+/// reference picture would only show that nothing changed.
+#[test]
+fn an_even_gas_follows_the_law_of_light() {
+    use murmel_engine::gas::Kind;
+    let amount = 0.3;
+    let smoke = gas_session(Kind::Smoke, amount, [0; 3]);
+    let bare = without_gas(&smoke);
+    let trace = || murmel_render::Trace::new(64);
+    let live = |s: &Session| middle(&render_session(s, 480, 320).unwrap().rgba);
+    let lets = (-10.0 * amount * depth_of(&smoke)).exp();
+    println!("lets {lets:.3} through");
+    assert!((0.1..0.9).contains(&lets));
+    let (before, want) = (live(&bare), live(&bare).map(|v| v * lets));
+    assert!(before[2] > 0.001);
+    for (name, got) in [
+        ("live", live(&smoke)),
+        ("traced", middle(&traced(&smoke, trace()).rgba)),
+    ] {
+        for k in 0..3 {
+            let off = got[k] / want[k] - 1.0;
+            assert!(off.abs() < 0.08, "{name} {k}: {got:?} {want:?}");
+        }
+    }
+    // a faint light is shown as it is, over the backdrop
+    let bright = 0.05;
+    let glow = gas_session(Kind::Glow, bright, [0, 255, 0]);
+    let want = before[1] + 10.0 * bright * depth_of(&glow);
+    for (name, got) in [
+        ("live", live(&glow)),
+        ("traced", middle(&traced(&glow, trace()).rgba)),
+    ] {
+        println!("{name}: glow {:.4}, {want:.4} wanted", got[1]);
+        assert!((got[1] / want - 1.0).abs() < 0.12, "{name}: {got:?} {want}");
+        assert!((got[0] / before[0] - 1.0).abs() < 0.05, "{name}: {got:?}");
+    }
+}
+
+/// Invariant: a white fog in light that is white from everywhere cannot
+/// be seen, however dense it is, and no light is lost where it meets
+/// walls and glass. Breaks when the phase function and its chance differ,
+/// when a path ends in the fog, or when fog between a surface and a lamp
+/// is counted wrongly.
+#[test]
+fn white_fog_in_white_light_stays_white() {
+    let mut s = gas_session(murmel_engine::gas::Kind::Fog, 8.0, [255; 3]);
+    s.camera.projection = murmel_engine::Projection::Perspective;
+    s.camera.set_standard(StandardView::ISO);
+    s.look.floor.shown = true;
+    s.display.render_mode = RenderMode::Shaded;
+    s.redraw();
+    s.fit();
+    let white = murmel_render::Trace {
+        white: true,
+        ..murmel_render::Trace::new(36)
+    };
+    let shot = traced(&s, white);
+    let linear = |c: u8| ((f64::from(c) / 255.0 + 0.055) / 1.055).powf(2.4) / 0.125;
+    let mean = (shot.rgba.as_chunks::<4>().0.iter())
+        .map(|p| linear(p[1]))
+        .sum::<f64>()
+        / (480.0 * 320.0);
+    println!("mean {mean:.4}");
+    assert!((mean - 1.0).abs() < 0.01, "{mean}");
+}
+
+/// Invariant: thin fog looks the same live, where light is sent on once,
+/// and traced; a plane that cuts the gas cuts it in both pictures.
+/// Breaks when the live picture weighs a lamp or the sky otherwise than
+/// the rays find them, or a cut is turned round in one of the two.
+#[test]
+fn thin_fog_is_lit_and_cut_alike_live_and_traced() {
+    let mut s = gas_session(murmel_engine::gas::Kind::Fog, 0.1, [255; 3]);
+    s.look.environment = murmel_engine::look::Environment::SoftBox;
+    s.look.shadows.ground = false;
+    s.redraw();
+    let live = middle(&render_session(&s, 480, 320).unwrap().rgba);
+    let rays = middle(&traced(&s, murmel_render::Trace::new(100)).rgba);
+    println!("live {live:?} traced {rays:?}");
+    for k in 0..3 {
+        assert!((live[k] / rays[k] - 1.0).abs() < 0.2, "{live:?} {rays:?}");
+    }
+    let bare = without_gas(&s);
+    let without = middle(&render_session(&bare, 480, 320).unwrap().rgba);
+    assert!(live[1] > 1.3 * without[1], "{live:?} {without:?}");
+    // cut at the middle of the channel: the right half goes
+    let b = s.mesh.as_ref().unwrap().mesh.bounds();
+    let c = [0, 1, 2].map(|k| 0.5 * (b.min[k] + b.max[k]) - if k == 0 { 0.2 } else { 0.0 });
+    s.display.clips.push(murmel_engine::Clip {
+        targets: murmel_engine::targets::Targets::All,
+        origin: c,
+        normal: [1.0, 0.0, 0.0],
+        mode: murmel_engine::ClipMode::Crinkle,
+        enabled: true,
+    });
+    s.redraw();
+    let without = middle(&render_session(&without_gas(&s), 480, 320).unwrap().rgba);
+    for got in [
+        middle(&render_session(&s, 480, 320).unwrap().rgba),
+        middle(&traced(&s, murmel_render::Trace::new(64)).rgba),
+    ] {
+        assert!(
+            (got[1] / without[1] - 1.0).abs() < 0.05,
+            "{got:?} {without:?}"
+        );
+    }
+}

@@ -134,6 +134,32 @@ impl Voxels {
         }
     }
 
+    /// What `of` makes of the value smooth colours show at the centre of
+    /// each grid cell, NaN where there is none.
+    pub(crate) fn smooth_values<T: Send + Clone>(
+        &self,
+        values: &FieldValues,
+        mesh: &Mesh,
+        fields: &FieldSet,
+        of: impl Fn(f64) -> T + Sync,
+    ) -> Vec<T> {
+        murmel_mesh::par::collect(self.cell.len(), 1 << 14, |r| {
+            let mut tets = CellTets::default();
+            r.map(|i| {
+                let c = self.cell[i];
+                if c == NO_CELL {
+                    return of(f64::NAN);
+                }
+                let v = values.flat(c, NO_CELL);
+                if !v.is_finite() {
+                    return of(f64::NAN);
+                }
+                of(tets.value(mesh, fields, values, c, self.centre(i), v))
+            })
+            .collect()
+        })
+    }
+
     /// The centre of grid cell `i`.
     fn centre(&self, i: usize) -> [f64; 3] {
         let d = self.dims;
@@ -319,21 +345,7 @@ impl IsoGrid {
         fields: &FieldSet,
         origin: [f64; 3],
     ) -> IsoGrid {
-        let smooth: Vec<f64> = murmel_mesh::par::collect(voxels.cell.len(), 1 << 14, |r| {
-            let mut tets = CellTets::default();
-            r.map(|i| {
-                let c = voxels.cell[i];
-                if c == NO_CELL {
-                    return f64::NAN;
-                }
-                let v = values.flat(c, NO_CELL);
-                if !v.is_finite() {
-                    return f64::NAN;
-                }
-                tets.value(mesh, fields, values, c, voxels.centre(i), v)
-            })
-            .collect()
-        });
+        let smooth: Vec<f64> = voxels.smooth_values(values, mesh, fields, |v| v);
         let (min, max) = smooth
             .iter()
             .filter(|v| v.is_finite())

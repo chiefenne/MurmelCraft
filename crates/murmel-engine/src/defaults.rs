@@ -84,6 +84,9 @@ pub enum Kind {
     /// How the liquid of a two-phase result starts: its colouring and
     /// whether liquid thinner than the cells is told apart.
     Liquid,
+    /// What new flames, smoke and fog start with: how bright or dense,
+    /// how steeply they grow, their colours and how fine their grid is.
+    Gas,
     /// How exported pictures and movies start: size, background,
     /// overlays and print resolution (the maintainer's card of
     /// 2026-12-13, "Defaults + named presets").
@@ -110,7 +113,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 27] = [
+    pub const ALL: [Kind; 28] = [
         Kind::Arrows,
         Kind::Slice,
         Kind::Iso,
@@ -130,6 +133,7 @@ impl Kind {
         Kind::Monitor,
         Kind::Schlieren,
         Kind::Liquid,
+        Kind::Gas,
         Kind::Export,
         Kind::Step,
         Kind::Blocking,
@@ -161,6 +165,7 @@ impl Kind {
             Kind::Monitor => "monitor",
             Kind::Schlieren => "schlieren",
             Kind::Liquid => "liquid",
+            Kind::Gas => "gas",
             Kind::Export => "export",
             Kind::Step => "step",
             Kind::Blocking => "blocking",
@@ -235,6 +240,7 @@ impl Kind {
             Kind::Monitor => &["plots", "x", "x_log", "follow"],
             Kind::Schlieren => &["look", "sensitivity", "angle", "line_of_sight"],
             Kind::Liquid => &["color", "thin"],
+            Kind::Gas => &crate::gas::Start::KEYS,
             Kind::Export => &crate::export_look::KEYS,
             Kind::Step => &["preset", "angle_deg", "wall_per_part"],
             Kind::Blocking => &crate::blocking::LOOK_KEYS,
@@ -259,6 +265,7 @@ impl Kind {
             Item::Parcels => Kind::Parcels,
             Item::Schlieren => Kind::Schlieren,
             Item::Liquid => Kind::Liquid,
+            Item::Gas => Kind::Gas,
             _ => return None,
         })
     }
@@ -304,6 +311,7 @@ impl Kind {
             Kind::Monitor => serde_json::to_value(crate::monitor::MonitorSpec::default()),
             Kind::Schlieren => serde_json::to_value(crate::schlieren::Image::default()),
             Kind::Liquid => serde_json::to_value(crate::liquid::Liquid::new("alpha")),
+            Kind::Gas => serde_json::to_value(crate::gas::Start::default()),
             Kind::Export => serde_json::to_value(crate::export_look::ExportLook::default()),
             Kind::Step => serde_json::to_value(crate::step::StepSettings::default()),
             Kind::Blocking => serde_json::to_value(crate::blocking::Look::default()),
@@ -375,6 +383,10 @@ impl Kind {
                 .and_then(|i| i.check())
                 .map_err(serde::de::Error::custom),
             Kind::Liquid => serde_json::from_value::<crate::liquid::Liquid>(item).map(|_| ()),
+            Kind::Gas => serde_json::from_value::<crate::gas::Start>(item)
+                .map_err(|e| e.to_string())
+                .and_then(|g| g.check())
+                .map_err(serde::de::Error::custom),
             Kind::Export => serde_json::from_value::<crate::export_look::ExportLook>(item)
                 .map_err(|e| e.to_string())
                 .and_then(|l| l.check())

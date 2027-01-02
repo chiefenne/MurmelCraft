@@ -275,6 +275,15 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
   - Liquid: coloured by the field shown → `liquid.set`
   - Liquid: tell thin liquid apart → `liquid.set`
   - Remove the liquid → `liquid.clear`
+- **Fire, smoke and fog** ▸
+  - Fire, smoke and fog… → `gas.set`
+  - Fire, smoke and fog: show or hide `Alt + G` → `gas.set`
+  - Fire: show or hide → `gas.set`
+  - Glow: show or hide → `gas.set`
+  - Smoke: show or hide → `gas.set`
+  - Fog: show or hide → `gas.set`
+  - Fire, smoke and fog: finer detail → `gas.set`
+  - Remove the fire, smoke and fog → `gas.clear`
 - **Schlieren** ▸
   - Schlieren image: show or hide `Alt + K` → `schlieren.set`
   - Schlieren image: exponential → `schlieren.set`

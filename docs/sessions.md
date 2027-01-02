@@ -336,6 +336,12 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   `field`) and `thin`, left out while it is off. The surface is made again
   on loading; its colour and opacity are with those of the other items
   (`liquid`).
+- **Flames, smoke and fog** (format 1.60) are `display.gas`: `enabled`,
+  `detail` (`normal` or `fine`) and the parts there are, `fire`, `glow`,
+  `smoke` and `fog`, each with its `field`, `from`, `to`, `enabled`,
+  `power`, `amount` (the brightness or the density), `color` and, for fire,
+  the `temperature` it is coloured by when `field` is another. A part whose
+  field the mesh no longer has is left out and named in the warning.
 - **The flow space of a CAD part** (format 1.42) is `mesh.flow_space`,
   `{"choices": "…", "used": true}`: the openings, ducts and named walls
   as the text of the file `flow.save` writes (`koflcraft.flow-space`),

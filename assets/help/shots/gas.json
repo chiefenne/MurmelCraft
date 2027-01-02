@@ -1,0 +1,49 @@
+[
+ {
+  "tool": "mesh.open",
+  "input": {
+   "path": "test-fixtures/two-phase/jet.vtu"
+  }
+ },
+ {
+  "tool": "geometry.set",
+  "input": {
+   "look": "outline"
+  }
+ },
+ {
+  "tool": "field.calculate",
+  "input": {
+   "name": "temperature",
+   "formula": "300 + 1900 * exp(-((z - 0.006 - 0.0006 * sin(900 * x)) ^ 2 + (y - 0.005) ^ 2) / (0.0009 + 0.1 * x) ^ 2) * min(1, x / 0.003) * max(0, 1 - (x / 0.022) ^ 4)"
+  }
+ },
+ {
+  "tool": "field.calculate",
+  "input": {
+   "name": "soot",
+   "formula": "1e-3 * exp(-((z - 0.0065 - 0.0006 * sin(900 * x)) ^ 2 + (y - 0.005) ^ 2) / (0.0012 + 0.13 * x) ^ 2) * max(0, x - 0.01) / 0.01"
+  }
+ },
+ {
+  "tool": "gas.set",
+  "input": {
+   "part": "fire",
+   "from": 900
+  }
+ },
+ {
+  "tool": "gas.set",
+  "input": {
+   "part": "smoke",
+   "density": 3
+  }
+ },
+ {
+  "tool": "export.image",
+  "input": {
+   "legend": false,
+   "axes": false
+  }
+ }
+]
