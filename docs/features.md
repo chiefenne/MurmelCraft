@@ -150,7 +150,7 @@ window, `murmel` and the MCP server.
   range, an injector and the clip planes; a row in the model tree with
   eye and settings, kept in session files.
 
-  [Picture in the gallery](gallery.md#spray-parcels)
+  [Picture in the gallery](gallery/particles.md#spray-parcels)
 
 - SPH particles (`particles.open`, `particles.set`): the particles of a
   smoothed particle hydrodynamics run (FoehnCraft's
@@ -163,7 +163,7 @@ window, `murmel` and the MCP server.
   them too. They play as a time series, become movies and are kept in
   session files.
 
-  [Picture in the gallery](gallery.md#sph-particles)
+  [Picture in the gallery](gallery/particles.md#sph-particles)
 
 - Time series (`series.open`, `series.go`, `series.play`): the steps of
   one run, from FoehnCraft's `series.json` or an output folder of
@@ -176,7 +176,7 @@ window, `murmel` and the MCP server.
   motion `series` makes a movie of the steps; session files keep the
   series and the step.
 
-  [Picture in the gallery](gallery.md#spray-series)
+  [Picture in the gallery](gallery/movies.md#spray-series)
 
 - Injector devices (`devices.open`, `devices.set`): FoehnCraft's
   `spray/devices.vtu`, the injector a run places (its tip as a shaded
@@ -185,7 +185,7 @@ window, `murmel` and the MCP server.
   lists under `static.devices` and keeps them at every step; the tip, the
   hole axes and the cones show and hide apart; kept in session files.
 
-  [Picture in the gallery](gallery.md#spray-device)
+  [Picture in the gallery](gallery/particles.md#spray-device)
 
 - Charts and statistics of a run (`charts.open`, `charts.show`,
   `charts.data`, `charts.export`, `stats.at`): FoehnCraft's `datums.csv`,
@@ -202,7 +202,7 @@ window, `murmel` and the MCP server.
   `charts.export` writes any chart as PNG or SVG; six series hues of our
   own, checked for colour-vision deficiencies.
 
-  [Picture in the gallery](gallery.md#spray-charts)
+  [Picture in the gallery](gallery/particles.md#spray-charts)
 
 - Derived fields (`field.derive`, the Derived fields window): vorticity,
   Q criterion, λ₂, total pressure and pressure coefficient computed from
@@ -354,7 +354,7 @@ window, `murmel` and the MCP server.
   KoflCraft patch map; every step is a `patch.*` tool
   ([patches.md](patches.md)).
 
-  [Picture in the gallery](gallery.md#patch-picking)
+  [Picture in the gallery](gallery/cad.md#patch-picking)
 
 - What the solver takes as solid (`solid.set`, in the Heal step of Prepare
   for meshing): a plane through an STL, also a broken one, with solid, open
@@ -378,7 +378,7 @@ window, `murmel` and the MCP server.
   picker each. macOS for now, through the installed 3Dconnexion driver
   ([spacemouse.md](spacemouse.md)).
 
-  [Picture in the gallery](gallery.md#spacemouse)
+  [Picture in the gallery](gallery/window.md#spacemouse)
 
 - Title bar, toolbar, viewport with view note and axis triad, status bar.
 - Headless screenshots with `murmel call view.screenshot`, checked by

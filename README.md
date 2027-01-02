@@ -45,41 +45,86 @@
 </p>
 
 <p align="center">
-  <a href="docs/gallery.md#slideshow"><img src="assets/readme/tour.webp" width="900" alt="A slideshow of the MurmelCraft window on a FoehnCraft result for KoflCraft's Manifold mesh, seven slides: the mesh, cell types under a clip plane, streamline tubes, speed slices with a vorticity iso-surface, a sphere region of interest, wall shear stress with measurements and a probe, and banded pressure in the light theme"></a>
+  <a href="docs/gallery/movies.md#splash-movie"><img src="assets/readme/gallery/splash.webp" width="900" height="506" alt="A movie: a tall column of clear blue water runs down a tank, hits a copper block and shoots up over it in a torn sheet with hundreds of drops"></a>
 </p>
 
-<sub>The window in seven slides: a laminar FoehnCraft run (Re = 167) on
-KoflCraft's Manifold mesh, 229,615 polyhedra and prisms
-([gallery](docs/gallery.md#slideshow)).</sub>
-
-## Gallery
+<sub>Water on a block, computed by FoehnCraft's SPH module (82,350
+particles) and drawn in MurmelCraft as in its window: one smooth surface
+that bends the light. [The same, ray traced](docs/gallery/rendering.md#splash).</sub>
 
 <table>
   <tr>
-    <td><a href="docs/gallery.md#streamlines"><img src="assets/readme/grid/04-streamlines.jpg" alt="Streamline tubes coloured by speed run from the inlet pipe of the Manifold through its bend into the box" width="290" height="181"></a></td>
-    <td><a href="docs/gallery.md#one-temperature"><img src="assets/readme/grid/hot-core.jpg" alt="A see-through pipe junction coloured by temperature, with the orange surface of 320 K where the hot branch enters the cold pipe" width="290" height="180"></a></td>
-    <td><a href="docs/gallery.md#pipe-with-fins"><img src="assets/readme/grid/finned-pipe.jpg" alt="A section across a pipe with eight fins, coloured by temperature" width="290" height="181"></a></td>
+    <td><a href="docs/gallery/rendering.md#glass-exchanger"><img src="assets/readme/gallery/glass-exchanger.jpg" alt="A heat exchanger with a clear glass shell; inside it shining copper tubes held by steel plates" width="440"></a></td>
+    <td><a href="docs/gallery/rendering.md#fire"><img src="assets/readme/gallery/fire.jpg" alt="Flames and dark smoke in a freight container that is cut open at the side" width="440"></a></td>
   </tr>
   <tr>
-    <td><a href="docs/gallery.md#spray-device"><img src="assets/readme/grid/spray-device.jpg" alt="The ECN Spray G injector tip with its eight plumes of drops" width="290" height="133"></a></td>
-    <td><a href="docs/gallery.md#sph-particles"><img src="assets/readme/grid/sph-surface.jpg" alt="The water of a particle run as one smooth surface, coloured by speed" width="290" height="163"></a></td>
-    <td><a href="docs/gallery.md#measure-and-probe"><img src="assets/readme/grid/07-measure-probe.jpg" alt="The Manifold coloured by wall shear stress with two measurements and a probe" width="290" height="181"></a></td>
-  </tr>
-  <tr>
-    <td><a href="docs/gallery.md#patch-picking"><img src="assets/readme/grid/patch-picking.jpg" alt="Naming the patches of the Manifold STL with the Smooth tool, the name popup and the patch panel" width="290" height="181"></a></td>
-    <td><a href="docs/gallery.md#blocking-editor"><img src="assets/readme/grid/blocking-editor.jpg" alt="The Blocking editor: a see-through tee with six blocks built by hand and the Blocking panel" width="290" height="205"></a></td>
-    <td><a href="docs/gallery.md#run-monitor"><img src="assets/readme/grid/run-monitor.jpg" alt="The Run monitor comparing three FoehnCraft runs of the lid-driven cavity" width="290" height="181"></a></td>
+    <td><a href="docs/gallery/movies.md#ride"><img src="assets/readme/gallery/ride.webp" alt="A movie from inside a pipe: a small jet flies ahead between coloured streamlines" width="440"></a></td>
+    <td><a href="docs/gallery/rendering.md#water-jet"><img src="assets/readme/gallery/water-jet.jpg" alt="A jet of clear water breaks into drops above a pool, a park behind it" width="440"></a></td>
   </tr>
 </table>
 
-<sub>Each picture is linked to its entry. **See a result:** streamlines; the
-surface of one temperature in the quick start's pipe junction; a pipe with
-fins. **Sprays, particles, numbers:** the ECN Spray G injector; water as
-particles; measurements and a probe. **Prepare and watch:** naming the
-patches of an STL; blocks built by hand for KoflCraft; the Run
-monitor.</sub>
+<sub>A heat exchanger from a STEP file with a glass shell; fire and smoke
+from temperature and soot; a flight along a streamline through the quick
+start's pipe junction; a water jet under a photographed sky. The fire and
+the jet are made-up fields that show the drawing, no flow was computed for
+them. Liquids, ray tracing, fire and rides are on `main` since 1.1.0 and
+come with the next release.</sub>
 
-**[The whole gallery, sorted by topic →](docs/gallery.md)**
+## Gallery
+
+<p align="center">
+  <a href="docs/gallery/movies.md#slideshow"><img src="assets/readme/tour.webp" width="900" alt="A slideshow of the MurmelCraft window on a FoehnCraft result for KoflCraft's Manifold mesh, seven slides: the mesh, cell types under a clip plane, streamline tubes, speed slices with a vorticity iso-surface, a sphere region of interest, wall shear stress with measurements and a probe, and banded pressure in the light theme"></a>
+</p>
+
+<sub>The window in seven slides: a laminar FoehnCraft run (Re = 167) on
+KoflCraft's Manifold mesh, 229,615 polyhedra and prisms.</sub>
+
+<table>
+  <tr>
+    <td><a href="docs/gallery/results.md#mixing-streamlines"><img src="assets/readme/grid/mixing-streamlines.jpg" alt="Hot and cold streamlines wind round each other behind a pipe junction" width="290"></a></td>
+    <td><a href="docs/gallery/results.md#one-temperature"><img src="assets/readme/grid/hot-core.jpg" alt="A see-through pipe junction coloured by temperature, with the orange surface of 320 K where the hot branch enters the cold pipe" width="290"></a></td>
+    <td><a href="docs/gallery/results.md#pipe-with-fins"><img src="assets/readme/grid/finned-pipe.jpg" alt="A section across a pipe with eight fins, coloured by temperature" width="290"></a></td>
+  </tr>
+  <tr>
+    <td><a href="docs/gallery/results.md#calculator"><img src="assets/readme/grid/calculator.jpg" alt="The temperature gradient round eight fins, bright at their edges on black" width="290"></a></td>
+    <td><a href="docs/gallery/results.md#schlieren"><img src="assets/readme/grid/schlieren.jpg" alt="A schlieren picture of a shock that has run over a gas bubble" width="290"></a></td>
+    <td><a href="docs/gallery/results.md#measure-and-probe"><img src="assets/readme/grid/07-measure-probe.jpg" alt="The Manifold coloured by wall shear stress with two measurements and a probe" width="290"></a></td>
+  </tr>
+  <tr>
+    <td><a href="docs/gallery/meshes.md#cell-quality"><img src="assets/readme/grid/cell-quality.jpg" alt="A section of the junction mesh, each cell coloured by its quality" width="290"></a></td>
+    <td><a href="docs/gallery/rendering.md#cutout"><img src="assets/readme/grid/cutout.jpg" alt="A heat exchanger with a corner of its shell cut away, copper tubes inside" width="290"></a></td>
+    <td><a href="docs/gallery/rendering.md#materials"><img src="assets/readme/grid/materials.jpg" alt="Six pipe elbows in chrome, gold, copper, steel, ceramic and glass" width="290"></a></td>
+  </tr>
+  <tr>
+    <td><a href="docs/gallery/particles.md#spray-device"><img src="assets/readme/grid/spray-device.jpg" alt="The ECN Spray G injector tip with its eight plumes of drops" width="290"></a></td>
+    <td><a href="docs/gallery/particles.md#sph-particles"><img src="assets/readme/grid/sph-surface.jpg" alt="The water of a particle run as one smooth surface, coloured by speed" width="290"></a></td>
+    <td><a href="docs/gallery/cad.md#gyroid"><img src="assets/readme/grid/gyroid.jpg" alt="A copper gyroid whose walls grow thicker to one side" width="290"></a></td>
+  </tr>
+  <tr>
+    <td><a href="docs/gallery/cad.md#patch-picking"><img src="assets/readme/grid/patch-picking.jpg" alt="Naming the patches of the Manifold STL with the Smooth tool, the name popup and the patch panel" width="290"></a></td>
+    <td><a href="docs/gallery/cad.md#blocking-editor"><img src="assets/readme/grid/blocking-editor.jpg" alt="The Blocking editor: a see-through tee with six blocks built by hand and the Blocking panel" width="290"></a></td>
+    <td><a href="docs/gallery/window.md#run-monitor"><img src="assets/readme/grid/run-monitor.jpg" alt="The Run monitor comparing three FoehnCraft runs of the lid-driven cavity" width="290"></a></td>
+  </tr>
+</table>
+
+<sub>Each picture is linked to its entry. **See a result:** streamlines, the
+surface of one temperature, sections, a formula of your own, schlieren,
+probes. **Look inside and dress it up:** cell quality, a cutout, materials.
+**Sprays, particles, structures:** an injector, water as particles, a
+gyroid. **Prepare and watch:** the patches of an STL, blocks built by hand,
+the Run monitor.</sub>
+
+| Gallery page | What it shows |
+|---|---|
+| [Light and materials](docs/gallery/rendering.md) | ray-traced water, glass and metal, fire and smoke, a cutout |
+| [Results](docs/gallery/results.md) | slices, arrows, iso-surfaces, streamlines, vortices, wall values, schlieren, formulas |
+| [Sprays, particles and liquids](docs/gallery/particles.md) | SPH particles, spray drops, an injector, charts |
+| [Rides and movies](docs/gallery/movies.md) | a flight through the pipe, a growing spray, the slideshow |
+| [Meshes](docs/gallery/meshes.md) | prism layers, cell types, quality, inside and outside, blocks |
+| [From CAD to mesh](docs/gallery/cad.md) | flow spaces, repairs, patches, blocks, porous structures |
+| [The window, runs and chat](docs/gallery/window.md) | themes, units, the Run monitor, the chat, the SpaceMouse |
+
+**[All 53 pictures on one page →](docs/gallery.md)**
 
 ## Quick start
 
@@ -199,7 +244,14 @@ with what (with combination matrices and a command card) is in the
   meshes it, with five pick tools and the surface file
   ([docs/patches.md](docs/patches.md)).
 - **Pictures and movies.** Images up to 32768 pixels with legend and
-  axes, materials, sun and shadows, a floor and scenery; movies as MP4 (with ffmpeg) or GIF.
+  axes; 20 materials from matte to glass, sun and shadows, a floor and
+  scenery; pictures and movies ray traced on any graphics card, a sky of
+  your own; movies as MP4 (with ffmpeg) or GIF.
+- **Liquids, fire and smoke.** The liquid of a two-phase or SPH result as a
+  closed surface that keeps its volume, as water, oil or milk; flames in the
+  colour of their temperature, smoke and fog from the result's fields.
+- **Rides.** A flight along a streamline or a path of your own with stops to
+  look around, in the window or as a movie.
 - **For agents and keyboards.** Every action is a tool shared by the
   window, the `murmel` command and the MCP server (`--live` drives the
   open window); a search that runs every command (S); F6 regions, a focus
