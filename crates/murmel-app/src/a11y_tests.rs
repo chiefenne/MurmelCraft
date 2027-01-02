@@ -800,6 +800,62 @@ fn export_window_print_and_supersampling() {
     assert_eq!((px.0, px.1), (1748, 2480));
 }
 
+/// Invariant (ray-traced pictures, LQ-08): the export window has the
+/// boxes Ray traced and, once it is ticked, Rays per pixel in place of
+/// Supersampling; "Export…" makes the picture beside the window, which
+/// shows how far it is with Stop; Stop leaves no file, and left alone
+/// the picture is there and the window says so. Breaks when the picture
+/// is made on the window's own thread (no Stop to click), or when Stop
+/// is not carried on. The tool test has no window.
+#[test]
+fn export_window_ray_traces_beside_the_window() {
+    let mut h = harness();
+    let dir = std::env::temp_dir().join(format!("murmel-traced-window-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("traced.png");
+    h.state_mut().export.open = true;
+    h.run_steps(3);
+    assert!(named(&h, "Supersampling") && !named(&h, "Rays per pixel"));
+    h.get_by_label("Ray traced").click();
+    h.run_steps(3);
+    assert!(named(&h, "Rays per pixel") && !named(&h, "Supersampling"));
+    let issues = problems(&h);
+    assert!(issues.is_empty(), "{issues:#?}");
+    {
+        let e = &mut h.state_mut().export;
+        e.path = Some(path.clone());
+        e.size = crate::export_dialog::SizeChoice::Custom;
+        e.custom = [96, 64];
+        e.look.words.rays = 4096;
+    }
+    h.run_steps(2);
+    let ends = |h: &mut Harness<'_, MurmelApp>| {
+        let start = std::time::Instant::now();
+        while h.state().picture_job.is_some() {
+            assert!(start.elapsed().as_secs() < 60, "the picture never ended");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            h.run_steps(1);
+        }
+        h.state().export.last.clone().unwrap_or_default()
+    };
+    h.get_by_label("Export…").click();
+    h.run_steps(2);
+    assert!(h.state().picture_job.is_some(), "made beside the window");
+    h.get_by_label("Stop").click();
+    h.run_steps(1);
+    assert_eq!(ends(&mut h), "the picture was stopped; nothing was written");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+
+    h.state_mut().export.look.words.rays = 1;
+    h.run_steps(2);
+    h.get_by_label("Export…").click();
+    h.run_steps(2);
+    assert_eq!(ends(&mut h), "Saved traced.png, 96 × 64 pixels");
+    assert!(path.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Invariant (file types and restore view, the maintainer's cards of
 /// 2026-12-13): the export window names File type, JPEG quality (for a
 /// JPEG only) and the recipe box; "Export…" writes the type picked with

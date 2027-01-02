@@ -8118,6 +8118,70 @@ fn export_big_sharp_and_print() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Invariant (ray-traced pictures, LQ-08): export.image with ray_traced
+/// writes the picture and says so, with its rays and no supersampling;
+/// stopped, it says EXPORT006 and leaves the file of that name from
+/// before as it was and nothing beside it; a default of ray_traced keeps
+/// movies and previews live, and a movie asked to be ray traced is
+/// refused. Breaks when Stop is not carried to the tracer, when the
+/// picture is written over the old one from the start, or when the
+/// export window waits for a traced thumbnail. The render tests draw
+/// without files.
+#[test]
+fn a_ray_traced_picture_is_written_whole_or_not_at_all() {
+    use crate::movie::{Progress, with_progress};
+    use std::sync::Arc;
+    let dir = std::env::temp_dir().join(format!("murmel-traced-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    assert!(
+        call(
+            "mesh.open",
+            json!({"path": root().join("test-fixtures/box/foehncraft.vtu")}),
+            &mut s
+        )
+        .ok()
+    );
+    let path = dir.join("box.png");
+    let input = |rays: u32| {
+        json!({"path": path, "width": 90, "height": 60, "legend": false, "axes": false,
+               "supersample": 3, "ray_traced": true, "rays": rays})
+    };
+    let p = Arc::new(Progress::default());
+    let e = with_progress(p.clone(), || call("export.image", input(4), &mut s));
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["ray_traced"], true);
+    assert_eq!(e.result["rays"], 4);
+    assert_eq!(e.result["supersample"], 1);
+    assert_eq!((p.done(), p.total()), (1000, 1000));
+    let before = std::fs::read(&path).unwrap();
+
+    let p = Arc::new(Progress::default());
+    p.cancel();
+    let e = with_progress(p, || call("export.image", input(8), &mut s));
+    assert_eq!(e.diagnostics[0].code, "EXPORT006");
+    assert_eq!(std::fs::read(&path).unwrap(), before, "the old picture");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "only it");
+    let e = call("export.image", input(5000), &mut s);
+    assert_eq!(e.diagnostics[0].code, "EXPORT001");
+
+    let kind = murmel_engine::defaults::Kind::Export;
+    s.defaults.set(kind, "ray_traced", json!(true)).unwrap();
+    s.defaults.set(kind, "rays", json!(4096)).unwrap();
+    let small = json!({"motion": "orbit", "width": 60, "height": 40, "seconds": 0.1, "fps": 10,
+                       "format": "png", "path": dir.join("frames")});
+    let e = call("export.movie", small.clone(), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let e = call("export.preview", json!({"max_side": 64}), &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    let mut traced = small;
+    traced["ray_traced"] = json!(true);
+    let e = call("export.movie", traced, &mut s);
+    assert_eq!(e.diagnostics[0].code, "EXPORT001");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Invariant (file types and the recipe; the maintainer's cards of
 /// 2026-12-13, "PNG, JPEG, TIFF, WebP" and "Recipe + restore view"):
 /// the extension picks the type and each file holds the same picture

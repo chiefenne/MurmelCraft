@@ -88,6 +88,8 @@ pub fn bands(
 ) -> Result<Made, Diagnostic> {
     let k = look.supersample.max(1);
     let (w, h) = (look.width, look.height);
+    let progress = crate::movie::progress();
+    let all = (h.div_ceil(p.rows) * w.div_ceil(p.tile)) as f32;
     with_offscreen(|o| -> Result<Made, Diagnostic> {
         let mut tiles = 0;
         let mut adapter = String::new();
@@ -105,7 +107,9 @@ pub fn bands(
                     full: [k * w, k * h],
                     origin: [k * (x0 - left), k * (y0 - top)],
                 });
-                let shot = sampled(o, s, look, [wide, high], part)?;
+                let shot = sampled(o, s, look, [wide, high], part, &mut |f| {
+                    progress.share((tiles as f32 + f) / all)
+                })?;
                 adapter = shot.adapter;
                 tiles += 1;
                 for y in 0..rows as usize {
@@ -137,7 +141,7 @@ pub fn frame(
     look: &Look,
     i18n: &I18n,
 ) -> Result<Shot, Diagnostic> {
-    let mut shot = sampled(o, s, look, [look.width, look.height], None)?;
+    let mut shot = sampled(o, s, look, [look.width, look.height], None, &mut |_| true)?;
     crate::export::draw_overlays(s, look, i18n, &mut shot.rgba)?;
     Ok(shot)
 }
@@ -151,6 +155,7 @@ fn sampled(
     look: &Look,
     size: [u32; 2],
     tile: Option<Tile>,
+    watch: murmel_render::Watch<'_>,
 ) -> Result<Shot, Diagnostic> {
     let k = look.supersample.max(1);
     let shoot = Shoot {
@@ -161,8 +166,13 @@ fn sampled(
         ..look.shoot()
     };
     let mut shot = o
-        .shoot(s, &shoot)
-        .map_err(|e| Diagnostic::new(e.code, e.message))?;
+        .shoot_watched(s, &shoot, watch)
+        .map_err(|e| match e.code {
+            "RENDER008" => {
+                Diagnostic::new("EXPORT006", "the picture was stopped; nothing was written")
+            }
+            code => Diagnostic::new(code, e.message),
+        })?;
     if k > 1 {
         shot.rgba = downsample(&shot.rgba, shot.width, shot.height, k);
         shot.width = size[0];

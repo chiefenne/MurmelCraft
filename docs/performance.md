@@ -1948,3 +1948,18 @@ frame takes longer than 33 ms, the window draws the nearest clear body
 alone. The passes need about 100 bytes of graphics memory for each pixel, so
 pictures with clear bodies larger than 4096 pixels a side are drawn in
 tiles.
+
+Ray-traced pictures (`export.image` `ray_traced`,
+[ray-tracing.md](ray-tracing.md)), same machine, on llvmpipe, so on four
+processor threads and no graphics card:
+
+| Picture | Pixels | Rays a pixel | Time |
+|---|---|---|---|
+| spray of 83,000 triangles as water, studio | 1400 × 700 | 128 | 47 s |
+| the same, outdoors on a floor | 1600 × 800 | 256 | 255 s |
+| SPH liquid as oil, studio | 1600 × 800 | 256 | 223 s |
+| steel elbow, outdoors on a floor | 1200 × 800 | 256 | 123 s |
+
+That is 1.3 to 2.6 million paths a second. The time grows with the pixels
+and with the rays, and little with the model. **No graphics card has been
+measured**, the iMac's neither.

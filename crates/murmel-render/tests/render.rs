@@ -1358,6 +1358,7 @@ fn export_scaled_with_legend_and_triad() {
             line_width: 1.5,
             backdrop: None,
             tile: None,
+            trace: None,
         },
     )
     .unwrap();
@@ -1405,6 +1406,7 @@ fn transparent_background() {
             line_width: 1.0,
             backdrop: None,
             tile: None,
+            trace: None,
         },
     )
     .unwrap();
@@ -1467,6 +1469,7 @@ fn wide_lines_are_wider() {
                 line_width: w,
                 backdrop: None,
                 tile: None,
+                trace: None,
             },
         )
         .unwrap()
@@ -3052,7 +3055,9 @@ fn the_surface_of_a_volume_mesh_is_cut_hollow() {
 
 /// Triangles as a binary STL file in the test's own folder.
 fn stl_file(name: &str, tris: &[[[f32; 3]; 3]]) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("murmel-clear-{}", std::process::id()));
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("murmel-clear-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut out = vec![0u8; 80];
     out.extend((tris.len() as u32).to_le_bytes());
@@ -3201,7 +3206,9 @@ fn agreement(s: &Session, rgba: &[u8], index: f64) -> f64 {
             let out = bend(t, -q, index);
             let hit = q + out * ((LINE[2] - q.y) / out.y);
             let c = &rgba[4 * (j * 480 + i)..];
-            let red = i32::from(c[0]) - i32::from(c[2]) > 90;
+            // (more red light than blue, whatever the ball mirrors over it)
+            let light = |x: u8| (f64::from(x) / 255.0).powf(2.2);
+            let red = light(c[0]) - light(c[2]) > 0.12;
             let edge = |x: f64| on_line(x, blur) && !on_line(x, -blur);
             let to = frame.view_proj.as_dmat4() * (hit - origin).extend(1.0);
             // what lies outside the picture is the lit surround instead
@@ -3375,4 +3382,239 @@ fn liquids_as_water_and_oil() {
     });
     p.look.environment = Environment::Studio;
     check_session("particles-oil", &p);
+}
+
+/// `s` ray traced at 480 x 320.
+fn traced(s: &Session, trace: murmel_render::Trace) -> murmel_render::Shot {
+    let shoot = murmel_render::Shoot {
+        trace: Some(trace),
+        ..murmel_render::Shoot::new(480, 320)
+    };
+    render_session_with(s, &shoot).unwrap()
+}
+
+/// Invariant: a traced picture neither loses nor makes light: everything
+/// white in light that is white from everywhere stays white to 1 %,
+/// whatever it is made of: matte, plastic, rough and polished metal, a
+/// clear coat, glass, frosted glass, a floor, and each of them in the
+/// light of the others. Breaks when a lobe is weighted by the wrong
+/// chance, when what the facets lose is not given back, when light ends
+/// in a corner or an interface, or when a path stops too early; a
+/// picture in the studio's light would only look a little darker.
+#[test]
+fn a_white_scene_in_white_light_stays_white() {
+    use murmel_engine::look::{Material, Preset};
+    let made = [
+        Preset::Matte.material(),
+        Preset::Plastic.material(),
+        Preset::Chrome.material(),
+        Material {
+            metallic: 1.0,
+            roughness: 0.8,
+            ..Material::default()
+        },
+        Material {
+            metallic: 1.0,
+            roughness: 0.35,
+            ..Material::default()
+        },
+        Material {
+            metallic: 0.5,
+            roughness: 0.5,
+            clearcoat: 1.0,
+            clearcoat_roughness: 0.2,
+            ..Material::default()
+        },
+        Preset::Glass.material(),
+        Material {
+            roughness: 0.5,
+            ..Preset::Glass.material()
+        },
+    ];
+    let names: Vec<String> = (0..made.len()).map(|k| format!("white-{k}.stl")).collect();
+    let shapes = made
+        .into_iter()
+        .enumerate()
+        .map(|(k, m)| {
+            let mut b = ball(48);
+            for p in b.iter_mut().flatten() {
+                *p = [
+                    p[0] + 2.2 * (k % 4) as f32,
+                    p[1],
+                    p[2] + 2.2 * (k / 4) as f32,
+                ];
+            }
+            (names[k].as_str(), b, m)
+        })
+        .collect();
+    let mut s = lit_shapes(shapes);
+    s.look.smooth = true;
+    s.look.floor.shown = true;
+    s.camera.set_standard(StandardView::FRONT);
+    s.redraw();
+    s.fit();
+    let white = murmel_render::Trace {
+        white: true,
+        ..murmel_render::Trace::new(64)
+    };
+    let shot = traced(&s, white);
+    // an eighth of the light goes to the screen
+    let linear = |c: u8| ((f64::from(c) / 255.0 + 0.055) / 1.055).powf(2.4) / 0.125;
+    let mut worst: f64 = 0.0;
+    for (j, i) in (0..8).flat_map(|j| (0..12).map(move |i| (j, i))) {
+        let mut sum = 0.0;
+        for y in 40 * j..40 * (j + 1) {
+            for x in 40 * i..40 * (i + 1) {
+                sum += linear(shot.rgba[4 * (y * 480 + x) + 1]);
+            }
+        }
+        let mean: f64 = sum / 1600.0;
+        if (mean - 1.0).abs() > (worst - 1.0).abs() || worst == 0.0 {
+            worst = mean;
+        }
+    }
+    println!("farthest from white: {worst:.4}");
+    assert!((worst - 1.0).abs() < 0.01, "{worst:.4}");
+}
+
+/// Invariant: traced, a glass ball bends the lines behind it as Snell's
+/// law says, in both projections and for glass and water. Breaks when an
+/// index is taken the wrong way round, a ray starts on the wrong side of
+/// its face, or the eye's rays are not the live picture's. The live
+/// picture's own test cannot see it: the tracer finds the way by itself.
+#[test]
+fn a_traced_glass_ball_bends_light_as_snell_says() {
+    use murmel_engine::Projection;
+    for (projection, index) in [
+        (Projection::Perspective, 1.5),
+        (Projection::Orthographic, 1.333),
+    ] {
+        let s = ball_before_a_grid(index as f32, projection);
+        let shot = traced(&s, murmel_render::Trace::new(16));
+        let right = agreement(&s, &shot.rgba, index);
+        let wrong = agreement(&s, &shot.rgba, index + 0.1);
+        println!(
+            "{projection:?} {index}: {right:.4}, as {}: {wrong:.4}",
+            index + 0.1
+        );
+        assert!(right > 0.98, "{projection:?} {index}: {right:.4}");
+        assert!(wrong < right - 0.03, "{wrong:.4} as {}", index + 0.1);
+    }
+}
+
+/// Invariant: traced, every face coloured by a field shows the very
+/// colour it has in the live picture, which the legend names, whatever
+/// the light (the studio's here), cut faces included; and off the model
+/// a picture with a transparent background holds nothing. Breaks when
+/// such faces are lit or tone mapped, or when a cut is not taken into
+/// the search tree. The live field pictures do not see the tracer.
+#[test]
+fn a_traced_field_keeps_the_colours_of_the_live_picture() {
+    let mut s = field_session("velocity", murmel_mesh::Component::Magnitude);
+    s.look.environment = murmel_engine::look::Environment::Studio;
+    s.look.shadows.ground = false;
+    s.display.render_mode = RenderMode::Shaded;
+    s.display.mesh_look = murmel_engine::MeshLook::Faces;
+    s.display.field_styles.insert(
+        "velocity".into(),
+        murmel_engine::FieldStyle {
+            mode: murmel_engine::FieldMode::Flat,
+            map: Some("viridis".into()),
+            ..Default::default()
+        },
+    );
+    let b = s.mesh.as_ref().unwrap().mesh.bounds();
+    s.display.clips = vec![Clip {
+        targets: Default::default(),
+        origin: b.center(),
+        normal: [1.0, 0.0, 0.0],
+        mode: ClipMode::Flat,
+        enabled: true,
+    }];
+    s.redraw();
+    let shoot = Shoot {
+        transparent: true,
+        trace: Some(murmel_render::Trace::new(4)),
+        ..Shoot::new(480, 320)
+    };
+    let traced = render_session_with(&s, &shoot).unwrap();
+    let live = render_session_with(
+        &s,
+        &Shoot {
+            trace: None,
+            ..shoot
+        },
+    )
+    .unwrap();
+    let (mut on, mut off, mut right) = (0, 0, 0);
+    let pixels = |shot: &'_ murmel_render::Shot| shot.rgba.as_chunks::<4>().0.to_vec();
+    for (t, l) in pixels(&traced).iter().zip(&pixels(&live)) {
+        match (t[3], l[3]) {
+            (0, 0) => off += 1,
+            (255, 255) => {
+                on += 1;
+                right += usize::from((0..3).all(|k| t[k].abs_diff(l[k]) <= 3));
+            }
+            _ => {}
+        }
+    }
+    assert!(on > 10_000 && off > 20_000, "{on} on, {off} off the model");
+    let share = f64::from(right as u32) / f64::from(on);
+    // the rest lies across an edge between two cells
+    assert!(share > 0.9, "{:.1} % in the live colours", 100.0 * share);
+}
+
+/// Invariant: a traced picture drawn in parts is the picture drawn
+/// whole, pixel by pixel, and one that is told to stop ends with
+/// RENDER008. Breaks when the random numbers or the eye's rays go by the
+/// part's own pixels (seams in large pictures), or when Stop is only
+/// asked at the end. The live picture's tiles are drawn another way.
+#[test]
+fn a_traced_picture_in_tiles_has_no_seams_and_stops() {
+    let s = ball_before_a_grid(1.5, murmel_engine::Projection::Perspective);
+    let (w, h) = (240u32, 160u32);
+    let shoot = Shoot {
+        trace: Some(murmel_render::Trace::new(4)),
+        ..Shoot::new(w, h)
+    };
+    let whole = render_session_with(&s, &shoot).unwrap();
+    let mut others = 0;
+    for (x, wide) in [(0, 130), (130, 110)] {
+        let part = Shoot {
+            width: wide,
+            tile: Some(murmel_render::Tile {
+                full: [w, h],
+                origin: [x, 0],
+            }),
+            ..shoot
+        };
+        let part = render_session_with(&s, &part).unwrap();
+        for y in 0..h {
+            let at = |x: u32, w: u32| (4 * (y * w + x)) as usize;
+            let here = &part.rgba[at(0, wide)..at(wide, wide)];
+            let there = &whole.rgba[at(x, w)..at(x, w) + here.len()];
+            let far = |(a, b): (&[u8; 4], &[u8; 4])| (0..3).any(|k| a[k].abs_diff(b[k]) > 2);
+            others += here
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(there.as_chunks::<4>().0)
+                .filter(|p| far(*p))
+                .count();
+        }
+    }
+    // rays that only just meet or miss an edge may fall otherwise
+    println!("{others} of {} pixels differ", w * h);
+    assert!(others < (w * h / 200) as usize, "{others} pixels differ");
+    let mut asked = 0;
+    let stopped = murmel_render::with_offscreen(|o| {
+        o.shoot_watched(&s, &shoot, &mut |_| {
+            asked += 1;
+            false
+        })
+        .map(|_| ())
+    })
+    .unwrap();
+    assert_eq!(stopped.unwrap_err().code, "RENDER008");
+    assert_eq!(asked, 1, "asked again after it was told to stop");
 }

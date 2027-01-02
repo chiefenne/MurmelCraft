@@ -1048,6 +1048,18 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
       "type": "number"
     },
+    "ray_traced": {
+      "default": false,
+      "description": "export.image only: follow the light ray by ray in place of the live picture, with the light from all sides, true reflections, shadows and the bending of light in clear bodies (docs/ray-tracing.md); takes from seconds to many minutes. supersample is not used then. Field colours stay those of the legend",
+      "type": "boolean"
+    },
+    "rays": {
+      "default": 128,
+      "description": "ray_traced: the rays to each pixel; four times as many halve the grain and take four times as long",
+      "maximum": 4096,
+      "minimum": 1,
+      "type": "integer"
+    },
     "recipe": {
       "default": true,
       "description": "Keep the recipe (this look, the view and the mesh's file name; no paths) in the picture file, so export.restore_view can bring the view back",
@@ -1475,6 +1487,18 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "print_width": {
           "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
           "type": "number"
+        },
+        "ray_traced": {
+          "default": false,
+          "description": "export.image only: follow the light ray by ray in place of the live picture, with the light from all sides, true reflections, shadows and the bending of light in clear bodies (docs/ray-tracing.md); takes from seconds to many minutes. supersample is not used then. Field colours stay those of the legend",
+          "type": "boolean"
+        },
+        "rays": {
+          "default": 128,
+          "description": "ray_traced: the rays to each pixel; four times as many halve the grain and take four times as long",
+          "maximum": 4096,
+          "minimum": 1,
+          "type": "integer"
         },
         "recipe": {
           "default": true,
@@ -1931,6 +1955,18 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     "print_width": {
       "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
       "type": "number"
+    },
+    "ray_traced": {
+      "default": false,
+      "description": "export.image only: follow the light ray by ray in place of the live picture, with the light from all sides, true reflections, shadows and the bending of light in clear bodies (docs/ray-tracing.md); takes from seconds to many minutes. supersample is not used then. Field colours stay those of the legend",
+      "type": "boolean"
+    },
+    "rays": {
+      "default": 128,
+      "description": "ray_traced: the rays to each pixel; four times as many halve the grain and take four times as long",
+      "maximum": 4096,
+      "minimum": 1,
+      "type": "integer"
     },
     "recipe": {
       "default": true,
@@ -2480,6 +2516,18 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     "print_width": {
       "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height",
       "type": "number"
+    },
+    "ray_traced": {
+      "default": false,
+      "description": "export.image only: follow the light ray by ray in place of the live picture, with the light from all sides, true reflections, shadows and the bending of light in clear bodies (docs/ray-tracing.md); takes from seconds to many minutes. supersample is not used then. Field colours stay those of the legend",
+      "type": "boolean"
+    },
+    "rays": {
+      "default": 128,
+      "description": "ray_traced: the rays to each pixel; four times as many halve the grain and take four times as long",
+      "maximum": 4096,
+      "minimum": 1,
+      "type": "integer"
     },
     "readout": {
       "description": "ride: draw the speed, the distance come and the field's value, bottom centre (default: as ride.set says)",
@@ -13503,8 +13551,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `EXPORT003` | error | ffmpeg could not be started or failed while writing the MP4; the message ends with what it said. | Check the path and the free space; try another ffmpeg with MURMEL_FFMPEG. |
 | `EXPORT004` | error | A movie file or a frame could not be written. | Check that the folder exists and is writable, and the free space. |
 | `EXPORT005` | error | The movie has nothing to move: no clip plane to sweep, fewer than two saved views, or a view name that is not saved. | Add a clip plane (clip.set) or save views (views.save); views.list names them. |
-| `EXPORT006` | error | The movie was cancelled; a half-written MP4 or GIF is removed, PNG frames written stay. |  |
-| `EXPORT007` | error | The window is making a movie already; it makes one at a time. | Wait for the movie, or cancel it in the Export movie window. |
+| `EXPORT006` | error | The movie or the ray-traced picture was cancelled; a half-written MP4, GIF or picture is removed (a picture of that name from before stays), PNG frames written stay. |  |
+| `EXPORT007` | error | The window is making a movie or a ray-traced picture already; it makes one at a time. | Wait for it, or cancel it in the window it was started from. |
 | `EXPORT009` | error | No export preset has this name. | export.preset_list names your presets; export.preset_save keeps one. |
 | `EXPORT010` | error | The logo file could not be read (missing, larger than 64 MB, not a PNG or SVG). | Name a PNG or SVG file in logo; text in an SVG must be converted to paths. |
 | `EXPORT011` | error | The picture holds no MurmelCraft recipe (not exported by MurmelCraft, exported with recipe off, or changed by another program that dropped it). | Pick a PNG, JPEG, TIFF or WebP picture exported by MurmelCraft with recipe on (the default). |

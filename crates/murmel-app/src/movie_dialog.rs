@@ -131,6 +131,10 @@ impl MovieDialog {
             }
         }
         self.look.put(&mut v, self.format != Format::Mp4);
+        // A movie is not ray traced, whatever your pictures are.
+        if let Some(o) = v.as_object_mut() {
+            o.retain(|k, _| k != "ray_traced" && k != "rays");
+        }
         self.size.put(&mut v, self.custom);
         v
     }

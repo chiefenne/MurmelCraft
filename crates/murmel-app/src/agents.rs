@@ -45,6 +45,12 @@ impl MurmelApp {
                 self.start_movie(input, Some(job));
                 continue;
             }
+            // A ray-traced picture likewise: it can take minutes.
+            if job.tool == "export.image" && self.is_traced(&job.input) {
+                let input = job.input.clone();
+                self.start_picture(input, Some(job));
+                continue;
+            }
             let input = self.agent_input(&job.tool, job.input.clone());
             self.call_for_agent(job, input);
         }

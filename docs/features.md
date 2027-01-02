@@ -382,6 +382,11 @@ window, `murmel` and the MCP server.
   viewport, lines and legend scaled to match, colour legend and axis triad
   each optional, transparent background, dpi for print
   ([export.md](export.md)).
+- Ray-traced pictures (`export.image` `ray_traced`, *Ray traced* in the
+  Export image window): light from all sides, soft shadows, true
+  reflections, and water, oil and glass however many lie behind one
+  another; results keep the colours of their legend. Made beside the
+  window with progress and Stop ([ray-tracing.md](ray-tracing.md)).
 - Movies (`export.movie`, "Export movie…", Ctrl + Shift + M): the camera
   turning around, a clip plane sweeping through the mesh, a flight
   through saved views, the steps of a time series, or a ride along a

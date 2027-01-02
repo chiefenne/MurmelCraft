@@ -126,6 +126,9 @@ Limits:
 
 ## The look: water, oil and glass
 
+This is the live look. A picture can also be ray traced, which has none of
+the limits below but caustics from lamps: [ray-tracing.md](ray-tracing.md).
+
 `render.material` with a preset (`water`, `oil`, `fuel`, `syrup`, `glass`)
 or an index of refraction (`refraction`) makes a clear body of the liquid,
 of the surface of SPH particles (item `particles`), of an added geometry or

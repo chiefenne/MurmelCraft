@@ -5,6 +5,9 @@
 //! `export.image`, so the CLI and agents get the same picture.
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use egui::{Key, Modifiers, RichText};
 use serde_json::{Map, Value, json};
@@ -13,6 +16,8 @@ use crate::app::MurmelApp;
 use crate::export_look_ui::{LookEdit, PresetAction, size_of};
 use crate::style::color;
 use murmel_engine::defaults::Kind;
+use murmel_tools::movie::Progress;
+use murmel_tools::{Diagnostic, Envelope};
 
 /// The picture's size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -218,6 +223,7 @@ impl MurmelApp {
         let mut ed = self.export.clone();
         let mut open = true;
         let mut go = false;
+        let mut stopped = false;
         let mut action = None;
         let mut calls: Vec<(&'static str, Value)> = Vec::new();
         let pixels =
@@ -330,6 +336,18 @@ impl MurmelApp {
                     }
                 }
                 ui.add_space(8.0);
+                if let Some(j) = &self.picture_job {
+                    let (done, total) = (j.progress.done(), j.progress.total().max(1));
+                    ui.add(
+                        egui::ProgressBar::new(done as f32 / total as f32)
+                            .text(self.traced_so_far(j)),
+                    );
+                    if ui.button(self.i18n.tr("export-stop")).clicked() {
+                        j.progress.cancel();
+                        stopped = true;
+                    }
+                    return;
+                }
                 ui.horizontal(|ui| {
                     let ok = pixels.is_ok() && self.session.has_scene();
                     if ui
@@ -366,6 +384,9 @@ impl MurmelApp {
         for (tool, input) in calls {
             self.call(tool, input);
         }
+        if stopped {
+            self.work_failed(crate::busy::work::PICTURE);
+        }
         if go {
             self.export_image();
         }
@@ -385,25 +406,127 @@ impl MurmelApp {
         let Some(path) = path else { return };
         let mut input = self.export.input();
         input["path"] = json!(path);
-        self.export.last = self.call_now("export.image", input.clone()).map(|r| {
-            // The file written: an extension may have been added.
-            let mut again = input;
-            again["path"] = r["files"][0].clone();
-            self.export.again = Some(again);
-            let file = r["files"][0]
-                .as_str()
-                .and_then(|p| std::path::Path::new(p).file_name())
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            self.i18n.tr_args(
-                "export-done",
-                &[
-                    ("file", file.into()),
-                    ("w", r["width"].as_i64().unwrap_or(0).into()),
-                    ("h", r["height"].as_i64().unwrap_or(0).into()),
-                ],
-            )
+        if self.is_traced(&input) {
+            self.start_picture(input, None);
+            return;
+        }
+        let r = self.call_now("export.image", input.clone());
+        self.export.last = r.map(|r| self.picture_saved(input, &r));
+    }
+
+    /// What the window says of the picture `r` (the answer to `input`),
+    /// kept for Export again.
+    fn picture_saved(&mut self, input: Value, r: &Value) -> String {
+        // The file written: an extension may have been added.
+        let mut again = input;
+        again["path"] = r["files"][0].clone();
+        self.export.again = Some(again);
+        let file = r["files"][0]
+            .as_str()
+            .and_then(|p| std::path::Path::new(p).file_name())
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        self.i18n.tr_args(
+            "export-done",
+            &[
+                ("file", file.into()),
+                ("w", r["width"].as_i64().unwrap_or(0).into()),
+                ("h", r["height"].as_i64().unwrap_or(0).into()),
+            ],
+        )
+    }
+
+    /// Whether `input` of `export.image` makes a ray-traced picture, with
+    /// your defaults and presets.
+    pub(crate) fn is_traced(&self, input: &Value) -> bool {
+        murmel_tools::export::look_of_input(input.clone(), &self.session)
+            .is_ok_and(|(look, _)| look.ray_traced)
+    }
+
+    /// Make the ray-traced picture `input` asks for on a copy of the
+    /// session, on a thread of its own; `reply` is the agent's call
+    /// waiting for it.
+    pub(crate) fn start_picture(&mut self, input: Value, reply: Option<murmel_tools::live::Job>) {
+        self.export.open = true;
+        if self.picture_job.is_some() {
+            let d = Diagnostic::new(
+                "EXPORT007",
+                "a ray-traced picture is being made; wait for it or stop it",
+            );
+            self.export.last = Some(d.message.clone());
+            if let Some(r) = reply {
+                r.answer(Envelope::failed("export.image", 1, d).to_json());
+            }
+            return;
+        }
+        let mut session = self.session.clone();
+        let progress = Arc::new(Progress::default());
+        let (p, call) = (progress.clone(), input.clone());
+        let handle = std::thread::spawn(move || {
+            murmel_tools::movie::with_progress(p, || {
+                murmel_tools::call("export.image", call, &mut session)
+            })
+        });
+        self.export.last = None;
+        self.picture_job = Some(PictureJob {
+            progress,
+            started: Instant::now(),
+            handle,
+            reply,
+            input,
         });
     }
+
+    /// Take the result of a finished ray-traced picture; keep the window
+    /// drawing while one is made.
+    pub(crate) fn poll_picture(&mut self, ctx: &egui::Context) {
+        let Some(job) = &self.picture_job else { return };
+        if !job.handle.is_finished() {
+            ctx.request_repaint_after(Duration::from_millis(200));
+            return;
+        }
+        let Some(job) = self.picture_job.take() else {
+            return;
+        };
+        let e = job.handle.join().unwrap_or_else(|_| {
+            let d = Diagnostic::new("EXPORT004", "the picture stopped unexpectedly");
+            Envelope::failed("export.image", 1, d)
+        });
+        self.export.last = if e.ok() {
+            Some(self.picture_saved(job.input, &e.result))
+        } else {
+            self.work_failed(crate::busy::work::PICTURE);
+            e.diagnostics.first().map(|d| d.message.clone())
+        };
+        if let Some(r) = job.reply {
+            r.answer(e.to_json());
+        }
+    }
+
+    /// How far a ray-traced picture is, and about how long it still
+    /// takes once that can be told.
+    pub(crate) fn traced_so_far(&self, j: &PictureJob) -> String {
+        let (done, total) = (j.progress.done(), j.progress.total().max(1));
+        let part = done as f64 / total as f64;
+        let percent = ("p", ((100.0 * part) as i64).into());
+        let gone = j.started.elapsed().as_secs_f64();
+        if part < 0.02 || gone < 2.0 {
+            return self.i18n.tr_args("export-traced", &[percent]);
+        }
+        let left = (gone * (1.0 - part) / part).ceil() as u64;
+        let left = format!("{}:{:02}", left / 60, left % 60);
+        self.i18n
+            .tr_args("export-traced-left", &[percent, ("left", left.into())])
+    }
+}
+
+/// A ray-traced picture being made on its own thread.
+pub struct PictureJob {
+    pub progress: Arc<Progress>,
+    started: Instant,
+    handle: JoinHandle<Envelope>,
+    /// The agent's call waiting for the picture, when an agent asked.
+    reply: Option<murmel_tools::live::Job>,
+    input: Value,
 }
 
 /// The thumbnail's longest side in the window, points.
@@ -582,23 +705,12 @@ impl MurmelApp {
         };
         let mut input = self.export_look_now();
         input["path"] = json!(free_path(&path));
-        let file_of = |r: &Value| {
-            r["files"][0]
-                .as_str()
-                .and_then(|p| std::path::Path::new(p).file_name())
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
-        };
+        if self.is_traced(&input) {
+            self.start_picture(input, None);
+            return;
+        }
         if let Some(r) = self.call_now("export.image", input.clone()) {
-            input["path"] = r["files"][0].clone();
-            self.export.again = Some(input);
-            self.export.last = Some(self.i18n.tr_args(
-                "export-done",
-                &[
-                    ("file", file_of(&r).into()),
-                    ("w", r["width"].as_i64().unwrap_or(0).into()),
-                    ("h", r["height"].as_i64().unwrap_or(0).into()),
-                ],
-            ));
+            self.export.last = Some(self.picture_saved(input, &r));
         }
     }
 

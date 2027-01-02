@@ -119,6 +119,7 @@ pub fn export_pdf(input: Value, s: &mut Session) -> Run {
         now: jiff::ZonedDateTime::now(),
         logo: None,
         supersample: 1,
+        trace: None,
         dpi: Some(dpi),
     };
     let i18n = i18n()?;

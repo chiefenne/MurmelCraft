@@ -34,6 +34,7 @@ pub(crate) mod work {
     pub const CUTTING: &str = "cutting";
     pub const FOEHN: &str = "foehn";
     pub const MOVIE: &str = "movie";
+    pub const PICTURE: &str = "picture";
     pub const RANGE: &str = "range";
     pub const HISTORY: &str = "history";
     pub const ACTION: &str = "action";
@@ -79,6 +80,9 @@ impl MurmelApp {
         if let Some(j) = &self.movie_job {
             return job(work::MOVIE, part(j.progress.done(), j.progress.total()));
         }
+        if let Some(j) = &self.picture_job {
+            return job(work::PICTURE, part(j.progress.done(), j.progress.total()));
+        }
         if let Some((done, total)) = self.steps_range.progress() {
             return job(work::RANGE, part(done, total));
         }
@@ -112,6 +116,7 @@ impl MurmelApp {
                 .movie_job
                 .as_ref()
                 .map(|j| steps("status-movie", j.progress.done(), j.progress.total())),
+            work::PICTURE => self.picture_job.as_ref().map(|j| self.traced_so_far(j)),
             work::RANGE => self
                 .steps_range
                 .progress()

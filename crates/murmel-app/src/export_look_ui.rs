@@ -691,6 +691,29 @@ impl MurmelApp {
             });
             ui.end_row();
         }
+        if print {
+            ui.label("");
+            let r = ui.checkbox(&mut w.ray_traced, self.i18n.tr("export-ray-traced"));
+            out.push(r.on_hover_text(self.i18n.tr("export-ray-traced-tip")));
+            ui.end_row();
+        }
+        if print && w.ray_traced {
+            // Every ray takes its own place in the pixel: nothing to
+            // sample more finely.
+            let label = ui.label(self.i18n.tr("export-rays"));
+            let (least, most) = export_look::RAYS;
+            out.push(
+                ui.add(
+                    egui::DragValue::new(&mut w.rays)
+                        .range(least..=most)
+                        .speed(2.0),
+                )
+                .labelled_by(label.id)
+                .on_hover_text(self.i18n.tr("export-rays-tip")),
+            );
+            ui.end_row();
+            return out;
+        }
         let label = ui.label(self.i18n.tr("export-supersample"));
         let sname = |k: u8| {
             self.i18n

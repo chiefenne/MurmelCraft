@@ -11,7 +11,8 @@
 //! nor ships; without one the call says how to install it (EXPORT002).
 //!
 //! A front end that wants a progress bar and a Cancel button runs the call
-//! inside [`with_progress`] on a thread of its own.
+//! inside [`with_progress`] on a thread of its own; a ray-traced
+//! `export.image` takes the same.
 
 use std::cell::RefCell;
 use std::ffi::OsString;
@@ -67,6 +68,15 @@ impl Progress {
         self.total.load(Ordering::Relaxed)
     }
 
+    /// Say that `share` (0 to 1) of a ray-traced picture is there, in
+    /// thousandths; false once it is to stop.
+    pub(crate) fn share(&self, share: f32) -> bool {
+        self.total.store(1000, Ordering::Relaxed);
+        let done = (share.clamp(0.0, 1.0) * 1000.0) as usize;
+        self.done.store(done, Ordering::Relaxed);
+        !self.cancelled()
+    }
+
     /// Ask the movie to stop before its next frame (EXPORT006).
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
@@ -98,7 +108,7 @@ pub fn with_progress<R>(p: Arc<Progress>, f: impl FnOnce() -> R) -> R {
     f()
 }
 
-fn progress() -> Arc<Progress> {
+pub(crate) fn progress() -> Arc<Progress> {
     PROGRESS.with(|c| c.borrow().clone()).unwrap_or_default()
 }
 
@@ -891,8 +901,17 @@ fn render(
 }
 
 pub fn export_movie(input: Value, s: &mut Session) -> Run {
+    let traced = input["ray_traced"] == json!(true);
     let r = export::resolve(input, s)?;
-    let x = r.look;
+    let mut x = r.look;
+    if traced {
+        return Err(Diagnostic::new(
+            "EXPORT001",
+            "a movie is not ray traced yet; leave ray_traced out, or ray trace single pictures with export.image",
+        ));
+    }
+    // A default or preset meant for pictures.
+    x.ray_traced = false;
     let i: ExportMovie = parse(r.rest)?;
     crate::tools::need_view(s)?;
     only_for(&i)?;
