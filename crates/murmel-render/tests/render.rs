@@ -2693,6 +2693,7 @@ fn particles_slab_with_a_mesh() {
 fn particles_surface_and_section() {
     use murmel_engine::particles::{Cut, Form, Section, Show};
     let s = particle_session("surface", false, |v| {
+        v.thin = true;
         v.form = Form::Surface;
         v.show = Show::All;
         v.section = Some(Section {

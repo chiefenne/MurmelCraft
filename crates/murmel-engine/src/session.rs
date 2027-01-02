@@ -3913,7 +3913,7 @@ impl Session {
             });
         self.particles
             .as_ref()?
-            .drawn(origin, c.particle, c.none, clips)
+            .drawn(origin, c.particle, c.none, c.liquid_thin, clips)
     }
 
     /// The materials drawn ([`crate::look`]): slot 0 the look of every

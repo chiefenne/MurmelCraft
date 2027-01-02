@@ -747,11 +747,12 @@ Dv50.
 | What | Window | Tool |
 |---|---|---|
 | Show the particles of a file | File ▸ Open SPH particles… | `particles.open` |
-| Fluid, walls or all; one body | the SPH particles panel | `particles.set` `show`, `body` |
+| Fluid, walls or all; one fluid of several; one body | the SPH particles panel | `particles.set` `show`, `fluid`, `body` |
 | Colour, map, range | the panel, or the title of their colour bar | `particles.set` `color`, `component`, `map`, `range` |
 | Size (1: neighbours touch) | the panel | `particles.set` `scale` |
 | A slab: only those between two planes | the panel, Slab | `particles.set` `slab` |
 | The liquid as a smooth surface, and how fine | the panel, Fluid as and Detail | `particles.set` `form`, `detail` |
+| Liquid thinner than two particles in a colour of its own | the panel, Tell thin liquid apart | `particles.set` `thin` |
 | A section: the values on a plane through the liquid, one side taken away | the panel, Section | `particles.set` `section` |
 | Show or hide, remove | the panel, or Results ▸ SPH particles | `particles.set` `enabled`, `particles.clear` |
 
@@ -766,16 +767,23 @@ Before a series plays, fix the colour range (`particles.set` `min`,
 `max`), so a colour means the same at every step.
 
 **The liquid's surface** is a closed triangle mesh about the fluid
-particles, coloured by the same field; the panel and the tool give the
-volume inside. A detail of 1, 2 (the default) or 4 is the number of grid
-cells along a particle spacing. A lone particle shows as a drop of about
-0.4 of its volume. Beyond 7 million vertices a coarser detail is taken, and
+particles that keeps their volume, in threads, sheets and single drops too,
+coloured by the same field; the panel and the tool give the volume of the
+particles and the volume drawn, the pieces, and the share thinner than two
+particles. Particles of several sizes each count with their own volume. Of
+a run with several fluids the densest is the liquid unless you choose
+another. A detail of 1, 2 (the default) or 4 is the number of grid cells
+along the smallest particle; 1 may tear a thread one particle thick. Beyond
+7 million vertices a coarser detail is taken, and
 the panel and the tool say which. The walls stay spheres. **A section** is
 a plane through the liquid with the field between the particles, a mean of
 the particles near weighted by distance; the side you look from is taken
 away unless you choose another. It ends where the liquid ends. Both need a
-three-dimensional run (SPH004 otherwise). [How it works and how it
-compares](performance.md#sph-particles).
+three-dimensional run (SPH004 otherwise). *Save these settings as your default* in the panel
+opens every run as it is now (surface or spheres, detail, size, colour map;
+`settings.set_default` kind `particles`). [How it
+works](liquid.md#the-liquid-of-sph-particles) and [how long it
+takes](performance.md#sph-particles).
 
 ## 13. Regions of interest and large meshes
 

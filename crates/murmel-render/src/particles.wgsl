@@ -20,6 +20,8 @@ struct ParticleView {
     // w: one more than which plane is the section's, 0 without
     solid: vec4<f32>,
     none: vec4<f32>,
+    // the colour of thin liquid, w 1 when it is told apart
+    thin: vec4<f32>,
     // dot(n, p) + w > 0 is taken away
     planes: array<vec4<f32>, 11>,
 };
@@ -226,7 +228,11 @@ fn fs_sheet(f: SheetOut) -> @location(0) vec4<f32> {
         v = NO_VALUE;
     }
     let n = normalize(f.normal);
-    var c = particle_shade(particle_color(v), n);
+    var own = particle_color(v);
+    if (pv.thin.w > 0.5 && f.section < -0.5) {
+        own = pv.thin.rgb;
+    }
+    var c = particle_shade(own, n);
     if (pv.range.z < 0.5) {
         // one colour stands for no value, so a shine may show the shape
         c = c + vec4<f32>(vec3<f32>(0.22 * pow(abs(dot(n, g.to_eye.xyz)), 48.0)), 0.0);

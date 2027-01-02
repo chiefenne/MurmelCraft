@@ -84,8 +84,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `parcels.open` | 1 | read | Show the spray parcels of a parcel file, with the open mesh or alone: FoehnCraft's spray/parcels_<step>.vtkhdf (VTKHDF PolyData: points with velocity, diameter, droplets, age, parcel_id and later temperature and injector as point data; time and step as attributes) or any VTKHDF PolyData of points. Each parcel is a small shaded sphere. A file opened while parcels show keeps their settings (the next file of a run looks the same); the first one is coloured by diameter (else its first field) with a colour bar of its own. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). The result's parcels lists the file's time, step, count, the parcels drawn and each field's range. |
 | `parcels.set` | 1 | read | Change how the parcels show. color: a parcel field (component: magnitude, x, y or z of a vector) or solid (display.set_color on parcels); its colour bar keeps its own map (map: a colour map id or auto), reverse and range (field: all parcels of the file, the default; shown: the parcels drawn; symmetric; fixed with min and max), apart from the gas field of the same name. size: fixed (every parcel 1/400 of the mesh diagonal times scale) or diameter (the largest droplet diameter that size, the others in proportion); scale above 0 up to 100. Filters: diameter [min, max] in metres and injector (a number, needs the file's injector field), null for all. Parcels on the cut-away side of a clip plane are left out. At most 200 000 are drawn, thinned evenly beyond (capped in the result). enabled false keeps the settings and draws none. A field the file lacks is refused with the list of its fields. |
 | `parcels.clear` | 1 | read | Remove the parcels and their settings. |
-| `particles.open` | 1 | read | Show the particles of an SPH run, alone or with the open mesh of a coupled run: FoehnCraft's sph/particles_<step>.vtkhdf (format foehncraft.particles 1, VTKHDF PolyData: points with velocity, pressure, density, volume, kind 0 fluid or 1 wall, body and surface as point data; step, time, spacing and smoothing_length as root attributes). Any VTKHDF PolyData of points without a format attribute opens too, its spacing estimated from the box. Millions of particles are drawn as spheres on the GPU, none left out. A file opened while particles show keeps their settings; the first one shows the fluid coloured by speed with a colour bar of its own and, without a mesh, frames the view. The result's particles gives the file's time, step, count, spacing, box and fields, the number drawn (clip planes and cutouts aside) and the settings. |
-| `particles.set` | 1 | read | Change how the SPH particles show. show: fluid (the default), wall or all; body: only this body's, null for all. color: a particle field (component: magnitude, x, y or z of a vector) or solid (settings.set_colors field particle); map (a colour map id or auto), reverse and range (field: every particle of the file, the default; shown: those drawn; symmetric; fixed with min and max, which holds the colours still over a time series). scale: the size, 1 being half the particle spacing as radius, above 0 up to 100. slab: a slice of particles, with or without a mesh: axis x, y or z, or normal; at, the distance of its middle along it from the origin (the middle of the particles unless given); thickness (two spacings unless given); null for none. The open mesh's clip planes that cut all or the results and its cutouts take particles away too. enabled false keeps the settings and draws none. |
+| `particles.open` | 1 | read | Show the particles of an SPH run, alone or with the open mesh of a coupled run: FoehnCraft's sph/particles_<step>.vtkhdf (format foehncraft.particles 1, VTKHDF PolyData: points with velocity, pressure, density, volume, kind 0 fluid or 1 wall, fluid of a run with several, body and surface as point data; step, time, spacing and smoothing_length as root attributes). Any VTKHDF PolyData of points without a format attribute opens too, its spacing estimated from the box. Millions of particles are drawn as spheres on the GPU, none left out. A file opened while particles show keeps their settings; the first one shows the fluid coloured by speed with a colour bar of its own and, without a mesh, frames the view. The result's particles gives the file's time, step, count, spacing, box and fields, the number drawn (clip planes and cutouts aside) and the settings. |
+| `particles.set` | 1 | read | Change how the SPH particles show. show: fluid (the default), wall or all; fluid: of a run with several fluids only this one, counted from 0, null for all; body: only this body's, null for all. color: a particle field (component: magnitude, x, y or z of a vector) or solid (settings.set_colors field particle); map (a colour map id or auto), reverse and range (field: every particle of the file, the default; shown: those drawn; symmetric; fixed with min and max, which holds the colours still over a time series). scale: the size, 1 being half the particle spacing as radius, above 0 up to 100. form: spheres, or surface: one closed surface of the liquid that keeps the particles' volume, in threads and sheets too; the result's liquid gives the volume of the particles and the volume drawn (m³), the pieces, the bubbles and the share thinner than two particles, which thin true gives a colour of its own (settings.set_colors field liquid_thin); detail: 1, 2 (the default) or 4 grid cells along a particle. slab: a slice of particles, with or without a mesh: axis x, y or z, or normal; at, the distance of its middle along it from the origin (the middle of the particles unless given); thickness (two spacings unless given); null for none. The open mesh's clip planes that cut all or the results and its cutouts take particles away too. enabled false keeps the settings and draws none. |
 | `particles.clear` | 1 | read | Remove the SPH particles and their settings. |
 | `devices.open` | 1 | read | Show the injector and nozzle devices of a spray run, with the open mesh or alone: FoehnCraft's spray/devices.vtu (ASCII VTK XML UnstructuredGrid, D343 to D345: the placed surface of each device as triangles, one line per hole from its exit along its axis, the outline of each injector's cone; cell fields device, part 0 surface, 1 hole axis, 2 cone, hole and injector). The surface is shaded and lit like the mesh (corners within 35 degrees share their normal), the axes and cones draw as lines; the parcels draw over them. A series whose series.json lists static.devices opens them itself (series.open) and keeps them at every step. The first results turn the geometry see-through once (display.mesh_look; geometry.set changes it). The result's devices gives the file, the number of devices, triangles, holes and cones, their box and what was drawn. |
 | `devices.set` | 1 | read | Change which parts of the devices show: surface (the placed tip), axes (the hole axes) and cones (the injectors' cone outlines), each true or false; enabled false keeps the settings and draws nothing. Their colours: display.set_color on devices (the surface), settings.set_colors field device and device_line. Faces and line pieces on the cut-away side of a clip plane are left out, so a clip through the tip shows its holes. |
@@ -5002,7 +5002,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
       ]
     },
     "detail": {
-      "description": "Grid cells along a particle spacing for the surface and the section",
+      "description": "Grid cells along the size of the smallest particle for the surface and the section; 1 may tear threads one particle thick",
       "enum": [
         1,
         2,
@@ -5011,6 +5011,18 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
     },
     "enabled": {
       "type": "boolean"
+    },
+    "fluid": {
+      "description": "Of a run with several fluids the one that shows; null: all of them as spheres, the densest as the liquid",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "minimum": 0,
+          "type": "integer"
+        }
+      ]
     },
     "form": {
       "description": "The fluid as spheres, or as the surface of the liquid it stands for",
@@ -5124,6 +5136,10 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
           "type": "object"
         }
       ]
+    },
+    "thin": {
+      "description": "Give liquid thinner than two particles a colour of its own",
+      "type": "boolean"
     }
   },
   "required": [],
@@ -9859,6 +9875,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "view",
         "reference",
         "parcels",
+        "particles",
         "rotation",
         "player",
         "derived",
@@ -9907,6 +9924,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "view",
         "reference",
         "parcels",
+        "particles",
         "rotation",
         "player",
         "derived",

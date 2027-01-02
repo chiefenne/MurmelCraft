@@ -2111,6 +2111,16 @@ pub fn commands() -> Vec<Command> {
         }),
     ));
     v.push(cmd(
+        "particles.set:thin",
+        "cmd-particles-thin",
+        "slice",
+        &[],
+        Dynamic("particles.set", |s| {
+            let v = s.particles.as_ref()?.view();
+            (v.form == murmel_engine::particles::Form::Surface).then(|| json!({"thin": !v.thin}))
+        }),
+    ));
+    v.push(cmd(
         "particles.set:section",
         "cmd-particles-section",
         "slice",

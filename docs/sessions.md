@@ -123,7 +123,9 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   "at", "thickness"}` in metres. Since format 1.40 `form` is `spheres` or
   `surface`, `detail` 1, 2 or 4, and `section` `{"normal", "at", "cut"}`
   with `cut` `none`, `above` or `below`; an older file has spheres and no
-  section. The surface is made again, never stored. The particles are read from their file
+  section. Since format 1.57 `fluid` is the number of the fluid that shows
+  (left out: all of them, the densest as the liquid) and `thin` tells thin
+  liquid apart; an older file has neither. The surface is made again, never stored. The particles are read from their file
   again on loading; a file that cannot be read is skipped as
   `particles:<path>`.
 - **Injector devices** (format 1.20) are `display.devices`: `{"path":

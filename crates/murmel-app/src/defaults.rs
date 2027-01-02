@@ -161,6 +161,8 @@ impl MurmelApp {
                     (Kind::View, "projection") => Some("projection"),
                     (Kind::View, "mesh_look") => Some("mesh-look"),
                     (Kind::View, "color_by") => Some("color-by"),
+                    (Kind::Particles, "form") => Some("particles-form"),
+                    (Kind::Particles, "map") => Some("colormap"),
                     (Kind::Liquid, "color") => Some("iso-color"),
                     (Kind::View, "mesh_surface_lines") => Some("surface-lines"),
                     (Kind::View, "mesh_surface_color") => Some("surface-color"),

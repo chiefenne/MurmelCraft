@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 use murmel_engine::Session;
+use murmel_engine::defaults::Kind;
 use murmel_engine::field::{FieldChoice, RangeMode};
 use murmel_engine::particles::{
     Cut, Form, MAX_SCALE, ParticleView, Particles, Section, Show, Slab,
@@ -59,6 +60,8 @@ pub(crate) fn particles_json(s: &Session) -> Value {
         "fields": fields,
         "enabled": v.enabled,
         "show": v.show.key(),
+        "fluid": v.fluid,
+        "fluids": f.fluids(),
         "body": v.body,
         "color": v.color,
         "color_range": p.color_range(),
@@ -66,9 +69,18 @@ pub(crate) fn particles_json(s: &Session) -> Value {
         "slab": v.slab,
         "form": v.form.key(),
         "detail": v.detail,
+        "thin": v.thin,
         "section": v.section,
-        "liquid": p.liquid().map(|(volume, vertices, detail)| json!({
-            "volume": volume, "vertices": vertices, "detail": detail,
+        "liquid": p.liquid().map(|l| json!({
+            "volume": l.facts.volume,
+            "volume_drawn": l.facts.drawn,
+            "volume_lost": l.facts.lost,
+            "pieces": l.facts.pieces,
+            "bubbles": l.facts.bubbles,
+            "thin_share": l.facts.thin,
+            "vertices": l.vertices,
+            "detail": l.detail,
+            "fluid": l.fluid,
         })),
         "map": v.map,
         "reverse": v.reverse,
@@ -88,12 +100,25 @@ pub fn open_particles(s: &mut Session, path: PathBuf) -> Result<(), Diagnostic> 
     let file = murmel_mesh::particles::Particles::read(&path).map_err(read_error)?;
     let view = s.particles.as_ref().map(|p| p.view().clone());
     let first = view.is_none() && s.mesh.is_none();
+    let fresh = view.is_none();
     let view = view.unwrap_or_else(|| {
-        let mut v = ParticleView::new(path);
+        let mut v = ParticleView::new(path.clone());
         v.color = ParticleView::default_color(&file);
-        v
+        crate::defaults::fresh(s, Kind::Particles, v)
     });
-    let p = Particles::new(file, view).map_err(read_error)?;
+    let surface = view.form == Form::Surface;
+    let again = (fresh && surface).then(|| view.clone());
+    let p = match (Particles::new(file, view), again) {
+        // A two-dimensional run has no surface: your default does not
+        // keep it from opening.
+        (Err(_), Some(mut v)) => {
+            v.form = Form::Spheres;
+            let file = murmel_mesh::particles::Particles::read(&path).map_err(read_error)?;
+            Particles::new(file, v)
+        }
+        (p, _) => p,
+    }
+    .map_err(read_error)?;
     s.set_particles(Some(p));
     if first {
         s.fit();
@@ -164,6 +189,8 @@ struct SetInput {
     #[serde(default)]
     show: Option<Show>,
     #[serde(default, deserialize_with = "some")]
+    fluid: Option<Option<u32>>,
+    #[serde(default, deserialize_with = "some")]
     body: Option<Option<u32>>,
     /// A particle field, or `solid`.
     #[serde(default)]
@@ -178,6 +205,8 @@ struct SetInput {
     form: Option<Form>,
     #[serde(default)]
     detail: Option<u32>,
+    #[serde(default)]
+    thin: Option<bool>,
     #[serde(default, deserialize_with = "some")]
     section: Option<Option<SectionInput>>,
     #[serde(default)]
@@ -287,6 +316,20 @@ pub(crate) fn particles_set(input: Value, s: &mut Session) -> Run {
         }
         v.show = k;
     }
+    if let Some(n) = i.fluid {
+        if let Some(n) = n {
+            let fluids = f.fluids();
+            if f.fluid.is_none() {
+                return Err(missing(p, "fluid"));
+            }
+            if n as usize >= fluids {
+                return Err(bad(format!(
+                    "fluid {n}: the run has {fluids}, counted from 0"
+                )));
+            }
+        }
+        v.fluid = n;
+    }
     if let Some(b) = i.body {
         if b.is_some() && f.body.is_none() {
             return Err(missing(p, "body"));
@@ -329,6 +372,9 @@ pub(crate) fn particles_set(input: Value, s: &mut Session) -> Run {
             return Err(bad(format!("detail {d} is not 1, 2 or 4")));
         }
         v.detail = d;
+    }
+    if let Some(t) = i.thin {
+        v.thin = t;
     }
     if let Some(x) = i.section {
         v.section = x.map(|x| section(x, p, back)).transpose()?;
@@ -421,6 +467,7 @@ pub(crate) fn set_schema() -> Value {
         json!({
             "enabled": {"type": "boolean"},
             "show": {"enum": Show::ALL.map(Show::key)},
+            "fluid": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 0}], "description": "Of a run with several fluids the one that shows; null: all of them as spheres, the densest as the liquid"},
             "body": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 0}]},
             "color": {"type": "string", "description": "A particle field, or solid"},
             "component": {"enum": ["magnitude", "x", "y", "z"]},
@@ -436,7 +483,8 @@ pub(crate) fn set_schema() -> Value {
                 "additionalProperties": false
             }]},
             "form": {"enum": Form::ALL.map(Form::key), "description": "The fluid as spheres, or as the surface of the liquid it stands for"},
-            "detail": {"enum": [1, 2, 4], "description": "Grid cells along a particle spacing for the surface and the section"},
+            "detail": {"enum": [1, 2, 4], "description": "Grid cells along the size of the smallest particle for the surface and the section; 1 may tear threads one particle thick"},
+            "thin": {"type": "boolean", "description": "Give liquid thinner than two particles a colour of its own"},
             "section": {"oneOf": [{"type": "null"}, {
                 "type": "object",
                 "description": "A plane through the liquid coloured by the field; cut takes the side above it (where the normal points) or below it away, the side the view looks from when left out",

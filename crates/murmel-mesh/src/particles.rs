@@ -7,13 +7,14 @@
 //! root attributes `format`, `format_version`, `step`, `time`, `spacing`
 //! (the initial particle spacing, m) and `smoothing_length` (m); the
 //! point fields `velocity` (n × 3), `pressure`, `density`, `volume`,
-//! `kind` (0 fluid, 1 wall), `body` and `surface` (1 at the free
+//! `kind` (0 fluid, 1 wall), `fluid` (of a run with several fluids: the
+//! number of each particle's), `body` and `surface` (1 at the free
 //! surface). A file without the root attributes reads too: the spacing is
 //! then estimated from the box the particles fill.
 //!
 //! A run has millions of particles and tens of files, so a file is read
 //! in parts: the positions (single precision about the centre of their
-//! box), `kind` and `body` when it opens, and one colour field at a time
+//! box), `kind`, `fluid` and `body` when it opens, and one colour field at a time
 //! ([`Particles::scalar`]), each converted on every core.
 
 use std::collections::BTreeMap;
@@ -61,6 +62,8 @@ pub struct Particles {
     pub columns: Vec<Column>,
     /// 0 fluid, 1 wall; `None`: the file does not say (all fluid).
     pub kind: Option<Vec<u8>>,
+    /// Which fluid each particle is of, from 0; `None`: there is one.
+    pub fluid: Option<Vec<u8>>,
     pub body: Option<Vec<u32>>,
     pub time: Option<f64>,
     pub step: Option<u64>,
@@ -131,6 +134,7 @@ impl Particles {
             })
             .collect();
         let kind = whole(&h, &vtk, "kind", n, |v| v.clamp(0, 255) as u8)?;
+        let fluid = whole(&h, &vtk, "fluid", n, |v| v.clamp(0, 255) as u8)?;
         let body = whole(&h, &vtk, "body", n, |v| v.clamp(0, u32::MAX.into()) as u32)?;
         let positive = |k: &str| numbers.get(k).copied().filter(|x| *x > 0.0);
         let given = positive("spacing");
@@ -143,6 +147,7 @@ impl Particles {
             points,
             columns,
             kind,
+            fluid,
             body,
             time: numbers.get("time").copied(),
             step: numbers
@@ -156,6 +161,42 @@ impl Particles {
 
     pub fn len(&self) -> usize {
         self.points.len()
+    }
+
+    /// How many fluids the fluid particles are of (wall particles carry
+    /// a number of their own).
+    pub fn fluids(&self) -> usize {
+        let Some(of) = &self.fluid else { return 1 };
+        let wall = |i: usize| self.kind.as_ref().is_some_and(|k| k[i] == 1);
+        let most = par::map(of.len(), GRAIN, |r| {
+            r.filter(|&i| !wall(i)).map(|i| of[i]).max().unwrap_or(0)
+        });
+        most.into_iter().max().map_or(1, |m| usize::from(m) + 1)
+    }
+
+    /// The volume of each particle (m³): the file's `volume`, or that of
+    /// the spacing where the file has none that fits it (the sizes of a
+    /// run with several lie below the spacing, which is the largest).
+    pub fn volumes(&self) -> Vec<f32> {
+        let cube = self.spacing.powi(3);
+        let fits = |v: f32| {
+            let v = f64::from(v);
+            v > 1e-6 * cube && v < 8.0 * cube
+        };
+        if self.column("volume").is_some_and(|c| c.components == 1)
+            && let Ok(v) = self.scalar("volume", Component::Magnitude)
+        {
+            let good = par::map(v.len(), GRAIN, |r| {
+                v[r].iter().filter(|v| fits(**v)).count()
+            });
+            if 2 * good.into_iter().sum::<usize>() > v.len() {
+                return v
+                    .into_iter()
+                    .map(|v| if fits(v) { v } else { cube as f32 })
+                    .collect();
+            }
+        }
+        vec![cube as f32; self.len()]
     }
 
     pub fn is_empty(&self) -> bool {
@@ -408,7 +449,13 @@ pub struct Made {
     pub points: Vec<[f64; 3]>,
     pub velocity: Vec<[f64; 3]>,
     pub pressure: Vec<f64>,
+    /// The volume and the density of each; empty: the spacing cubed, and
+    /// water's.
+    pub volume: Vec<f64>,
+    pub density: Vec<f64>,
     pub kind: Vec<u8>,
+    /// The fluid of each; empty: the file has one.
+    pub fluid: Vec<u8>,
     pub body: Vec<u32>,
     pub surface: Vec<u8>,
     pub spacing: f64,
@@ -418,8 +465,7 @@ pub struct Made {
 
 /// Write a particle file in FoehnCraft's layout with this crate's HDF5
 /// writer, for the tests, the benchmark and the help pictures, so the
-/// viewer can be tried without the solver. The water's density is
-/// uniform and each particle's volume its spacing cubed.
+/// viewer can be tried without the solver.
 pub fn write_particles(path: &Path, m: &Made) -> std::io::Result<()> {
     use crate::h5write::{AttrValue, H5Writer, Link};
     let n = m.points.len();
@@ -429,16 +475,28 @@ pub fn write_particles(path: &Path, m: &Made) -> std::io::Result<()> {
     let vectors = [n as u64, 3];
     let count = w.dataset(&[1], &[n as i64])?;
     let points = w.dataset(&vectors, &flat(&m.points))?;
-    let data = [
+    let filled = |v: &[f64], x: f64| {
+        if v.is_empty() { vec![x; n] } else { v.to_vec() }
+    };
+    let mut data = vec![
         ("velocity", w.dataset(&vectors, &flat(&m.velocity))?),
         ("pressure", w.dataset(&rows, &m.pressure)?),
-        ("density", w.dataset(&rows, &vec![1000.0; n])?),
-        ("volume", w.dataset(&rows, &vec![m.spacing.powi(3); n])?),
+        ("density", w.dataset(&rows, &filled(&m.density, 1000.0))?),
+        (
+            "volume",
+            w.dataset(&rows, &filled(&m.volume, m.spacing.powi(3)))?,
+        ),
         ("kind", w.dataset(&rows, &m.kind)?),
         ("body", w.dataset(&rows, &m.body)?),
         ("surface", w.dataset(&rows, &m.surface)?),
-    ]
-    .map(|(name, at)| Link::Hard(name.into(), at));
+    ];
+    if !m.fluid.is_empty() {
+        data.push(("fluid", w.dataset(&rows, &m.fluid)?));
+    }
+    let data: Vec<Link> = data
+        .into_iter()
+        .map(|(name, at)| Link::Hard(name.into(), at))
+        .collect();
     let data = w.group(&data, &[])?;
     let vtk = w.group(
         &[
@@ -548,6 +606,7 @@ mod tests {
             spacing: 0.25,
             step: 40,
             time: 0.5,
+            ..Made::default()
         }
     }
 
