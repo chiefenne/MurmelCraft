@@ -172,6 +172,7 @@ pub struct MurmelApp {
     pub(crate) steps_range: crate::player::StepsRangeJob,
     /// The movie being made on its own thread, if one is.
     pub(crate) movie_job: Option<crate::movie_dialog::MovieJob>,
+    pub(crate) picture_job: Option<crate::export_dialog::PictureJob>,
     /// A `foehn post derive` the Derived fields window started.
     pub(crate) foehn_job: Option<murmel_tools::foehn::Running>,
     /// The large mesh being read on its own thread, if one is.
@@ -443,6 +444,7 @@ impl MurmelApp {
             show_particles: false,
             render: Default::default(),
             movie_job: None,
+            picture_job: None,
             foehn_job: None,
             history: Default::default(),
             runs_ui: Default::default(),
@@ -2318,6 +2320,7 @@ impl eframe::App for MurmelApp {
         self.render_window(&ctx);
         self.convert_window(&ctx);
         self.poll_movie(&ctx);
+        self.poll_picture(&ctx);
         self.poll_line(&ctx);
         self.probe_history_window(&ctx);
         self.run_monitor_window(&ctx);

@@ -122,7 +122,25 @@ pub fn recipe(s: &Session, look: &Look) -> Value {
 /// Draw `look` of `s` and write it to `path` in the format its extension
 /// names.
 pub fn write(s: &Session, look: &Look, i18n: &I18n, path: &Path) -> Result<Made, Diagnostic> {
-    write_in(s, look, i18n, path, TILE, BAND)
+    if look.trace.is_none() {
+        return write_in(s, look, i18n, path, TILE, BAND);
+    }
+    // A ray-traced picture can take minutes and be stopped: it is made
+    // beside the file and takes its place only when it is whole.
+    let format = format_of(path)?;
+    let mut part = path.as_os_str().to_owned();
+    part.push(".part.");
+    part.push(format.ext());
+    let part = std::path::PathBuf::from(part);
+    let made = write_in(s, look, i18n, &part, TILE, BAND).and_then(|made| {
+        std::fs::rename(&part, path)
+            .map_err(|e| Diagnostic::new("RENDER004", format!("{}: {e}", path.display())))?;
+        Ok(made)
+    });
+    if made.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    made
 }
 
 /// [`write`] in tiles at most `tile` wide and bands of `band` rows (tests
@@ -143,7 +161,8 @@ pub fn write_in(
     };
     let file = File::create(path).map_err(|e| io(&e))?;
     let out = BufWriter::new(file);
-    let p = pieces(look, tile, band, s.clear_bodies());
+    // Rays see past the picture's rim by themselves.
+    let p = pieces(look, tile, band, s.clear_bodies() && look.trace.is_none());
     let made = match format {
         Format::Png => {
             let mut enc = png::Encoder::new(out, look.width, look.height);

@@ -85,7 +85,8 @@ struct TraceRun {
 @group(1) @binding(2) var<storage, read> shapes: array<Shape3>;
 @group(1) @binding(3) var<storage, read> corner_looks: array<CornerLook>;
 // Four vectors a pixel: the light, the picture's own colours (backdrop,
-// fields) with their share, the ground's backdrop with the light that
+// fields) with how much the light counts for
+// beside them, the ground's backdrop with the light that
 // reaches it, and that light without the model, the cover, the ground's.
 @group(1) @binding(4) var<storage, read_write> sums: array<vec4<f32>>;
 
@@ -117,9 +118,16 @@ const VEILS: u32 = 24u;
 const LONGEST: u32 = 256u;
 
 var<private> dice: u32;
-// The first choice of a path, whose values lie evenly over the samples of
-// a pixel (Cook, Porter and Carpenter 1984), and whether it is taken.
-var<private> first_choice: f32;
+// The first numbers of each use along a path lie evenly over the samples
+// of a pixel (Cook, Porter and Carpenter 1984); which are still to be
+// had, and where the order of each starts.
+const CHOICE: u32 = 0u;
+const FADE: u32 = 1u;
+const WAY: u32 = 2u;
+const LAMP: u32 = 3u;
+const WHICH: u32 = 4u;
+var<private> fresh: u32;
+var<private> start: u32;
 var<private> stack: array<u32, 56>;
 
 fn roll() -> f32 {
@@ -129,15 +137,54 @@ fn roll() -> f32 {
     return f32(((w >> 22u) ^ w) >> 8u) / 16777216.0;
 }
 
-// A number for a choice between ways on: the first one's is spread over
-// the pixel's samples, so a faint mirror image is not left to luck.
-fn choose() -> f32 {
-    let r = first_choice;
-    first_choice = -1.0;
-    if (r >= 0.0) {
-        return r;
+// The stratum of this sample for `use_of`: the samples in another order
+// for each use, by a step that shares no factor with their number.
+fn stratum(use_of: u32) -> u32 {
+    var steps = array<u32, 5>(7919u, 15373u, 32771u, 52081u, 9473u);
+    let from_here = mix_bits(start + use_of) % run.part.w;
+    return (run.part.z * steps[use_of] + from_here) % run.part.w;
+}
+
+// A number for `use_of`, the path's first spread over the samples: so
+// a faint mirror image is not left to luck.
+fn even(use_of: u32) -> f32 {
+    let u = roll();
+    if ((fresh & (1u << use_of)) == 0u) {
+        return u;
     }
-    return roll();
+    fresh = fresh & ~(1u << use_of);
+    return (f32(stratum(use_of)) + u) / f32(run.part.w);
+}
+
+// Two such numbers, in the cells of a grid.
+fn even_pair(use_of: u32) -> vec2<f32> {
+    let u = vec2<f32>(roll(), roll());
+    if ((fresh & (1u << use_of)) == 0u) {
+        return u;
+    }
+    fresh = fresh & ~(1u << use_of);
+    return in_cell(stratum(use_of), u);
+}
+
+// `u` in cell `k` of the samples' square grid; the samples past the
+// square lie anywhere.
+fn in_cell(k: u32, u: vec2<f32>) -> vec2<f32> {
+    let side = u32(sqrt(f32(run.part.w)) + 0.001);
+    if (k >= side * side) {
+        return u;
+    }
+    return (vec2<f32>(f32(k % side), f32(k / side)) + u) / f32(side);
+}
+
+// How often a path follows the mirror image in a clear face that returns
+// the share `f`: a lamp in it is many times brighter than what lies
+// behind the face, so the first faces look at it more often than it
+// weighs, and each look weighs less.
+fn look_at_mirror(f: f32, deep: u32) -> f32 {
+    if (deep > 4u) {
+        return f;
+    }
+    return max(f, select(0.25, 0.5, deep == 1u));
 }
 
 fn mix_bits(v: u32) -> u32 {
@@ -557,7 +604,7 @@ fn towards_box(e: Lights) -> vec3<f32> {
     for (var i = 0u; i < e.n; i = i + 1u) {
         all = all + c[i].w * h[i].x * h[i].y;
     }
-    var r = roll() * all;
+    var r = even(WHICH) * all;
     var k = 0u;
     for (var i = 0u; i + 1u < e.n; i = i + 1u) {
         let p = c[i].w * h[i].x * h[i].y;
@@ -568,8 +615,9 @@ fn towards_box(e: Lights) -> vec3<f32> {
         k = i + 1u;
     }
     let half = h[k] + 0.015;
-    let x = tan((2.0 * roll() - 1.0) * half.x);
-    let y = tan((2.0 * roll() - 1.0) * half.y);
+    let u = 2.0 * even_pair(LAMP) - 1.0;
+    let x = tan(u.x * half.x);
+    let y = tan(u.y * half.y);
     let ex = box_level(c[k].xyz);
     return normalize(c[k].xyz + ex * x + cross(c[k].xyz, ex) * y);
 }
@@ -579,15 +627,12 @@ fn across(n: vec3<f32>) -> vec3<f32> {
     return normalize(cross(a, n));
 }
 
-fn around(n: vec3<f32>, r: f32, z: f32) -> vec3<f32> {
-    let a = 2.0 * PI * roll();
-    let x = across(n);
-    return normalize(x * (r * cos(a)) + cross(n, x) * (r * sin(a)) + n * z);
-}
-
 fn cosine_way(n: vec3<f32>) -> vec3<f32> {
-    let u = roll();
-    return around(n, sqrt(u), sqrt(max(1.0 - u, 0.0)));
+    let u = even_pair(WAY);
+    let r = sqrt(u.x);
+    let a = 2.0 * PI * u.y;
+    let x = across(n);
+    return normalize(x * (r * cos(a)) + cross(n, x) * (r * sin(a)) + n * sqrt(max(1.0 - u.x, 0.0)));
 }
 
 // A facet's normal round `n` for a lobe of width `a`, of those that can
@@ -605,8 +650,9 @@ fn facet(n: vec3<f32>, v: vec3<f32>, a: f32) -> vec3<f32> {
     }
     s = normalize(s);
     let t = cross(w, s);
-    let r = sqrt(roll());
-    let turn = 2.0 * PI * roll();
+    let u = even_pair(WAY);
+    let r = sqrt(u.x);
+    let turn = 2.0 * PI * u.y;
     let p = r * cos(turn);
     let share = 0.5 * (1.0 + w.z);
     let q = mix(sqrt(max(1.0 - p * p, 0.0)), r * sin(turn), share);
@@ -873,8 +919,9 @@ fn backdrop(pixel_at: vec2<f32>, d: vec3<f32>, bent_light: bool) -> vec4<f32> {
 struct Sum {
     light: vec3<f32>,
     shown: vec3<f32>,
-    // the share of the sample that is the picture's own colours
-    share: f32,
+    // how much the sample's light counts for beside the picture's own
+    // colours
+    lit: f32,
     ground: vec3<f32>,
     reached: vec2<f32>,
     cover: f32,
@@ -901,6 +948,10 @@ fn follow(pixel_at: vec2<f32>) -> Sum {
     var t = vec3<f32>(1.0);
     // whether the eye still looks through to here
     var seen = true;
+    // what the sample counts for: the choices between ways on up to the
+    // point the eye no longer looks through
+    var counts = 1.0;
+    var picture = false;
     var bent_light = false;
     // the last scatter: a mirror's or a bend's, and its chance
     var sharp = true;
@@ -929,7 +980,7 @@ fn follow(pixel_at: vec2<f32>) -> Sum {
                 if (seen) {
                     a = a * g.floor_color.w;
                 }
-                if (roll() < a) {
+                if (even(FADE) < a) {
                     // matte, in its own colour: what its material
                     // mirrors is drawn as the coat is
                     if (inside != 0u) {
@@ -987,10 +1038,10 @@ fn follow(pixel_at: vec2<f32>) -> Sum {
                 }
                 s.light = s.light + t * b.w * (sky(e, ed) + vec3<f32>(boxes_at(e, ed)));
                 let keeps = max(t.r, max(t.g, t.b)) * own;
-                s.share = min(keeps, 1.0);
+                s.lit = counts - keeps;
                 if (g.view_kind.x > 0.5) {
-                    s.cover = 1.0 - min(keeps, 1.0);
-                    s.dark = min(keeps, 1.0) * on_the_ground;
+                    s.cover = counts - keeps;
+                    s.dark = keeps * on_the_ground;
                 } else {
                     s.cover = 1.0;
                     s.shown = s.shown + t * b.xyz * (own * (1.0 - on_the_ground));
@@ -1022,7 +1073,8 @@ fn follow(pixel_at: vec2<f32>) -> Sum {
         if (m.shown) {
             if (seen) {
                 s.shown = s.shown + t * m.color;
-                s.share = min(max(t.r, max(t.g, t.b)), 1.0);
+                picture = true;
+                s.lit = counts - max(t.r, max(t.g, t.b));
             } else {
                 s.light = s.light + t * m.color / gain;
             }
@@ -1069,7 +1121,11 @@ fn follow(pixel_at: vec2<f32>) -> Sum {
                     }
                 }
                 let c = clamp(-dot(d, n), 1e-4, 1.0);
-                if (choose() < fresnel(c, here / there)) {
+                let f = fresnel(c, here / there);
+                let p = look_at_mirror(f, deep);
+                if (even(CHOICE) < p) {
+                    t = t * f / p;
+                    counts = select(counts, counts * f / p, seen);
                     d = reflect(d, n);
                     if (dot(d, m.face) < 0.0) {
                         d = normalize(d - 2.0 * dot(d, m.face) * m.face);
@@ -1083,6 +1139,8 @@ fn follow(pixel_at: vec2<f32>) -> Sum {
                     }
                     continue;
                 }
+                t = t * (1.0 - f) / max(1.0 - p, 1e-6);
+                counts = select(counts, counts * (1.0 - f) / max(1.0 - p, 1e-6), seen);
                 go = refract(d, n, here / there);
                 if (dot(go, m.face) > 0.0) {
                     go = normalize(go - 2.0 * dot(go, m.face) * m.face);
@@ -1117,7 +1175,10 @@ fn follow(pixel_at: vec2<f32>) -> Sum {
             break;
         }
     }
-    s.cover = 1.0;
+    s.cover = counts;
+    if (!picture) {
+        s.lit = counts;
+    }
     return s;
 }
 
@@ -1154,7 +1215,7 @@ struct Next {
 // The direction the path goes on in from an opaque surface.
 fn onwards(y: Layers, m: Met) -> Next {
     var o: Next;
-    let r = choose();
+    let r = even(CHOICE);
     var mirror = false;
     if (r < y.p_coat + y.p_facet) {
         let coat = r < y.p_coat;
@@ -1220,21 +1281,15 @@ fn trace_pixels(@builtin(global_invocation_id) id: vec3<u32>) {
     // The samples lie in the cells of a grid over the pixel's tent of
     // two pixels, each anywhere in its own (Cook 1986, "Stochastic
     // sampling in computer graphics").
-    let side = u32(sqrt(f32(run.part.w)) + 0.001);
-    var u = vec2<f32>(roll(), roll());
-    if (run.part.z < side * side) {
-        u = (vec2<f32>(f32(run.part.z % side), f32(run.part.z / side)) + u) / f32(side);
-    }
+    let u = in_cell(run.part.z, vec2<f32>(roll(), roll()));
     let tent = select(vec2<f32>(1.0) - sqrt(max(2.0 - 2.0 * u, vec2<f32>(0.0))), sqrt(2.0 * u) - 1.0, u < vec2<f32>(0.5));
-    // The order of the strata: a step that shares no factor with their
-    // number, from a start of the pixel's own.
-    let turn = mix_bits(whole.y + mix_bits(whole.x + 77u));
-    first_choice = (f32((run.part.z * 7919u + turn) % run.part.w) + roll()) / f32(run.part.w);
+    fresh = 31u;
+    start = mix_bits(whole.y + mix_bits(whole.x + 77u));
     let s = follow(vec2<f32>(px) + 0.5 + tent);
     let k = 4u * (at.y * size.x + at.x);
     var sum = array<vec4<f32>, 4>(
         vec4<f32>(s.light, 0.0),
-        vec4<f32>(s.shown, s.share),
+        vec4<f32>(s.shown, s.lit),
         vec4<f32>(s.ground, s.reached.x),
         vec4<f32>(s.reached.y, s.cover, s.dark, 1.0),
     );

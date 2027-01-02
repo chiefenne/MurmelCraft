@@ -787,14 +787,14 @@ const OWN: &[Code] = &[
     Code {
         code: "EXPORT006",
         severity: Severity::Error,
-        meaning: "The movie was cancelled; a half-written MP4 or GIF is removed, PNG frames written stay.",
+        meaning: "The movie or the ray-traced picture was cancelled; a half-written MP4, GIF or picture is removed (a picture of that name from before stays), PNG frames written stay.",
         fix: None,
     },
     Code {
         code: "EXPORT007",
         severity: Severity::Error,
-        meaning: "The window is making a movie already; it makes one at a time.",
-        fix: Some("Wait for the movie, or cancel it in the Export movie window."),
+        meaning: "The window is making a movie or a ray-traced picture already; it makes one at a time.",
+        fix: Some("Wait for it, or cancel it in the window it was started from."),
     },
     Code {
         code: "EXPORT009",

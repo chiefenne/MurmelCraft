@@ -18,6 +18,11 @@ use serde_json::{Map, Value};
 
 use crate::theme::{Rgb, Theme, Tokens};
 
+/// The rays a pixel of a ray-traced picture may have, and how many it has
+/// unless set.
+pub const RAYS: (u32, u32) = (1, 4096);
+pub const RAYS_DEFAULT: u32 = 128;
+
 /// Smallest and largest export scale (pixels per point of the window).
 pub const SCALE: (f64, f64) = (0.25, 8.0);
 /// The print resolutions a picture can store, dots per inch.
@@ -311,6 +316,10 @@ impl Anchor {
     }
 }
 
+fn rays_default() -> u32 {
+    RAYS_DEFAULT
+}
+
 fn one_u8() -> u8 {
     1
 }
@@ -584,6 +593,12 @@ pub struct ExportLook {
     /// Each pixel the mean of k × k rendered ones (1, 2 or 3).
     #[serde(default = "one_u8", skip_serializing_if = "is_one_u8")]
     pub supersample: u8,
+    /// Follow the light ray by ray instead of drawing the live picture
+    /// (docs/ray-tracing.md), with this many rays to a pixel.
+    #[serde(default)]
+    pub ray_traced: bool,
+    #[serde(default = "rays_default")]
+    pub rays: u32,
     /// The picture's size on paper, in `print_unit`; it sets the pixels
     /// with the dpi (300 without one) in place of width and height.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -653,6 +668,8 @@ impl Default for ExportLook {
             watermark_opacity: WATERMARK_OPACITY,
             watermark_color: None,
             supersample: 1,
+            ray_traced: false,
+            rays: RAYS_DEFAULT,
             print_width: None,
             print_height: None,
             print_unit: PrintUnit::Mm,
@@ -666,7 +683,7 @@ impl Default for ExportLook {
 }
 
 /// The names of the values of a look, as defaults and presets keep them.
-pub const KEYS: [&str; 47] = [
+pub const KEYS: [&str; 49] = [
     "width",
     "height",
     "scale",
@@ -706,6 +723,8 @@ pub const KEYS: [&str; 47] = [
     "watermark_opacity",
     "watermark_color",
     "supersample",
+    "ray_traced",
+    "rays",
     "print_width",
     "print_height",
     "print_unit",
@@ -719,7 +738,7 @@ pub const KEYS: [&str; 47] = [
 /// The values the export windows edit in their own sections (texts,
 /// layout, logo, watermark, print size and supersampling), carried
 /// together by the windows (KEYS from the title on).
-pub const WORD_KEYS: [&str; 33] = [
+pub const WORD_KEYS: [&str; 35] = [
     "title",
     "title_at",
     "title_size",
@@ -745,6 +764,8 @@ pub const WORD_KEYS: [&str; 33] = [
     "watermark_opacity",
     "watermark_color",
     "supersample",
+    "ray_traced",
+    "rays",
     "print_width",
     "print_height",
     "print_unit",
@@ -818,6 +839,12 @@ impl ExportLook {
         within("dpi", self.dpi, DPI)?;
         if !(SUPERSAMPLE.0..=SUPERSAMPLE.1).contains(&self.supersample) {
             return Err(format!("supersample {} is not 1, 2 or 3", self.supersample));
+        }
+        if !(RAYS.0..=RAYS.1).contains(&self.rays) {
+            return Err(format!(
+                "rays {} is outside {} to {}",
+                self.rays, RAYS.0, RAYS.1
+            ));
         }
         if !(JPEG_QUALITY.0..=JPEG_QUALITY.1).contains(&self.jpeg_quality) {
             return Err(format!(

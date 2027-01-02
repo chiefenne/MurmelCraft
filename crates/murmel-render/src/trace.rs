@@ -969,7 +969,6 @@ fn tone(c: [f32; 3]) -> [f32; 3] {
 /// A pixel of the screen from its sums (trace.wgsl).
 fn screen(s: &[[f32; 4]; 4], gain: f32, white: bool, transparent: bool) -> [u8; 4] {
     let n = s[3][3].max(1.0);
-    let share = (s[1][3] / n).clamp(0.0, 1.0);
     let light: [f32; 3] = std::array::from_fn(|k| s[0][k] / n);
     let lit = if white {
         // an eighth as bright, so that light made shows as well
@@ -977,7 +976,7 @@ fn screen(s: &[[f32; 4]; 4], gain: f32, white: bool, transparent: bool) -> [u8; 
     } else {
         // the light of the samples that are lit, brought to the screen
         // together
-        let part = (1.0 - share).max(1e-4);
+        let part = (s[1][3] / n).clamp(1e-4, 1.0);
         tone(light.map(|x| x * gain / part)).map(|x| x * part)
     };
     // how much of the ground's light is left

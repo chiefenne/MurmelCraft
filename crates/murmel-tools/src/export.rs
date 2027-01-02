@@ -14,7 +14,7 @@ use murmel_engine::export_look::{self, Backdrop, ExportLook};
 use murmel_engine::i18n::I18n;
 use murmel_engine::{Legend, Session};
 use murmel_render::overlay::{self, Logo, Mark, Overlays, Picture, Placement, Watermark};
-use murmel_render::{MAX_SIDE, Shoot};
+use murmel_render::{MAX_SIDE, Shoot, Trace};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -254,6 +254,8 @@ pub struct Look {
     pub logo: Option<Picture>,
     /// Each pixel the mean of k × k rendered ones.
     pub supersample: u32,
+    /// Follow the light ray by ray (docs/ray-tracing.md).
+    pub trace: Option<Trace>,
     /// The resolution stored in the file: the look's, else 300 for a
     /// print size.
     pub dpi: Option<f64>,
@@ -277,6 +279,7 @@ impl Look {
             export_look::Background::Theme | export_look::Background::Transparent => None,
             _ => look.backdrop(&s.tokens, s.theme.is_dark(None)),
         };
+        let trace = (look.ray_traced && !s.sight_shown()).then(|| Trace::new(look.rays));
         Ok(Look {
             width,
             height,
@@ -293,7 +296,14 @@ impl Look {
             words: look.clone(),
             now: jiff::ZonedDateTime::now(),
             logo,
-            supersample: look.supersample.clamp(1, 3) as u32,
+            // Every ray takes its own place in the pixel: nothing to sample
+            // more finely. The line-of-sight image is no surface light
+            // falls on and stays as it is.
+            supersample: match trace {
+                Some(_) => 1,
+                None => look.supersample.clamp(1, 3) as u32,
+            },
+            trace,
             dpi,
         })
     }
@@ -306,6 +316,7 @@ impl Look {
             line_width: self.line_width as f32,
             backdrop: self.backdrop,
             tile: None,
+            trace: self.trace,
         }
     }
 }
@@ -431,6 +442,8 @@ pub fn export_image(input: Value, s: &mut Session) -> Run {
         "width": look.width,
         "height": look.height,
         "supersample": look.supersample,
+        "ray_traced": look.trace.is_some(),
+        "rays": look.trace.map(|t| t.samples),
         "tiles": made.tiles,
         "scale": look.scale,
         "line_width": look.line_width,
@@ -492,6 +505,8 @@ pub fn look_schema() -> Map<String, Value> {
     });
     let more = json!({
         "supersample": {"type": "integer", "minimum": 1, "maximum": 3, "default": 1, "description": "Each pixel the mean of k x k rendered ones, in linear light: smoother edges and thin lines"},
+        "ray_traced": {"type": "boolean", "default": false, "description": "export.image only: follow the light ray by ray in place of the live picture, with the light from all sides, true reflections, shadows and the bending of light in clear bodies (docs/ray-tracing.md); takes from seconds to many minutes. supersample is not used then. Field colours stay those of the legend"},
+        "rays": {"type": "integer", "minimum": export_look::RAYS.0, "maximum": export_look::RAYS.1, "default": export_look::RAYS_DEFAULT, "description": "ray_traced: the rays to each pixel; four times as many halve the grain and take four times as long"},
         "print_width": {"type": "number", "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height"},
         "print_height": {"type": "number", "description": "The picture's height on paper in print_unit; without it the view's aspect"},
         "print_unit": {"enum": ["mm", "in"], "default": "mm"},
@@ -673,6 +688,8 @@ pub fn picture_of(look: &ExportLook, s: &mut Session, side: u32) -> Result<Shown
     x.print_width = None;
     x.print_height = None;
     x.dpi = None;
+    // The window waits for this picture: never ray traced.
+    x.ray_traced = false;
     if f < 1.0 || w.max(h) * x.supersample as u32 > MAX_SIDE {
         x.supersample = 1;
     }
