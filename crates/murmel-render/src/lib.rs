@@ -6,6 +6,7 @@
 //! background, lines wider than one pixel and the overlays of [`overlay`]
 //! (legend and axis triad), drawn on the CPU.
 
+mod bvh;
 pub mod overlay;
 mod particles;
 pub mod porous;
@@ -15,6 +16,9 @@ mod rider;
 mod shadow;
 mod sight;
 mod smooth;
+mod trace;
+
+pub use trace::{Trace, Watch};
 
 use std::fmt;
 use std::path::Path;
@@ -145,7 +149,12 @@ impl Gpu {
         let info = adapter.get_info();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("murmel-headless"),
-            required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
+            required_limits: wgpu::Limits {
+                // what a traced picture holds of the model (trace.rs)
+                max_buffer_size: adapter.limits().max_buffer_size,
+                max_storage_buffer_binding_size: adapter.limits().max_storage_buffer_binding_size,
+                ..wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits())
+            },
             ..Default::default()
         }))
         .map_err(|e| RenderError::new("RENDER002", format!("no device: {e}")))?;
@@ -664,6 +673,10 @@ pub struct MeshRenderer {
     /// The box of the extras' faces (the added geometries and the
     /// results), relative to the surface's origin.
     extras_box: Option<Box3>,
+    /// What the last frame sets for a traced picture, and the tracer,
+    /// made for the first one (trace.rs).
+    setting: Option<trace::Setting>,
+    tracer: Option<trace::Tracer>,
     ground_pipeline: wgpu::RenderPipeline,
     floor_pipeline: wgpu::RenderPipeline,
 }
@@ -1418,7 +1431,8 @@ impl MeshRenderer {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT
+                        .union(wgpu::ShaderStages::COMPUTE),
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -1428,7 +1442,7 @@ impl MeshRenderer {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::FRAGMENT.union(wgpu::ShaderStages::COMPUTE),
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
@@ -1438,7 +1452,7 @@ impl MeshRenderer {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::FRAGMENT.union(wgpu::ShaderStages::COMPUTE),
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
@@ -2221,6 +2235,8 @@ impl MeshRenderer {
             clear: None,
             shadows,
             extras_box: None,
+            setting: None,
+            tracer: None,
             ground_pipeline,
             floor_pipeline,
         }
@@ -2818,6 +2834,20 @@ impl MeshRenderer {
             r,
         ];
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
+        let full = view.tile.map_or(size[1], |t| t.full[1]).max(1) as f32;
+        self.setting = Some(trace::Setting {
+            origin,
+            radius: r,
+            pixel: if frame.orthographic {
+                2.0 * view.camera.half_height() as f32 / full
+            } else {
+                2.0 * (0.5 * view.camera.fov_deg.to_radians()).tan() as f32 / full
+            },
+            eye: (!frame.orthographic).then_some(frame.eye),
+            floor: floor_on,
+            ground: sh.ground && faces && !look.floor.shown,
+            exposure: look.exposure,
+        });
         let [planes, iso_box] = self.prepare_previews(device, queue, view, frame.to_eye);
         if let Some(d) = sight {
             self.sight.prepare(device, queue, d, size);
@@ -3358,6 +3388,27 @@ impl MeshRenderer {
         self.targets.as_ref().map(|t| &t.gamma_view)
     }
 
+    /// Trace the view last rendered ([`MeshRenderer::render`]) ray by
+    /// ray, and give its pixels as [`MeshRenderer::read_rgba`] does, but
+    /// with straight alpha.
+    pub fn trace(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        view: &View<'_>,
+        trace: &Trace,
+        watch: Watch<'_>,
+    ) -> Result<Vec<u8>, RenderError> {
+        let set = self
+            .setting
+            .as_ref()
+            .ok_or_else(|| RenderError::new("RENDER002", "nothing rendered yet"))?;
+        let layout = &self.layout;
+        self.tracer
+            .get_or_insert_with(|| trace::Tracer::new(device, layout))
+            .trace(device, queue, &self.bind_group, view, set, trace, watch)
+    }
+
     /// Read the rendered image back as tightly packed RGBA8 rows.
     pub fn read_rgba(
         &self,
@@ -3451,6 +3502,8 @@ pub struct Shoot {
     /// The part of a larger picture to draw (`width` × `height` of it);
     /// `None`: the whole picture.
     pub tile: Option<Tile>,
+    /// Follow the light ray by ray; `None`: the live picture.
+    pub trace: Option<Trace>,
 }
 
 impl Shoot {
@@ -3462,6 +3515,7 @@ impl Shoot {
             line_width: 1.0,
             backdrop: None,
             tile: None,
+            trace: None,
         }
     }
 }
@@ -3480,6 +3534,17 @@ impl Offscreen<'_> {
         session: &murmel_engine::Session,
         shoot: &Shoot,
     ) -> Result<Shot, RenderError> {
+        self.shoot_watched(session, shoot, &mut |_| true)
+    }
+
+    /// [`Offscreen::shoot`], with `watch` told how far a traced picture
+    /// is and able to stop it (RENDER008).
+    pub fn shoot_watched(
+        &mut self,
+        session: &murmel_engine::Session,
+        shoot: &Shoot,
+        watch: Watch<'_>,
+    ) -> Result<Shot, RenderError> {
         let (width, height) = (shoot.width, shoot.height);
         if !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) {
             return Err(RenderError::new(
@@ -3496,7 +3561,7 @@ impl Offscreen<'_> {
         } else {
             None
         };
-        self.shoot_sight(session, shoot, sight.as_ref())
+        self.shoot_with(session, shoot, sight.as_ref(), watch)
     }
 
     /// Render `session` as `shoot` says with `sight` as its line-of-sight
@@ -3506,6 +3571,16 @@ impl Offscreen<'_> {
         session: &murmel_engine::Session,
         shoot: &Shoot,
         sight: Option<&murmel_engine::sight::SightDraw>,
+    ) -> Result<Shot, RenderError> {
+        self.shoot_with(session, shoot, sight, &mut |_| true)
+    }
+
+    fn shoot_with(
+        &mut self,
+        session: &murmel_engine::Session,
+        shoot: &Shoot,
+        sight: Option<&murmel_engine::sight::SightDraw>,
+        watch: Watch<'_>,
     ) -> Result<Shot, RenderError> {
         let (width, height) = (shoot.width, shoot.height);
         if !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) {
@@ -3538,49 +3613,59 @@ impl Offscreen<'_> {
         let materials = session.material_slots();
         let blocks = session.block_draw();
         let rider = session.rider_drawn();
-        self.renderer.render(
-            &self.gpu.device,
-            &self.gpu.queue,
-            &View {
-                surface,
-                revision,
-                camera: &session.camera,
-                size: [width, height],
-                floor_color: session.tokens.mesh.floor.linear(),
-                bg_top: shoot.backdrop.map_or(p.viewport_top.linear(), |b| b.top),
-                bg_bottom: shoot
-                    .backdrop
-                    .map_or(p.viewport_bottom.linear(), |b| b.bottom),
-                bg_angle: shoot.backdrop.map_or(0.0, |b| b.angle),
-                faces: session.display.draw_faces(),
-                edges: session.display.draw_edges(),
-                line_width: shoot.line_width,
-                transparent: shoot.transparent,
-                field: field.as_ref(),
-                // Contour lines widen with the edges of a scaled export.
-                scale: shoot.line_width,
-                clip_planes: planes,
-                clip_kinds: kinds,
-                cutouts: &cutouts,
-                layer,
-                slice: slice.as_ref(),
-                iso: iso.as_ref(),
-                porous: porous.as_ref(),
-                particles: particles.as_ref(),
-                geometry_alpha: session.display.geometry_alpha(),
-                sight,
-                tile: shoot.tile,
-                look: session.look,
-                materials: &materials,
-                clear_layers: CLEAR_LAYERS,
-                blocks: blocks.as_ref(),
-                rider: rider.as_ref(),
+        let view = View {
+            surface,
+            revision,
+            camera: &session.camera,
+            size: [width, height],
+            floor_color: session.tokens.mesh.floor.linear(),
+            bg_top: shoot.backdrop.map_or(p.viewport_top.linear(), |b| b.top),
+            bg_bottom: shoot
+                .backdrop
+                .map_or(p.viewport_bottom.linear(), |b| b.bottom),
+            bg_angle: shoot.backdrop.map_or(0.0, |b| b.angle),
+            faces: session.display.draw_faces(),
+            edges: session.display.draw_edges(),
+            line_width: shoot.line_width,
+            transparent: shoot.transparent,
+            field: field.as_ref(),
+            // Contour lines widen with the edges of a scaled export.
+            scale: shoot.line_width,
+            clip_planes: planes,
+            clip_kinds: kinds,
+            cutouts: &cutouts,
+            layer,
+            slice: slice.as_ref(),
+            iso: iso.as_ref(),
+            porous: porous.as_ref(),
+            particles: particles.as_ref(),
+            geometry_alpha: session.display.geometry_alpha(),
+            sight,
+            tile: shoot.tile,
+            look: session.look,
+            materials: &materials,
+            // (only the lights and colours are wanted of it)
+            clear_layers: if shoot.trace.is_some() {
+                1
+            } else {
+                CLEAR_LAYERS
             },
-        );
-        let mut rgba = self.renderer.read_rgba(&self.gpu.device, &self.gpu.queue)?;
-        if shoot.transparent {
-            unpremultiply_linear(&mut rgba);
-        }
+            blocks: blocks.as_ref(),
+            rider: rider.as_ref(),
+        };
+        let (device, queue) = (&self.gpu.device, &self.gpu.queue);
+        self.renderer.render(device, queue, &view);
+        let rgba = match &shoot.trace {
+            // (the image along the line of sight is light traced already)
+            Some(t) if sight.is_none() => self.renderer.trace(device, queue, &view, t, watch)?,
+            _ => {
+                let mut rgba = self.renderer.read_rgba(device, queue)?;
+                if shoot.transparent {
+                    unpremultiply_linear(&mut rgba);
+                }
+                rgba
+            }
+        };
         Ok(Shot {
             width,
             height,

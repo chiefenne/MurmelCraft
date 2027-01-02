@@ -11,7 +11,7 @@ use crate::{DEPTH, FORMAT, SAMPLES, refract};
 
 /// Planes the shader takes: the clip planes a session may have, and the
 /// two of the slab and the section's.
-const PLANES: usize = crate::MAX_PREVIEW_PLANES + 3;
+pub(crate) const PLANES: usize = crate::MAX_PREVIEW_PLANES + 3;
 /// Particles in one buffer: 128 MB, under wgpu's default limit of 256.
 const PIECE: usize = 8 << 20;
 /// Below this radius in pixels a sphere's own depth cannot be told from

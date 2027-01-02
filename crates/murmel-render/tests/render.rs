@@ -1358,6 +1358,7 @@ fn export_scaled_with_legend_and_triad() {
             line_width: 1.5,
             backdrop: None,
             tile: None,
+            trace: None,
         },
     )
     .unwrap();
@@ -1405,6 +1406,7 @@ fn transparent_background() {
             line_width: 1.0,
             backdrop: None,
             tile: None,
+            trace: None,
         },
     )
     .unwrap();
@@ -1467,6 +1469,7 @@ fn wide_lines_are_wider() {
                 line_width: w,
                 backdrop: None,
                 tile: None,
+                trace: None,
             },
         )
         .unwrap()
@@ -3201,7 +3204,9 @@ fn agreement(s: &Session, rgba: &[u8], index: f64) -> f64 {
             let out = bend(t, -q, index);
             let hit = q + out * ((LINE[2] - q.y) / out.y);
             let c = &rgba[4 * (j * 480 + i)..];
-            let red = i32::from(c[0]) - i32::from(c[2]) > 90;
+            // (more red light than blue, whatever the ball mirrors over it)
+            let light = |x: u8| (f64::from(x) / 255.0).powf(2.2);
+            let red = light(c[0]) - light(c[2]) > 0.12;
             let edge = |x: f64| on_line(x, blur) && !on_line(x, -blur);
             let to = frame.view_proj.as_dmat4() * (hit - origin).extend(1.0);
             // what lies outside the picture is the lit surround instead
@@ -3375,4 +3380,136 @@ fn liquids_as_water_and_oil() {
     });
     p.look.environment = Environment::Studio;
     check_session("particles-oil", &p);
+}
+
+/// `s` ray traced at 480 x 320.
+fn traced(s: &Session, trace: murmel_render::Trace) -> murmel_render::Shot {
+    let shoot = murmel_render::Shoot {
+        trace: Some(trace),
+        ..murmel_render::Shoot::new(480, 320)
+    };
+    render_session_with(s, &shoot).unwrap()
+}
+
+/// Invariant: a traced picture neither loses nor makes light: everything
+/// white in light that is white from everywhere stays white to 1 %,
+/// whatever it is made of: matte, plastic, rough and polished metal, a
+/// clear coat, glass, frosted glass, a floor, and each of them in the
+/// light of the others. Breaks when a lobe is weighted by the wrong
+/// chance, when what the facets lose is not given back, when light ends
+/// in a corner or an interface, or when a path stops too early; a
+/// picture in the studio's light would only look a little darker.
+#[test]
+fn a_white_scene_in_white_light_stays_white() {
+    use murmel_engine::look::{Material, Preset};
+    let made = [
+        Preset::Matte.material(),
+        Preset::Plastic.material(),
+        Preset::Chrome.material(),
+        Material {
+            metallic: 1.0,
+            roughness: 0.8,
+            ..Material::default()
+        },
+        Material {
+            metallic: 1.0,
+            roughness: 0.35,
+            ..Material::default()
+        },
+        Material {
+            metallic: 0.5,
+            roughness: 0.5,
+            clearcoat: 1.0,
+            clearcoat_roughness: 0.2,
+            ..Material::default()
+        },
+        Preset::Glass.material(),
+        Material {
+            roughness: 0.5,
+            ..Preset::Glass.material()
+        },
+    ];
+    let names: Vec<String> = (0..made.len()).map(|k| format!("white-{k}.stl")).collect();
+    let shapes = made
+        .into_iter()
+        .enumerate()
+        .map(|(k, m)| {
+            let mut b = ball(48);
+            for p in b.iter_mut().flatten() {
+                *p = [
+                    p[0] + 2.2 * (k % 4) as f32,
+                    p[1],
+                    p[2] + 2.2 * (k / 4) as f32,
+                ];
+            }
+            (names[k].as_str(), b, m)
+        })
+        .collect();
+    let mut s = lit_shapes(shapes);
+    s.look.smooth = true;
+    s.look.floor.shown = true;
+    s.camera.set_standard(StandardView::FRONT);
+    s.redraw();
+    s.fit();
+    let white = murmel_render::Trace {
+        white: true,
+        ..murmel_render::Trace::new(64)
+    };
+    let shot = traced(&s, white);
+    murmel_render::write_png(
+        &std::env::temp_dir().join("white.png"),
+        480,
+        320,
+        &shot.rgba,
+    )
+    .unwrap();
+    // an eighth of the light goes to the screen
+    let linear = |c: u8| ((f64::from(c) / 255.0 + 0.055) / 1.055).powf(2.4) / 0.125;
+    let mut worst: f64 = 0.0;
+    for (j, i) in (0..8).flat_map(|j| (0..12).map(move |i| (j, i))) {
+        let mut sum = 0.0;
+        for y in 40 * j..40 * (j + 1) {
+            for x in 40 * i..40 * (i + 1) {
+                sum += linear(shot.rgba[4 * (y * 480 + x) + 1]);
+            }
+        }
+        let mean: f64 = sum / 1600.0;
+        if (mean - 1.0).abs() > (worst - 1.0).abs() || worst == 0.0 {
+            worst = mean;
+        }
+    }
+    println!("farthest from white: {worst:.4}");
+    assert!((worst - 1.0).abs() < 0.01, "{worst:.4}");
+}
+
+/// Invariant: traced, a glass ball bends the lines behind it as Snell's
+/// law says, in both projections and for glass and water. Breaks when an
+/// index is taken the wrong way round, a ray starts on the wrong side of
+/// its face, or the eye's rays are not the live picture's. The live
+/// picture's own test cannot see it: the tracer finds the way by itself.
+#[test]
+fn a_traced_glass_ball_bends_light_as_snell_says() {
+    use murmel_engine::Projection;
+    for (projection, index) in [
+        (Projection::Perspective, 1.5),
+        (Projection::Orthographic, 1.333),
+    ] {
+        let s = ball_before_a_grid(index as f32, projection);
+        let shot = traced(&s, murmel_render::Trace::new(16));
+        murmel_render::write_png(
+            &std::env::temp_dir().join(format!("ball-{index}.png")),
+            480,
+            320,
+            &shot.rgba,
+        )
+        .unwrap();
+        let right = agreement(&s, &shot.rgba, index);
+        let wrong = agreement(&s, &shot.rgba, index + 0.1);
+        println!(
+            "{projection:?} {index}: {right:.4}, as {}: {wrong:.4}",
+            index + 0.1
+        );
+        assert!(right > 0.98, "{projection:?} {index}: {right:.4}");
+        assert!(wrong < right - 0.03, "{wrong:.4} as {}", index + 0.1);
+    }
 }

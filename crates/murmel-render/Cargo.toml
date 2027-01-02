@@ -9,6 +9,7 @@ description = "The wgpu renderer of MurmelCraft: one code path for the window an
 bytemuck.workspace = true
 glam.workspace = true
 murmel-engine.workspace = true
+murmel-mesh.workspace = true
 png.workspace = true
 pollster.workspace = true
 skrifa.workspace = true
@@ -16,7 +17,6 @@ vello_cpu.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]
-murmel-mesh.workspace = true
 serde_json.workspace = true
 
 [lints]
