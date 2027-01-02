@@ -35,21 +35,30 @@ struct Mat {
     clearcoat: f32,
     clearcoat_roughness: f32,
     opacity: f32,
+    // the index of refraction of a clear body, 0 without; one over the
+    // depth of its colour (refract.wgsl)
+    index: f32,
+    tint: f32,
 };
 
 // The slot of the object in front of a ride, after the items' own.
 const RIDER_SLOT: u32 = 16u;
+// The slot of the SPH liquid.
+const PARTICLE_SLOT: u32 = 17u;
 
 fn material_at(slot: u32) -> Mat {
     if (slot == RIDER_SLOT) {
-        return material_of(g.rider_material[0], g.rider_material[1]);
+        return material_of(g.rider_material[0], g.rider_material[1], g.rider_material[2]);
+    }
+    if (slot == PARTICLE_SLOT) {
+        return material_of(g.particle_material[0], g.particle_material[1], g.particle_material[2]);
     }
     let k = min(slot, 15u);
-    return material_of(g.materials[2u * k], g.materials[2u * k + 1u]);
+    return material_of(g.materials[3u * k], g.materials[3u * k + 1u], g.materials[3u * k + 2u]);
 }
 
-// A material from its two vectors (look.rs, Material::uniform).
-fn material_of(a: vec4<f32>, b: vec4<f32>) -> Mat {
+// A material from its three vectors (look.rs, Material::uniform).
+fn material_of(a: vec4<f32>, b: vec4<f32>, c: vec4<f32>) -> Mat {
     var m: Mat;
     m.own = a.x >= 0.0;
     m.base = max(a.xyz, vec3<f32>(0.0));
@@ -58,7 +67,20 @@ fn material_of(a: vec4<f32>, b: vec4<f32>) -> Mat {
     m.clearcoat = b.y;
     m.clearcoat_roughness = b.z;
     m.opacity = b.w;
+    m.index = c.x;
+    m.tint = c.y;
     return m;
+}
+
+// Whether the light is bent through what has the material `slot`.
+fn clear_slot(slot: u32) -> bool {
+    return look_physical() && material_at(slot).index > 0.0;
+}
+
+// The opacity a material gives its faces: a clear body's is the head
+// light's alone.
+fn solid_opacity(m: Mat) -> f32 {
+    return select(m.opacity, 1.0, look_physical() && m.index > 0.0);
 }
 
 fn look_physical() -> bool {

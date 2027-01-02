@@ -3,7 +3,8 @@
 // look.wgsl in a module of its own: the faces are drawn as the view
 // draws them (face_out), seen from the sun (pass 0) or from one of the
 // directions of the ambient occlusion (pass 1 on), into a depth map.
-// What the view cuts away or draws see-through casts no shadow.
+// What the view cuts away or draws see-through or clear casts no
+// shadow.
 
 struct ShadowPass {
     // x: the pass (0 the sun, k > 0 occlusion direction k - 1)
@@ -32,7 +33,7 @@ fn fs_shadow(f: FaceOut) {
     if (cut_out(f.world, f.kind)) {
         discard;
     }
-    if (f.alpha < 0.999) {
+    if (f.alpha < 0.999 || is_clear(f)) {
         discard;
     }
 }

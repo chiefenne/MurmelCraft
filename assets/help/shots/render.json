@@ -1,0 +1,8 @@
+[
+  {"tool": "mesh.open", "input": {"path": "test-fixtures/two-phase/jet.vtu"}},
+  {"tool": "geometry.set", "input": {"look": "outline"}},
+  {"tool": "liquid.set", "input": {}},
+  {"tool": "render.set", "input": {"environment": "studio"}},
+  {"tool": "render.material", "input": {"item": "liquid", "preset": "water"}},
+  {"tool": "export.image", "input": {"legend": false, "axes": false}}
+]

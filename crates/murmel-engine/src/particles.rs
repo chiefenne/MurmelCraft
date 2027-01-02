@@ -36,6 +36,7 @@ use murmel_mesh::{Bounds, Component, MeshError, par};
 use serde::{Deserialize, Serialize};
 
 use crate::field::{FieldChoice, FieldStyle, RangeMode};
+use crate::look::Material;
 use crate::theme::Rgb;
 
 /// The largest scale factor.
@@ -236,6 +237,9 @@ pub struct ParticleView {
     /// planes aside); symmetric; fixed.
     #[serde(default)]
     pub range: RangeMode,
+    /// What the liquid's surface is made of; `None`: as every surface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<Material>,
 }
 
 impl ParticleView {
@@ -256,6 +260,7 @@ impl ParticleView {
             map: None,
             reverse: false,
             range: RangeMode::Field,
+            material: None,
         }
     }
 
@@ -414,6 +419,8 @@ pub struct ParticleDraw {
     /// Planes that take particles away where `n · x + d > 0`: the clip
     /// planes, then the slab's and the section's.
     pub planes: Vec<[f32; 4]>,
+    /// What the liquid's surface is made of.
+    pub material: Material,
     /// The corners of the box of the particles, as drawn.
     pub corners: [[f32; 3]; 2],
 }
@@ -508,6 +515,11 @@ impl Particles {
 
     pub fn view(&self) -> &ParticleView {
         &self.view
+    }
+
+    /// What the liquid's surface is made of; `None`: as every surface.
+    pub fn set_material(&mut self, m: Option<Material>) {
+        self.view.material = m.map(Material::checked);
     }
 
     /// Draw them as `view` says; its path stays that of the file open.
@@ -823,6 +835,7 @@ impl Particles {
             none: none.linear(),
             thin: self.view.thin.then(|| thin.linear()),
             planes,
+            material: self.view.material.unwrap_or_default(),
             corners: [rel(b.min), rel(b.max)],
         })
     }

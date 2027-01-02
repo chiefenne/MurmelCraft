@@ -324,8 +324,9 @@ window, `murmel` and the MCP server.
   fields, colouring, undo and more) beside the window, one after the other
   in the order asked, each with Cancel; the view turns meanwhile.
 - Render settings (View, "Render settings…", `render.set`,
-  `render.material`): materials for every surface (fourteen presets or
-  your own), studio, soft box and outdoor light, a sun with shadows,
+  `render.material`): materials for every surface (twenty presets or
+  your own), among them water, oil and glass that bend what lies behind them
+  ([how](liquid.md#the-look-water-oil-and-glass)), studio, soft box and outdoor light, a sun with shadows,
   ambient occlusion, smooth shading, a floor, and scenery from STL or STEP
   files round the model.
 - STL surfaces (File, Import, "STL surface…"): ASCII and binary, in

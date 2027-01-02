@@ -268,6 +268,7 @@ impl MurmelApp {
             if ui.checkbox(&mut thin, text).changed() {
                 calls.push(set(json!({ "thin": thin })));
             }
+            self.material_entry_of(ui, "particles".into());
         }
         if let Some(l) = p.liquid() {
             let (facts, number) = (l.facts, crate::panels::number);

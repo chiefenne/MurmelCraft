@@ -364,6 +364,7 @@ pictures!(
     "quality.png",
     "regions.png",
     "render-mode.png",
+    "render.png",
     "schlieren.png",
     "slices.png",
     "streamlines.png",

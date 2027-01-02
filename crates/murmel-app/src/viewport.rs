@@ -876,7 +876,9 @@ impl MurmelApp {
         // them are slow (the maintainer's card: over 33 ms).
         let display = &self.session.display;
         let gap = ui.input(|i| i.unstable_dt) as f64;
-        let hideable = display.draw_edges() && display.mesh_faces();
+        let on_faces = display.draw_edges() && display.mesh_faces();
+        // So are the clear bodies behind the nearest one.
+        let hideable = on_faces || self.session.clear_bodies();
         let moving = self
             .moving_edges
             .frame(self.now, gap, cam, (revision, px), hideable);
@@ -887,7 +889,12 @@ impl MurmelApp {
                 .request_repaint_after(std::time::Duration::from_secs_f64(s)),
             None => {}
         }
-        let edges = display.draw_edges() && !moving.hide;
+        let edges = display.draw_edges() && !(moving.hide && on_faces);
+        let clear_layers = if moving.hide {
+            1
+        } else {
+            murmel_render::CLEAR_LAYERS
+        };
         let cutouts: Vec<_> = display.active_cutouts().copied().collect();
         let blocks = self.session.block_draw();
         let blocks_key = blocks
@@ -896,7 +903,7 @@ impl MurmelApp {
         let rider = self.session.rider_drawn();
         let rider_key = rider.as_ref().map(murmel_engine::rider::RiderDraw::key);
         let key = format!(
-            "{cam:?}|{rider_key:?}|{blocks_key:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{porous_key:?}|{particles_key:?}|{sight_key:?}|{px:?}|{dark}|{clear}|{:?}|{edges}|{field:?}|{}|{look:?}|{materials:?}",
+            "{cam:?}|{rider_key:?}|{blocks_key:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{porous_key:?}|{particles_key:?}|{sight_key:?}|{px:?}|{dark}|{clear}|{:?}|{edges}|{clear_layers}|{field:?}|{}|{look:?}|{materials:?}",
             display.render_mode,
             display.geometry_alpha()
         );
@@ -934,6 +941,7 @@ impl MurmelApp {
                     tile: None,
                     look,
                     materials: &materials,
+                    clear_layers,
                 },
             );
             if let Some(view) = g.renderer.egui_view() {

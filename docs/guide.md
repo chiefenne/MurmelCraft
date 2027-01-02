@@ -85,6 +85,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | show a TPMS lattice or a honeycomb (KoflCraft's porous file) and change it live | Geometry ▸ Porous structure ▸ … | `porous.new`, `porous.open`, `porous.set`, `porous.save`, `porous.surface` |
 | let the walls or cells of a TPMS lattice or a honeycomb change in size across the part, or one type turn into another | the Porous structure panel, Grading (Geometry ▸ Porous structure ▸ Walls and cells that change across the part…) | `porous.grade` |
 | put a TPMS lattice or a honeycomb into a housing (STL or STEP) and join it to the wall | open the housing, then Geometry ▸ Porous structure ▸ Put into the open surface, or Put into a housing file… | `porous.house`, `porous.set`, `porous.surface`, `porous.unhouse` |
+| make a liquid look like water, oil, fuel, syrup, milk or metal, or a part like glass that bends what lies behind it | the Render settings panel with a light other than the Head light; Material… in the liquid's menu or the SPH particles panel | `render.set` `environment`, `render.material` `preset`, `refraction`, `tint_depth` ([how](liquid.md#the-look-water-oil-and-glass)) |
 | make surfaces look like chrome, gold, plastic or glass, and light them like a studio | View ▸ Render settings ▸ Render settings…; Material… in an item's menu | `render.set`, `render.material`, `render.status` |
 | shade curved surfaces smoothly, or see each face of the mesh | Render settings panel, Smooth shading | `render.set` `smooth`, `crease_deg` |
 | move the sun; shadows between the parts, on the ground, ambient occlusion | Render settings panel, Sun and shadows | `render.set` `azimuth`, `elevation`, `sun`, `ground`, `occlusion` |
@@ -701,13 +702,21 @@ come in a later stage of the porous plan.
 3. **Material** (`render.material`): for every surface, the porous
    structure or one item (the mesh, an added geometry, a slice, an
    iso-surface, streamlines, surface values, a datum surface, arrows,
-   parcels, devices). Fourteen presets (matte, satin, plastic, rubber,
-   ceramic, glass, chrome, steel, brushed steel, aluminium, titanium,
+   parcels, devices, the liquid of a two-phase result or of SPH
+   particles). Twenty presets (matte, satin, plastic, rubber,
+   ceramic, glass, water, oil, fuel, syrup, milk, liquid metal, chrome, steel, brushed steel, aluminium, titanium,
    gold, copper, brass), then your own colour, metal, roughness, clear
    coat and its roughness, and opacity. An item's menu in the model
    tree has Material… for it. *Back to every surface's* takes an item's
    own material away; the 15 items with their own are the most a
    picture draws (LOOK002).
+   **Clear: bends the light** makes a clear body (water, oil, fuel,
+   syrup and glass are): with a light other than the head light, what
+   lies behind is seen bent through it by its index of refraction, its
+   rim mirrors, and its colour deepens with the way through, over
+   *Colour depth* (`tint_depth`) in model units. Four clear bodies
+   behind one another are told apart; no caustics
+   ([how and its limits](liquid.md#the-look-water-oil-and-glass)).
    **Smooth shading** (on unless switched off, with every light)
    blends the normal at each point from the faces meeting there
    (Phong 1975), so a curved surface looks curved while its outline
@@ -751,7 +760,8 @@ light shows a material's colour and opacity only. Undo takes back each
 change, and session files keep the light and the items' materials
 (format 1.34), the sun and its shadows (format 1.35) and smooth
 shading (format 1.36) the floor and up direction (format 1.37), which added geometries are scenery and their size factors (format 1.38). SPH
-particles are kept since format 1.39, their surface and section since 1.40.
+particles are kept since format 1.39, their surface and section since 1.40,
+clear materials and the particles' own since 1.58.
 
 ## What works with what
 
@@ -978,6 +988,7 @@ that list alone, and a test holds every command against it.
 | a housing whose inside is not closed off by its ports, or whose surface has holes | refused with the place (PORO001) | mark the missing opening as a port (Add a port), or close the surface (File ▸ Prepare for meshing) |
 | very thin walls in a large housing (a 400 cpsi monolith wider than about 1 cm) as an exact solid | refused: the grid would be too large (PORO003) | the live preview shows it; a part of the housing, or larger cells, as the exact solid |
 | shadows cast by the porous preview onto the mesh or the ground | not built: the preview is not in the shadow maps (its own walls shade each other) | make the exact surface (`porous.surface`) as a geometry: it casts |
+| a clear body inside another, caustics, the model mirrored in glass | not built | an opacity for the outer one; the lit surround is mirrored |
 | shadows and occlusion of see-through faces (glass) | not built: see-through faces cast none | — |
 | shadows finer than the maps (2048 texels across the scene for the sun, 512 for the occlusion) | limited: small parts in a large scene throw soft or no shadows | frame the part (the maps cover what is drawn) or hide the rest |
 | a material of their own for picked patches or zones | not built: the mesh takes one material | split the patches into a geometry (`patch.save`, `geometry.add`) and give it its own |

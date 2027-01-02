@@ -9,6 +9,8 @@
 pub mod overlay;
 mod particles;
 pub mod porous;
+mod refract;
+pub use refract::LAYERS as CLEAR_LAYERS;
 mod rider;
 mod shadow;
 mod sight;
@@ -207,9 +209,9 @@ struct Globals {
     cam_right: [f32; 4],
     cam_up: [f32; 4],
     cam_back: [f32; 4],
-    /// The materials drawn, two vectors each
+    /// The materials drawn, three vectors each
     /// ([`murmel_engine::look::Material::uniform`]).
-    materials: [[f32; 4]; 2 * MAX_MATERIALS],
+    materials: [[f32; 4]; 3 * MAX_MATERIALS],
     /// The shadows ([`shadow`], look.wgsl): x 1 when the sun's map
     /// holds its shadows, y the ambient occlusion's strength (0 without
     /// its maps), z 1 for the ground, w the scene's radius.
@@ -232,7 +234,7 @@ struct Globals {
     /// The floor's centre (xyz) and half size (w), its material, and its
     /// colour with how much of it shows.
     floor_at: [f32; 4],
-    floor_material: [[f32; 4]; 2],
+    floor_material: [[f32; 4]; 3],
     floor_color: [f32; 4],
     sun_proj: [[f32; 4]; 4],
     ao_proj: [[[f32; 4]; 4]; shadow::AO_DIRS],
@@ -249,7 +251,13 @@ struct Globals {
     /// The object in front of a ride: its place and its material
     /// ([`rider`]).
     rider: [[f32; 4]; 4],
-    rider_material: [[f32; 4]; 2],
+    rider_material: [[f32; 4]; 3],
+    /// The SPH liquid's material.
+    particle_material: [[f32; 4]; 3],
+    /// From clip space back to the model (refract.wgsl).
+    view_inverse: [[f32; 4]; 4],
+    /// x: 1 on a see-through background; y: the size of an SPH particle.
+    view_kind: [f32; 4],
 }
 
 /// The materials one frame draws ([`murmel_engine::session::MAX_MATERIALS`]).
@@ -436,6 +444,10 @@ pub struct View<'a> {
     /// The materials and the faces each covers
     /// ([`murmel_engine::Session::material_slots`]).
     pub materials: &'a murmel_engine::session::MaterialSlots,
+    /// How many clear bodies (water, glass) behind one another are told
+    /// apart, [`CLEAR_LAYERS`] at most; the window takes one while the
+    /// view turns on a slow GPU.
+    pub clear_layers: usize,
     /// The open blocking of the Blocking editor
     /// ([`murmel_engine::Session::block_draw`]): its edges and corners
     /// drawn over everything else, tested against the wall's depth.
@@ -558,6 +570,9 @@ const AO_REACH: f32 = 1.0;
 const FLOOR_SIZE: f32 = 4.0;
 
 pub struct MeshRenderer {
+    /// The clear bodies' pipelines and pictures ([`refract`]), made
+    /// with the first frame that has any.
+    clear: Option<refract::ClearGpu>,
     globals: wgpu::Buffer,
     /// The colour table of the field's colour map, and which map and
     /// direction it holds.
@@ -667,9 +682,10 @@ enum Part {
 /// render settings' shading (look.wgsl).
 pub(crate) fn shader_source() -> String {
     format!(
-        "{}\n{}",
+        "{}\n{}\n{}",
         include_str!("mesh.wgsl"),
-        include_str!("look.wgsl")
+        include_str!("look.wgsl"),
+        include_str!("refract.wgsl")
     )
 }
 
@@ -1066,6 +1082,15 @@ const GEOMETRY_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
 /// Bytes per face vertex: position, normal, colour, field values, the
 /// material's slot and the inside colour (four bytes).
 const FACE_STRIDE: u64 = 4 * (3 + 3 + 3 + 4 + 1 + 1);
+/// Its parts: place, normal, colour, values, material, inside colour.
+const FACE_ATTRS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
+    0 => Float32x3,
+    1 => Float32x3,
+    2 => Float32x3,
+    3 => Float32x4,
+    4 => Float32,
+    5 => Unorm8x4
+];
 /// Bytes per line vertex: position, colour.
 const LINE_STRIDE: u64 = 4 * (3 + 3);
 
@@ -1519,14 +1544,7 @@ impl MeshRenderer {
             mapped_at_creation: false,
         });
         let iso_grid = grid_texture(device, [1, 1, 1], wgpu::TextureFormat::Rg16Float);
-        let face_attrs = wgpu::vertex_attr_array![
-            0 => Float32x3,
-            1 => Float32x3,
-            2 => Float32x3,
-            3 => Float32x4,
-            4 => Float32,
-            5 => Unorm8x4
-        ];
+        let face_attrs = FACE_ATTRS;
         let shadows = shadow::ShadowMaps::new(
             device,
             &globals,
@@ -2200,6 +2218,7 @@ impl MeshRenderer {
             porous: porous::PorousGpu::new(device),
             particles: None,
             rider: None,
+            clear: None,
             shadows,
             extras_box: None,
             ground_pipeline,
@@ -2264,7 +2283,7 @@ impl MeshRenderer {
             "murmel-depth",
             DEPTH,
             SAMPLES,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             &[],
         );
         let resolve = tex(
@@ -2343,6 +2362,20 @@ impl MeshRenderer {
         });
     }
 
+    /// Make the pipelines and the pictures of the clear bodies for the
+    /// current size, unless made.
+    fn ensure_clear(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2]) {
+        let Some(t) = &self.targets else { return };
+        let clear = self.clear.get_or_insert_with(|| {
+            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("murmel-clear"),
+                source: wgpu::ShaderSource::Wgsl(shader_source().into()),
+            });
+            refract::ClearGpu::new(device, queue, &self.layout, &shader, &FACE_ATTRS, FACE_BIAS)
+        });
+        clear.prepare(device, size, &t.depth);
+    }
+
     /// Draw `view` into the renderer's texture and submit the work.
     pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, view: &View<'_>) {
         let size = [view.size[0].max(1), view.size[1].max(1)];
@@ -2381,18 +2414,38 @@ impl MeshRenderer {
         };
         // a material below opacity 1 makes its faces see-through too
         let table = &view.materials.table;
-        let opacity = |k: usize| table.get(k).map_or(1.0, |m| m.opacity);
-        let mesh_see_through =
-            geometry_alpha < 1.0 || opacity(usize::from(view.materials.mesh)) < 1.0;
+        // (a clear body is none of them, where the light bends)
+        let lit = view.look.physical();
+        let clear = |m: &murmel_engine::look::Material| lit && m.bends().is_some();
+        let seen_through = |m: &murmel_engine::look::Material| m.opacity < 1.0 && !clear(m);
+        let mesh_see_through = geometry_alpha < 1.0
+            || table
+                .get(usize::from(view.materials.mesh))
+                .is_some_and(seen_through);
         let extras_see_through = self.geometry[1].as_ref().is_some_and(|g| g.see_through)
-            || (self.geometry[1].is_some() && table.iter().any(|m| m.opacity < 1.0));
+            || (self.geometry[1].is_some() && table.iter().any(seen_through));
         // The line-of-sight image stands in for the faces, edges and lines.
         let sight = view.sight;
         let faces = view.faces && sight.is_none();
         let edges = view.edges && sight.is_none();
         let rider = view.rider.filter(|_| sight.is_none());
         rider::RiderGpu::prepare(&mut self.rider, device, rider, crease, self.piece);
-        let rider_see_through = rider.is_some_and(|d| d.material.opacity < 1.0);
+        let rider_see_through = rider.is_some_and(|d| seen_through(&d.material));
+        // Clear bodies: which of the faces' parts may hold any.
+        let clear_mesh = faces
+            && table
+                .get(usize::from(view.materials.mesh))
+                .is_some_and(clear);
+        let clear_extras = faces && self.geometry[1].is_some() && table.iter().any(clear);
+        let clear_rider = rider.is_some_and(|d| clear(&d.material));
+        let clear_liquid = sight.is_none()
+            && view
+                .particles
+                .is_some_and(|d| d.surface.is_some() && d.paint.is_none() && clear(&d.material));
+        let clears = clear_mesh || clear_extras || clear_rider || clear_liquid;
+        if clears {
+            self.ensure_clear(device, queue, size);
+        }
         let oit = faces && (mesh_see_through || extras_see_through) || rider_see_through;
         if oit {
             self.ensure_oit(device);
@@ -2561,11 +2614,17 @@ impl MeshRenderer {
         {
             self.write_lut(queue, p.map, p.reverse);
         }
+        let view_proj = match view.tile {
+            Some(t) => t.matrix(size) * frame.view_proj,
+            None => frame.view_proj,
+        };
+        // How large what is shown is: the depth of a clear body's colour
+        // is a share of it unless given.
+        let extent = drawn.map_or(2.0 * mesh_radius, |b| {
+            glam::Vec3::from(b.hi).distance(glam::Vec3::from(b.lo))
+        });
         let mut g = Globals {
-            view_proj: match view.tile {
-                Some(t) => (t.matrix(size) * frame.view_proj).to_cols_array_2d(),
-                None => frame.view_proj.to_cols_array_2d(),
-            },
+            view_proj: view_proj.to_cols_array_2d(),
             eye: f32x3(frame.eye),
             to_eye: f32x3(frame.light),
             params: [
@@ -2641,11 +2700,11 @@ impl MeshRenderer {
             cam_up: f32x3(frame.up),
             cam_back: f32x3(frame.to_eye),
             materials: {
-                let mut u = [[0.0; 4]; 2 * MAX_MATERIALS];
+                let mut u = [[0.0; 4]; 3 * MAX_MATERIALS];
                 let fallback = murmel_engine::look::Material::default();
                 for k in 0..MAX_MATERIALS {
                     let m = table.get(k).or(table.first()).unwrap_or(&fallback);
-                    u[2 * k..2 * k + 2].copy_from_slice(&m.uniform());
+                    u[3 * k..3 * k + 3].copy_from_slice(&m.uniform(extent));
                 }
                 u
             },
@@ -2662,7 +2721,7 @@ impl MeshRenderer {
             up: f32x3(up.to_array()),
             up_right: f32x3(look.up.right()),
             floor_at: [floor_at.x, floor_at.y, floor_at.z, FLOOR_SIZE * mesh_radius],
-            floor_material: look.floor.material.uniform(),
+            floor_material: look.floor.material.uniform(extent),
             floor_color: {
                 let [r, g, b] = view.floor_color;
                 [r, g, b, shows(floor_at)]
@@ -2697,7 +2756,17 @@ impl MeshRenderer {
                 ]
             }),
             rider: rider::placed(rider, origin),
-            rider_material: rider.map_or([[0.0; 4]; 2], |d| d.material.uniform()),
+            rider_material: rider.map_or([[0.0; 4]; 3], |d| d.material.uniform(extent)),
+            particle_material: view
+                .particles
+                .map_or([[0.0; 4]; 3], |d| d.material.uniform(extent)),
+            view_inverse: view_proj.as_dmat4().inverse().as_mat4().to_cols_array_2d(),
+            view_kind: [
+                if view.transparent { 1.0 } else { 0.0 },
+                view.particles.map_or(0.0, |p| 2.0 * p.radius),
+                0.0,
+                0.0,
+            ],
         };
         // What casts the shadows: the faces drawn, cut and see-through as
         // the view draws them. The maps are drawn again only when it (or
@@ -2769,6 +2838,9 @@ impl MeshRenderer {
                 particles::largest_px(d, &g.view_proj, eye, size[1] as f32)
             });
             gpu.prepare(device, queue, shown, px);
+            if let Some(c) = self.clear.as_ref().filter(|_| clear_liquid) {
+                gpu.prepare_clear(device, &self.layout, &c.layouts);
+            }
         }
         // What the slice preview leaves out of the extras, as ranges of
         // their own buffers: the moving slices where they were built.
@@ -2826,7 +2898,7 @@ impl MeshRenderer {
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         // The see-through faces test against it after.
-                        store: if oit {
+                        store: if oit || clears {
                             wgpu::StoreOp::Store
                         } else {
                             wgpu::StoreOp::Discard
@@ -3035,7 +3107,11 @@ impl MeshRenderer {
                     view: &t.depth,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Discard,
+                        store: if clears {
+                            wgpu::StoreOp::Store
+                        } else {
+                            wgpu::StoreOp::Discard
+                        },
                     }),
                     stencil_ops: None,
                 }),
@@ -3083,6 +3159,38 @@ impl MeshRenderer {
             pass.set_pipeline(&self.composite_pipeline);
             pass.set_bind_group(0, &o.bind_group, &[]);
             pass.draw(0..3, 0..1);
+        }
+        if let Some(c) = self.clear.as_ref().filter(|_| clears) {
+            // The clear bodies last, over the picture of all the rest.
+            let ranges = |k: usize, len: u32, faces: bool| match (k, view.slice, at) {
+                (1, _, Some(at)) if faces => shown(&hide_faces, at.indices, len),
+                _ => std::iter::once(0..len).collect(),
+            };
+            let draw = |pass: &mut wgpu::RenderPass<'_>, step: refract::Step| {
+                let (pipeline, which, rider) = match c.faces.pipeline(step) {
+                    Some(p) => (p, [clear_mesh, clear_extras], clear_rider),
+                    None => (
+                        &c.veil,
+                        [faces && mesh_see_through, faces && extras_see_through],
+                        rider_see_through,
+                    ),
+                };
+                self.draw_faces(pass, pipeline, which, &ranges);
+                if let Some(r) = self.rider.as_ref().filter(|_| rider) {
+                    r.draw(pass, pipeline);
+                }
+                if let Some(p) = self.particles.as_ref().filter(|_| clear_liquid) {
+                    p.draw_clear(pass, step);
+                }
+            };
+            c.draw(
+                &mut encoder,
+                &self.bind_group,
+                (&t.resolve, &t.resolve_view),
+                (&t.msaa, &t.depth),
+                view.clear_layers,
+                &draw,
+            );
         }
         queue.submit([encoder.finish()]);
     }
@@ -3464,6 +3572,7 @@ impl Offscreen<'_> {
                 tile: shoot.tile,
                 look: session.look,
                 materials: &materials,
+                clear_layers: CLEAR_LAYERS,
                 blocks: blocks.as_ref(),
                 rider: rider.as_ref(),
             },

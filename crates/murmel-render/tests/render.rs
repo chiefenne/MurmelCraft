@@ -3049,3 +3049,330 @@ fn the_surface_of_a_volume_mesh_is_cut_hollow() {
     s.redraw();
     assert_eq!(red_and_grey(&s).0, 0, "the mesh is closed by its cells");
 }
+
+/// Triangles as a binary STL file in the test's own folder.
+fn stl_file(name: &str, tris: &[[[f32; 3]; 3]]) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("murmel-clear-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut out = vec![0u8; 80];
+    out.extend((tris.len() as u32).to_le_bytes());
+    for t in tris {
+        out.extend([0u8; 12]);
+        out.extend(t.iter().flatten().flat_map(|x| x.to_le_bytes()));
+        out.extend([0u8; 2]);
+    }
+    let path = dir.join(name);
+    std::fs::write(&path, out).unwrap();
+    path
+}
+
+/// A ball of radius 1 about the origin, `n` strips from pole to pole.
+fn ball(n: usize) -> Vec<[[f32; 3]; 3]> {
+    use std::f64::consts::PI;
+    let at = |i: usize, j: usize| {
+        let (a, b) = (
+            PI * i as f64 / n as f64,
+            PI * (j % (2 * n)) as f64 / n as f64,
+        );
+        [a.sin() * b.cos(), a.sin() * b.sin(), a.cos()].map(|x| x as f32)
+    };
+    let mut out = Vec::new();
+    for i in 0..n {
+        for j in 0..2 * n {
+            let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+            if i + 1 < n {
+                out.push([a, b, c]);
+            }
+            if i > 0 {
+                out.push([a, c, d]);
+            }
+        }
+    }
+    out
+}
+
+/// Half the width of a line of the grid behind the ball, the gap between
+/// two lines' middles, and how far behind the ball's middle it stands.
+const LINE: [f64; 3] = [0.06, 0.4, 2.5];
+
+/// A ball of clear material `index` before a grid of red lines in the
+/// plane y = 2.5, seen from the front.
+fn ball_before_a_grid(index: f32, projection: murmel_engine::Projection) -> Session {
+    use murmel_engine::look::{Material, Preset};
+    let [half, gap, y] = LINE.map(|x| x as f32);
+    let mut lines = Vec::new();
+    for k in -12..=12 {
+        let m = k as f32 * gap;
+        for across in [false, true] {
+            let p = |u: f32, v: f32| {
+                let (a, b) = (m + u * half, v * 12.0 * gap);
+                if across { [b, y, a] } else { [a, y, b] }
+            };
+            lines.push([p(-1.0, -1.0), p(1.0, -1.0), p(1.0, 1.0)]);
+            lines.push([p(-1.0, -1.0), p(1.0, 1.0), p(-1.0, 1.0)]);
+        }
+    }
+    let glass = Material {
+        refraction: Some(index),
+        ..Preset::Glass.material()
+    };
+    let mut s = lit_shapes(vec![
+        ("ball.stl", ball(160), glass),
+        ("grid.stl", lines, red()),
+    ]);
+    s.camera.projection = projection;
+    s.camera.set_standard(StandardView::FRONT);
+    s.redraw();
+    s.fit();
+    s.camera.zoom(0.28, None, 1.5);
+    s
+}
+
+fn red() -> murmel_engine::look::Material {
+    murmel_engine::look::Material {
+        color: Some(murmel_engine::theme::Rgb([0xFF, 0x00, 0x00])),
+        ..Default::default()
+    }
+}
+
+/// Triangles as geometries beside one another in the studio's light
+/// without shadows, each in its material.
+type Shape<'a> = (&'a str, Vec<[[f32; 3]; 3]>, murmel_engine::look::Material);
+
+fn lit_shapes(shapes: Vec<Shape<'_>>) -> Session {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    for (k, (name, tris, material)) in shapes.into_iter().enumerate() {
+        let path = stl_file(name, &tris);
+        let shape = murmel_engine::geometry::read_shape(&path).unwrap();
+        let mut g = murmel_engine::geometry::Added::new(path, shape);
+        g.look = murmel_engine::MeshLook::Faces;
+        s.display.added.push(g);
+        let item = murmel_engine::Item::Geometry(k as u32);
+        s.display.materials.insert(item, material);
+    }
+    s.look.environment = murmel_engine::look::Environment::Studio;
+    s.display.render_mode = RenderMode::Shaded;
+    s.look.shadows.sun = false;
+    s.look.shadows.ground = false;
+    s.look.shadows.occlusion = 0.0;
+    s
+}
+
+/// The share of the ball's pixels (within nine tenths of its radius, and
+/// not where they see the edge of a line) that show a line of the grid, or none, as a ray traced through a ball
+/// of `index` by Snell's law does.
+fn agreement(s: &Session, rgba: &[u8], index: f64) -> f64 {
+    use glam::{DVec3, DVec4};
+    let origin = DVec3::from(s.surface().unwrap().origin);
+    let frame = s.camera.frame(origin.to_array(), 20.0, 480.0 / 320.0);
+    let back = frame.view_proj.as_dmat4().inverse();
+    let at = |x: f64, y: f64, z: f64| {
+        let w = back * DVec4::new(x, y, z, 1.0);
+        origin + w.truncate() / w.w
+    };
+    let bend = |d: DVec3, n: DVec3, k: f64| {
+        let c = -d.dot(n);
+        d * k + n * (k * c - (1.0 - k * k * (1.0 - c * c)).sqrt())
+    };
+    let on_line = |x: f64, more: f64| {
+        let m = (x / LINE[1]).round();
+        (x - m * LINE[1]).abs() < LINE[0] + more && m.abs() <= 12.0
+    };
+    // what one and a half pixels cover at the grid: no nearer to an edge
+    // can the picture say
+    let blur = 0.02;
+    let (mut same, mut all) = (0, 0);
+    for j in 0..320 {
+        for i in 0..480 {
+            let (x, y) = (
+                (i as f64 + 0.5) / 240.0 - 1.0,
+                1.0 - (j as f64 + 0.5) / 160.0,
+            );
+            let (a, b) = (at(x, y, 0.2), at(x, y, 0.8));
+            let d = (b - a).normalize();
+            let near = a - d * a.dot(d);
+            if near.length() > 0.9 {
+                continue;
+            }
+            let p = near - d * (1.0 - near.length_squared()).sqrt();
+            let t = bend(d, p, 1.0 / index);
+            let q = p - t * (2.0 * p.dot(t));
+            let out = bend(t, -q, index);
+            let hit = q + out * ((LINE[2] - q.y) / out.y);
+            let c = &rgba[4 * (j * 480 + i)..];
+            let red = i32::from(c[0]) - i32::from(c[2]) > 90;
+            let edge = |x: f64| on_line(x, blur) && !on_line(x, -blur);
+            let to = frame.view_proj.as_dmat4() * (hit - origin).extend(1.0);
+            // what lies outside the picture is the lit surround instead
+            let outside = to.x.abs().max(to.y.abs()) > to.w;
+            if outside || edge(hit.x) || edge(hit.z) {
+                continue;
+            }
+            all += 1;
+            let want = on_line(hit.x, 0.0) || on_line(hit.z, 0.0);
+            same += usize::from(red == want);
+        }
+    }
+    assert!(all > 5000, "the ball covers only {all} pixels");
+    same as f64 / all as f64
+}
+
+/// Invariant: a clear ball bends the lines behind it as Snell's law says:
+/// pixel by pixel the picture shows a line where a ray traced through
+/// the ball by hand meets one. Breaks when the way out of the body is
+/// found wrong (refract.wgsl's steps), when a normal, an index or a
+/// matrix is the wrong one, or when the picture behind is read beside
+/// its place. No reference picture would tell a wrong bend from a right
+/// one; that the same picture does not fit another index shows the check
+/// can fail.
+#[test]
+fn a_glass_ball_bends_the_lines_behind_it_as_snell_says() {
+    use murmel_engine::Projection;
+    for (projection, index) in [
+        (Projection::Perspective, 1.5),
+        (Projection::Orthographic, 1.5),
+        (Projection::Perspective, 1.333),
+    ] {
+        let s = ball_before_a_grid(index as f32, projection);
+        let shot = render_session(&s, 480, 320).unwrap();
+        let right = agreement(&s, &shot.rgba, index);
+        let wrong = agreement(&s, &shot.rgba, index + 0.1);
+        println!(
+            "{projection:?} {index}: {right:.4}, as {}: {wrong:.4}",
+            index + 0.1
+        );
+        assert!(right > 0.95, "{projection:?} {index}: {right:.4}");
+        assert!(wrong < right - 0.03, "{wrong:.4} as {}", index + 0.1);
+    }
+}
+
+/// Invariant: clear bodies behind one another all show, each through the
+/// ones before it, and so does what is see-through behind them: of three
+/// balls in a row, clear, amber and clear, with a white sheet at 40 %
+/// last, the first one's disc shows amber as light as the sheet makes it; the head light bends
+/// nothing and draws them by their opacity; and on a see-through
+/// background the first ball lets the background through in the middle
+/// and mirrors light at its rim. Breaks when the layers behind the
+/// nearest are lost (their depths are not told apart, the pictures are
+/// taken in the wrong order), when the see-through faces are drawn after
+/// the clear ones, or when the background is filled in. The ball before
+/// a grid has one clear body and a background.
+#[test]
+fn clear_bodies_show_through_one_another() {
+    use murmel_engine::look::{Environment, Material, Preset};
+    let moved = |y: f32, r: f32| {
+        let mut b = ball(64);
+        for p in b.iter_mut().flatten() {
+            *p = [p[0] * r, p[1] * r + y, p[2] * r];
+        }
+        b
+    };
+    let sheet = {
+        let c = |x: f32, z: f32| [1.5 * x, 7.0, 1.5 * z];
+        vec![
+            [c(-1.0, -1.0), c(1.0, -1.0), c(1.0, 1.0)],
+            [c(-1.0, -1.0), c(1.0, 1.0), c(-1.0, 1.0)],
+        ]
+    };
+    // plates and not balls would do for the order; balls also turn the
+    // picture about, so a layer drawn unbent shows
+    let glass = Preset::Glass.material();
+    let amber = Material {
+        tint_depth: Some(2.0),
+        ..Preset::Syrup.material()
+    };
+    let faint = Material {
+        opacity: 0.4,
+        color: Some(murmel_engine::theme::Rgb([0xFF; 3])),
+        ..Material::default()
+    };
+    let scene = |back: bool| {
+        let mut shapes = vec![("first.stl", moved(0.0, 1.0), glass)];
+        if back {
+            shapes.push(("second.stl", moved(2.5, 0.5), amber));
+            shapes.push(("third.stl", moved(4.5, 0.5), glass));
+            shapes.push(("sheet.stl", sheet.clone(), faint));
+        }
+        let mut s = lit_shapes(shapes);
+        s.display.render_mode = RenderMode::Shaded;
+        s.camera.set_standard(StandardView::FRONT);
+        s.redraw();
+        s.fit();
+        s
+    };
+    let mut s = scene(true);
+    check_session("clear-bodies", &s);
+    let shot = render_session(&s, 480, 320).unwrap();
+    let share = |shot: &murmel_render::Shot, f: &dyn Fn(&[u8; 4]) -> bool| {
+        let all = shot.rgba.as_chunks::<4>().0;
+        all.iter().filter(|p| f(p)).count() as f64 / all.len() as f64
+    };
+    // amber, and lit from behind: the background alone is under 70
+    let amber = |p: &[u8; 4]| {
+        let [r, g, b, _] = p.map(i32::from);
+        r > 100 && r > g + 20 && g > b + 15
+    };
+    let seen = share(&shot, &amber);
+    assert!(seen > 0.004, "amber on {:.2} %", 100.0 * seen);
+
+    s.look.environment = Environment::HeadLight;
+    let flat = render_session(&s, 480, 320).unwrap();
+    s.look.environment = Environment::Studio;
+    for m in s.display.materials.values_mut() {
+        m.refraction = None;
+    }
+    s.look.environment = Environment::HeadLight;
+    let same = render_session(&s, 480, 320).unwrap();
+    assert_eq!(flat.rgba, same.rgba, "the head light bends nothing");
+
+    let alone = render_session_with(
+        &scene(false),
+        &Shoot {
+            transparent: true,
+            ..Shoot::new(480, 320)
+        },
+    )
+    .unwrap();
+    let alpha = |x: usize, y: usize| alone.rgba[4 * (y * 480 + x) + 3];
+    assert_eq!(alpha(2, 2), 0);
+    assert!(alpha(240, 160) < 90, "{} in the middle", alpha(240, 160));
+    let most = (0..480).map(|x| alpha(x, 160)).max().unwrap();
+    assert!(most > 200, "{most} at the rim");
+}
+
+/// Keep rule: the invariant is the picture of liquids in their materials:
+/// the two-phase jet and pool as water in the studio with their thread
+/// whole, and the SPH liquid as oil beside its walls. The mesh's faces
+/// and the particles' sheet have pipelines of their own, and only here
+/// is a liquid drawn clear; a pool with no light through it, a lost
+/// thread or a flat oil move pixels.
+#[test]
+fn liquids_as_water_and_oil() {
+    use murmel_engine::look::{Environment, Preset};
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    s.open(&root().join("test-fixtures/two-phase/jet.vtu"))
+        .unwrap();
+    s.camera.set_standard(StandardView::ISO);
+    s.fit();
+    s.display.mesh_look = murmel_engine::MeshLook::Outline;
+    let l = murmel_engine::liquid::Liquid::new("volume_fraction");
+    s.display.liquid = Some(l);
+    s.look.environment = Environment::Studio;
+    s.display
+        .materials
+        .insert(murmel_engine::Item::Liquid, Preset::Water.material());
+    s.redraw();
+    assert!(s.clear_bodies());
+    check_session("liquid-water", &s);
+
+    let mut p = particle_session("oil", false, |v| {
+        v.form = murmel_engine::particles::Form::Surface;
+        v.show = murmel_engine::particles::Show::All;
+        v.color = None;
+        v.material = Some(Preset::Oil.material());
+    });
+    p.look.environment = Environment::Studio;
+    check_session("particles-oil", &p);
+}

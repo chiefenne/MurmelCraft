@@ -6,13 +6,14 @@ is in post-processing.md, for the [liquid of a two-phase
 result](post-processing.md#the-liquid-of-a-two-phase-result) and for
 [SPH particles](post-processing.md#sph-particles); the requirements are LQ-01 and on in [requirements.md](requirements.md).
 Decided by the maintainer's cards of 2027-01-01 (plan *Liquids in
-MurmelCraft: SPH and VOF without Blender*); these are the first two of its
+MurmelCraft: SPH and VOF without Blender*); these are the first three of its
 six stages.
 
 Both follow one idea: the surface is where the liquid's share falls below a
 level, and the level is not one number but moves from place to place until
 the liquid inside is what the result holds there. First the surface from
-cells, then [the one from particles](#the-liquid-of-sph-particles).
+cells, then [the one from particles](#the-liquid-of-sph-particles), then
+[how both are drawn as water, oil or glass](#the-look-water-oil-and-glass).
 
 ## Why not an iso-surface
 
@@ -123,6 +124,55 @@ Limits:
 - Volumes come from the file's `volume`. A file without it has particles of
   the spacing cubed.
 
+## The look: water, oil and glass
+
+`render.material` with a preset (`water`, `oil`, `fuel`, `syrup`, `glass`)
+or an index of refraction (`refraction`) makes a clear body of the liquid,
+of the surface of SPH particles (item `particles`), of an added geometry or
+of any other surface. With every light but the head light:
+
+- Light is bent where it enters and where it leaves, by Snell's law.
+- The rim mirrors the surround and the middle lets light through, by
+  Fresnel's equations; light that cannot leave is reflected inside.
+- The colour deepens with the length of the way through (Beer and
+  Lambert's law). `tint_depth` is how far light goes until white has become
+  the material's colour; unless given, a tenth of the size of what is
+  shown.
+- A liquid wets its wall: where less than a particle, or a thousandth
+  of the model's size, lies between the liquid and an opaque face, no air is taken
+  to be between them.
+- A field's colours, and those of thin liquid, stay matte: they are to be
+  read, not admired.
+
+Milk and liquid metal are opaque and need none of this.
+
+It is found in the picture, not by following light through the model: the
+depth and the direction of the faces light enters and leaves by are drawn
+first, then the bent ray is stepped against them, and what it meets beyond
+is looked up in the picture of everything behind. So a frame costs a few
+passes more and no preparation. The head of `refract.wgsl` has the steps.
+
+What the tests hold: a glass ball before a grid of lines shows the lines
+where Snell's law puts them, computed for each pixel by itself: 98 % of the
+pixels in perspective and 96 % in a parallel view with an index of 1.5,
+99 % with 1.333. An index 0.1 off agrees for 58 to 64 %. Clear bodies
+behind one another and see-through faces behind them show through the
+first.
+
+Limits:
+
+- What the picture does not hold cannot be seen through a body: a thing
+  hidden by another, or outside the picture. There the ray takes the
+  background or the lit surround.
+- Four bodies behind one another are told apart, the nearest and the
+  farthest others; those between are left out. While the view turns and a
+  frame takes longer than 33 ms, the nearest alone.
+- A clear body inside another (a drop in a glass box) is not told from its
+  shell. Give the box an opacity instead.
+- Light gathered on other things (caustics) and a second reflection inside
+  are not drawn. Clear bodies cast no shadow, as other see-through faces.
+- The mirrored surround is the lit environment, not the model.
+
 ## Published work it rests on
 
 - J. C. Anderson, C. Garth, M. A. Duchaineau, K. I. Joy, "Smooth,
@@ -147,6 +197,21 @@ Limits:
 Weighed for particles and not used: the stretched kernels of J. Yu and
 G. Turk (2013) and the weighted smoothing of F. Löschner and others (2023).
 
+For the look:
+
+- C. Wyman, "An approximate image-space approach for interactive
+  refraction", SIGGRAPH 2005, and "Interactive image-space refraction of
+  nearby geometry", GRAPHITE 2005: light bent at the front and the back
+  faces, and what lies beyond found in the picture.
+- M. M. Oliveira, M. Brauwers, "Real-time refraction through deformable
+  objects", I3D 2007: the bent ray stepped against the depth of the back.
+- A. Mammen, "Transparency and antialiasing algorithms implemented with the
+  virtual pixel maps technique", IEEE Computer Graphics and Applications 9
+  (4), 1989: see-through surfaces over the opaque picture, from the
+  farthest to the nearest.
+- Z. H. Cigolle and others, "A survey of efficient representations for
+  independent unit vectors", JCGT 3 (2), 2014.
+
 The loops that let the level follow the liquid, and the way pieces are kept
 together, are our own.
 
@@ -170,7 +235,27 @@ surface nets.
 | [US 8,010,330](https://patents.justia.com/patent/8010330), surfaces of particles coherent in time | filed 2008 | the surface between two states of the particles, made coherent by their velocities and signed distances | one step alone is drawn, with no velocities and no distances |
 | [US 6,084,593](https://patents.google.com/patent/US6084593), surface net smoothing | expired 2018-05-14 (as Google Patents states) | the surface nets of Gibson | free to use |
 
-No claim read covers what is done here. The closest is US 12,437,479:
+For the look, searched on 2027-01-02: refraction found in the picture,
+drawing of water and glass, surfaces behind one another.
+
+| Patent | State | What it needs | Here |
+|---|---|---|---|
+| [US 8,217,934](https://patents.justia.com/patent/8217934), transparent surfaces by hybrid and coherent layer peeling (Adobe) | active, priority 2008 | a depth peel of the surface nearest to the viewer at each pixel, other surfaces composited without peeling, then the peeled one | no surface is peeled from the viewer: the nearest body comes from two ordinary depth tests, the others from the farthest on, as Mammen published in 1989 |
+| [US 8,094,151](https://patents.justia.com/patent/8094151), depth peeling and blending (NVIDIA), and its sibling US 8,094,152 (not read) | active, filed 2007 | every pass keeps a nearest and a farthest pixel at once and blends both into two pictures | each pass keeps one face, and only the farthest |
+| [US 6,989,840](https://patents.justia.com/patent/6989840), order-independent transparency (NVIDIA) | filed 2001-08-31, so its twenty years are over | depth peeling with the shadow map's test | not used |
+| [US 10,614,619](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/10614619), refraction (Arm) | active | the back drawn first; the bent ray's hit on a bounding volume, whose texture is then read | no bounding volume and no texture of one |
+| [US 2017/0323471](https://patents.justia.com/patent/20170323471), rendering of transparent bodies | application | two voxelizations of the body | no voxels |
+| [US 6,563,508](https://patents.google.com/patent/US6563508), refraction mapping (Sony) | expired (Google Patents) | a texture's address moved by the normal | not used; its continuation US 7,075,533, of the same 1999 priority, could not be opened |
+| [US 11,010,963](https://uspto.report/patent/grant/11010963), caustics (NVIDIA) | active, filed 2019 | a mesh of light refracted at the water's surface | no caustics are drawn |
+| [US 10,290,142](https://patents.justia.com/patent/10290142) and its parent US 10,002,456, water (Wargaming) | active | the shadow on and in the water from a shadow map | clear bodies take no shadow |
+| [US 10,970,913](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/10970913) and US 11,620,786 (NVIDIA) | active | rays from a point inside, the gathered light kept in a texture map | nothing is gathered |
+
+US 8,217,934 is the closest here, and the reason why the bodies behind the
+nearest are taken from the farthest on: taking them from the nearest on,
+as is usual since 2001, must not come back beside see-through faces that are
+blended without sorting.
+
+No claim read covers what is done here. For the surfaces the closest is US 12,437,479:
 moving the vertices of the surface until every cell holds its own volume is
 what it describes, and must not be added here. (That idea itself was
 published before, for volume fractions, by Anderson, Garth, Duchaineau and

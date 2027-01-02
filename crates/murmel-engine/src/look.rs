@@ -9,8 +9,13 @@
 //!   roughness (Burley 2012, Karis 2013), with a clear coat and an
 //!   opacity; [`Preset`] gives the usual ones (matte, satin, plastic,
 //!   rubber, ceramic, chrome, steel, brushed steel, aluminium, titanium,
-//!   gold, copper, brass, glass). One material is the look of every
+//!   gold, copper, brass, glass) and the liquids (water, oil, fuel,
+//!   syrup, milk, liquid metal). One material is the look of every
 //!   surface; any item can have its own ([`crate::display::Display::materials`]).
+//! - A material with an index of refraction ([`Material::refraction`])
+//!   is a clear body: the light that enters it is bent, takes on its
+//!   colour on the way and is bent again where it leaves (docs/liquid.md,
+//!   murmel-render's refract.rs).
 //! - Results coloured by a field stay matte (card 5): the colours of a
 //!   field are drawn as the colour bar says, never tinted by a
 //!   reflection. Materials apply to the geometry and to surfaces in
@@ -330,8 +335,29 @@ pub struct Material {
     pub clearcoat: f32,
     pub clearcoat_roughness: f32,
     /// 1 opaque; below, see-through (blended as see-through results are).
+    /// For a clear body (`refraction`) only the head light uses it.
     pub opacity: f32,
+    /// The index of refraction of a clear body (water 1.333, glass 1.52):
+    /// with any light but the head light it bends what lies behind it.
+    /// `None`: nothing is seen through it but by its opacity. A metal
+    /// has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refraction: Option<f32>,
+    /// How far light goes through a clear body until white has become
+    /// its colour, in the model's units; `None`: a tenth of the size of
+    /// what is shown. Without a colour of its own the body is clear.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tint_depth: Option<f32>,
 }
+
+/// The least and the largest index of refraction.
+pub const MIN_REFRACTION: f32 = 1.0;
+pub const MAX_REFRACTION: f32 = 2.5;
+/// The largest depth a clear body's colour can take.
+pub const MAX_TINT_DEPTH: f32 = 1e9;
+/// The depth of a clear body's colour unless given, as a share of the
+/// size of what is shown.
+const TINT_SHARE: f32 = 0.1;
 
 impl Default for Material {
     /// Matte, in the item's colour.
@@ -353,7 +379,20 @@ impl Material {
         } else {
             1.0
         };
+        self.refraction = self
+            .refraction
+            .filter(|n| n.is_finite())
+            .map(|n| n.clamp(MIN_REFRACTION, MAX_REFRACTION));
+        self.tint_depth = self
+            .tint_depth
+            .filter(|d| d.is_finite() && *d > 0.0)
+            .map(|d| d.min(MAX_TINT_DEPTH));
         self
+    }
+
+    /// The index of refraction it draws with: a clear body's, no metal's.
+    pub fn bends(&self) -> Option<f32> {
+        self.refraction.filter(|_| self.metallic < 0.5)
     }
 
     /// The preset this material is, if it is one unchanged.
@@ -367,10 +406,12 @@ impl Material {
         self.color.map_or(item, Rgb::linear)
     }
 
-    /// As the shader takes it: two vectors, rgb the own colour (or -1
+    /// As the shader takes it: three vectors, rgb the own colour (or -1
     /// in r for the item's) with the metal in w, then roughness, clear
-    /// coat, its roughness and the opacity.
-    pub fn uniform(&self) -> [[f32; 4]; 2] {
+    /// coat, its roughness and the opacity, then the index of refraction
+    /// (0 without) and one over the depth of its colour, for a scene
+    /// `size` large.
+    pub fn uniform(&self, size: f32) -> [[f32; 4]; 3] {
         let c = self.color.map_or([-1.0, 0.0, 0.0], Rgb::linear);
         [
             [c[0], c[1], c[2], self.metallic],
@@ -379,6 +420,12 @@ impl Material {
                 self.clearcoat,
                 self.clearcoat_roughness,
                 self.opacity,
+            ],
+            [
+                self.bends().unwrap_or(0.0),
+                1.0 / self.tint_depth.unwrap_or(TINT_SHARE * size).max(1e-30),
+                0.0,
+                0.0,
             ],
         ]
     }
@@ -402,10 +449,16 @@ pub enum Preset {
     Copper,
     Brass,
     Glass,
+    Water,
+    Oil,
+    Fuel,
+    Syrup,
+    Milk,
+    LiquidMetal,
 }
 
 impl Preset {
-    pub const ALL: [Preset; 14] = [
+    pub const ALL: [Preset; 20] = [
         Preset::Matte,
         Preset::Satin,
         Preset::Plastic,
@@ -420,6 +473,12 @@ impl Preset {
         Preset::Copper,
         Preset::Brass,
         Preset::Glass,
+        Preset::Water,
+        Preset::Oil,
+        Preset::Fuel,
+        Preset::Syrup,
+        Preset::Milk,
+        Preset::LiquidMetal,
     ];
 
     pub fn key(self) -> &'static str {
@@ -438,6 +497,12 @@ impl Preset {
             Preset::Copper => "copper",
             Preset::Brass => "brass",
             Preset::Glass => "glass",
+            Preset::Water => "water",
+            Preset::Oil => "oil",
+            Preset::Fuel => "fuel",
+            Preset::Syrup => "syrup",
+            Preset::Milk => "milk",
+            Preset::LiquidMetal => "liquid_metal",
         }
     }
 
@@ -459,6 +524,8 @@ impl Preset {
             clearcoat,
             clearcoat_roughness,
             opacity: 1.0,
+            refraction: None,
+            tint_depth: None,
         };
         let m = |hex: [u8; 3], roughness: f32| Material {
             color: Some(Rgb(hex)),
@@ -467,6 +534,16 @@ impl Preset {
             clearcoat: 0.0,
             clearcoat_roughness: 0.1,
             opacity: 1.0,
+            refraction: None,
+            tint_depth: None,
+        };
+        // clear liquids: their colour is what white light becomes on the
+        // way through, their index at 20 °C in yellow light
+        let clear = |hex: [u8; 3], index: f32, opacity: f32| Material {
+            color: Some(Rgb(hex)),
+            opacity,
+            refraction: Some(index),
+            ..d(0.03, 0.0, 0.1)
         };
         match self {
             Preset::Matte => d(0.9, 0.0, 0.1),
@@ -484,8 +561,18 @@ impl Preset {
             Preset::Brass => m([0xF5, 0xE4, 0xAE], 0.2),
             Preset::Glass => Material {
                 opacity: 0.3,
-                ..d(0.05, 1.0, 0.02)
+                refraction: Some(1.52),
+                ..d(0.03, 0.0, 0.02)
             },
+            Preset::Water => clear([0xC9, 0xE8, 0xF4], 1.333, 0.45),
+            Preset::Oil => clear([0xF0, 0xC8, 0x48], 1.47, 0.6),
+            Preset::Fuel => clear([0xF6, 0xEE, 0xB0], 1.44, 0.45),
+            Preset::Syrup => clear([0xA8, 0x4A, 0x10], 1.49, 0.8),
+            Preset::Milk => Material {
+                color: Some(Rgb([0xF8, 0xF4, 0xEA])),
+                ..d(0.35, 0.4, 0.05)
+            },
+            Preset::LiquidMetal => m([0xE2, 0xE3, 0xE6], 0.02),
         }
     }
 }
@@ -512,6 +599,13 @@ pub struct MaterialChange {
     pub clearcoat_roughness: Option<f32>,
     #[serde(default)]
     pub opacity: Option<f32>,
+    /// The index of refraction; 0: none.
+    #[serde(default)]
+    pub refraction: Option<f32>,
+    /// The depth of a clear body's colour; 0: by the size of what is
+    /// shown.
+    #[serde(default)]
+    pub tint_depth: Option<f32>,
     /// Back to the look of every surface (an item) or to matte (all).
     #[serde(default)]
     pub reset: bool,
@@ -564,6 +658,22 @@ impl MaterialChange {
             }
             m.opacity = a;
         }
+        if let Some(n) = self.refraction {
+            if n != 0.0 && !(MIN_REFRACTION..=MAX_REFRACTION).contains(&n) {
+                return Err(format!(
+                    "refraction {n} is outside {MIN_REFRACTION} to {MAX_REFRACTION} (0: none)"
+                ));
+            }
+            m.refraction = (n != 0.0).then_some(n);
+        }
+        if let Some(d) = self.tint_depth {
+            if !(0.0..=MAX_TINT_DEPTH).contains(&d) {
+                return Err(format!(
+                    "tint_depth {d} is outside 0 (by the size of what is shown) to {MAX_TINT_DEPTH}"
+                ));
+            }
+            m.tint_depth = (d > 0.0).then_some(d);
+        }
         Ok(m)
     }
 }
@@ -573,9 +683,9 @@ mod tests {
     use super::*;
 
     /// Invariant: each preset is its own (no two alike, so the panel
-    /// can name the preset a material is), metals bring their colour and
-    /// dielectrics take the item's. Breaks when a preset is copied
-    /// without changing it.
+    /// can name the preset a material is), metals and liquids bring their
+    /// colour and the other dielectrics take the item's. Breaks when a
+    /// preset is copied without changing it.
     #[test]
     fn presets_are_distinct_and_metals_have_colours() {
         for (i, a) in Preset::ALL.iter().enumerate() {
@@ -583,7 +693,8 @@ mod tests {
             for b in &Preset::ALL[i + 1..] {
                 assert_ne!(a.material(), b.material(), "{a:?} {b:?}");
             }
-            assert_eq!(a.metal(), a.material().color.is_some(), "{a:?}");
+            let liquid = Preset::ALL[14..].contains(a);
+            assert_eq!(a.metal() || liquid, a.material().color.is_some(), "{a:?}");
             assert_eq!(Preset::from_key(a.key()), Some(*a));
         }
         assert_eq!(Material::default().preset(), Some(Preset::Matte));
@@ -617,6 +728,17 @@ mod tests {
             ..Default::default()
         };
         assert!(none.apply(m).unwrap_err().contains("brushed_steel"));
+        // a clear body: the index within its limits, 0 takes it off, and
+        // a metal bends nothing
+        let bend = |n: f32| MaterialChange {
+            refraction: Some(n),
+            ..Default::default()
+        };
+        let clear = bend(1.4).apply(Material::default()).unwrap();
+        assert_eq!(clear.bends(), Some(1.4));
+        assert_eq!(bend(0.0).apply(clear).unwrap().bends(), None);
+        assert!(bend(0.5).apply(clear).unwrap_err().contains("outside"));
+        assert_eq!(bend(1.4).apply(m).unwrap().bends(), None);
         let look = Look {
             exposure: 9.0,
             ..Look::default()

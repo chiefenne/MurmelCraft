@@ -26,6 +26,8 @@ pub(crate) fn material_json(m: &Material) -> Value {
         "clearcoat": m.clearcoat,
         "clearcoat_roughness": m.clearcoat_roughness,
         "opacity": m.opacity,
+        "refraction": m.refraction,
+        "tint_depth": m.tint_depth,
     })
 }
 
@@ -40,6 +42,9 @@ pub(crate) fn status_json(s: &Session) -> Value {
         .collect();
     if let Some(p) = &s.porous_material {
         items.insert("porous".into(), material_json(p));
+    }
+    if let Some(m) = s.particles.as_ref().and_then(|p| p.view().material) {
+        items.insert("particles".into(), material_json(&m));
     }
     json!({
         "environment": l.environment.key(),
@@ -120,6 +125,16 @@ pub(crate) fn material_schema() -> Value {
                 "type": "number",
                 "minimum": murmel_engine::look::MIN_OPACITY,
                 "maximum": 1.0
+            },
+            "refraction": {
+                "type": "number",
+                "minimum": 0.0,
+                "maximum": murmel_engine::look::MAX_REFRACTION
+            },
+            "tint_depth": {
+                "type": "number",
+                "minimum": 0.0,
+                "maximum": murmel_engine::look::MAX_TINT_DEPTH
             },
             "reset": {"type": "boolean"}
         }),
@@ -239,10 +254,11 @@ pub(crate) fn render_set(input: Value, s: &mut Session) -> Run {
 }
 
 /// What `render.material` changes: every surface's material, the
-/// porous structure's or an item's.
+/// porous structure's, the SPH liquid's or an item's.
 enum Target {
     All,
     Porous,
+    Particles,
     Floor,
     Item(Item),
 }
@@ -251,6 +267,7 @@ fn target(s: &Session, id: Option<&str>) -> Result<Target, Diagnostic> {
     match id {
         None | Some("all") => Ok(Target::All),
         Some("porous") => Ok(Target::Porous),
+        Some("particles") if s.particles.is_some() => Ok(Target::Particles),
         Some("floor") => Ok(Target::Floor),
         Some(id) => {
             let it = crate::tools::item(s, id)?;
@@ -268,7 +285,7 @@ fn target(s: &Session, id: Option<&str>) -> Result<Target, Diagnostic> {
                 | Item::Parcels
                 | Item::Devices => Ok(Target::Item(it)),
                 _ => Err(bad(format!(
-                    "{id} takes no material of its own: the mesh (geometry:case), its surface (geometry:surface), the added geometries and the results with faces (slices, iso-surfaces, streamlines, surface values, datum surfaces, the liquid, arrows, parcels, devices) do, and all, porous and floor"
+                    "{id} takes no material of its own: the mesh (geometry:case), its surface (geometry:surface), the added geometries and the results with faces (slices, iso-surfaces, streamlines, surface values, datum surfaces, the liquid, arrows, parcels, devices) do, and all, porous, floor and, with SPH particles open, particles"
                 ))),
             }
         }
@@ -282,6 +299,11 @@ pub(crate) fn render_material(input: Value, s: &mut Session) -> Run {
         Target::All => s.look.material,
         Target::Porous => s.porous_material.unwrap_or(s.look.material),
         Target::Floor => s.look.floor.material,
+        Target::Particles => s
+            .particles
+            .as_ref()
+            .and_then(|p| p.view().material)
+            .unwrap_or(s.look.material),
         Target::Item(i) => s
             .display
             .materials
@@ -301,6 +323,11 @@ pub(crate) fn render_material(input: Value, s: &mut Session) -> Run {
         Target::All => s.look.material = m,
         Target::Porous => s.porous_material = (!c.reset).then_some(m),
         Target::Floor => s.look.floor.material = m,
+        Target::Particles => {
+            if let Some(p) = &mut s.particles {
+                p.set_material((!c.reset).then_some(m));
+            }
+        }
         Target::Item(i) => {
             if c.reset {
                 s.display.materials.remove(&i);

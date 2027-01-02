@@ -615,6 +615,23 @@ its volume, not its exact shape. To try it without a run, open
 `test-fixtures/two-phase/jet.vtu` with `mesh.open` in place of
 `series.open` and leave the movie out.
 
+As water in a studio, for a picture that shows the shape and not a field:
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "test-fixtures/two-phase/jet.vtu"}},
+  {"tool": "geometry.set", "input": {"look": "outline"}},
+  {"tool": "liquid.set", "input": {"color": "solid"}},
+  {"tool": "render.set", "input": {"environment": "studio"}},
+  {"tool": "render.material", "input": {"item": "liquid", "preset": "water"}},
+  {"tool": "export.image", "input": {"path": "water.png", "width": 1600, "height": 900, "legend": false, "axes": false}}
+]
+```
+
+`oil`, `fuel`, `syrup`, `milk`, `liquid_metal` and `glass` are the others.
+For SPH particles set `form` `surface` and `color` `solid` with
+`particles.set`, and take `particles` as the item.
+
 <a id="check-blocking"></a>
 ## Check a block topology for KoflCraft and see it
 

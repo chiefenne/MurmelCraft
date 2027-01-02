@@ -1,6 +1,7 @@
 //! The mesh edges while the view moves: hidden only when a frame drawn
 //! with them is slow (the maintainer's card: longer than 33 ms; nothing
-//! else is simplified), and back as soon as the view rests.
+//! else is simplified), and back as soon as the view rests. Clear bodies
+//! (water, glass) behind the nearest one come and go with them.
 //!
 //! The frames drawn with edges while the view moves are timed start to
 //! start, with the next frame asked for at once, so the gap is the
@@ -59,7 +60,7 @@ impl MovingEdges {
     /// `gap` the time since the last frame began, in seconds; `key` the
     /// surface and the size drawn; `hideable` whether the edges are drawn
     /// with the mesh's faces (alone they are all there is to see, so they
-    /// stay).
+    /// stay), or clear bodies are.
     pub(crate) fn frame(
         &mut self,
         now: f64,

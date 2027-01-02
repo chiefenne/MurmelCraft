@@ -8057,6 +8057,22 @@ fn export_big_sharp_and_print() {
     let (_, _, b) = murmel_render::read_png(&parts).unwrap();
     assert!(murmel_render::diff_share(&a, &b, 24) < 0.001);
 
+    // With a clear body each tile is drawn with a margin round it, so
+    // what its light is bent to is there: the same picture, give or take
+    // light bent farther than the margin.
+    let (glass, glass_parts) = (dir.join("glass.png"), dir.join("glass-parts.png"));
+    let (look_before, item) = (s.look, murmel_engine::Item::Mesh);
+    s.look.environment = murmel_engine::look::Environment::Studio;
+    s.look.material = murmel_engine::look::Preset::Glass.material();
+    assert!(s.clear_bodies() && !s.display.materials.contains_key(&item));
+    crate::picture_file::write_in(&s, &l, &i18n, &glass, 8192, 8192).unwrap();
+    crate::picture_file::write_in(&s, &l, &i18n, &glass_parts, 150, 100).unwrap();
+    let (_, _, a) = murmel_render::read_png(&glass).unwrap();
+    let (_, _, b) = murmel_render::read_png(&glass_parts).unwrap();
+    let share = murmel_render::diff_share(&a, &b, 24);
+    assert!(share < 0.02, "{:.2} % differ", 100.0 * share);
+    s.look = look_before;
+
     // Supersampled: the same size, more in-between shades on edges.
     let shades = |path: &Path| {
         let (_, _, img) = murmel_render::read_png(path).unwrap();
@@ -8811,7 +8827,7 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.57\""), "the session format of today");
+    assert!(text.contains("\"1.58\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);
@@ -9154,6 +9170,24 @@ fn particle_surface_and_section() {
     assert!(p["liquid"]["pieces"].as_u64().unwrap() >= 1);
     let e = call("particles.set", json!({"thin": true}), &mut s);
     assert_eq!(e.result["particles"]["thin"], true);
+    // The liquid in a material of its own: a clear one, its own values
+    // over the preset's, one undo step each, kept in the session below.
+    let material = |v: serde_json::Value, s: &mut Session| {
+        let e = call("render.material", v, s);
+        assert!(e.ok(), "{:?}", e.diagnostics);
+        e.result["items"]["particles"].clone()
+    };
+    let oil = json!({"item": "particles", "preset": "oil"});
+    assert!((material(oil, &mut s)["refraction"].as_f64().unwrap() - 1.47).abs() < 1e-6);
+    let own = json!({"item": "particles", "refraction": 1.4, "tint_depth": 0.02});
+    assert!((material(own, &mut s)["tint_depth"].as_f64().unwrap() - 0.02).abs() < 1e-6);
+    let bad = json!({"item": "particles", "refraction": 0.5});
+    assert!(!call("render.material", bad, &mut s).ok());
+    assert!(call("journal.undo", json!({}), &mut s).ok());
+    let made = |s: &Session| s.particles.as_ref().unwrap().view().material;
+    let oil = murmel_engine::look::Preset::Oil.material();
+    assert_eq!(made(&s), Some(oil), "undone to the preset");
+    assert!(!s.clear_bodies(), "the head light bends nothing");
     let e = call("particles.set", json!({"fluid": 0}), &mut s);
     assert_eq!(e.diagnostics[0].code, "SPH002", "the file has one fluid");
     s.camera.set_standard(murmel_engine::StandardView::ISO);
@@ -9184,6 +9218,7 @@ fn particle_surface_and_section() {
         (view.section, view.form, true)
     );
     assert!(back.liquid().is_some());
+    assert_eq!(back.view().material, Some(oil));
     for bad in [
         json!({"detail": 3}),
         json!({"section": {"normal": [0, 0, 0]}}),

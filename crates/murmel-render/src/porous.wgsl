@@ -36,7 +36,7 @@ struct PorousView {
     color: vec4<f32>,
     clips: array<vec4<f32>, 8>,
     // the walls' material, as a slot of g.materials (look.wgsl)
-    material: array<vec4<f32>, 2>,
+    material: array<vec4<f32>, 3>,
     // file units in a unit of the scene, 1 in a housing
     scale: vec4<f32>,
 };

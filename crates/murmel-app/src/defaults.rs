@@ -195,6 +195,13 @@ impl MurmelApp {
             Value::Array(a) if (kind, key) == (Kind::Export, "texts") => self
                 .i18n
                 .tr_args("export-default-texts", &[("count", a.len().into())]),
+            Value::Object(_) if key == "material" => {
+                let m = serde_json::from_value::<murmel_engine::look::Material>(value.clone());
+                match m.ok().and_then(|m| m.preset()) {
+                    Some(p) => self.i18n.tr(&format!("render-preset-{}", p.key())),
+                    None => self.i18n.tr("default-material-own"),
+                }
+            }
             other => other.to_string(),
         }
     }
