@@ -92,6 +92,56 @@ Skies to download under an open licence: [Poly Haven](https://polyhaven.com/hdri
 - **Large pictures** are made in tiles without seams, up to 32768 pixels a
   side.
 
+- **Flames, smoke and fog** made from the result's fields (the next part).
+
+## Flames, smoke and fog
+
+`gas.set` (Alt + G; *Add fire, smoke or fog…* in the model tree) shows what
+a result says of its gas, in the window and ray traced. Four parts, each
+made from one field:
+
+| Part | What it does with light | Found by its name |
+|---|---|---|
+| fire | gives light in the colour of a glowing body at the temperature there (Planck's law): deep red at 1000 K, orange at 1800 K | `temperature` |
+| glow | gives light in a colour of your own: a reaction rate, a flame front, a shock | `heat_release_rate` |
+| smoke | takes light away, and sends a little of it on | `soot` |
+| fog | sends light on, mostly ahead: drops, steam, mist | `fog` |
+
+A part is absent where its field is at `from`, full at `to`, and grows
+between them by `power`. `brightness` 1 (fire, glow) is the light of white
+paper from a tenth of the model's longest side; `density` 1 (smoke, fog)
+lets 37 % of the light through that length, and Properties
+says how many metres that is for the density set (Smoke depth, Fog depth). Brightness and density are choices for
+a picture: the result holds a temperature, not how many candles a flame
+gives. Nothing else is made up: no flicker, no finer swirls, no smoke that
+was not computed.
+
+Limits:
+
+- The gas is drawn from a grid of 2 million cells over the mesh's box, or 12
+  million with `detail: fine`. What is finer than that grid is lost.
+- Only a ray-traced picture shows the light that flames throw on what
+  stands round them, light sent on more than once in thick smoke, and the
+  shadow that smoke throws on a surface. The live picture follows light
+  sent on once and counts the rest as an even light.
+- A clear body inside a gas, or before it, is exact ray traced and close to
+  it in the live picture.
+- Flames as the only light of a dark scene need many rays (500 and more):
+  light given by a gas is found by chance alone.
+- Not on the overview of a large mesh (`GAS002`); a region of it works.
+
+How it is done: both pictures follow the same law of emission, absorption
+and scattering. The live one walks along each ray in equal steps through the
+grid and looks up how much of each lamp's light reaches the place. The
+ray-traced one draws where a ray meets the gas by one even upper limit of
+its density over the whole grid and throws away the meetings with nothing
+(Woodcock's method), then goes on in a direction drawn by Henyey and
+Greenstein's formula; the lamps are found as at a surface. Light given is
+added up at equal steps along the way. In a picture with fire or glow the
+brightest colours fill up each by itself, as on film, so a hot flame turns
+yellow and then white. Files: `crates/murmel-engine/src/gas.rs`,
+`crates/murmel-render/src/gas.rs`, `gas.wgsl`, `gas_live.wgsl`, `trace.wgsl`.
+
 ## What it does not
 
 - Light gathered by a lens or a mirror from a *lamp* on the things behind it
@@ -161,6 +211,10 @@ Files: `crates/murmel-render/src/trace.rs`, `trace.wgsl`, `bvh.rs`,
 - Balls of every kind under a sky of your own, with and without a sun in it,
   are lit alike by the live and the ray-traced picture (within 12 of 255).
 - A traced parcel fills the whole of its disc.
+- An even gas takes and gives the light the law says, live and ray traced:
+  within 1 % for light given and 8 % for smoke. White fog in white light
+  stays white to 2 %, and thin fog is lit alike in both pictures (within
+  a tenth).
 - A stopped movie goes on with the frames it has, and a movie that differs
   in anything starts anew.
 - Two halves of a picture are the picture, and a stopped one ends at once.
@@ -202,6 +256,20 @@ How long it takes: [performance.md](performance.md).
 - M. E. O'Neill, "PCG: a family of simple fast space-efficient
   statistically good algorithms for random number generation", 2014.
 
+- J. T. Kajiya, B. P. Von Herzen, "Ray tracing volume densities", SIGGRAPH
+  1984, and N. Max, "Optical models for direct volume rendering", IEEE
+  Transactions on Visualization and Computer Graphics 1, 1995: the light in
+  a gas.
+- E. Woodcock and others, "Techniques used in the GEM code for Monte Carlo
+  neutronics calculations", 1965, and M. Raab, D. Seibert, A. Keller,
+  "Unbiased global illumination with participating media", 2008: where a
+  ray meets a gas.
+- L. G. Henyey, J. L. Greenstein, "Diffuse radiation in the galaxy", The
+  Astrophysical Journal 93, 1941: the direction light is sent on.
+- C. Wyman, P.-P. Sloan, P. Shirley, "Simple analytic approximations to the
+  CIE XYZ color matching functions", JCGT 2 (2), 2013: the colour of a
+  glowing body by Planck's law.
+
 ## Patents
 
 Searched on 2027-01-02: path tracing on graphics cards, trees of boxes and
@@ -230,8 +298,24 @@ US 10,957,095 could not be opened. Nothing was found for the sampling of
 visible normals or for giving the facets' light back; both are published in
 journals open to all.
 
+For flames, smoke and fog, searched on 2027-01-02: meetings with nothing
+and upper limits of a density, fire and glowing bodies in pictures, light
+added up along a ray, fog in a live picture.
+
+| Patent | What it needs | Here |
+|---|---|---|
+| US 10,269,172, split densities (Disney) | the density split into an even part and the rest, each drawn for itself | one density, never split |
+| US 9,767,601, light through a gas by ratios (Disney) | the light let through estimated from ratios at random places, or from the rest beside an even part | added up at equal steps |
+| US 8,872,826, decoupled walking (Sony Pictures Imageworks) | a table of the gas along each ray made first, then drawn from for the lamps | no table along a ray |
+| US 9,262,860, places drawn by the angle to a lamp (Solid Angle) | places along a ray drawn by the angle under which a lamp sees them | places drawn by the density alone |
+| US 9,007,393, clear layers and a gas (Mental Images) | the picture's clear layers kept with their depths and a gas walked through between them | no layers: one walk up to the nearest solid surface |
+| US 7,245,301, fog from two distances (Microsoft) | fog as thick as the way between the front and the back of its body | the field's own density, step by step |
+| US 8,289,327, fire in several stages (Lucasfilm) | a simulation of a fire refined in stages | no simulation |
+
 No claim read covers what is done here. Must not be added without a new
-search: a distribution of samples fitted to the others', a sky sampled by
+search: an upper limit of a gas's density that changes from place to place,
+light of a flame looked for where it is brightest, the methods in this last
+table, a distribution of samples fitted to the others', a sky sampled by
 what is visible or by what earlier samples found, queues of rays or stages, traversal that changes with how many rays
 are left, trees with more than two branches or changed after they are
 built, sequences of low discrepancy, and filters over the grain (many are

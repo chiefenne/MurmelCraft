@@ -85,6 +85,7 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | `Alt + U` | Add surface values (the field on every patch) | `surface.set` (input from the session) |
 | `Alt + D` | Add a datum surface | `datum.set` (input from the session) |
 | `Alt + W` | Liquid: show or hide | `liquid.set` (input from the session) |
+| `Alt + G` | Fire, smoke and fog: show or hide | `gas.set` (input from the session) |
 | `Alt + V` | Vector arrows: show or hide | `arrows.set` (input from the session) |
 | `Alt + K` | Schlieren image: show or hide | `schlieren.set` (input from the session) |
 | `Alt + Shift + K` | Schlieren image: along the line of sight or on the planes | `schlieren.set` (input from the session) |
@@ -381,6 +382,13 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Liquid: coloured by the field shown | `liquid.set` (input from the session) |
 | palette | Liquid: tell thin liquid apart | `liquid.set` (input from the session) |
 | palette | Remove the liquid | `liquid.clear` (input from the session) |
+| palette | Fire, smoke and fog… | window, then `gas.set` |
+| palette | Fire: show or hide | `gas.set` (input from the session) |
+| palette | Glow: show or hide | `gas.set` (input from the session) |
+| palette | Smoke: show or hide | `gas.set` (input from the session) |
+| palette | Fog: show or hide | `gas.set` (input from the session) |
+| palette | Fire, smoke and fog: finer detail | `gas.set` (input from the session) |
+| palette | Remove the fire, smoke and fog | `gas.clear` (input from the session) |
 | palette | Vector arrows: on the surface too, or not | `arrows.set` (input from the session) |
 | palette | Vector arrows: only the part in the slice, or all of it | `arrows.set` (input from the session) |
 | palette | Vector arrows: more of them | `arrows.set` (input from the session) |

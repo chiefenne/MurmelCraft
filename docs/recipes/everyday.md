@@ -27,6 +27,7 @@ when it was written.
 | [A chrome picture in studio light](#chrome-picture) |
 | [The particles of an SPH run: a picture, a slab, the liquid's surface, a movie](#sph-particles) |
 | [The liquid of a two-phase run: a picture, its volume, a movie](#two-phase-liquid) |
+| [A fire with its smoke, and the light it throws](#fire-and-smoke) |
 | [Check a block topology for KoflCraft and see it](#check-blocking) |
 | [Start a blocking on an STL: corners tied to the wall](#blocking-corners) |
 | [Block a duct: a section swept along it, a face extruded](#blocking-build) |
@@ -647,6 +648,29 @@ it stopped if you start it again:
   {"tool": "export.movie", "input": {"path": "jet.mp4", "motion": "series", "width": 1280, "height": 720, "ray_traced": true, "rays": 32}}
 ]
 ```
+
+<a id="fire-and-smoke"></a>
+## A fire with its smoke, and the light it throws
+
+A result with `temperature` (K) and a smoke field, and the STL of what
+stands round it. Alt + G shows the fire in the window; the same from a
+script, with a ray-traced picture at the end:
+
+```json
+[
+  {"tool": "mesh.open", "input": {"path": "fire.vtkhdf"}},
+  {"tool": "geometry.set", "input": {"shown": false}},
+  {"tool": "geometry.add", "input": {"path": "room.stl", "look": "faces"}},
+  {"tool": "gas.set", "input": {"part": "fire", "from": 900, "to": 2200, "brightness": 5}},
+  {"tool": "gas.set", "input": {"part": "smoke", "field": "soot", "density": 3}},
+  {"tool": "render.set", "input": {"environment": "studio", "exposure": -1.3}},
+  {"tool": "export.image", "input": {"path": "fire.png", "width": 1600, "height": 900, "ray_traced": true, "rays": 500}}
+]
+```
+
+A darker exposure lets the flames stand out. Try it live first (leave
+`ray_traced` out): it takes a second. For a movie of a series keep `from`
+and `to` as given, so that every step is drawn on the same scale.
 
 <a id="check-blocking"></a>
 ## Check a block topology for KoflCraft and see it

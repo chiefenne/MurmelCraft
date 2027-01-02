@@ -180,6 +180,9 @@ mod tests {
             "region",
             "schlieren",
             "liquid",
+            "gas",
+            "parcels",
+            "devices",
         ] {
             assert!(t.has(&format!("props-area-{a}")));
         }

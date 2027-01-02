@@ -42,6 +42,7 @@ mod flat_panel;
 mod flow_space_step;
 mod focus;
 mod foehn_rows;
+mod gas_window;
 mod heal_step;
 mod help_panel;
 mod i18n;

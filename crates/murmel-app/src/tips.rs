@@ -357,6 +357,7 @@ pictures!(
     "clip.png",
     "color-by.png",
     "field-style.png",
+    "gas.png",
     "iso.png",
     "liquid.png",
     "patch-colors.png",

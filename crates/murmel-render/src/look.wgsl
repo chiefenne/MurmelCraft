@@ -266,6 +266,18 @@ fn tone_neutral(c: vec3<f32>) -> vec3<f32> {
     return mix(col, vec3<f32>(new_peak), gg);
 }
 
+// The tone mapping of a picture with a gas that gives light: below its
+// knee as above; brighter, each colour fills up by itself, as film and a
+// camera's sensor do, so a bright flame turns yellow and then white
+// where the one above makes it pink.
+fn tone_film(c: vec3<f32>) -> vec3<f32> {
+    let start = 0.6;
+    let x = min(c.r, min(c.g, c.b));
+    let col = c - vec3<f32>(select(0.04, x - 6.25 * x * x, x < 0.08));
+    let over = max(col - vec3<f32>(start), vec3<f32>(0.0)) / (1.0 - start);
+    return min(col, vec3<f32>(start)) + (1.0 - start) * (vec3<f32>(1.0) - exp(-over));
+}
+
 // The direction `d` of the lights' frame in the model: env_dir's way
 // back.
 fn env_world(d: vec3<f32>) -> vec3<f32> {

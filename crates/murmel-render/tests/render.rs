@@ -3790,6 +3790,66 @@ fn a_traced_parcel_is_a_whole_sphere() {
     assert!(live < 0.95);
 }
 
+/// A flame with smoke above it from two fields, as the live picture
+/// shows them: the flame's colour goes from red at its rim to orange
+/// inside, the smoke darkens what is behind it, and the box's
+/// edges before the gas stay sharp. The tests of the law of light use an
+/// even gas and no colour of a temperature; the wrong place of the grid,
+/// a mirrored axis or a lost black body colour moves pixels only here.
+#[test]
+fn a_flame_and_its_smoke() {
+    use murmel_engine::calc::Formula;
+    use murmel_engine::gas::{Detail, Gas, Kind, Part, Start};
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    s.open(&root().join("test-fixtures/two-phase/jet.vtu"))
+        .unwrap();
+    let wide = "((z - 0.006) ^ 2 + (y - 0.005) ^ 2)";
+    for (name, formula) in [
+        (
+            "temperature",
+            format!("300 + 1900 * exp(-{wide} / (0.001 + 0.1 * x) ^ 2) * max(0, 1 - x / 0.02)"),
+        ),
+        (
+            "soot",
+            format!("exp(-{wide} / (0.001 + 0.13 * x) ^ 2) * max(0, x - 0.01) / 0.01"),
+        ),
+    ] {
+        s.calculate(Formula {
+            name: name.into(),
+            formula,
+            unit: None,
+        })
+        .unwrap();
+    }
+    let mut g = Gas::new(Detail::Normal);
+    for (k, name, from, to) in [
+        (Kind::Fire, "temperature", 900.0, 2200.0),
+        (Kind::Smoke, "soot", 0.0, 1.0),
+    ] {
+        let (amount, power, color) = Start::default().of(k);
+        *g.part_mut(k) = Some(Part {
+            field: murmel_engine::FieldChoice {
+                name: name.into(),
+                component: murmel_mesh::Component::Magnitude,
+            },
+            from,
+            to,
+            enabled: true,
+            power,
+            amount,
+            color,
+            temperature: None,
+        });
+    }
+    s.display.gas = Some(g);
+    s.display.mesh_look = murmel_engine::MeshLook::Outline;
+    s.camera.set_standard(StandardView::ISO);
+    s.fit();
+    s.redraw();
+    check_session("flame-and-smoke", &s);
+}
+
 /// The channel of `field_session` seen from the front in parallel light,
 /// full of a gas that is as strong everywhere.
 fn gas_session(kind: murmel_engine::gas::Kind, amount: f64, color: [u8; 3]) -> Session {
@@ -3910,7 +3970,7 @@ fn white_fog_in_white_light_stays_white() {
     };
     let shot = traced(&s, white);
     let linear = |c: u8| ((f64::from(c) / 255.0 + 0.055) / 1.055).powf(2.4) / 0.125;
-    let mean = (shot.rgba.chunks_exact(4))
+    let mean = (shot.rgba.as_chunks::<4>().0.iter())
         .map(|p| linear(p[1]))
         .sum::<f64>()
         / (480.0 * 320.0);

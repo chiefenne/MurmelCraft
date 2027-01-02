@@ -100,6 +100,7 @@ impl MurmelApp {
                 | Item::Datum(_)
                 | Item::Schlieren
                 | Item::Liquid
+                | Item::Gas
                 | Item::Region(_) => {}
             }
         }
@@ -412,6 +413,7 @@ impl MurmelApp {
             }
             Some(("window.parcels_open", _)) => self.parcels_open_dialog(),
             Some(("window.devices_open", _)) => self.devices_open_dialog(),
+            Some(("window.gas", _)) => self.gas.open = true,
             Some(("window.geometry_add", _)) => self.geometry_add_dialog(false),
             Some(("window.scenery_add", _)) => self.geometry_add_dialog(true),
             Some(("window.open_whole", _)) => {
@@ -1724,6 +1726,7 @@ impl MurmelApp {
             None if c.item == "arrows" => self.i18n.tr("props-area-arrows"),
             None if c.item == "blocks" => self.i18n.tr("props-area-blocks"),
             None if c.item == "liquid" => self.i18n.tr("props-area-liquid"),
+            None if c.item == "gas" => self.i18n.tr("props-area-gas"),
             None if c.item == "schlieren" => self.i18n.tr("props-area-schlieren"),
             None => self.i18n.tr("props-area-mesh"),
         };

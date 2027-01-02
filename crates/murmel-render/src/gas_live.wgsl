@@ -104,6 +104,7 @@ fn fs_gas(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     if (share < 1e-4) {
         discard;
     }
-    let c = tone_neutral(sum * gain / share) * share;
+    let shown = sum * gain / share;
+    let c = select(tone_neutral(shown), tone_film(shown), any(given > vec3<f32>(0.0))) * share;
     return vec4<f32>(max(c, vec3<f32>(0.0)), select(1.0 - left, share, g.view_kind.x > 0.5));
 }

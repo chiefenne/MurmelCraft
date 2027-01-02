@@ -136,6 +136,8 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `datum.clear` | 1 | read | Remove a datum surface (datum: its number; left out, the one selected last, else added last) or all of them (all); the ones after it move up one. |
 | `liquid.set` | 1 | read | Show the liquid of a two-phase (volume-of-fluid) result as one closed surface that keeps its volume, or change it. field: the liquid's share of each cell, 0 to 1 (left out: volume_fraction, alpha.water and the like, found by name; LIQUID001 when none is). Unlike an iso-surface at one half, which loses threads, sheets and drops thinner than about three cells, the surface is placed so that every stretch of it encloses the volume its cells hold, on any cell shapes; liquid joined in the result stays joined, pieces apart in it stay apart; it is closed with lids where the liquid touches the boundary of the mesh, and the bumps of the cells' size are evened out without changing the volume. color: solid (display.set_color on liquid, else field colour liquid) or field (the field shown, on its colour bar). thin: liquid thinner than the cells, whose shape the cells do not resolve, in a colour of its own (field colour liquid_thin). enabled: its eye; left out, it shows. Flat clip planes cut it, hidden cells take their part of it away, display.opacity sees through it. It is made again at each step of a series. The result's liquid gives volume (the sum over the cells), volume_drawn (what the surface encloses), volume_mist (spread too thinly to be drawn), pieces, bubbles (gas enclosed in it), thin_share (the share of the volume thinner than the cells: no cell within two of it is filled to nine tenths) and triangles. A new one starts from your defaults (settings.set_default kind liquid); view default liquid opens two-phase results with it. Not on the overview of a large mesh: LIQUID002. |
 | `liquid.clear` | 1 | read | Take the liquid's surface away, with its colour and opacity (LIQUID003 when none is there). |
+| `gas.set` | 1 | read | Show flames, smoke and fog from the result's fields, or change them. part: fire (gives light in the colour of a glowing body at its temperature, by Planck's law), glow (gives light in a colour of your own: a reaction rate, a flame front, a pressure wave), smoke (takes light away) or fog (sends light on, mostly ahead); all four can show at once, each from one field. field: what it is made from (left out: temperature for fire, heat_release_rate for glow, soot for smoke, fog for fog, found by name; GAS001 when none is); component of a vector. The part is absent where the field is at from, full at to, and between grows by power (to below from: the other way round); left out, fire goes from 1300 K to the highest temperature, the others over all values of the step shown. Give both for a series, so that its steps compare. brightness (fire, glow): 1 is the light of white paper from a tenth of the model's longest side; density (smoke, fog): 1 lets 37 % of the light through a tenth of the longest side, depth in the result says how far that is. color: glow, smoke and fog. temperature: the field (K) fire is coloured by when field is another. enabled: the eye of the part, or of all when part is left out; left out, it shows. detail: normal (2 million grid cells over the mesh's box) or fine (12 million). Nothing is added that the fields do not hold: no flicker, no smoke that was not computed. Clip planes and cutouts cut it. In a ray-traced picture (export.image ray_traced) the flames light what stands round them and light is sent on as often as it is; the live picture follows light sent on once. New parts start from your defaults (settings.set_default kind gas). Not on the overview of a large mesh: GAS002. |
+| `gas.clear` | 1 | read | Take flames, smoke and fog away, or only one part (GAS003 when it is not there). |
 | `schlieren.set` | 1 | read | Make or change the schlieren image of the result and show it on the slices, the walls and a 2-D result (the field schlieren, coloured grey from black 0 to white 1; the colour look colours by hue). look: exponential (exp(-k |g| / g_ref), Quirk and Karni 1996: every density gradient dark), knife_edge (1/2 + 1/2 tanh(k g.d / g_ref), the gradient's component along angle in the image), colour (hue the gradient's direction in the image, brightness 1 - exp(-k |g| / g_ref)) or shadowgraph (1/2 - 1/2 tanh(k lap / s_ref), the Laplacian across the light). g is the gradient of n - 1 across the light (its part along the light left out), g_ref and s_ref the 99th percentile over the cells (at least a thousandth of the largest). n - 1 is K rho by Gladstone-Dale (air's K, or the mixture's from the Y_ species), else from the temperature at 1 atm (rho = p0 / (R T)), else the field named in source as it is. sensitivity: k (0.001 to 1000, a new image's from your defaults, else 3). angle: the knife edge's angle (degrees; 0 the image's right, 90 its up). light: view (the view's direction now; on a 2-D mesh its thin axis from the side the view looks from), an axis (x, -y, +z) or a vector; up: the image's up. Fields left out keep the image's; a new one starts from your defaults and the view. enabled: its eye (colouring by it, or back to the colouring before); left out, a new one shows and a hidden one stays hidden. The field is made again at each step of a series and kept in session files. The result's schlieren lists it and what n was made from. |
 | `schlieren.clear` | 1 | read | Take the schlieren image away: the colouring goes back to what it was before, the field schlieren goes. Refused while an iso-surface, the arrows or a streamline set is made from it. |
 | `block.open` | 1 | read | Open a block topology of KoflCraft's block mesher (koflcraft.block-topology 1.0 or 1.1, the topo.json kofl mesh grids), or the 2D blocks of a section (koflcraft.section-blocks, the blocks.json that kofl mesh PART PLAN --cells quads --plan writes, with its settings.json beside it), in the Blocking editor. 2D blocks show flat: an open mesh closes, the view turns straight to the section in parallel projection, and the cells they give are drawn thin under the block edges; the result has kind 2d, the counts, KoflCraft's summary and the selection. A topology: its blocks drawn over the wall with the depth cues of its look (block.look), its check listed. Its first STL or surface file (beside it, under the name it gives) opens as the mesh unless open already, see-through at the look's wall opacity; without one, a mesh must be open (BLOCKING006). Walls named by a patch map or STEP faces are not read yet (warning BLOCKING003). Replaces an open blocking; stays open when another mesh opens. The result lists corners, edges, faces, blocks, patches, the walls read, the check, the selection and the look. |
@@ -7500,6 +7502,103 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 }
 ```
 
+### `gas.set`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "brightness": {
+      "description": "fire and glow: 1 is the light of a white sheet of paper from a tenth of the model's longest side",
+      "exclusiveMinimum": 0,
+      "maximum": 1000.0,
+      "type": "number"
+    },
+    "color": {
+      "description": "glow, smoke and fog",
+      "pattern": "^#[0-9a-fA-F]{6}$",
+      "type": "string"
+    },
+    "component": {
+      "enum": [
+        "magnitude",
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    "density": {
+      "description": "smoke and fog: 1 lets 37 % through a tenth of the model's longest side",
+      "exclusiveMinimum": 0,
+      "maximum": 1000.0,
+      "type": "number"
+    },
+    "detail": {
+      "enum": [
+        "normal",
+        "fine"
+      ]
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "field": {
+      "description": "the field it is made from; left out: temperature, heat_release_rate, soot or fog, found by name",
+      "type": "string"
+    },
+    "from": {
+      "description": "the field's value where it is absent",
+      "type": "number"
+    },
+    "part": {
+      "description": "what to show or change; left out: all of it (enabled, detail)",
+      "enum": [
+        "fire",
+        "glow",
+        "smoke",
+        "fog"
+      ]
+    },
+    "power": {
+      "description": "how steeply it grows; above 1 it gathers near to",
+      "maximum": 10.0,
+      "minimum": 0.1,
+      "type": "number"
+    },
+    "temperature": {
+      "description": "fire: the temperature (K) it is coloured by when field is another; empty: field itself",
+      "type": "string"
+    },
+    "to": {
+      "description": "the value where it is full; below from it grows the other way",
+      "type": "number"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
+### `gas.clear`
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "part": {
+      "enum": [
+        "fire",
+        "glow",
+        "smoke",
+        "fog"
+      ]
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+```
+
 ### `schlieren.set`
 
 ```json
@@ -9961,6 +10060,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "monitor",
         "schlieren",
         "liquid",
+        "gas",
         "export",
         "step",
         "blocking",
@@ -10010,6 +10110,7 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
         "monitor",
         "schlieren",
         "liquid",
+        "gas",
         "export",
         "step",
         "blocking",
@@ -13492,6 +13593,9 @@ runs the same ids. Each call returns a `murmelcraft.tool-result` envelope.
 | `LIQUID001` | error | No field of the result is named as the liquid's share of the cells. | Name the field with liquid.set field (field.list lists them), or open a two-phase result with volume_fraction. |
 | `LIQUID002` | error | The liquid cannot be made from this: the field is missing, has several components or values outside 0 to 1, or the mesh has no cells (a surface, or the overview of a large mesh). | Name a field with the liquid's share of each cell, 0 to 1, on a mesh with cells (a region of an overview has them). |
 | `LIQUID003` | error | There is no liquid to take away. | Show it with liquid.set. |
+| `GAS001` | error | No field of the result is named as this part of the gas is made from (temperature, heat_release_rate, soot, fog). | Name the field with gas.set field (field.list lists them), or calculate one with field.calculate. |
+| `GAS002` | error | Flames, smoke or fog cannot be made from this: the field has values on the boundary only, the range is empty, a number is out of its limits, or the mesh has no cells (a surface, or the overview of a large mesh). | Name a field in the cells or at the nodes and two different numbers for from and to, on a mesh with cells (a region of an overview has them). |
+| `GAS003` | error | There are no flames, no smoke and no fog to take away. | Show them with gas.set. |
 | `SCHL001` | error | The schlieren image cannot be made: the result has no density or temperature field, the field named in source is not a scalar in the cells or at the nodes, or a value is out of range. | Name the field to make it from with source (field.list lists the fields), or open a result with a density. |
 | `SCHL002` | error | A setting of the schlieren image makes no sense: an unknown look, a sensitivity outside 0.001 to 1000, an angle outside -360 to 360, or a light without a direction. | Give a look exponential, knife_edge, colour or shadowgraph, and the values in range. |
 | `SCHL003` | error | There is no schlieren image to change or take away. | Make one with schlieren.set. |

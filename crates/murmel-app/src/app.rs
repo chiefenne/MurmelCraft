@@ -159,6 +159,7 @@ pub struct MurmelApp {
     pub(crate) movie: crate::movie_dialog::MovieDialog,
     /// The Derived fields window ("Derived fields…").
     pub(crate) derived: crate::derived::DerivedWindow,
+    pub(crate) gas: crate::gas_window::GasWindow,
     /// The Porous structure window.
     pub(crate) porous: crate::porous_panel::PorousWindow,
     /// The SPH particles panel is open.
@@ -440,6 +441,7 @@ impl MurmelApp {
             export: Default::default(),
             movie: Default::default(),
             derived: Default::default(),
+            gas: Default::default(),
             porous: Default::default(),
             show_particles: false,
             render: Default::default(),
@@ -1719,7 +1721,9 @@ impl MurmelApp {
                         said.push(text);
                     } else if let Some(&sel) = sel.first() {
                         let id = sel.id(&m.mesh);
-                        let (area, name) = id.split_once(':').unwrap_or(("mesh", ""));
+                        // (an item without a number is its own area: the
+                        // arrows, the liquid, the gas)
+                        let (area, name) = id.split_once(':').unwrap_or((&id, ""));
                         let name = if area == "kind" {
                             self.i18n.tr(&format!("kind-{name}"))
                         } else if id == "geometry:surface" {
@@ -2314,6 +2318,7 @@ impl eframe::App for MurmelApp {
         self.color_window(&ctx);
         self.export_window(&ctx);
         self.derived_window(&ctx);
+        self.gas_window(&ctx);
         self.route_window(&ctx);
         self.record_badge(&ctx);
         self.porous_window(&ctx);

@@ -922,16 +922,16 @@ impl Tracer {
                     }
                 }
                 let sums = read(device, queue, &sums, bytes)?;
-                let gain = set.exposure.exp2();
+                let how = Bring {
+                    gain: set.exposure.exp2(),
+                    white: trace.white,
+                    film: view.gas.is_some_and(|d| d.grid.emits > 0.0),
+                    transparent: view.transparent,
+                };
                 for (y, row) in sums.chunks(4 * bw as usize).enumerate() {
                     for (x, s) in row.as_chunks::<4>().0.iter().enumerate() {
                         let at = 4 * ((y0 as usize + y) * w as usize + x0 as usize + x);
-                        out[at..at + 4].copy_from_slice(&screen(
-                            s,
-                            gain,
-                            trace.white,
-                            view.transparent,
-                        ));
+                        out[at..at + 4].copy_from_slice(&screen(s, how));
                     }
                 }
             }
@@ -1023,8 +1023,42 @@ fn tone(c: [f32; 3]) -> [f32; 3] {
     })
 }
 
+/// The tone mapping of a picture with a gas that gives light, as
+/// look.wgsl's `tone_film`.
+fn tone_film(c: [f32; 3]) -> [f32; 3] {
+    let start = 0.6;
+    let low = c[0].min(c[1]).min(c[2]);
+    let offset = if low < 0.08 {
+        low - 6.25 * low * low
+    } else {
+        0.04
+    };
+    c.map(|x| {
+        let x = x - offset;
+        let over = (x - start).max(0.0) / (1.0 - start);
+        x.min(start) + (1.0 - start) * (1.0 - (-over).exp())
+    })
+}
+
+/// How a traced picture's light is brought to the screen.
+#[derive(Clone, Copy)]
+struct Bring {
+    gain: f32,
+    white: bool,
+    /// A gas in it gives light ([`tone_film`]).
+    film: bool,
+    transparent: bool,
+}
+
 /// A pixel of the screen from its sums (trace.wgsl).
-fn screen(s: &[[f32; 4]; 4], gain: f32, white: bool, transparent: bool) -> [u8; 4] {
+fn screen(s: &[[f32; 4]; 4], how: Bring) -> [u8; 4] {
+    let Bring {
+        gain,
+        white,
+        film,
+        transparent,
+    } = how;
+    let tone: fn([f32; 3]) -> [f32; 3] = if film { tone_film } else { tone };
     let n = s[3][3].max(1.0);
     let light: [f32; 3] = std::array::from_fn(|k| s[0][k] / n);
     let lit = if white {

@@ -164,6 +164,7 @@ impl MurmelApp {
                     (Kind::Particles, "form") => Some("particles-form"),
                     (Kind::Particles, "map") => Some("colormap"),
                     (Kind::Liquid, "color") => Some("iso-color"),
+                    (Kind::Gas, "detail") => Some("gas-detail"),
                     (Kind::View, "mesh_surface_lines") => Some("surface-lines"),
                     (Kind::View, "mesh_surface_color") => Some("surface-color"),
                     (Kind::Export, "background") => Some("export-bg"),
