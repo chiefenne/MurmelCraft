@@ -1,4 +1,4 @@
-# Ray-traced pictures
+# Ray-traced pictures and movies
 
 `export.image` with `ray_traced: true`, or *Ray traced* in the Export image
 window, follows the light ray by ray in place of taking the live picture:
@@ -26,6 +26,48 @@ stays as it was. One picture is made at a time (`EXPORT007`).
 Take a light other than the head light ([`render.set`](tools.md)): with the
 head light, the picture is lit by the studio's lights.
 
+## Movies
+
+`export.movie` takes `ray_traced` and `rays` as well (*Ray traced* in the
+Export movie window), with every motion: a turn, a clip sweep, a flight, a
+ride, or the steps of a time series. A series shows its stored steps and
+nothing else: no step is made up between two of them.
+
+Such a movie can take hours, so it is kept frame by frame. A movie that was
+stopped, or whose program ended, goes on where it stopped when the same
+movie is started again: the same path, view, look and motion, and the same
+files with the same content. The frames lie in `<movie>.frames` beside a
+`.mp4` or `.gif` and are removed when the movie is whole; with PNG frames
+they lie where you asked for them. `movie.json` beside them says what they
+show. Is anything else asked for under that name, the movie starts anew and
+its old frames go. The answer says with `kept` how many frames were there
+already, and the window shows the time left.
+
+## A sky of your own
+
+`render.set` `sky`, or *Your own sky…* in the Render settings panel, lights
+the model with a panorama from a Radiance file (`.hdr`, twice as wide as
+high, the whole sphere of directions). It lights the live picture and the
+ray-traced one alike, and both mirror it.
+
+- **Brightness**: the sky is scaled so that its mean light is that of the
+  other lights, since files come in any unit. `exposure` does the rest.
+- **Direction**: `azimuth` turns the sky round the up axis until its
+  brightest spot lies there. Its height is the file's own. The sky stays
+  with the model; `follow_view` keeps it with the view instead.
+- **Sun**: a small bright spot is taken out of the sky in the live picture
+  and lights as a lamp of its own, with sharp shadows. Ray traced, the sky
+  is taken as it is and its bright parts are looked at most often.
+- **Shown behind the model** with `sky_behind`; a transparent background
+  stays transparent.
+- **Kept** by its path in session files and in your defaults. Is the file
+  gone, the light is *Outdoor* and the answer names the file.
+- Only the Radiance format is read, not OpenEXR. Convert such a file first.
+  `SKY001` says what is wrong with a file.
+
+Skies to download under an open licence: [Poly Haven](https://polyhaven.com/hdris)
+(CC0), for one.
+
 ## What it shows
 
 - **Surfaces** in their materials, as the live picture names them: matte,
@@ -37,9 +79,13 @@ head light, the picture is lit by the studio's lights.
   coloured with the length of the way (Beer and Lambert's law). A liquid
   wets its wall, as in the live picture.
 - **Results coloured by a field, and everything painted** (patch colours,
-  zones, parcels, arrows, lines) in exactly the colours of the live
+  zones, arrows, lines) in exactly the colours of the live
   picture, whatever the light, so that they read as the legend says. Seen
   through water they are seen through water.
+- **Drops**: each spray parcel and SPH particle is a true ball in place of
+  the facets of the live picture. In one colour they take a material, so
+  drops can be water; coloured by a field they keep the colours of the
+  legend.
 - **Floor and ground**: the floor in its material; the ground takes the
   shadow and the light the model keeps from it, on a transparent
   background too.
@@ -48,7 +94,6 @@ head light, the picture is lit by the studio's lights.
 
 ## What it does not
 
-- Movies are not ray traced yet (`EXPORT001`). The next step brings them.
 - Light gathered by a lens or a mirror from a *lamp* on the things behind it
   (the bright lines under a glass) is not drawn: a shadow goes straight
   through a clear body, tinted by it. Bright lines thrown by metal are
@@ -59,6 +104,9 @@ head light, the picture is lit by the studio's lights.
   structure, the marks of a selection and the quick previews while you
   drag. The image along the line of sight (schlieren) is no lit surface
   and comes out as always; the answer then says `ray_traced: false`.
+- The live picture mirrors a sky of your own slightly softer than the
+  ray-traced one near its sun: what rough metal mirrors of it can differ by
+  a few hundredths of the brightness.
 - There is no filter over the grain. More rays are the way to less of it.
 - A model of more faces than the graphics card takes in one buffer says
   `RENDER007`. Hide the mesh's edges first: each is a shape of its own.
@@ -88,7 +136,15 @@ Calls to the graphics card are cut so that each takes about 60 ms, so the
 screen stays alive and Stop is heard. Any graphics card that draws the
 window can do it; ray tracing hardware is not used.
 
-Files: `crates/murmel-render/src/trace.rs`, `trace.wgsl`, `bvh.rs`.
+A sky of your own is looked up in two ways. For the ray-traced picture, a
+direction is drawn from running sums over its rows and columns, so that
+bright parts are drawn as often as they give light, and weighed against the
+material's own directions. For the live picture, the light on matte surfaces
+is nine numbers (spherical harmonics up to the second order), and rough
+mirrors take it from six copies blurred beforehand.
+
+Files: `crates/murmel-render/src/trace.rs`, `trace.wgsl`, `bvh.rs`,
+`sky.rs`, `sky.wgsl`; `crates/murmel-engine/src/sky.rs`.
 
 ## What the tests hold
 
@@ -102,6 +158,11 @@ Files: `crates/murmel-render/src/trace.rs`, `trace.wgsl`, `bvh.rs`.
   off agrees on 56 %.
 - A field cut open has the live picture's colours, and a transparent
   background is empty off the model.
+- Balls of every kind under a sky of your own, with and without a sun in it,
+  are lit alike by the live and the ray-traced picture (within 12 of 255).
+- A traced parcel fills the whole of its disc.
+- A stopped movie goes on with the frames it has, and a movie that differs
+  in anything starts anew.
 - Two halves of a picture are the picture, and a stopped one ends at once.
 
 How long it takes: [performance.md](performance.md).
@@ -129,6 +190,13 @@ How long it takes: [performance.md](performance.md).
   the light facets would lose is given back.
 - E. Veach, L. J. Guibas, "Optimally combining sampling techniques for Monte
   Carlo rendering", SIGGRAPH 1995: lamps found in two ways.
+- G. Ward, "Real pixels", Graphics Gems II, 1991: the Radiance format.
+- M. Pharr, G. Humphreys, "Physically based rendering", 2004, and its
+  notes on infinite area lights: directions drawn from a panorama.
+- R. Ramamoorthi, P. Hanrahan, "An efficient representation for irradiance
+  environment maps", SIGGRAPH 2001: matte surfaces under a panorama.
+- B. Karis, "Real shading in Unreal Engine 4", SIGGRAPH 2013 course: rough
+  mirrors from copies blurred beforehand.
 - J. Arvo, D. Kirk, "Particle transport and image synthesis", SIGGRAPH 1990:
   ending a path by chance.
 - M. E. O'Neill, "PCG: a family of simple fast space-efficient
@@ -137,7 +205,9 @@ How long it takes: [performance.md](performance.md).
 ## Patents
 
 Searched on 2027-01-02: path tracing on graphics cards, trees of boxes and
-their traversal, samples for ray tracing, rough surfaces.
+their traversal, samples for ray tracing, rough surfaces; for the sky:
+directions drawn from a panorama, panoramas blurred beforehand, light as
+spherical harmonics, a sun found in a panorama.
 
 | Patent | State | What it needs | Here |
 |---|---|---|---|
@@ -147,14 +217,22 @@ their traversal, samples for ray tracing, rough surfaces.
 | [US 12,456,251](https://patents.justia.com/patent/12456251), better trees of boxes (Imagination) | filed 2023; its summary read, not its claims | parts of a finished tree taken out and put in elsewhere, with a check for conflicts | the tree is not changed once built |
 | [US 11,302,056](https://patents.justia.com/patent/11302056), traversal hardware (NVIDIA) | the claims could not be read | masks and operations in ray tracing hardware | no such hardware is used |
 | [US 8,736,610](https://patents.justia.com/patent/8736610), ray tracing systems (Imagination) | the claims could not be read | a resource that collects rays and tests them in groups | rays are not collected |
+| [US 11,030,800](https://patents.justia.com/patent/11030800) and [US 10,984,584](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/10984584), modified multiple importance sampling (Chaos) | filed 2019 | several ways of drawing samples weighed together, one of whose distributions is changed to fit the others so that the whole has less variance | lamps and lobes are weighed as Veach and Guibas published in 1995, each with its own distribution, and none is fitted to another |
+| [US 7,091,973](https://patents.justia.com/patent/7091973), light reflected from a distant surround | filed 2003-06-20, so its twenty years are over | samples drawn by the light and the surface together | not used |
 | [US 7,952,583](https://patents.google.com/patent/US7952583), quasi-Monte Carlo light transport (Mental Images) | title only | number sequences of low discrepancy | plain random numbers in a jittered grid, as published in 1984 and 1986 |
+| US 12,488,532, light probes for path tracing (Intel) | filed 2022 | probes in the scene whose directions are changed towards the light they found | no probes: one fixed table of the file's own brightness |
+| US 10,949,956, mirrored light from a panorama and a camera (Google) | filed 2019; the claims could not be read | a part of the mirrored light from a camera's picture, blended with the panorama | no camera's picture |
+| US 12,026,829, direction of the light in a picture | filed 2020 | the shadow of the camera's support in the picture | the brightest spot of the panorama |
+| US 12,347,020, panoramas sampled by what is visible (NVIDIA) | the page was empty | not known | directions are drawn by brightness alone, never by what is visible |
+| EP 1,347,419, light transfer computed beforehand over an object (Microsoft) | filed 2003-03-21, so its twenty years are over | transfer numbers for each point of the object | not used: the nine numbers belong to the sky alone |
 
 US 10,957,095 could not be opened. Nothing was found for the sampling of
 visible normals or for giving the facets' light back; both are published in
 journals open to all.
 
 No claim read covers what is done here. Must not be added without a new
-search: queues of rays or stages, traversal that changes with how many rays
+search: a distribution of samples fitted to the others', a sky sampled by
+what is visible or by what earlier samples found, queues of rays or stages, traversal that changes with how many rays
 are left, trees with more than two branches or changed after they are
 built, sequences of low discrepancy, and filters over the grain (many are
 patented). This is a reading by the developers and no lawyer's opinion.

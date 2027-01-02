@@ -130,6 +130,7 @@ impl MurmelApp {
                 "window.import_step" => self.import_step_dialog(),
                 "window.import_stl" => self.import_stl_dialog(),
                 "window.parcels_open" => self.parcels_open_dialog(),
+                "window.sky_open" => self.sky_open_dialog(),
                 "window.devices_open" => self.devices_open_dialog(),
                 "window.geometry_add" => self.geometry_add_dialog(false),
                 "window.scenery_add" => self.geometry_add_dialog(true),

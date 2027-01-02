@@ -8122,8 +8122,7 @@ fn export_big_sharp_and_print() {
 /// writes the picture and says so, with its rays and no supersampling;
 /// stopped, it says EXPORT006 and leaves the file of that name from
 /// before as it was and nothing beside it; a default of ray_traced keeps
-/// movies and previews live, and a movie asked to be ray traced is
-/// refused. Breaks when Stop is not carried to the tracer, when the
+/// previews live. Breaks when Stop is not carried to the tracer, when the
 /// picture is written over the old one from the start, or when the
 /// export window waits for a traced thumbnail. The render tests draw
 /// without files.
@@ -8169,16 +8168,95 @@ fn a_ray_traced_picture_is_written_whole_or_not_at_all() {
     let kind = murmel_engine::defaults::Kind::Export;
     s.defaults.set(kind, "ray_traced", json!(true)).unwrap();
     s.defaults.set(kind, "rays", json!(4096)).unwrap();
-    let small = json!({"motion": "orbit", "width": 60, "height": 40, "seconds": 0.1, "fps": 10,
-                       "format": "png", "path": dir.join("frames")});
-    let e = call("export.movie", small.clone(), &mut s);
-    assert!(e.ok(), "{:?}", e.diagnostics);
     let e = call("export.preview", json!({"max_side": 64}), &mut s);
     assert!(e.ok(), "{:?}", e.diagnostics);
-    let mut traced = small;
-    traced["ray_traced"] = json!(true);
-    let e = call("export.movie", traced, &mut s);
-    assert_eq!(e.diagnostics[0].code, "EXPORT001");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Invariant (ray-traced movies, LQ-10): a ray-traced movie stopped on
+/// the way keeps its frames and no movie file (an older one of that name
+/// stays), and says so; the same call goes on where it stopped and ends
+/// with the whole movie and no frames beside it; any change of the
+/// picture starts from the first frame. Breaks when frames of another
+/// movie are taken over, when a half-written frame counts as done, or
+/// when Stop waits for the end of a frame. The live movie's test keeps no
+/// frames.
+#[test]
+fn a_stopped_ray_traced_movie_goes_on_where_it_stopped() {
+    use crate::movie::{Progress, with_progress};
+    use std::sync::Arc;
+    let dir = std::env::temp_dir().join(format!("murmel-traced-movie-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    let mesh = root().join("test-fixtures/box/foehncraft.vtu");
+    assert!(call("mesh.open", json!({"path": mesh}), &mut s).ok());
+    let path = dir.join("turn.gif");
+    let kept = dir.join("turn.gif.frames");
+    std::fs::write(&path, "an older movie").unwrap();
+    let input = |rays: u32| {
+        json!({"motion": "orbit", "path": path, "width": 60, "height": 40, "seconds": 0.5,
+               "fps": 10, "legend": false, "axes": false, "ray_traced": true, "rays": rays})
+    };
+    let run = |rays: u32, stop_after: usize, s: &mut Session| {
+        let p = Arc::new(Progress::default());
+        let (watched, over) = (
+            p.clone(),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        );
+        let done = over.clone();
+        let stopper = std::thread::spawn(move || {
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                if watched.done() >= stop_after {
+                    watched.cancel();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        });
+        let e = with_progress(p, || call("export.movie", input(rays), s));
+        over.store(true, std::sync::atomic::Ordering::Relaxed);
+        stopper.join().unwrap();
+        e
+    };
+    let pictures = || {
+        let names = std::fs::read_dir(&kept).unwrap();
+        names
+            .filter(|f| f.as_ref().unwrap().path().extension() == Some("png".as_ref()))
+            .count()
+    };
+    let e = run(64, 2, &mut s);
+    assert_eq!(e.diagnostics[0].code, "EXPORT006");
+    assert!(
+        e.diagnostics[0].message.contains("go on"),
+        "{:?}",
+        e.diagnostics
+    );
+    let there = pictures();
+    assert!((2..5).contains(&there), "{there} frames");
+    assert_eq!(std::fs::read(&path).unwrap(), b"an older movie");
+
+    // Another look: nothing is taken over.
+    let e = run(65, 1, &mut s);
+    assert_eq!(e.diagnostics[0].code, "EXPORT006");
+    let there = pictures();
+    assert!((1..5).contains(&there), "{there} frames");
+
+    let e = run(65, usize::MAX, &mut s);
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["kept"], there);
+    assert_eq!(e.result["frames"], 5);
+    assert_eq!(e.result["ray_traced"], true);
+    assert!(!kept.exists(), "the frames go with the movie done");
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let mut d = options
+        .read_info(std::fs::File::open(&path).unwrap())
+        .unwrap();
+    let mut n = 0;
+    while d.read_next_frame().unwrap().is_some() {
+        n += 1;
+    }
+    assert_eq!(n, 5);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -8891,7 +8969,7 @@ fn render_set_moves_the_sun_and_its_shadows() {
     let file = dir.join("sun.murmel");
     assert!(call("session.save", json!({"path": file}), &mut s).ok());
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("\"1.58\""), "the session format of today");
+    assert!(text.contains("\"1.59\""), "the session format of today");
     let mut t = session();
     assert!(call("session.load", json!({"path": file}), &mut t).ok());
     assert_eq!(t.look.shadows, s.look.shadows);
@@ -10139,4 +10217,62 @@ fn settings_of_another_version_are_kept_or_replaced() {
         assert!(!crate::units::settings_of_another(&start(&dir)), "once");
     }
     std::fs::remove_dir_all(&base).ok();
+}
+
+/// Invariant: a sky of your own opens through render.set, lights the
+/// model and stays with it; asked for without a file, or with one that
+/// is no panorama, it is refused (LOOK001, SKY001) and nothing changes;
+/// undo, a session file and the defaults bring it back, and a session
+/// whose sky is gone opens under the built-in one and says so. Breaks
+/// when the file's path is not kept with the light it gives.
+#[test]
+fn a_sky_of_your_own_opens_and_comes_back() {
+    use murmel_engine::look::Environment;
+    let dir = std::env::temp_dir().join(format!("murmel-own-sky-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    let e = call("render.set", json!({"environment": "sky"}), &mut s);
+    assert_eq!(e.diagnostics[0].code, "LOOK001");
+    let wrong = dir.join("wrong.hdr");
+    std::fs::write(&wrong, "not a picture").unwrap();
+    let e = call("render.set", json!({ "sky": wrong }), &mut s);
+    assert_eq!(e.diagnostics[0].code, "SKY001");
+    assert_eq!(s.look, murmel_engine::look::Look::default());
+    let path = dir.join("own.hdr");
+    murmel_engine::sky::write(&path, [32, 16], &[[3.0, 4.0, 5.0]; 512]).unwrap();
+    let e = call(
+        "render.set",
+        json!({"sky": path, "sky_behind": true}),
+        &mut s,
+    );
+    assert!(e.ok(), "{:?}", e.diagnostics);
+    assert_eq!(e.result["environment"], json!("sky"));
+    assert_eq!(e.result["follow_view"], json!(false));
+    assert_eq!(e.result["sky"]["width"], json!(32));
+    assert_eq!(e.result["sky"]["sun"], json!(false));
+    let file = dir.join("own.murmel");
+    assert!(call("session.save", json!({ "path": file }), &mut s).ok());
+    assert!(call("journal.undo", json!({}), &mut s).ok());
+    assert!(s.sky.is_none());
+    assert_eq!(s.look.environment, Environment::HeadLight);
+    assert!(call("session.load", json!({ "path": file }), &mut s).ok());
+    assert_eq!(s.look.environment, Environment::Sky);
+    assert!(s.look.sky_behind);
+    assert_eq!(s.sky.as_ref().map(|k| k.size), Some([32, 16]));
+    let view = murmel_engine::defaults::View::of(&s);
+    let mut fresh = Session::new(Tokens::builtin().unwrap());
+    view.clone().put(&mut fresh);
+    assert_eq!(fresh.look.environment, Environment::Sky);
+    std::fs::remove_file(&path).unwrap();
+    let mut fresh = Session::new(Tokens::builtin().unwrap());
+    view.put(&mut fresh);
+    assert_eq!(fresh.look.environment, Environment::Outdoor);
+    let mut later = Session::new(Tokens::builtin().unwrap());
+    let e = call("session.load", json!({ "path": file }), &mut later);
+    assert!(e.ok());
+    assert!(
+        format!("{:?}", e.diagnostics).contains("sky:") || e.result.to_string().contains("sky:")
+    );
+    assert_eq!(later.look.environment, Environment::Outdoor);
+    let _ = std::fs::remove_dir_all(&dir);
 }

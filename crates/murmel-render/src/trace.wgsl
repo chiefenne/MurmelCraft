@@ -89,6 +89,10 @@ struct TraceRun {
 // beside them, the ground's backdrop with the light that
 // reaches it, and that light without the model, the cover, the ground's.
 @group(1) @binding(4) var<storage, read_write> sums: array<vec4<f32>>;
+// A sky of your own (murmel_engine::sky::Sky::cells), a row after the
+// other: a vector with the running sum of the rows' weights in x, then
+// the row's texels, w the running sum of the weights along it.
+@group(1) @binding(5) var sky_cells: texture_2d<f32>;
 
 const SPHERE: u32 = 0xffffffffu;
 const LINE: u32 = 0xfffffffeu;
@@ -532,9 +536,12 @@ fn dye(slot: u32) -> vec3<f32> {
 
 // The boxes of the surround along `d` (environment frame): the lights
 // sampled on their own.
-fn boxes_at(e: Lights, d: vec3<f32>) -> f32 {
+fn boxes_at(e: Lights, d: vec3<f32>) -> vec3<f32> {
     if (has(RUN_WHITE)) {
-        return 0.0;
+        return vec3<f32>(0.0);
+    }
+    if (own_sky()) {
+        return sky_light(sky_turned(d));
     }
     var l = 0.0;
     var c = e.c;
@@ -542,12 +549,16 @@ fn boxes_at(e: Lights, d: vec3<f32>) -> f32 {
     for (var i = 0u; i < e.n; i = i + 1u) {
         l = l + c[i].w * box_at(d, c[i].xyz, h[i], 0.015);
     }
-    return l;
+    return vec3<f32>(l);
 }
 
 fn sky(e: Lights, d: vec3<f32>) -> vec3<f32> {
     if (has(RUN_WHITE)) {
         return vec3<f32>(1.0);
+    }
+    if (own_sky()) {
+        // (all of it counts as a light: boxes_at)
+        return vec3<f32>(0.0);
     }
     return surround(e, d);
 }
@@ -569,9 +580,91 @@ fn box_level(c: vec3<f32>) -> vec3<f32> {
     return normalize(x);
 }
 
+// The width and the height of the sky's picture for rays.
+fn sky_size() -> vec2<i32> {
+    return vec2<i32>(textureDimensions(sky_cells)) - vec2<i32>(1, 0);
+}
+
+fn sky_cell(x: i32, y: i32) -> vec3<f32> {
+    let n = sky_size();
+    return textureLoad(sky_cells, vec2<i32>((x + n.x) % n.x + 1, clamp(y, 0, n.y - 1)), 0).xyz;
+}
+
+// The sky's light along `t` of its picture, mixed between the texels.
+fn sky_light(t: vec3<f32>) -> vec3<f32> {
+    let at = vec2<f32>(atan2(t.x, -t.z) / (2.0 * PI) + 0.5, acos(clamp(t.y, -1.0, 1.0)) / PI)
+        * vec2<f32>(sky_size()) - 0.5;
+    let k = vec2<i32>(floor(at));
+    let f = at - floor(at);
+    return mix(
+        mix(sky_cell(k.x, k.y), sky_cell(k.x + 1, k.y), f.x),
+        mix(sky_cell(k.x, k.y + 1), sky_cell(k.x + 1, k.y + 1), f.x),
+        f.y,
+    );
+}
+
+// The running sum of the weights up to row `y`, and along it up to `x`.
+fn sky_rows(y: i32) -> f32 {
+    return select(0.0, textureLoad(sky_cells, vec2<i32>(0, max(y, 0)), 0).x, y >= 0);
+}
+
+fn sky_along(x: i32, y: i32) -> f32 {
+    return select(0.0, textureLoad(sky_cells, vec2<i32>(max(x, 0) + 1, y), 0).w, x >= 0);
+}
+
+// How likely `towards_sky` is to give the direction `t` of the sky's
+// picture, per solid angle: the chance of its texel over the texel's
+// size.
+fn sky_chance(t: vec3<f32>) -> f32 {
+    let n = sky_size();
+    let x = clamp(i32((atan2(t.x, -t.z) / (2.0 * PI) + 0.5) * f32(n.x)), 0, n.x - 1);
+    let y = clamp(i32(acos(clamp(t.y, -1.0, 1.0)) / PI * f32(n.y)), 0, n.y - 1);
+    let chance = (sky_rows(y) - sky_rows(y - 1)) * (sky_along(x, y) - sky_along(x - 1, y));
+    let level = sqrt(max(1.0 - t.y * t.y, 1e-12));
+    return chance * f32(n.x) * f32(n.y) / (2.0 * PI * PI * level);
+}
+
+// A direction of the sky, a bright texel more often: its row by the
+// rows' running sums, its place in the row by the row's, even over the
+// texel (Pharr and Humphreys 2004).
+fn towards_sky() -> vec3<f32> {
+    let u = even_pair(LAMP);
+    let n = sky_size();
+    var lo = 0;
+    var hi = n.y - 1;
+    while (lo < hi) {
+        let mid = (lo + hi) / 2;
+        if (u.y < sky_rows(mid)) {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    let y = lo;
+    lo = 0;
+    hi = n.x - 1;
+    while (lo < hi) {
+        let mid = (lo + hi) / 2;
+        if (u.x < sky_along(mid, y)) {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    let v = (vec2<f32>(f32(lo), f32(y)) + vec2<f32>(roll(), roll())) / vec2<f32>(n);
+    let a = (v.x - 0.5) * 2.0 * PI;
+    let b = v.y * PI;
+    let t = vec3<f32>(sin(b) * sin(a), cos(b), -sin(b) * cos(a));
+    // back from the sky's picture
+    return vec3<f32>(t.x * g.sky.x + t.z * g.sky.y, t.y, t.z * g.sky.x - t.x * g.sky.y);
+}
+
 // How likely `towards_box` is to give the direction `d` (environment
 // frame), per solid angle.
 fn box_chance(e: Lights, d: vec3<f32>) -> f32 {
+    if (own_sky()) {
+        return sky_chance(sky_turned(d));
+    }
     var all = 0.0;
     var p = 0.0;
     var c = e.c;
@@ -598,6 +691,9 @@ fn box_chance(e: Lights, d: vec3<f32>) -> f32 {
 // A direction towards one of the boxes, a brighter and larger one more
 // often, even over its two angles.
 fn towards_box(e: Lights) -> vec3<f32> {
+    if (own_sky()) {
+        return towards_sky();
+    }
     var c = e.c;
     var h = e.h;
     var all = 0.0;
@@ -861,7 +957,7 @@ fn from_boxes(e: Lights, y: Layers, p: vec3<f32>, face: vec3<f32>, inside: u32) 
     }
     let s = sent(y, l);
     let light = boxes_at(e, d);
-    if (light <= 0.0 || max(s.f.r, max(s.f.g, s.f.b)) <= 0.0) {
+    if (bright(light) <= 0.0 || max(s.f.r, max(s.f.g, s.f.b)) <= 0.0) {
         return vec3<f32>(0.0);
     }
     let way = reaches(p + face * run.gaps.x, l, inside);
@@ -883,7 +979,7 @@ fn on_ground(e: Lights, p: vec3<f32>) -> vec2<f32> {
     let d = towards_box(e);
     let l = env_world(d);
     if (dot(l, up) > 0.0) {
-        let b = boxes_at(e, d) * dot(l, up) / (PI * max(box_chance(e, d), 1e-20));
+        let b = bright(boxes_at(e, d)) * dot(l, up) / (PI * max(box_chance(e, d), 1e-20));
         if (b > 0.0) {
             o = o + b * vec2<f32>(bright(reaches(at, l, 0u).xyz), 1.0);
         }
@@ -898,6 +994,10 @@ fn on_ground(e: Lights, p: vec3<f32>) -> vec2<f32> {
 fn backdrop(pixel_at: vec2<f32>, d: vec3<f32>, bent_light: bool) -> vec4<f32> {
     if (!bent_light) {
         return vec4<f32>(bg_at(pixel_at), 0.0);
+    }
+    if (sky_behind()) {
+        // (the sky is there off the picture too)
+        return vec4<f32>(sky_shown(d), 0.0);
     }
     var q = vec2<f32>(9.0);
     let ahead = -dot(d, g.cam_back.xyz);
@@ -1036,7 +1136,7 @@ fn follow(pixel_at: vec2<f32>) -> Sum {
                     s.cover = 1.0;
                     return s;
                 }
-                s.light = s.light + t * b.w * (sky(e, ed) + vec3<f32>(boxes_at(e, ed)));
+                s.light = s.light + t * b.w * (sky(e, ed) + boxes_at(e, ed));
                 let keeps = max(t.r, max(t.g, t.b)) * own;
                 s.lit = counts - keeps;
                 if (g.view_kind.x > 0.5) {
@@ -1053,12 +1153,12 @@ fn follow(pixel_at: vec2<f32>) -> Sum {
             var boxes = boxes_at(e, ed);
             if (!sharp) {
                 if (through) {
-                    boxes = 0.0;
-                } else if (boxes > 0.0) {
+                    boxes = vec3<f32>(0.0);
+                } else if (bright(boxes) > 0.0) {
                     boxes = boxes * chance / (chance + box_chance(e, ed));
                 }
             }
-            s.light = s.light + t * (sky(e, ed) + vec3<f32>(boxes));
+            s.light = s.light + t * (sky(e, ed) + boxes);
             break;
         }
         let m = met_at(h, o, d, way);

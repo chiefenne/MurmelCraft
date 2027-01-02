@@ -128,7 +128,7 @@ struct Run {
 
 /// A number of 16 bits (IEEE 754 half precision), rounded; nothing below
 /// its normal range.
-fn half(x: f32) -> u32 {
+pub(crate) fn half(x: f32) -> u32 {
     let b = x.to_bits();
     let sign = (b >> 16) & 0x8000;
     let x = x.abs().min(65504.0);
@@ -254,24 +254,48 @@ impl Shapes {
         self.looks.extend(looks);
         let triangles = if view.faces { s.indices.len() / 3 } else { 0 };
         let n = s.positions.len() as u32;
+        // The spray's parcels, 20 facets each in the window, are whole
+        // spheres here.
+        let parcels = match s
+            .item_faces
+            .iter()
+            .find(|(i, _)| *i == murmel_engine::Item::Parcels)
+        {
+            Some((_, r)) if view.faces => r.start as usize / 3..r.end as usize / 3,
+            _ => 0..0,
+        };
+        for t in parcels.clone().step_by(murmel_engine::parcel::FACETS) {
+            let Some((centre, radius, look)) = murmel_engine::parcel::sphere(s, t) else {
+                continue;
+            };
+            self.shapes.push(Shape {
+                a: centre,
+                a_look: SPHERE,
+                b: [radius, 0.0, 0.0],
+                b_look: first + look,
+                c: [0.0; 3],
+                c_look: 0,
+            });
+        }
         self.shapes
             .extend(murmel_mesh::par::collect(triangles, 1 << 14, |r| {
-                r.filter_map(|t| {
-                    let i = &s.indices[3 * t..3 * t + 3];
-                    if i.iter().any(|&k| k >= n) {
-                        return None;
-                    }
-                    let p = |k: usize| s.positions[i[k] as usize];
-                    Some(Shape {
-                        a: p(0),
-                        a_look: first + i[0],
-                        b: p(1),
-                        b_look: first + i[1],
-                        c: p(2),
-                        c_look: first + i[2],
+                r.filter(|t| !parcels.contains(t))
+                    .filter_map(|t| {
+                        let i = &s.indices[3 * t..3 * t + 3];
+                        if i.iter().any(|&k| k >= n) {
+                            return None;
+                        }
+                        let p = |k: usize| s.positions[i[k] as usize];
+                        Some(Shape {
+                            a: p(0),
+                            a_look: first + i[0],
+                            b: p(1),
+                            b_look: first + i[1],
+                            c: p(2),
+                            c_look: first + i[2],
+                        })
                     })
-                })
-                .collect()
+                    .collect()
             }));
         let edges = s.extras_at.edges.min(s.edge_positions.len());
         let thin = 0.5 * view.line_width.max(1.0);
@@ -548,6 +572,9 @@ pub(crate) struct Tracer {
     layout: wgpu::BindGroupLayout,
     run: wgpu::Buffer,
     scene: Option<Scene>,
+    /// The texels of a sky of your own with what rays are sent to them
+    /// by ([`murmel_engine::sky::Sky::cells`]), and which sky it is.
+    sky: (u64, wgpu::TextureView),
 }
 
 struct Scene {
@@ -596,6 +623,16 @@ impl Tracer {
                 buffer(1, read, None),
                 buffer(2, read, None),
                 buffer(3, read, None),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
                 buffer(
                     4,
                     wgpu::BufferBindingType::Storage { read_only: false },
@@ -634,6 +671,7 @@ impl Tracer {
             layout,
             run,
             scene: None,
+            sky: (0, crate::sky::cells(device, None)),
         }
     }
 
@@ -746,6 +784,9 @@ impl Tracer {
             return Err(stopped());
         }
         self.scene(device, view, set, key)?;
+        if let Some(k) = view.sky.filter(|k| k.id != self.sky.0) {
+            self.sky = (k.id, crate::sky::cells(device, Some((queue, k))));
+        }
         let Some(scene) = &self.scene else {
             return Err(stopped());
         };
@@ -817,20 +858,27 @@ impl Tracer {
                     usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
                     mapped_at_creation: false,
                 });
+                let mut entries: Vec<_> = [
+                    (0, &self.run),
+                    (1, &scene.nodes),
+                    (2, &scene.shapes),
+                    (3, &scene.looks),
+                    (4, &sums),
+                ]
+                .into_iter()
+                .map(|(binding, b)| wgpu::BindGroupEntry {
+                    binding,
+                    resource: b.as_entire_binding(),
+                })
+                .collect();
+                entries.push(wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&self.sky.1),
+                });
                 let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("murmel-trace"),
                     layout: &self.layout,
-                    entries: &[
-                        (0, &self.run),
-                        (1, &scene.nodes),
-                        (2, &scene.shapes),
-                        (3, &scene.looks),
-                        (4, &sums),
-                    ]
-                    .map(|(binding, b)| wgpu::BindGroupEntry {
-                        binding,
-                        resource: b.as_entire_binding(),
-                    }),
+                    entries: &entries,
                 });
                 run.block = [x0, y0, bw, bh];
                 for sample in 0..samples {

@@ -25,6 +25,7 @@ pub struct Snapshot {
     /// The render settings and the porous structure's own material
     /// (`render.*`).
     pub look: crate::look::Look,
+    pub sky: Option<std::sync::Arc<crate::sky::Sky>>,
     pub porous_material: Option<crate::look::Material>,
     /// How the SPH particles are drawn (`particles.set`).
     pub particles: Option<crate::particles::ParticleView>,
@@ -46,6 +47,7 @@ impl Snapshot {
             camera: s.own_camera().clone(),
             display,
             look: s.look,
+            sky: s.sky.clone(),
             porous_material: s.porous_material,
             particles: s.particles.as_ref().map(|p| p.view().clone()),
             units: s.units.now.clone(),
@@ -76,6 +78,7 @@ impl Snapshot {
             None => s.camera = self.camera,
         }
         s.look = self.look;
+        s.sky = self.sky;
         s.units.now = self.units;
         s.porous_material = self.porous_material;
         let mut d = self.display;

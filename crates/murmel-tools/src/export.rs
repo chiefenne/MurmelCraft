@@ -505,7 +505,7 @@ pub fn look_schema() -> Map<String, Value> {
     });
     let more = json!({
         "supersample": {"type": "integer", "minimum": 1, "maximum": 3, "default": 1, "description": "Each pixel the mean of k x k rendered ones, in linear light: smoother edges and thin lines"},
-        "ray_traced": {"type": "boolean", "default": false, "description": "export.image only: follow the light ray by ray in place of the live picture, with the light from all sides, true reflections, shadows and the bending of light in clear bodies (docs/ray-tracing.md); takes from seconds to many minutes. supersample is not used then. Field colours stay those of the legend"},
+        "ray_traced": {"type": "boolean", "default": false, "description": "Follow the light ray by ray in place of the live picture, with the light from all sides, true reflections, shadows and the bending of light in clear bodies (docs/ray-tracing.md); takes from seconds to many minutes a picture; a movie stopped on the way goes on where it stopped when it is started again. supersample is not used then. Field colours stay those of the legend"},
         "rays": {"type": "integer", "minimum": export_look::RAYS.0, "maximum": export_look::RAYS.1, "default": export_look::RAYS_DEFAULT, "description": "ray_traced: the rays to each pixel; four times as many halve the grain and take four times as long"},
         "print_width": {"type": "number", "description": "The picture's width on paper in print_unit (1 to 2000 mm); with the dpi (300 without one) it sets the pixels in place of width and height"},
         "print_height": {"type": "number", "description": "The picture's height on paper in print_unit; without it the view's aspect"},
@@ -699,7 +699,7 @@ pub fn picture_of(look: &ExportLook, s: &mut Session, side: u32) -> Result<Shown
         s.theme = t;
     }
     let shot = Look::of(&x, s).and_then(|l| {
-        murmel_render::with_offscreen(|o| crate::big::frame(o, s, &l, &i18n))
+        murmel_render::with_offscreen(|o| crate::big::frame(o, s, &l, &i18n, &mut |_| true))
             .map_err(|e| Diagnostic::new(e.code, e.message))?
     });
     s.theme = keep;

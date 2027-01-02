@@ -326,7 +326,8 @@ window, `murmel` and the MCP server.
 - Render settings (View, "Render settings…", `render.set`,
   `render.material`): materials for every surface (twenty presets or
   your own), among them water, oil and glass that bend what lies behind them
-  ([how](liquid.md#the-look-water-oil-and-glass)), studio, soft box and outdoor light, a sun with shadows,
+  ([how](liquid.md#the-look-water-oil-and-glass)), studio, soft box and outdoor light or a sky of
+  your own from a `.hdr` panorama, a sun with shadows,
   ambient occlusion, smooth shading, a floor, and scenery from STL or STEP
   files round the model.
 - STL surfaces (File, Import, "STL surface…"): ASCII and binary, in
@@ -386,7 +387,8 @@ window, `murmel` and the MCP server.
   Export image window): light from all sides, soft shadows, true
   reflections, and water, oil and glass however many lie behind one
   another; results keep the colours of their legend. Made beside the
-  window with progress and Stop ([ray-tracing.md](ray-tracing.md)).
+  window with progress and Stop. Movies too: a stopped one goes on where
+  it stopped ([ray-tracing.md](ray-tracing.md)).
 - Movies (`export.movie`, "Export movie…", Ctrl + Shift + M): the camera
   turning around, a clip plane sweeping through the mesh, a flight
   through saved views, the steps of a time series, or a ride along a

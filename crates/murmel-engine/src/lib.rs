@@ -81,6 +81,7 @@ pub mod settings;
 pub mod shown_units;
 pub mod sides;
 pub mod sight;
+pub mod sky;
 pub mod slice_preview;
 pub mod solid;
 pub mod spacemouse;

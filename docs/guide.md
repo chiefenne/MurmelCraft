@@ -87,6 +87,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | put a TPMS lattice or a honeycomb into a housing (STL or STEP) and join it to the wall | open the housing, then Geometry ▸ Porous structure ▸ Put into the open surface, or Put into a housing file… | `porous.house`, `porous.set`, `porous.surface`, `porous.unhouse` |
 | make a liquid look like water, oil, fuel, syrup, milk or metal, or a part like glass that bends what lies behind it | the Render settings panel with a light other than the Head light; Material… in the liquid's menu or the SPH particles panel | `render.set` `environment`, `render.material` `preset`, `refraction`, `tint_depth` ([how](liquid.md#the-look-water-oil-and-glass)) |
 | make surfaces look like chrome, gold, plastic or glass, and light them like a studio | View ▸ Render settings ▸ Render settings…; Material… in an item's menu | `render.set`, `render.material`, `render.status` |
+| light the model with a sky, a room or clouds from a panorama file (`.hdr`), shown behind it if you like | Render settings panel, Your own sky… | `render.set` `sky`, `sky_behind`, `azimuth` ([how](ray-tracing.md#a-sky-of-your-own)) |
 | shade curved surfaces smoothly, or see each face of the mesh | Render settings panel, Smooth shading | `render.set` `smooth`, `crease_deg` |
 | move the sun; shadows between the parts, on the ground, ambient occlusion | Render settings panel, Sun and shadows | `render.set` `azimuth`, `elevation`, `sun`, `ground`, `occlusion` |
 | put a floor under the model, in its own material, and say which way is up | Render settings panel, Floor and Up direction | `render.set` `floor`, `floor_height`, `up`; `render.material` item `floor` |
@@ -508,6 +509,7 @@ files open as an overview without a conversion.
 | a logo (PNG or SVG) at any place, a watermark (text or the logo) across the picture or in a corner | Export image or Export movie, Logo and watermark | `export.image` `logo`, `logo_at`, `logo_size`, `watermark`, `watermark_logo`, `watermark_mode` |
 | a picture at a print size (A5 to A2, Letter, Tabloid, one or two journal columns, or your own in mm or inches) at its dpi; sharper edges by 2x or 3x supersampling | Export image, Print size and Supersampling (Export movie: Supersampling) | `export.image` `paper`, `landscape`, `print_width`, `print_height`, `print_unit`, `dpi`, `supersample` |
 | a ray-traced picture: light from all sides, reflections, liquids and glass as light goes through them | Export image, Ray traced and Rays per pixel; its progress and Stop are in the window | `export.image` `ray_traced`, `rays` ([how and its limits](ray-tracing.md)) |
+| a ray-traced movie; a stopped one goes on where it stopped, a series shows its stored steps only | Export movie, Ray traced and Rays per pixel | `export.movie` `ray_traced`, `rays` ([how](ray-tracing.md#movies)) |
 | a picture as PNG, JPEG (quality), TIFF or WebP; the view and look kept in the file and brought back later | Export image, File type; File ▸ Export ▸ Restore view from picture… | `export.image` path extension, `format`, `jpeg_quality`, `recipe`; `export.restore_view` |
 | see the picture before exporting; export the last picture again; copy the view with the export look | Export image (thumbnail, frame guide in the viewport); File ▸ Export ▸ Export again (Ctrl + Alt + E); Edit ▸ Copy the view with the export look (Ctrl + Alt + C) | `export.preview`; `export.image` |
 | keep an export look: your default, named presets | right-click a value in Export image or Export movie: Save as default; Preset, Save preset | `settings.set_default` kind `export`, `export.preset_save`, `export.preset_list`, `export.preset_delete`, `export.image` `preset` |
@@ -737,7 +739,14 @@ come in a later stage of the porous plan.
    costs nothing extra. The sun's map is drawn again when the sun moves
    against the model: every frame of an orbit while the lights follow
    the view, never while they stay with the model.
-5. **Floor** (`render.set` `floor`, off unless switched on, with every
+5. **Your own sky** (`render.set` `sky`; *Your own sky…* in the panel,
+   View ▸ Render settings ▸ Open a sky…): a panorama from a Radiance
+   file (`.hdr`) lights the model and is mirrored in it, live and ray
+   traced. The sun azimuth turns it; *Show the sky behind the model*
+   (`sky_behind`) puts it in place of the background. Only its path is
+   kept in session files and defaults
+   ([how and its limits](ray-tracing.md#a-sky-of-your-own)).
+6. **Floor** (`render.set` `floor`, off unless switched on, with every
    light): a visible plane under the model's lowest point that takes
    its shadows in place of the ground's darkening. *Floor height*
    (`floor_height`, model units) raises or lowers it; its material is
@@ -747,7 +756,7 @@ come in a later stage of the porous plan.
    changed) says where the floor, the ground and the sun's height are
    measured from, for a model that stands on another axis; it does not
    turn the view.
-6. *Save as my default* keeps the light, the sun, the floor, the up
+7. *Save as my default* keeps the light, your own sky, the sun, the floor, the up
    direction and the material for new sessions (`settings.set_default` kind `view`).
 
 The shading is the metal and roughness model of Burley (2012) and
@@ -762,7 +771,7 @@ change, and session files keep the light and the items' materials
 (format 1.34), the sun and its shadows (format 1.35) and smooth
 shading (format 1.36) the floor and up direction (format 1.37), which added geometries are scenery and their size factors (format 1.38). SPH
 particles are kept since format 1.39, their surface and section since 1.40,
-clear materials and the particles' own since 1.58.
+clear materials and the particles' own since 1.58, your own sky since 1.59.
 
 ## What works with what
 
@@ -950,7 +959,6 @@ that list alone, and a test holds every command against it.
 | derived fields, schlieren and grad formulas on an overview | refused | draw a box, sphere or slab region first |
 | schlieren along the line of sight on an overview, also with a region | refused (SCHL004) | open the mesh whole, or use schlieren on planes in a region |
 | the liquid of a two-phase result on an overview | refused (LIQUID002) | open the mesh whole |
-| a ray-traced movie | refused (EXPORT001) | ray trace single pictures |
 | a ray-traced picture of the porous structure, a blocking's lines or the line-of-sight image | the first two left out, the last drawn as always | leave Ray traced off |
 | datum surfaces on an overview | accepted, not drawn | a region, or a slice |
 | zone, patch or picked-cell regions on an overview | refused (REGION004) | a box, sphere or slab around them |

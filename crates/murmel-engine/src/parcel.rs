@@ -287,6 +287,24 @@ fn icosahedron() -> ([[f64; 3]; 12], [[u32; 3]; 20]) {
     (v, f)
 }
 
+/// The triangles of one parcel in a surface, and its corners.
+pub const FACETS: usize = 20;
+const CORNERS: u32 = 12;
+
+/// The centre (relative to the origin) and the radius of the parcel whose
+/// first triangle is `t`, and its first vertex.
+pub fn sphere(s: &Surface, t: usize) -> Option<([f32; 3], f32, u32)> {
+    let i = s.indices.get(3 * t..3 * (t + FACETS))?;
+    let first = *i.iter().min()?;
+    let p = s
+        .positions
+        .get(first as usize..(first + CORNERS) as usize)?;
+    let centre: [f32; 3] =
+        std::array::from_fn(|k| p.iter().map(|q| q[k]).sum::<f32>() / CORNERS as f32);
+    let radius = (0..3).map(|k| (p[0][k] - centre[k]).powi(2)).sum::<f32>();
+    Some((centre, radius.sqrt(), first))
+}
+
 /// Draw the parcels of `display` into `s` as shaded spheres.
 pub fn append(s: &mut Surface, mesh: &Mesh, tokens: &Tokens, display: &Display) {
     let (Some(v), Some(p)) = (display.parcels.as_ref(), display.parcel_data.as_deref()) else {

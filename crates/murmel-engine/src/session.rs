@@ -1655,6 +1655,9 @@ pub struct Session {
     /// [`crate::look`]): the light, its exposure and the material of
     /// every surface; kept when another mesh opens.
     pub look: crate::look::Look,
+    /// The sky of your own open ([`crate::sky`]), which
+    /// [`crate::look::Environment::Sky`] lights with.
+    pub sky: Option<Arc<crate::sky::Sky>>,
     /// The porous structure's own material (`render.material` with item
     /// porous); `None`: the look's.
     pub porous_material: Option<crate::look::Material>,
@@ -1811,6 +1814,16 @@ impl Session {
         let flat = self.flat.take()?;
         self.camera.projection = flat.projection;
         Some(flat)
+    }
+
+    /// Take the outdoors where the sky of your own is asked for and none
+    /// is open; whether that was so.
+    pub fn without_sky(&mut self) -> bool {
+        let lacks = self.look.environment == crate::look::Environment::Sky && self.sky.is_none();
+        if lacks {
+            self.look.environment = crate::look::Environment::Outdoor;
+        }
+        lacks
     }
 
     /// Whether the Blocking editor has something open: a blocking or 2D
@@ -1978,6 +1991,7 @@ impl Session {
             porous: None,
             particles: None,
             look: crate::look::Look::default(),
+            sky: None,
             porous_material: None,
             spacemouse_link: Default::default(),
             viewport: [1280.0, 720.0],

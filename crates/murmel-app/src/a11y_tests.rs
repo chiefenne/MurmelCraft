@@ -6775,6 +6775,24 @@ fn render_settings_from_the_panel() {
     h.run_steps(3);
     assert_eq!(h.state().session.look.environment, Environment::Studio);
     assert_eq!(problems(&h), Vec::<String>::new(), "studio");
+    // a sky of your own brings its own rows
+    let dir = std::env::temp_dir().join(format!("murmel-sky-panel-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("evening.hdr");
+    murmel_engine::sky::write(&path, [16, 8], &[[1.0, 0.8, 0.6]; 128]).unwrap();
+    h.state_mut()
+        .call_now("render.set", serde_json::json!({ "sky": path }))
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    h.run_steps(3);
+    assert_eq!(h.state().session.look.environment, Environment::Sky);
+    h.get_by_label("evening.hdr");
+    h.get_by_label("Show the sky behind the model").click();
+    h.run_steps(3);
+    assert!(h.state().session.look.sky_behind);
+    assert_eq!(problems(&h), Vec::<String>::new(), "sky");
+    h.get_by_label("Studio").click();
+    h.run_steps(3);
     // the sun's rows show with a physical light (card 4)
     h.get_by_label("Shadows between the parts").click();
     h.run_steps(3);

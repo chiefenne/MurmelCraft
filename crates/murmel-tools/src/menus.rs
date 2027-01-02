@@ -147,6 +147,7 @@ pub fn menus() -> Vec<Menu> {
                     vec![
                         C("window.render"),
                         C("window.render_window"),
+                        C("window.sky_open"),
                         S,
                         Each("render.set:"),
                     ],

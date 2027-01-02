@@ -3618,3 +3618,174 @@ fn a_traced_picture_in_tiles_has_no_seams_and_stops() {
     assert_eq!(stopped.unwrap_err().code, "RENDER008");
     assert_eq!(asked, 1, "asked again after it was told to stop");
 }
+
+/// Two balls, matte and mirror, under a sky of the test's own: red to
+/// the left, blue to the right, brighter above, with a sun to the front
+/// left.
+fn under_a_sky(name: &str, sun: f32) -> Session {
+    use murmel_engine::look::{Environment, Preset};
+    let beside = |x: f32| {
+        let mut b = ball(64);
+        b.iter_mut().flatten().for_each(|p| p[0] += x);
+        b
+    };
+    let mut s = lit_shapes(vec![
+        ("sky-matte.stl", beside(-1.1), Preset::Matte.material()),
+        ("sky-mirror.stl", beside(1.1), Preset::Chrome.material()),
+    ]);
+    let size = [512usize, 256usize];
+    let (a, e) = (-40.0f32.to_radians(), 35.0f32.to_radians());
+    let at = [a.sin() * e.cos(), e.sin(), a.cos() * e.cos()];
+    let texels: Vec<[f32; 3]> = (0..size[0] * size[1])
+        .map(|i| {
+            let a = ((i % size[0]) as f32 + 0.5) / size[0] as f32 * std::f32::consts::TAU
+                - std::f32::consts::PI;
+            let t = ((i / size[0]) as f32 + 0.5) / size[1] as f32 * std::f32::consts::PI;
+            let d = [t.sin() * a.sin(), t.cos(), -t.sin() * a.cos()];
+            let near = d[0] * at[0] + d[1] * at[1] + d[2] * at[2];
+            if near > 1.5f32.to_radians().cos() {
+                return [sun; 3];
+            }
+            let up = 1.0 + 0.5 * d[1];
+            [up * (0.5 - 0.35 * d[0]), 0.4 * up, up * (0.5 + 0.35 * d[0])]
+        })
+        .collect();
+    let dir = std::env::temp_dir().join(format!("murmel-sky-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("own.hdr");
+    murmel_engine::sky::write(&path, size, &texels).unwrap();
+    s.sky = Some(std::sync::Arc::new(
+        murmel_engine::sky::Sky::read(&path).unwrap(),
+    ));
+    std::fs::remove_dir_all(&dir).unwrap();
+    s.look.environment = Environment::Sky;
+    s.look.smooth = true;
+    s.look.sky_behind = true;
+    s.look.exposure = -0.5;
+    s.camera.set_standard(StandardView::FRONT);
+    s.redraw();
+    s.fit();
+    s
+}
+
+/// Invariant: a sky of your own lights the live and the ray-traced
+/// picture alike: matte and mirror surfaces take the same colours from
+/// it, with a sun and without, the mirror shows the side it faces, and
+/// the sky behind the model is the same picture. Breaks when the sky is
+/// turned or mirrored in one of them, when the sun counts twice or not
+/// at all, or when rays are weighted by another chance than they were
+/// sent with; each picture alone would look plausible.
+#[test]
+fn an_own_sky_lights_both_pictures_alike() {
+    for sun in [0.4, 900.0] {
+        let s = under_a_sky(&format!("{sun}"), sun);
+        assert_eq!(s.sky.as_ref().unwrap().sun.is_some(), sun > 1.0);
+        let live = render_session(&s, 480, 320).unwrap();
+        let far = traced(&s, murmel_render::Trace::new(64));
+        let mean = |p: &murmel_render::Shot, i: usize, j: usize| -> [f64; 3] {
+            let mut sum = [0.0; 3];
+            for y in 20 * j..20 * (j + 1) {
+                for x in 20 * i..20 * (i + 1) {
+                    (0..3).for_each(|k| sum[k] += f64::from(p.rgba[4 * (y * 480 + x) + k]));
+                }
+            }
+            sum.map(|s| s / 400.0)
+        };
+        // (not where the traced balls see each other, which the live
+        // picture leaves out)
+        let mut worst = (0.0f64, 0, 0);
+        for (j, i) in (0..16).flat_map(|j| (0..24).map(move |i| (j, i))) {
+            let (a, b) = (mean(&live, i, j), mean(&far, i, j));
+            let off = (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f64::max);
+            if off > worst.0 && !(9..=14).contains(&i) {
+                worst = (off, i, j);
+            }
+        }
+        println!("sun {sun}: farthest apart {worst:?}");
+        assert!(worst.0 < 12.0, "sun {sun}: {worst:?}");
+        // red from the left, blue from the right, in the mirror too
+        let (left, right) = (mean(&live, 14, 8), mean(&live, 21, 8));
+        assert!(left[0] > 1.5 * left[2] && right[2] > 1.5 * right[0]);
+    }
+}
+
+/// Invariant: particles drawn as a clear liquid show in the live picture
+/// under a sky of their own: the pipelines of clear particles hold every
+/// texture they name on a graphics card of the smallest limits. Breaks
+/// when a texture is added to the picture's first bind group and not left
+/// out of the clear bodies' (`CLEAR_LEAVES_OUT`); clear meshes need one
+/// texture less and the traced picture none of them.
+#[test]
+fn clear_particles_hold_their_textures_under_a_sky() {
+    let sky = under_a_sky("clear", 900.0);
+    let mut s = particle_session("clear", false, |v| {
+        v.form = murmel_engine::particles::Form::Surface;
+        v.color = None;
+    });
+    s.sky = sky.sky;
+    s.look = sky.look;
+    s.redraw();
+    let of = |s: &Session| render_session(s, 240, 160).unwrap().rgba;
+    let solid = of(&s);
+    let m = murmel_engine::look::Preset::Water.material();
+    s.particles.as_mut().unwrap().set_material(Some(m));
+    s.redraw();
+    let other = (solid.as_chunks::<4>().0.iter())
+        .zip(of(&s).as_chunks::<4>().0)
+        .filter(|(a, b)| a[..3] != b[..3])
+        .count();
+    assert!(other > 1000, "{other} pixels of the liquid changed");
+}
+
+/// Invariant: a spray parcel is a whole sphere in a traced picture: its
+/// outline covers a disc's pixels, where the twenty facets of the window
+/// leave out a tenth of them. Breaks when the parcels' triangles are
+/// traced, or a sphere takes the wrong centre, radius or colour; the
+/// parcels' own test only draws the live picture.
+#[test]
+fn a_traced_parcel_is_a_whole_sphere() {
+    let mut s = Session::new(Tokens::builtin().unwrap());
+    s.viewport = [480.0, 320.0];
+    let p = murmel_mesh::Parcels {
+        points: vec![[0.0; 3], [0.1, 0.0, 0.0]],
+        ..Default::default()
+    };
+    let mut v = murmel_engine::parcel::ParcelView::new("two.vtkhdf".into());
+    v.scale = 60.0;
+    s.display.parcels = Some(v);
+    s.display.parcel_data = Some(std::sync::Arc::new(p));
+    s.look.environment = murmel_engine::look::Environment::SoftBox;
+    s.look.shadows.ground = false;
+    s.camera.projection = murmel_engine::Projection::Orthographic;
+    s.camera.set_standard(StandardView::FRONT);
+    s.redraw();
+    s.fit();
+    let radius = {
+        let (d, m) = (&s.display, s.mesh_or_empty());
+        let (v, p) = (d.parcels.as_ref().unwrap(), d.parcel_data.as_ref().unwrap());
+        v.radius(m, p)
+    };
+    s.camera.zoom(3.0, None, 1.5);
+    let half = s.camera.half_height();
+    assert!(2.0 * radius < 0.1, "the two stand apart");
+    let count = |trace: bool| {
+        let shoot = murmel_render::Shoot {
+            trace: trace.then(|| murmel_render::Trace::new(16)),
+            transparent: true,
+            ..murmel_render::Shoot::new(480, 320)
+        };
+        let shot = render_session_with(&s, &shoot).unwrap();
+        let cover: f64 = shot
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| f64::from(p[3]) / 255.0)
+            .sum();
+        cover * (2.0 * half / 320.0).powi(2) / (2.0 * std::f64::consts::PI * radius * radius)
+    };
+    let (live, far) = (count(false), count(true));
+    println!("of two discs: live {live:.3}, traced {far:.3}");
+    assert!((far - 1.0).abs() < 0.01, "{far:.3}");
+    assert!(live < 0.95);
+}

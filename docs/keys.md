@@ -213,6 +213,7 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | Rotate −90° about the screen Y axis | `view.rotate` `{"axis":"y","deg":-90.0}` |
 | palette | Render settings… | window, then `render.set` |
 | palette | Render settings in a window of its own | window |
+| palette | Open a sky (.hdr)… | window, then `render.set` |
 | palette | Light: Head light | `render.set` `{"environment":"head_light"}` |
 | palette | Light: Studio | `render.set` `{"environment":"studio"}` |
 | palette | Light: Soft box | `render.set` `{"environment":"soft_box"}` |

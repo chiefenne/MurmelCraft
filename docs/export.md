@@ -217,6 +217,10 @@ murmel run --script shot.json
 
 ## `export.movie`
 
+With `ray_traced` and `rays` each frame is a ray-traced picture, and a
+stopped movie goes on where it stopped
+([ray-tracing.md](ray-tracing.md#movies)).
+
 Every frame is rendered as `export.image` renders a picture, with the same
 `width`, `height`, `scale`, `background` (with `color`, `top`, `bottom`,
 `angle`), `legend`, `axes`, `time`, `transparent`, `line_width`, `theme`
@@ -277,7 +281,7 @@ murmel run --script movie.json
 | `EXPORT003` | ffmpeg failed; the message ends with what it said. A half-written MP4 is removed. |
 | `EXPORT004` | A movie file or frame could not be written. |
 | `EXPORT005` | Nothing to move: no clip plane, fewer than two saved views, or an unknown view name. |
-| `EXPORT006` | Cancelled. A half-written MP4 or GIF is removed; PNG frames written stay, and the message says how many. |
+| `EXPORT006` | Cancelled. A half-written MP4 or GIF is removed; PNG frames written stay, and the message says how many. A ray-traced movie keeps all its frames: start the same movie again and it goes on. |
 | `EXPORT007` | The window makes one movie at a time. |
 | `EXPORT009` | No export preset has this name. |
 

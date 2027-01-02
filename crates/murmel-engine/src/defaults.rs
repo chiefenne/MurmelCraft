@@ -219,6 +219,8 @@ impl Kind {
                 "crease_deg",
                 "up",
                 "floor",
+                "sky",
+                "sky_behind",
             ],
             Kind::Reference => &crate::derive::REFERENCE_KEYS,
             Kind::Rotation => &["rpm", "axis"],
@@ -530,7 +532,7 @@ fn json_is(v: &Value, s: &str) -> bool {
 }
 
 /// How the mesh is drawn, as a default for when the window starts.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct View {
     pub render_mode: RenderMode,
@@ -590,6 +592,11 @@ pub struct View {
     pub up: crate::look::UpAxis,
     #[serde(default)]
     pub floor: crate::look::Floor,
+    /// The file of a sky of your own ([`crate::sky`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky: Option<std::path::PathBuf>,
+    #[serde(default)]
+    pub sky_behind: bool,
 }
 
 fn creases() -> f32 {
@@ -626,6 +633,8 @@ impl Default for View {
             crease_deg: crate::look::CREASE_DEG,
             up: crate::look::UpAxis::default(),
             floor: crate::look::Floor::default(),
+            sky: None,
+            sky_behind: false,
         }
     }
 }
@@ -676,6 +685,8 @@ impl View {
             crease_deg: s.look.crease_deg,
             up: s.look.up,
             floor: s.look.floor,
+            sky: s.sky.as_ref().map(|k| k.path.clone()),
+            sky_behind: s.look.sky_behind,
             // A colouring of one mesh (quality, field, category) keeps
             // the start colouring as it is.
             color_by: if START_COLORS.contains(&s.display.color_by) {
@@ -714,8 +725,16 @@ impl View {
             crease_deg: self.crease_deg,
             up: self.up,
             floor: self.floor,
+            sky_behind: self.sky_behind,
         }
         .checked();
+        if let Some(p) = &self.sky
+            && s.sky.as_ref().is_none_or(|k| k.path != *p)
+        {
+            s.sky = crate::sky::Sky::read(p).ok().map(std::sync::Arc::new);
+        }
+        // (a file that is gone leaves the built-in one)
+        s.without_sky();
         if START_COLORS.contains(&self.color_by) {
             s.display.color_by = self.color_by;
         }
@@ -953,6 +972,7 @@ mod tests {
                                       "print_width": 85.0, "print_height": 60.0,
                                       "paper": "a4", "format": "tiff", "jpeg_quality": 75}),
                 Kind::Step => json!({"angle_deg": 3.0}),
+                Kind::View => json!({"sky": "harbour.hdr"}),
                 Kind::RideObject => json!({"own": {"path": "/a/b.stl", "nose": "+x", "top": "+z"},
                                           "color": "#FF0000", "material": "chrome"}),
                 _ => sample.clone(),

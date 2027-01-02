@@ -332,6 +332,10 @@ fn beyond(p: vec3<f32>, d: vec3<f32>, from_pixel: vec2<i32>, near: bool) -> Beyo
     let here = (q - g.tile.zw) * g.tile.xy;
     let frag = (vec2<f32>(here.x, -here.y) * 0.5 + 0.5) * g.params.zw;
     var back = vec4<f32>(bg_at(frag), 1.0);
+    if (sky_behind()) {
+        // (the sky is there off the picture too)
+        back = vec4<f32>(sky_shown(d), 1.0);
+    }
     if (g.view_kind.x > 0.5) {
         back = vec4<f32>(0.0);
     }

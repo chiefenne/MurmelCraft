@@ -1243,6 +1243,14 @@ const OWN: &[Code] = &[
         ),
     },
     Code {
+        code: "SKY001",
+        severity: Severity::Error,
+        meaning: "The sky's file cannot be read: it is not there, no Radiance picture (.hdr), cut short, black, or no panorama of all directions.",
+        fix: Some(
+            "Give a panorama twice as wide as high in the Radiance format (.hdr). A picture in another format (EXR, for one) must be converted first.",
+        ),
+    },
+    Code {
         code: "SPH001",
         severity: Severity::Error,
         meaning: "No SPH particles are open.",

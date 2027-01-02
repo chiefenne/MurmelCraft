@@ -51,7 +51,8 @@
 //! they look (since 1.53), the ways a recorded one looks (since 1.54), the
 //! liquid of a two-phase result (since 1.56), the fluid and the thin liquid
 //! of SPH particles (since 1.57), what bends the light in a material and the
-//! material of SPH particles (since 1.58), the user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
+//! material of SPH particles (since 1.58), a sky of your own (since
+//! 1.59), the user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
 //!
@@ -86,7 +87,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.58";
+pub const SESSION_VERSION: &str = "1.59";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -383,6 +384,12 @@ pub struct SessionFile {
     /// as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<crate::look::Look>,
+    /// The file of a sky of your own (1.59), relative to the session
+    /// file's folder, the absolute path beside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky_absolute: Option<PathBuf>,
     /// The units chosen on the colour bars (1.55), by quantity; without
     /// them values show in your default units.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -635,6 +642,11 @@ impl SessionFile {
             }),
             chats: s.chat.chats.clone(),
             look: (s.look != crate::look::Look::default()).then_some(s.look),
+            sky: s.sky.as_ref().map(|k| {
+                let abs = absolute(&k.path);
+                relative(&dir, &abs).unwrap_or(abs)
+            }),
+            sky_absolute: s.sky.as_ref().map(|k| absolute(&k.path)),
             units: s.units.now.clone(),
             particles: s.particles.as_ref().map(|p| {
                 let abs = absolute(&p.view().path);
@@ -924,6 +936,17 @@ impl SessionFile {
         })
     }
 
+    /// The file of the sky to read: relative to `file`'s folder if that
+    /// exists, else the absolute path saved.
+    pub fn sky_path(&self, file: &Path) -> Option<PathBuf> {
+        let dir = absolute(file).parent().map(Path::to_path_buf)?;
+        let rel = absolute(&dir.join(self.sky.as_ref()?));
+        Some(match self.sky_absolute.clone() {
+            Some(a) if !rel.exists() && a.exists() => a,
+            _ => rel,
+        })
+    }
+
     /// The particle file to read: relative to `file`'s folder if that
     /// exists, else the absolute path saved.
     pub fn particles_path(&self, file: &Path) -> Option<PathBuf> {
@@ -1055,6 +1078,16 @@ impl Session {
         if let Some(l) = f.look {
             self.look = l.checked();
         }
+        // (the caller put the path to read in place, `SessionFile::sky_path`)
+        if let Some(p) = f.sky
+            && self.sky.as_ref().is_none_or(|k| k.path != p)
+        {
+            match crate::sky::Sky::read(&p) {
+                Ok(k) => self.sky = Some(std::sync::Arc::new(k)),
+                Err(_) => missing.push(format!("sky:{}", p.display())),
+            }
+        }
+        self.without_sky();
         self.units.now = crate::shown_units::checked(&f.units).unwrap_or_default();
         // The derived fields first, so the display finds them.
         for m in f.derived {
@@ -1584,6 +1617,8 @@ mod tests {
                 material: crate::look::Preset::Chrome.material(),
                 ..Default::default()
             }),
+            sky: None,
+            sky_absolute: None,
             units: Default::default(),
             particles: None,
             particles_absolute: None,

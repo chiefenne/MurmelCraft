@@ -509,14 +509,27 @@ impl MurmelApp {
         let part = done as f64 / total as f64;
         let percent = ("p", ((100.0 * part) as i64).into());
         let gone = j.started.elapsed().as_secs_f64();
-        if part < 0.02 || gone < 2.0 {
-            return self.i18n.tr_args("export-traced", &[percent]);
+        match time_left(gone, part) {
+            Some(left) => self
+                .i18n
+                .tr_args("export-traced-left", &[percent, ("left", left.into())]),
+            None => self.i18n.tr_args("export-traced", &[percent]),
         }
-        let left = (gone * (1.0 - part) / part).ceil() as u64;
-        let left = format!("{}:{:02}", left / 60, left % 60);
-        self.i18n
-            .tr_args("export-traced-left", &[percent, ("left", left.into())])
     }
+}
+
+/// About how long a work still takes of which `part` took `gone` seconds,
+/// once that can be told: minutes and seconds, or hours and minutes.
+pub(crate) fn time_left(gone: f64, part: f64) -> Option<String> {
+    if part < 0.003 || gone < 3.0 {
+        return None;
+    }
+    let left = (gone * (1.0 - part).max(0.0) / part).ceil() as u64;
+    Some(if left < 3600 {
+        format!("{}:{:02} min", left / 60, left % 60)
+    } else {
+        format!("{}:{:02} h", left / 3600, left % 3600 / 60)
+    })
 }
 
 /// A ray-traced picture being made on its own thread.

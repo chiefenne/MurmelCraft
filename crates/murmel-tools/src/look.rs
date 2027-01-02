@@ -3,10 +3,14 @@
 //! exposure, whether it follows the view), `render.material` (the
 //! material of every surface, or an item's own) and `render.status`.
 
+use std::path::PathBuf;
+use std::sync::Arc;
+
 use murmel_engine::Session;
 use murmel_engine::display::Item;
 use murmel_engine::look::{Environment, Look, Material, MaterialChange, Preset, UpAxis};
 use murmel_engine::session::MAX_MATERIALS;
+use murmel_engine::sky::Sky;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -49,6 +53,16 @@ pub(crate) fn status_json(s: &Session) -> Value {
     json!({
         "environment": l.environment.key(),
         "exposure": l.exposure,
+        "sky": s.sky.as_ref().map(|k| {
+            json!({
+                "path": k.path,
+                "width": k.size[0],
+                "height": k.size[1],
+                "sun": k.sun.is_some(),
+                "elevation": k.elevation,
+            })
+        }),
+        "sky_behind": l.sky_behind,
         "follow_view": l.follow_view,
         "physical": l.physical(),
         "smooth": l.smooth,
@@ -86,6 +100,8 @@ pub(crate) fn set_schema() -> Value {
                 "minimum": murmel_engine::look::MIN_EXPOSURE,
                 "maximum": murmel_engine::look::MAX_EXPOSURE
             },
+            "sky": {"type": "string"},
+            "sky_behind": {"type": "boolean"},
             "follow_view": {"type": "boolean"},
             "sun": {"type": "boolean"},
             "azimuth": {"type": "number", "minimum": -180.0, "maximum": 180.0},
@@ -150,6 +166,10 @@ struct SetInput {
     #[serde(default)]
     exposure: Option<f32>,
     #[serde(default)]
+    sky: Option<PathBuf>,
+    #[serde(default)]
+    sky_behind: Option<bool>,
+    #[serde(default)]
     follow_view: Option<bool>,
     #[serde(default)]
     sun: Option<bool>,
@@ -176,6 +196,14 @@ struct SetInput {
 pub(crate) fn render_set(input: Value, s: &mut Session) -> Run {
     let i: SetInput = parse(input)?;
     let mut l: Look = s.look;
+    if i.sky.is_some() {
+        // it lies round the model, so it does not turn with the view
+        l.environment = Environment::Sky;
+        l.follow_view = false;
+    }
+    if let Some(b) = i.sky_behind {
+        l.sky_behind = b;
+    }
     if let Some(e) = &i.environment {
         l.environment = Environment::from_key(e).ok_or_else(|| {
             bad(format!(
@@ -248,6 +276,12 @@ pub(crate) fn render_set(input: Value, s: &mut Session) -> Run {
     }
     if let Some(b) = i.ground {
         sh.ground = b;
+    }
+    if let Some(p) = &i.sky {
+        let sky = Sky::read(p).map_err(|e| Diagnostic::new(e.code, e.message))?;
+        s.sky = Some(Arc::new(sky));
+    } else if l.environment == Environment::Sky && s.sky.is_none() {
+        return Err(bad("no sky of your own is open; give its file with sky"));
     }
     s.look = l;
     Ok(status_json(s))
