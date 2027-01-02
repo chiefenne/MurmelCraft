@@ -1,0 +1,1 @@
+- The README has the order of FoehnCraft's: status, links, the slideshow as its first picture, then a gallery of nine pictures, the quick start with its five steps, the recorded chat, what works today and the install. The [gallery](docs/gallery.md) has a table by topic and three new entries: a slice with arrows, the surface of one temperature, and the Blocking editor.
