@@ -317,6 +317,28 @@ const OWN: &[Code] = &[
         fix: Some("Show it with liquid.set."),
     },
     Code {
+        code: "GAS001",
+        severity: Severity::Error,
+        meaning: "No field of the result is named as this part of the gas is made from (temperature, heat_release_rate, soot, fog).",
+        fix: Some(
+            "Name the field with gas.set field (field.list lists them), or calculate one with field.calculate.",
+        ),
+    },
+    Code {
+        code: "GAS002",
+        severity: Severity::Error,
+        meaning: "Flames, smoke or fog cannot be made from this: the field has values on the boundary only, the range is empty, a number is out of its limits, or the mesh has no cells (a surface, or the overview of a large mesh).",
+        fix: Some(
+            "Name a field in the cells or at the nodes and two different numbers for from and to, on a mesh with cells (a region of an overview has them).",
+        ),
+    },
+    Code {
+        code: "GAS003",
+        severity: Severity::Error,
+        meaning: "There are no flames, no smoke and no fog to take away.",
+        fix: Some("Show them with gas.set."),
+    },
+    Code {
         code: "SCHL001",
         severity: Severity::Error,
         meaning: "The schlieren image cannot be made: the result has no density or temperature field, the field named in source is not a scalar in the cells or at the nodes, or a value is out of range.",

@@ -266,6 +266,16 @@ fn tone_neutral(c: vec3<f32>) -> vec3<f32> {
     return mix(col, vec3<f32>(new_peak), gg);
 }
 
+// The direction `d` of the lights' frame in the model: env_dir's way
+// back.
+fn env_world(d: vec3<f32>) -> vec3<f32> {
+    if (g.look.z > 0.5) {
+        return g.cam_right.xyz * d.x + g.cam_up.xyz * d.y + g.cam_back.xyz * d.z;
+    }
+    let right = g.up_right.xyz;
+    return right * d.x + g.up.xyz * d.y + cross(right, g.up.xyz) * d.z;
+}
+
 // A small rotation per pixel (Jimenez 2014's interleaved gradient
 // noise), so the filters' few taps do not band.
 fn pixel_noise(p: vec2<f32>) -> f32 {

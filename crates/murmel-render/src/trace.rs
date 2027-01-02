@@ -612,38 +612,46 @@ impl Tracer {
             count: None,
         };
         let read = wgpu::BufferBindingType::Storage { read_only: true };
+        let mut entries = crate::gas::layout_entries(6, wgpu::ShaderStages::COMPUTE).to_vec();
+        entries.extend([
+            buffer(
+                0,
+                wgpu::BufferBindingType::Uniform,
+                Some(size_of::<Run>() as u64),
+            ),
+            buffer(1, read, None),
+            buffer(2, read, None),
+            buffer(3, read, None),
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            buffer(
+                4,
+                wgpu::BufferBindingType::Storage { read_only: false },
+                None,
+            ),
+        ]);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("murmel-trace"),
-            entries: &[
-                buffer(
-                    0,
-                    wgpu::BufferBindingType::Uniform,
-                    Some(size_of::<Run>() as u64),
-                ),
-                buffer(1, read, None),
-                buffer(2, read, None),
-                buffer(3, read, None),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 5,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                buffer(
-                    4,
-                    wgpu::BufferBindingType::Storage { read_only: false },
-                    None,
-                ),
-            ],
+            entries: &entries,
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("murmel-trace"),
             source: wgpu::ShaderSource::Wgsl(
-                format!("{}\n{}", crate::shader_source(), include_str!("trace.wgsl")).into(),
+                format!(
+                    "{}\n{}\n{}",
+                    crate::shader_source(),
+                    include_str!("gas.wgsl"),
+                    include_str!("trace.wgsl")
+                )
+                .into(),
             ),
         });
         let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -773,7 +781,7 @@ impl Tracer {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        globals: &wgpu::BindGroup,
+        (globals, gas): (&wgpu::BindGroup, &crate::gas::GasGpu),
         view: &View<'_>,
         set: &Setting,
         trace: &Trace,
@@ -875,6 +883,7 @@ impl Tracer {
                     binding: 5,
                     resource: wgpu::BindingResource::TextureView(&self.sky.1),
                 });
+                entries.extend(gas.entries(6));
                 let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("murmel-trace"),
                     layout: &self.layout,

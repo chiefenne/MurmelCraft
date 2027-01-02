@@ -52,7 +52,7 @@
 //! liquid of a two-phase result (since 1.56), the fluid and the thin liquid
 //! of SPH particles (since 1.57), what bends the light in a material and the
 //! material of SPH particles (since 1.58), a sky of your own (since
-//! 1.59), the user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
+//! 1.59), flames, smoke and fog (since 1.60), the user's mesh colours and the view cube placement. Loading puts all of it back; the colours and the
 //! view cube apply to the session only and are not written to
 //! `settings.toml` (decided 2026-11-24).
 //!
@@ -87,7 +87,7 @@ use crate::stream::Stream;
 use crate::theme::{MeshColors, Rgb, Tokens};
 
 pub const SESSION_FORMAT: &str = "murmelcraft.session";
-pub const SESSION_VERSION: &str = "1.59";
+pub const SESSION_VERSION: &str = "1.60";
 /// The extension of session files (JSON inside).
 pub const EXTENSION: &str = "murmel";
 
@@ -280,6 +280,9 @@ pub struct DisplayState {
     /// The liquid of a two-phase result (1.56).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub liquid: Option<crate::liquid::Liquid>,
+    /// Flames, smoke and fog (1.60).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gas: Option<crate::gas::Gas>,
     /// The spray parcels shown (1.12): their path relative to the
     /// session file's folder (as the mesh's), the absolute one beside.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -625,6 +628,7 @@ impl SessionFile {
                 },
                 schlieren: d.schlieren.clone().filter(|_| s.mesh.is_some()),
                 liquid: d.liquid.clone().filter(|_| s.mesh.is_some()),
+                gas: d.gas.clone().filter(|_| s.mesh.is_some()),
             },
             colors: s.colors.clone(),
             view_cube: s.view_cube.clone(),
@@ -1150,6 +1154,7 @@ impl Session {
         d.datums.clear();
         d.schlieren = None;
         d.liquid = None;
+        d.gas = None;
         d.mesh_look = s.mesh_look;
         d.geometry = s.geometry.unwrap_or_default();
         d.mesh_surface = s.mesh_surface;
@@ -1501,6 +1506,26 @@ impl Session {
             there
         });
         let liquid = d.liquid.is_some();
+        // The parts of the gas whose fields are there.
+        d.gas = s.gas.and_then(|mut g| {
+            for k in crate::gas::Kind::ALL {
+                let part = g.part_mut(k);
+                let Some(p) = part else { continue };
+                let there = self.mesh.as_ref().is_some_and(|m| {
+                    crate::gas::usable(&m.fields, &p.field.name, false)
+                        && (p.temperature.as_ref())
+                            .is_none_or(|t| crate::gas::usable(&m.fields, t, true))
+                });
+                if !there || p.check().is_err() {
+                    missing.push(format!("{}:{}", crate::gas::GAS, k.key()));
+                    *part = None;
+                }
+            }
+            let any = g.parts().next().is_some();
+            any.then_some(g)
+        });
+        let gas = d.gas.is_some();
+        d.selection.retain(|&i| i != Item::Gas || gas);
         d.selection.retain(|&i| i != Item::Liquid || liquid);
         d.colors.retain(|&i, _| i != Item::Liquid || liquid);
         let (ns, ni) = (d.slices.len(), d.isos.len());

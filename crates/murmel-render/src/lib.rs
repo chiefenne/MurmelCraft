@@ -7,6 +7,7 @@
 //! (legend and axis triad), drawn on the CPU.
 
 mod bvh;
+pub mod gas;
 pub mod overlay;
 mod particles;
 pub mod porous;
@@ -441,6 +442,8 @@ pub struct View<'a> {
     /// The porous structure shown, ray cast through its solid field
     /// ([`murmel_engine::Session::porous_drawn`]).
     pub porous: Option<&'a murmel_engine::porous::PorousDraw>,
+    /// Flames, smoke and fog ([`murmel_engine::Session::gas_drawn`]).
+    pub gas: Option<&'a murmel_engine::gas::GasDraw>,
     /// The SPH particles shown
     /// ([`murmel_engine::Session::particles_drawn`]).
     pub particles: Option<&'a murmel_engine::particles::ParticleDraw>,
@@ -675,6 +678,8 @@ pub struct MeshRenderer {
     sight: sight::SightGpu,
     /// The porous structure's preview ([`View::porous`]).
     porous: porous::PorousGpu,
+    /// Flames, smoke and fog ([`View::gas`]), made when first drawn.
+    gas: Option<gas::GasGpu>,
     /// The SPH particles ([`View::particles`]), made when some show.
     particles: Option<particles::ParticlesGpu>,
     /// The object in front of a ride ([`View::rider`]).
@@ -2300,6 +2305,7 @@ impl MeshRenderer {
             piece: PIECE_BYTES.min(device.limits().max_buffer_size),
             sight: sight::SightGpu::new(device),
             porous: porous::PorousGpu::new(device),
+            gas: None,
             particles: None,
             rider: None,
             clear: None,
@@ -2956,6 +2962,13 @@ impl MeshRenderer {
             &self.layouts[0],
             view.porous.filter(|_| sight.is_none()),
         );
+        let gas = view.gas.filter(|_| sight.is_none());
+        if gas.is_some() && self.gas.is_none() {
+            self.gas = Some(gas::GasGpu::new(device, queue));
+        }
+        if let Some(k) = &mut self.gas {
+            k.prepare(device, queue, gas);
+        }
         let shown = view.particles.filter(|_| sight.is_none());
         if shown.is_some() && self.particles.is_none() {
             self.particles = Some(particles::ParticlesGpu::new(device, &self.layouts[0]));
@@ -3026,7 +3039,7 @@ impl MeshRenderer {
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         // The see-through faces test against it after.
-                        store: if oit || clears {
+                        store: if oit || clears || gas.is_some() {
                             wgpu::StoreOp::Store
                         } else {
                             wgpu::StoreOp::Discard
@@ -3235,7 +3248,7 @@ impl MeshRenderer {
                     view: &t.depth,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Load,
-                        store: if clears {
+                        store: if clears || gas.is_some() {
                             wgpu::StoreOp::Store
                         } else {
                             wgpu::StoreOp::Discard
@@ -3287,6 +3300,15 @@ impl MeshRenderer {
             pass.set_pipeline(&self.composite_pipeline);
             pass.set_bind_group(0, &o.bind_group, &[]);
             pass.draw(0..3, 0..1);
+        }
+        if let Some(k) = self.gas.as_mut().filter(|k| k.on) {
+            k.draw(
+                device,
+                &mut encoder,
+                (&self.layouts[0], &self.bind_groups[0]),
+                &t.resolve_view,
+                &t.depth,
+            );
         }
         if let Some(c) = self.clear.as_ref().filter(|_| clears) {
             // The clear bodies last, over the picture of all the rest.
@@ -3502,9 +3524,20 @@ impl MeshRenderer {
             .as_ref()
             .ok_or_else(|| RenderError::new("RENDER002", "nothing rendered yet"))?;
         let layout = &self.layouts[0];
+        let gas = self
+            .gas
+            .get_or_insert_with(|| gas::GasGpu::new(device, queue));
         self.tracer
             .get_or_insert_with(|| trace::Tracer::new(device, layout))
-            .trace(device, queue, &self.bind_groups[0], view, set, trace, watch)
+            .trace(
+                device,
+                queue,
+                (&self.bind_groups[0], gas),
+                view,
+                set,
+                trace,
+                watch,
+            )
     }
 
     /// Read the rendered image back as tightly packed RGBA8 rows.
@@ -3707,6 +3740,7 @@ impl Offscreen<'_> {
         let slice = session.slice_drawn();
         let iso = session.iso_drawn();
         let porous = session.porous_drawn();
+        let gas = session.gas_drawn();
         let particles = session.particles_drawn();
         let materials = session.material_slots();
         let blocks = session.block_draw();
@@ -3736,6 +3770,7 @@ impl Offscreen<'_> {
             slice: slice.as_ref(),
             iso: iso.as_ref(),
             porous: porous.as_ref(),
+            gas: gas.as_ref(),
             particles: particles.as_ref(),
             geometry_alpha: session.display.geometry_alpha(),
             sight,

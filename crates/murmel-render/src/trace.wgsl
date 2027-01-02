@@ -93,6 +93,11 @@ struct TraceRun {
 // other: a vector with the running sum of the rows' weights in x, then
 // the row's texels, w the running sum of the weights along it.
 @group(1) @binding(5) var sky_cells: texture_2d<f32>;
+// Flames, smoke and fog (gas.wgsl).
+@group(1) @binding(6) var<uniform> gas: Gas;
+@group(1) @binding(7) var gas_light: texture_3d<f32>;
+@group(1) @binding(8) var gas_sent: texture_3d<f32>;
+@group(1) @binding(9) var gas_sampler: sampler;
 
 const SPHERE: u32 = 0xffffffffu;
 const LINE: u32 = 0xfffffffeu;
@@ -563,14 +568,6 @@ fn sky(e: Lights, d: vec3<f32>) -> vec3<f32> {
     return surround(e, d);
 }
 
-fn env_world(d: vec3<f32>) -> vec3<f32> {
-    if (g.look.z > 0.5) {
-        return g.cam_right.xyz * d.x + g.cam_up.xyz * d.y + g.cam_back.xyz * d.z;
-    }
-    let right = g.up_right.xyz;
-    return right * d.x + g.up.xyz * d.y + cross(right, g.up.xyz) * d.z;
-}
-
 // A box's level and upright axes, as box_at takes them.
 fn box_level(c: vec3<f32>) -> vec3<f32> {
     let x = cross(vec3<f32>(0.0, 1.0, 0.0), c);
@@ -899,15 +896,110 @@ fn sent(y: Layers, l: vec3<f32>) -> Sent {
     return o;
 }
 
+// What the gas lets through on the way from `p` to a light.
+fn past_gas(p: vec3<f32>, l: vec3<f32>) -> f32 {
+    if (!has_gas()) {
+        return 1.0;
+    }
+    return gas_through(p, l, 48.0, roll());
+}
+
+// A direction a little off `d`, by the phase function of the mean cosine
+// `a`, and how likely it is.
+fn sent_on(d: vec3<f32>, a: f32) -> vec4<f32> {
+    let u = even_pair(WAY);
+    var c = 1.0 - 2.0 * u.x;
+    if (a > 1e-3) {
+        let k = (1.0 - a * a) / (1.0 - a + 2.0 * a * u.x);
+        c = clamp((1.0 + a * a - k * k) / (2.0 * a), -1.0, 1.0);
+    }
+    let r = sqrt(max(1.0 - c * c, 0.0));
+    let turn = 2.0 * PI * u.y;
+    let x = across(d);
+    let w = normalize(d * c + x * (r * cos(turn)) + cross(d, x) * (r * sin(turn)));
+    return vec4<f32>(w, gas_phase(c, a));
+}
+
+// What a ray meets in the gas.
+struct InGas {
+    // whether the gas stops it, and where
+    stopped: bool,
+    t: f32,
+    here: GasHere,
+    // the light the gas gives along the way
+    given: vec3<f32>,
+};
+
+// Follow the ray through the gas up to `reach`. It is stopped as often
+// as the gas takes light away: a step as if the gas were as thick
+// everywhere as where it is thickest, and a throw of the dice there
+// whether it is (Woodcock et al. 1965; Raab, Seibert and Keller 2008,
+// "Unbiased global illumination with participating media"). The gas's
+// own light is summed up to there at even steps: what would come from
+// behind is left out just as often as it would be taken away.
+fn through_gas(o: vec3<f32>, d: vec3<f32>, reach: f32) -> InGas {
+    var r: InGas;
+    let s = gas_span(o, d, reach);
+    r.t = s.y;
+    if (s.y <= s.x) {
+        return r;
+    }
+    let most = gas.size.w;
+    if (most > 0.0) {
+        var t = s.x;
+        for (var i = 0u; i < 4096u; i = i + 1u) {
+            t = t - log(max(1.0 - roll(), 1e-12)) / most;
+            if (t >= s.y) {
+                break;
+            }
+            let p = o + d * t;
+            if (roll() * most < gas_light_at(p).w) {
+                r.stopped = true;
+                r.t = t;
+                r.here = gas_at(p);
+                break;
+            }
+        }
+    }
+    if (gas.lo.w > 0.0 && !has(RUN_WHITE)) {
+        let long = r.t - s.x;
+        let n = clamp(ceil(long / (1.5 * gas.how.y)), 1.0, 96.0);
+        let step = long / n;
+        let shift = roll();
+        for (var i = 0.0; i < n; i = i + 1.0) {
+            r.given = r.given + gas_light_at(o + d * (s.x + (i + shift) * step)).xyz * step;
+        }
+    }
+    return r;
+}
+
+// Light from the boxes that the gas at `p` sends on along the ray `d`.
+fn gas_lit(e: Lights, here: GasHere, p: vec3<f32>, d: vec3<f32>, inside: u32) -> vec3<f32> {
+    let w = towards_box(e);
+    let light = boxes_at(e, w);
+    if (bright(light) <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let l = env_world(w);
+    let f = gas_phase(dot(d, l), here.ahead);
+    let way = reaches(p, l, inside);
+    let chance = box_chance(e, w);
+    let share = select(chance / (chance + f), 1.0, way.w > 0.5);
+    return way.xyz * light * (f * share / max(chance, 1e-20));
+}
+
 // How much of the light along `l` reaches `p`, going straight through
 // clear bodies and losing what they mirror and colour; w 1 when it went
 // through any. `inside`: one more than the slot of the body round `p`.
 fn reaches(p: vec3<f32>, l: vec3<f32>, inside_of: u32) -> vec4<f32> {
     if (has(RUN_PLAIN)) {
         let h = nearest(p, l, FAR, true, -1.0);
-        return vec4<f32>(vec3<f32>(select(0.0, 1.0, h.shape == SPHERE)), 0.0);
+        if (h.shape != SPHERE) {
+            return vec4<f32>(0.0);
+        }
+        return vec4<f32>(vec3<f32>(past_gas(p, l)), 0.0);
     }
-    var t = vec3<f32>(1.0);
+    var t = vec3<f32>(past_gas(p, l));
     var o = p;
     var inside = inside_of;
     var bent_by = 0.0;
@@ -1064,9 +1156,51 @@ fn follow(pixel_at: vec2<f32>) -> Sum {
     var way = 0.0;
     var on_the_ground = 0.0;
     var deep = 0u;
+    // what stays of the backdrop beside the light a gas before it gives
+    var beside = 1.0;
     for (var i = 0u; i < LONGEST; i = i + 1u) {
         let h = nearest(o, d, FAR, false, select(-1.0, way, seen));
         let hit = h.shape != SPHERE;
+        // the gas up to there, or up to the floor
+        if (has_gas()) {
+            var reach = h.t;
+            if (has(RUN_FLOOR)) {
+                let c = dot(d, g.up.xyz);
+                let f = dot(g.floor_at.xyz - o, g.up.xyz) / select(c, 1e-20, abs(c) < 1e-20);
+                if (f > run.gaps.x && f < reach && distance(o + d * f, g.floor_at.xyz) < 0.8 * g.floor_at.w) {
+                    reach = f;
+                }
+            }
+            let q = through_gas(o, d, reach);
+            s.light = s.light + t * q.given;
+            if (seen) {
+                beside = beside * gas_leaves(t * q.given * gain);
+            }
+            if (q.stopped) {
+                if (inside != 0u) {
+                    t = t * exp(-dye(inside - 1u) * q.t);
+                }
+                if (!white) {
+                    t = t * q.here.sends / max(q.here.loses, 1e-20);
+                }
+                o = o + d * q.t;
+                if (!white) {
+                    s.light = s.light + t * gas_lit(e, q.here, o, d, inside);
+                }
+                let n = sent_on(d, q.here.ahead);
+                d = n.xyz;
+                chance = n.w;
+                sharp = false;
+                seen = false;
+                through = false;
+                at_wall = false;
+                deep = deep + 1u;
+                if (!goes_on(&t, deep)) {
+                    break;
+                }
+                continue;
+            }
+        }
         // the floor and the ground, which are in no tree
         if (has(RUN_FLOOR)) {
             let up = g.up.xyz;
@@ -1137,7 +1271,7 @@ fn follow(pixel_at: vec2<f32>) -> Sum {
                     return s;
                 }
                 s.light = s.light + t * b.w * (sky(e, ed) + boxes_at(e, ed));
-                let keeps = max(t.r, max(t.g, t.b)) * own;
+                let keeps = max(t.r, max(t.g, t.b)) * own * beside;
                 s.lit = counts - keeps;
                 if (g.view_kind.x > 0.5) {
                     s.cover = counts - keeps;
@@ -1174,7 +1308,7 @@ fn follow(pixel_at: vec2<f32>) -> Sum {
             if (seen) {
                 s.shown = s.shown + t * m.color;
                 picture = true;
-                s.lit = counts - max(t.r, max(t.g, t.b));
+                s.lit = counts - max(t.r, max(t.g, t.b)) * beside;
             } else {
                 s.light = s.light + t * m.color / gain;
             }

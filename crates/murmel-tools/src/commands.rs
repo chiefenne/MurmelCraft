@@ -420,6 +420,24 @@ fn cmd(
     }
 }
 
+/// What turns part `k` of the gas on or off: a new one from the field
+/// found by its name, else the one shown.
+pub fn gas_part(s: &Session, k: murmel_engine::gas::Kind) -> Option<Value> {
+    use murmel_engine::gas;
+    let m = s.mesh.as_ref()?;
+    if let Some(p) = s.display.gas.as_ref().and_then(|g| g.part(k)) {
+        return Some(json!({"part": k, "enabled": !p.enabled}));
+    }
+    if gas::find_field(&m.fields, k).is_some() {
+        return Some(json!({"part": k}));
+    }
+    let shown = s.display.field.as_ref().map(|f| f.name.as_str());
+    let name = (shown.into_iter())
+        .chain(m.fields.names())
+        .find(|n| gas::usable(&m.fields, n, false))?;
+    Some(json!({"part": k, "field": name}))
+}
+
 /// Every command, in the order of the shortcut sheet.
 pub fn commands() -> Vec<Command> {
     use Run::{Dynamic, Tool, Window};
@@ -1778,6 +1796,67 @@ pub fn commands() -> Vec<Command> {
         Dynamic("liquid.clear", |s| {
             s.display.liquid.as_ref().map(|_| json!({}))
         }),
+    ));
+    // Flames, smoke and fog: their window, all of it on and off, and
+    // each part from the field found by its name, else the one shown.
+    v.push(cmd(
+        "window.gas",
+        "cmd-gas",
+        "slice",
+        &[],
+        Window(Some("gas.set")),
+    ));
+    v.push(cmd(
+        "gas.set:toggle",
+        "cmd-gas-toggle",
+        "slice",
+        &["Alt+G"],
+        Dynamic("gas.set", |s| match &s.display.gas {
+            Some(g) => Some(json!({"enabled": !g.enabled})),
+            None => gas_part(s, murmel_engine::gas::Kind::Fire),
+        }),
+    ));
+    for (k, run) in [
+        (
+            murmel_engine::gas::Kind::Fire,
+            (|s| gas_part(s, murmel_engine::gas::Kind::Fire)) as fn(&Session) -> Option<Value>,
+        ),
+        (murmel_engine::gas::Kind::Glow, |s| {
+            gas_part(s, murmel_engine::gas::Kind::Glow)
+        }),
+        (murmel_engine::gas::Kind::Smoke, |s| {
+            gas_part(s, murmel_engine::gas::Kind::Smoke)
+        }),
+        (murmel_engine::gas::Kind::Fog, |s| {
+            gas_part(s, murmel_engine::gas::Kind::Fog)
+        }),
+    ] {
+        v.push(cmd(
+            format!("gas.set:part-{}", k.key()),
+            format!("cmd-gas-{}", k.key()),
+            "slice",
+            &[],
+            Dynamic("gas.set", run),
+        ));
+    }
+    v.push(cmd(
+        "gas.set:fine",
+        "cmd-gas-fine",
+        "slice",
+        &[],
+        Dynamic("gas.set", |s| {
+            use murmel_engine::gas::Detail;
+            let fine = s.display.gas.as_ref()?.detail == Detail::Fine;
+            let to = if fine { Detail::Normal } else { Detail::Fine };
+            Some(json!({"detail": to}))
+        }),
+    ));
+    v.push(cmd(
+        "gas.clear",
+        "cmd-gas-clear",
+        "slice",
+        &[],
+        Dynamic("gas.clear", |s| s.display.gas.as_ref().map(|_| json!({}))),
     ));
     // Vector arrows: Alt + V shows them (on the slices; the field shown
     // if it is a vector, else the file's first) or hides them again.
@@ -5022,6 +5101,9 @@ mod tests {
             );
             assert!(e.ok(), "{:?}", e.diagnostics);
             assert!(crate::call("liquid.set", json!({"enabled": false}), s).ok());
+            // A hidden gas, for its commands.
+            let hidden = json!({"part": "glow", "field": "pressure", "enabled": false});
+            assert!(crate::call("gas.set", hidden, s).ok());
             // A slice selected, so its settings can become the defaults.
             assert!(crate::call("select.item", json!({"item": "slice:1", "add": true}), s).ok());
             assert!(crate::call("select.item", json!({"item": "measure:1", "add": true}), s).ok());

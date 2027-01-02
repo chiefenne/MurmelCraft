@@ -31,6 +31,7 @@ pub mod export;
 mod extract;
 mod flow;
 pub mod foehn;
+mod gas;
 mod geometry;
 mod heal;
 mod liquid;

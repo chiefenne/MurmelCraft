@@ -374,6 +374,19 @@ pub fn menus() -> Vec<Menu> {
                     ],
                 ),
                 Sub(
+                    "menu-gas",
+                    vec![
+                        C("window.gas"),
+                        C("gas.set:toggle"),
+                        S,
+                        Each("gas.set:part-"),
+                        S,
+                        C("gas.set:fine"),
+                        S,
+                        C("gas.clear"),
+                    ],
+                ),
+                Sub(
                     "menu-schlieren",
                     vec![
                         C("schlieren.set:toggle"),
