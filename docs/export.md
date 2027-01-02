@@ -36,6 +36,8 @@ series opened with `series.open`, the camera still.
 | `line_width` | the scale (at least 1) | Edge width in pixels, 1 to 32. |
 | `dpi` | none (300 with a print size) | Resolution stored in the PNG (pHYs), so a 3000-pixel picture at 300 dpi prints 10 inches wide. |
 | `supersample` | 1 | 2 or 3: each pixel is the mean of 2 × 2 or 3 × 3 rendered pixels, taken in linear light, for smoother edges and thin lines (on top of the renderer's 4x multisampling). The picture keeps its size; it takes 4 or 9 times the rendering. |
+| `ray_traced` | false | Follow the light ray by ray in place of the live picture ([ray-tracing.md](ray-tracing.md)); `export.image` only, `supersample` is not used then. |
+| `rays` | 128 | `ray_traced`: the rays to each pixel, 1 to 4096. |
 | `paper` | none | A print size by name: `a5`, `a4`, `a3`, `a2`, `letter`, `tabloid` pages, or `column` (85 mm) and `two_columns` (178 mm), the widths journals print figures at, with the view's aspect. |
 | `landscape` | false | `paper` turned, wider than high. |
 | `format` | png | `png`, `jpeg`, `tiff` or `webp`: the file type when `path` has no picture extension (the type's extension is added: `view` becomes `view.tif`). The extension of `path` wins: `.png`, `.jpg` or `.jpeg`, `.tif` or `.tiff`, `.webp`, in any case. |

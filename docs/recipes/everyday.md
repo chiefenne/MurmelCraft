@@ -632,6 +632,12 @@ As water in a studio, for a picture that shows the shape and not a field:
 For SPH particles set `form` `surface` and `color` `solid` with
 `particles.set`, and take `particles` as the item.
 
+The same picture with the light followed ray by ray
+([ray-tracing.md](../ray-tracing.md)): add `"ray_traced": true` to
+`export.image`, and `"rays": 16` for a first look (128 unless set). With
+`render.set` `environment` `outdoor` and `floor` true the liquid stands on a
+floor under a sky. In the window it is *Ray traced* in Export image.
+
 <a id="check-blocking"></a>
 ## Check a block topology for KoflCraft and see it
 

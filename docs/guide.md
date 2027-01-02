@@ -507,6 +507,7 @@ files open as an overview without a conversion.
 | a title, texts with fields ({file}, {field}, {step}, {sim_time}, {date}), the export's date and time; legend, triad and time at any of eight places, the colour bar lying, overlays larger or smaller | Export image or Export movie, Texts and layout | `export.image` `title`, `texts`, `timestamp`, `legend_at`, `legend_orientation`, `axes_at`, `time_at`, `overlay_scale` |
 | a logo (PNG or SVG) at any place, a watermark (text or the logo) across the picture or in a corner | Export image or Export movie, Logo and watermark | `export.image` `logo`, `logo_at`, `logo_size`, `watermark`, `watermark_logo`, `watermark_mode` |
 | a picture at a print size (A5 to A2, Letter, Tabloid, one or two journal columns, or your own in mm or inches) at its dpi; sharper edges by 2x or 3x supersampling | Export image, Print size and Supersampling (Export movie: Supersampling) | `export.image` `paper`, `landscape`, `print_width`, `print_height`, `print_unit`, `dpi`, `supersample` |
+| a ray-traced picture: light from all sides, reflections, liquids and glass as light goes through them | Export image, Ray traced and Rays per pixel; its progress and Stop are in the window | `export.image` `ray_traced`, `rays` ([how and its limits](ray-tracing.md)) |
 | a picture as PNG, JPEG (quality), TIFF or WebP; the view and look kept in the file and brought back later | Export image, File type; File ▸ Export ▸ Restore view from picture… | `export.image` path extension, `format`, `jpeg_quality`, `recipe`; `export.restore_view` |
 | see the picture before exporting; export the last picture again; copy the view with the export look | Export image (thumbnail, frame guide in the viewport); File ▸ Export ▸ Export again (Ctrl + Alt + E); Edit ▸ Copy the view with the export look (Ctrl + Alt + C) | `export.preview`; `export.image` |
 | keep an export look: your default, named presets | right-click a value in Export image or Export movie: Save as default; Preset, Save preset | `settings.set_default` kind `export`, `export.preset_save`, `export.preset_list`, `export.preset_delete`, `export.image` `preset` |
@@ -949,6 +950,8 @@ that list alone, and a test holds every command against it.
 | derived fields, schlieren and grad formulas on an overview | refused | draw a box, sphere or slab region first |
 | schlieren along the line of sight on an overview, also with a region | refused (SCHL004) | open the mesh whole, or use schlieren on planes in a region |
 | the liquid of a two-phase result on an overview | refused (LIQUID002) | open the mesh whole |
+| a ray-traced movie | refused (EXPORT001) | ray trace single pictures |
+| a ray-traced picture of the porous structure, a blocking's lines or the line-of-sight image | the first two left out, the last drawn as always | leave Ray traced off |
 | datum surfaces on an overview | accepted, not drawn | a region, or a slice |
 | zone, patch or picked-cell regions on an overview | refused (REGION004) | a box, sphere or slab around them |
 | patch edits on a volume mesh | refused (PATCH005) | name the patches on the STL before meshing |
