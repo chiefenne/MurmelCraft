@@ -691,13 +691,15 @@ impl MurmelApp {
             });
             ui.end_row();
         }
-        if print {
-            ui.label("");
-            let r = ui.checkbox(&mut w.ray_traced, self.i18n.tr("export-ray-traced"));
-            out.push(r.on_hover_text(self.i18n.tr("export-ray-traced-tip")));
-            ui.end_row();
-        }
-        if print && w.ray_traced {
+        ui.label("");
+        let r = ui.checkbox(&mut w.ray_traced, self.i18n.tr("export-ray-traced"));
+        out.push(r.on_hover_text(self.i18n.tr(if print {
+            "export-ray-traced-tip"
+        } else {
+            "movie-ray-traced-tip"
+        })));
+        ui.end_row();
+        if w.ray_traced {
             // Every ray takes its own place in the pixel: nothing to
             // sample more finely.
             let label = ui.label(self.i18n.tr("export-rays"));

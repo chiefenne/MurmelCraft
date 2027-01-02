@@ -243,6 +243,11 @@ saved, shared and opened again (UI spec, viewer tools: `session.save`,
   "azimuth": -45.0, "elevation": 35.0, "ground": true, "occlusion":
   0.6}` (the sun's place in degrees, whether it casts shadows, the
   ground's shadow and the strength of the ambient occlusion).
+  Since format 1.59 `environment` can be `sky`, a sky of your own: `sky`
+  is its file (`"harbour.hdr"`), relative to the session file's folder as
+  the mesh is, with `sky_absolute` beside it, and `sky_behind` (`true`)
+  shows it behind the model. A sky whose file cannot be read leaves the
+  light outdoors, and loading names the file.
 - **Blocking** (format 1.44) is `blocking`, the block topology open in
   the Blocking editor ([blocking.md](../assets/help/en/blocking.md)):
   `{"path": "tee/topo.json", "absolute": "/cases/tee/topo.json",

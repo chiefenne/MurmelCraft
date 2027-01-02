@@ -13,6 +13,10 @@
 //! A front end that wants a progress bar and a Cancel button runs the call
 //! inside [`with_progress`] on a thread of its own; a ray-traced
 //! `export.image` takes the same.
+//!
+//! A ray-traced movie can take hours, so each of its frames is kept as it
+//! is done ([`Kept`]), and the same call goes on where a stopped one
+//! ended (the maintainer's plan of 2027-01-01, LQ-10).
 
 use std::cell::RefCell;
 use std::ffi::OsString;
@@ -54,6 +58,10 @@ const GIF_SPEED: i32 = 10;
 pub struct Progress {
     done: AtomicUsize,
     total: AtomicUsize,
+    /// How far the frame being ray traced is, in thousandths.
+    part: AtomicUsize,
+    /// Frames taken over from a movie stopped before.
+    kept: AtomicUsize,
     cancel: AtomicBool,
 }
 
@@ -66,6 +74,16 @@ impl Progress {
     /// Frames of the movie (0 until the call has worked them out).
     pub fn total(&self) -> usize {
         self.total.load(Ordering::Relaxed)
+    }
+
+    /// Frames taken over from the same movie stopped before.
+    pub fn kept(&self) -> usize {
+        self.kept.load(Ordering::Relaxed)
+    }
+
+    /// Frames done and the part of the one being ray traced.
+    pub fn reached(&self) -> f64 {
+        self.done() as f64 + self.part.load(Ordering::Relaxed) as f64 / 1000.0
     }
 
     /// Say that `share` (0 to 1) of a ray-traced picture is there, in
@@ -483,6 +501,11 @@ fn moves(i: &ExportMovie, s: &Session, fps: f64) -> Result<(Vec<Frame>, Value), 
 
 /// Where the frames go.
 trait Sink {
+    /// Whether frame `k` is there from the same movie stopped before, so
+    /// that it is passed over.
+    fn has(&mut self, _k: usize) -> bool {
+        false
+    }
     fn frame(&mut self, rgba: &[u8]) -> Result<(), Diagnostic>;
     /// Close the movie; the encoder that wrote it.
     fn finish(self: Box<Self>) -> Result<String, Diagnostic>;
@@ -536,6 +559,123 @@ impl Sink for PngFrames {
         // The frames written stay: each is a whole picture, and the
         // diagnostic says how far the movie got.
     }
+}
+
+/// Opens the file of a movie.
+type Opening = Box<dyn FnOnce() -> Result<Box<dyn Sink>, Diagnostic>>;
+
+/// The name of the note beside the frames of a ray-traced movie that says
+/// what they show.
+const NOTE: &str = "movie.json";
+
+/// The frames of a ray-traced movie, kept as PNG files while it is made:
+/// in the folder asked for, or in `<movie>.frames` beside a GIF or MP4,
+/// which is written from them at the end. A note beside them says all
+/// that makes the movie (the session, the look, the motion); only frames
+/// under the very same note are taken over.
+struct Kept {
+    frames: PngFrames,
+    /// The movie written from the frames; `None`: the frames are it.
+    movie: Option<Opening>,
+    /// The frames there when the movie started.
+    there: Vec<bool>,
+}
+
+impl Kept {
+    fn new(
+        dir: &Path,
+        size: [u32; 2],
+        note: &Value,
+        n: usize,
+        movie: Option<Opening>,
+    ) -> Result<Self, Diagnostic> {
+        let frames = PngFrames::new(dir, size[0], size[1])?;
+        let text = serde_json::to_string_pretty(note).map_err(|e| write_err(dir, e))?;
+        let noted = dir.join(NOTE);
+        let old = std::fs::read_to_string(&noted).ok();
+        let same = old.as_ref() == Some(&text);
+        let at = |k: usize| dir.join(PngFrames::name(k));
+        if !same {
+            // Frames of another movie that stood under a note of ours.
+            if old.is_some() {
+                for k in (0..MAX_FRAMES).take_while(|k| at(*k).exists()) {
+                    std::fs::remove_file(at(k)).map_err(|e| write_err(&at(k), e))?;
+                }
+            }
+            std::fs::write(&noted, text).map_err(|e| write_err(&noted, e))?;
+        }
+        Ok(Self {
+            frames,
+            movie,
+            there: (0..n).map(|k| same && at(k).exists()).collect(),
+        })
+    }
+}
+
+impl Sink for Kept {
+    fn has(&mut self, k: usize) -> bool {
+        let there = self.there.get(k) == Some(&true);
+        if there {
+            self.frames.written = k + 1;
+        }
+        there
+    }
+
+    fn frame(&mut self, rgba: &[u8]) -> Result<(), Diagnostic> {
+        // Whole or not at all: a frame is taken over by its name.
+        let path = self.frames.dir.join(PngFrames::name(self.frames.written));
+        let part = path.with_extension("part");
+        murmel_render::write_png_with(&part, self.frames.width, self.frames.height, rgba, None)
+            .map_err(|e| Diagnostic::new("EXPORT004", e.message))?;
+        std::fs::rename(&part, &path).map_err(|e| write_err(&path, e))?;
+        self.frames.written += 1;
+        Ok(())
+    }
+
+    fn finish(self: Box<Self>) -> Result<String, Diagnostic> {
+        let dir = &self.frames.dir;
+        let noted = dir.join(NOTE);
+        let Some(open) = self.movie else {
+            std::fs::remove_file(&noted).map_err(|e| write_err(&noted, e))?;
+            return Ok("png".into());
+        };
+        let names: Vec<PathBuf> = (0..self.frames.written)
+            .map(|k| dir.join(PngFrames::name(k)))
+            .collect();
+        let mut movie = open()?;
+        let fed = names.iter().try_for_each(|f| {
+            let (_, _, rgba) =
+                murmel_render::read_png(f).map_err(|e| Diagnostic::new("EXPORT004", e))?;
+            movie.frame(&rgba)
+        });
+        if let Err(d) = fed {
+            movie.abandon();
+            return Err(d);
+        }
+        let encoder = movie.finish()?;
+        // The movie is there; what it was made from goes, and the folder
+        // with it unless something else lies in it.
+        for f in names.iter().chain([&noted]) {
+            let _ = std::fs::remove_file(f);
+        }
+        let _ = std::fs::remove_dir(dir);
+        Ok(encoder)
+    }
+
+    fn abandon(self: Box<Self>) {
+        // The frames stay for the same movie started again; the movie's
+        // own file was not begun.
+    }
+}
+
+/// The folder the frames of a ray-traced movie are kept in.
+fn kept_in(path: &Path, format: Format) -> PathBuf {
+    if format == Format::Png {
+        return path.to_path_buf();
+    }
+    let mut s = path.as_os_str().to_owned();
+    s.push(".frames");
+    s.into()
 }
 
 /// An animated GIF that loops, a palette of up to 256 colours per frame
@@ -846,6 +986,10 @@ impl Sink for Ffmpeg {
 /// Render `frames` of `s` as `look` says into `sink`, counting them in
 /// `p`; the GPU adapter used. The caller puts the camera and the clip
 /// planes back.
+fn stopped(k: usize, n: usize) -> Diagnostic {
+    Diagnostic::new("EXPORT006", format!("cancelled after {k} of {n} frames"))
+}
+
 fn render(
     s: &mut Session,
     frames: &[Frame],
@@ -864,10 +1008,12 @@ fn render(
         let mut adapter = String::new();
         for (k, f) in frames.iter().enumerate() {
             if p.cancelled() {
-                return Err(Diagnostic::new(
-                    "EXPORT006",
-                    format!("cancelled after {k} of {} frames", frames.len()),
-                ));
+                return Err(stopped(k, frames.len()));
+            }
+            if sink.has(k) {
+                p.done.store(k + 1, Ordering::Relaxed);
+                p.kept.fetch_add(1, Ordering::Relaxed);
+                continue;
             }
             s.camera = f.camera.clone();
             if let Steps::Ride(way, times) = steps
@@ -890,9 +1036,17 @@ fn render(
                 c.enabled = true;
                 s.redraw();
             }
-            let shot = crate::big::frame(o, s, look, &i18n)?;
+            let shot = crate::big::frame(o, s, look, &i18n, &mut |f| {
+                p.part.store((f * 1000.0) as usize, Ordering::Relaxed);
+                !p.cancelled()
+            })
+            .map_err(|d| match d.code {
+                "EXPORT006" => stopped(k, frames.len()),
+                _ => d,
+            })?;
             sink.frame(&shot.rgba)?;
             adapter = shot.adapter;
+            p.part.store(0, Ordering::Relaxed);
             p.done.store(k + 1, Ordering::Relaxed);
         }
         Ok(adapter)
@@ -901,17 +1055,9 @@ fn render(
 }
 
 pub fn export_movie(input: Value, s: &mut Session) -> Run {
-    let traced = input["ray_traced"] == json!(true);
     let r = export::resolve(input, s)?;
-    let mut x = r.look;
-    if traced {
-        return Err(Diagnostic::new(
-            "EXPORT001",
-            "a movie is not ray traced yet; leave ray_traced out, or ray trace single pictures with export.image",
-        ));
-    }
-    // A default or preset meant for pictures.
-    x.ray_traced = false;
+    let x = r.look;
+    let motion_asked = r.rest.clone();
     let i: ExportMovie = parse(r.rest)?;
     crate::tools::need_view(s)?;
     only_for(&i)?;
@@ -965,16 +1111,49 @@ pub fn export_movie(input: Value, s: &mut Session) -> Run {
     };
     let readout = s.display.ride.as_ref().is_some_and(|r| r.how.readout);
     look.readout = i.motion == Motion::Ride && i.readout.unwrap_or(readout);
+    let traced = look.trace.is_some();
     let p = progress();
     p.done.store(0, Ordering::Relaxed);
     p.total.store(frames.len(), Ordering::Relaxed);
-    let mut sink: Box<dyn Sink> = match format {
-        Format::Png => Box::new(PngFrames::new(&i.path, width, height)?),
-        Format::Gif => Box::new(Gif::new(&i.path, width, height, fps, look.transparent)?),
-        Format::Mp4 => {
-            let ffmpeg = find_ffmpeg(std::env::var_os("MURMEL_FFMPEG"), std::env::var_os("PATH"))?;
-            Box::new(Ffmpeg::start(&ffmpeg, &i.path, width, height, fps)?)
+    // What a traced movie is written with, asked for before the hours it
+    // takes, and opened after them.
+    let ffmpeg = (format == Format::Mp4)
+        .then(|| find_ffmpeg(std::env::var_os("MURMEL_FFMPEG"), std::env::var_os("PATH")))
+        .transpose()?;
+    let (path, clear) = (i.path.clone(), look.transparent);
+    let open: Opening = Box::new(move || {
+        Ok(match (format, ffmpeg) {
+            (Format::Gif, _) => Box::new(Gif::new(&path, width, height, fps, clear)?),
+            (Format::Mp4, Some(f)) => Box::new(Ffmpeg::start(&f, &path, width, height, fps)?),
+            _ => Box::new(PngFrames::new(&path, width, height)?),
+        })
+    });
+    let mut sink: Box<dyn Sink> = if traced {
+        let mut of = murmel_engine::session_file::SessionFile::of(s, &i.path);
+        if i.motion == Motion::Series
+            && let Some(r) = &mut of.series
+        {
+            // whichever step is shown when it is started
+            r.step = 0;
         }
+        let mut asked = motion_asked;
+        if let Some(o) = asked.as_object_mut() {
+            o.remove("path");
+        }
+        let note = json!({
+            "format": "murmelcraft.movie-frames",
+            "program": env!("CARGO_PKG_VERSION"),
+            "pixels": [width, height],
+            "frames": frames.len(),
+            "motion": asked,
+            "look": x,
+            "session": serde_json::from_str::<Value>(&of.to_json()).unwrap_or_default(),
+        });
+        let movie = (format != Format::Png).then_some(open);
+        let (dir, n) = (kept_in(&i.path, format), frames.len());
+        Box::new(Kept::new(&dir, [width, height], &note, n, movie)?)
+    } else {
+        open()?
     };
     let shown = s.series.as_ref().map(|r| r.current);
     if let Some(t) = x.theme {
@@ -1027,7 +1206,13 @@ pub fn export_movie(input: Value, s: &mut Session) -> Run {
     let adapter = match made {
         Ok(a) => a,
         Err(mut d) => {
-            if format == Format::Png {
+            if traced {
+                d.message = format!(
+                    "{}; the frames are kept in {}: start the same movie again to go on",
+                    d.message,
+                    kept_in(&i.path, format).display()
+                );
+            } else if format == Format::Png {
                 d.message = format!(
                     "{}; {} frames were written to {}",
                     d.message,
@@ -1050,6 +1235,9 @@ pub fn export_movie(input: Value, s: &mut Session) -> Run {
         "format": format.name(),
         "encoder": encoder,
         "frames": frames.len(),
+        "ray_traced": traced,
+        "rays": look.trace.map(|t| t.samples),
+        "kept": p.kept(),
         "fps": played,
         "seconds": frames.len() as f64 / played,
         "motion": motion,

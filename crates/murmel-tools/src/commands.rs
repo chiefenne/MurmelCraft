@@ -960,7 +960,20 @@ pub fn commands() -> Vec<Command> {
         &[],
         Window(None),
     ));
-    for e in murmel_engine::look::Environment::ALL {
+    v.push(cmd(
+        "window.sky_open",
+        "cmd-sky-open",
+        "view",
+        &[],
+        Window(Some("render.set")),
+    ));
+    // (your own sky has its file first: window.sky_open)
+    let built_in =
+        |e: &murmel_engine::look::Environment| *e != murmel_engine::look::Environment::Sky;
+    for e in murmel_engine::look::Environment::ALL
+        .into_iter()
+        .filter(built_in)
+    {
         v.push(cmd(
             format!("render.set:{}", e.key()),
             format!("cmd-render-env-{}", e.key()),

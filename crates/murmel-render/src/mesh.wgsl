@@ -46,7 +46,7 @@ struct Globals {
     // whole picture's device coordinates; (1, 1, 0, 0) for all of it.
     tile: vec4<f32>,
     // The render settings (look.wgsl): x the environment (0 the head
-    // light, 1 studio, 2 soft box, 3 outdoor), y the exposure in stops,
+    // light, 1 studio, 2 soft box, 3 outdoor, 4 your own sky), y the exposure in stops,
     // z 1 when the lights follow the view, w 1 with smooth shading.
     look: vec4<f32>,
     // The camera's axes: right, up and towards the viewer.
@@ -102,6 +102,12 @@ struct Globals {
     view_inverse: mat4x4<f32>,
     // x 1 on a see-through background, y the size of an SPH particle
     view_kind: vec4<f32>,
+    // A sky of your own (sky.wgsl): x, y the cosine and the sine of its
+    // turn, z 1 when it shows behind the model; its sun's radiance; the
+    // light a matte surface takes.
+    sky: vec4<f32>,
+    sky_sun: vec4<f32>,
+    sky_matte: array<vec4<f32>, 9>,
 };
 
 // The kind of what is drawn, as the planes' and cutouts' kinds count
@@ -863,6 +869,9 @@ fn vs_bg(@builtin(vertex_index) i: u32) -> BgOut {
 
 @fragment
 fn fs_bg(f: BgOut) -> @location(0) vec4<f32> {
+    if (sky_behind()) {
+        return vec4<f32>(bg_at(f.clip.xy), 1.0);
+    }
     return vec4<f32>(mix(g.bg_top.xyz, g.bg_bottom.xyz, clamp(f.t, 0.0, 1.0)), 1.0);
 }
 
@@ -871,6 +880,9 @@ fn fs_bg(f: BgOut) -> @location(0) vec4<f32> {
 fn bg_at(frag: vec2<f32>) -> vec3<f32> {
     let x = frag.x / max(g.params.z, 1.0) * 2.0 - 1.0;
     let y = 1.0 - frag.y / max(g.params.w, 1.0) * 2.0;
+    if (sky_behind()) {
+        return sky_behind_at(vec2<f32>(x, y));
+    }
     let s = g.bg_top.w;
     let c = g.bg_bottom.w;
     let xf = x / g.tile.x + g.tile.z;

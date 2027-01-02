@@ -53,14 +53,17 @@ pub enum Environment {
     SoftBox,
     /// A blue sky over a warm ground, with the sun.
     Outdoor,
+    /// A sky of your own from a panorama file ([`crate::sky`]).
+    Sky,
 }
 
 impl Environment {
-    pub const ALL: [Environment; 4] = [
+    pub const ALL: [Environment; 5] = [
         Environment::HeadLight,
         Environment::Studio,
         Environment::SoftBox,
         Environment::Outdoor,
+        Environment::Sky,
     ];
 
     pub fn key(self) -> &'static str {
@@ -69,6 +72,7 @@ impl Environment {
             Environment::Studio => "studio",
             Environment::SoftBox => "soft_box",
             Environment::Outdoor => "outdoor",
+            Environment::Sky => "sky",
         }
     }
 
@@ -83,6 +87,7 @@ impl Environment {
             Environment::Studio => 1.0,
             Environment::SoftBox => 2.0,
             Environment::Outdoor => 3.0,
+            Environment::Sky => 4.0,
         }
     }
 }
@@ -120,6 +125,9 @@ pub struct Look {
     /// A visible floor under the model (the maintainer's card of
     /// 2026-12-22).
     pub floor: Floor,
+    /// Whether a sky of your own shows behind the model.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sky_behind: bool,
 }
 
 /// A direction of the model taken as up.
@@ -286,6 +294,7 @@ impl Default for Look {
             crease_deg: CREASE_DEG,
             up: UpAxis::default(),
             floor: Floor::default(),
+            sky_behind: false,
         }
     }
 }

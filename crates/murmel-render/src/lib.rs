@@ -15,6 +15,7 @@ pub use refract::LAYERS as CLEAR_LAYERS;
 mod rider;
 mod shadow;
 mod sight;
+mod sky;
 mod smooth;
 mod trace;
 
@@ -267,6 +268,12 @@ struct Globals {
     view_inverse: [[f32; 4]; 4],
     /// x: 1 on a see-through background; y: the size of an SPH particle.
     view_kind: [f32; 4],
+    /// A sky of your own (sky.wgsl): x, y the cosine and the sine of
+    /// its turn, z 1 when it shows behind the model; its sun's radiance;
+    /// the light a matte surface takes.
+    sky: [f32; 4],
+    sky_sun: [f32; 4],
+    sky_matte: [[f32; 4]; 9],
 }
 
 /// The materials one frame draws ([`murmel_engine::session::MAX_MATERIALS`]).
@@ -450,6 +457,8 @@ pub struct View<'a> {
     pub tile: Option<Tile>,
     /// The render settings ([`murmel_engine::Session::look`]).
     pub look: murmel_engine::look::Look,
+    /// The sky of your own open ([`murmel_engine::Session::sky`]).
+    pub sky: Option<&'a murmel_engine::sky::Sky>,
     /// The materials and the faces each covers
     /// ([`murmel_engine::Session::material_slots`]).
     pub materials: &'a murmel_engine::session::MaterialSlots,
@@ -587,7 +596,9 @@ pub struct MeshRenderer {
     /// direction it holds.
     lut: wgpu::Texture,
     lut_key: Option<(&'static str, bool)>,
-    bind_group: wgpu::BindGroup,
+    /// The picture's first bind group and the clear bodies'
+    /// ([`CLEAR_LEAVES_OUT`]).
+    bind_groups: [wgpu::BindGroup; 2],
     /// The opaque faces: the mesh's, and the extras' in front of them
     /// where both lie in one plane ([`MESH_BIAS`]).
     mesh_pipeline: wgpu::RenderPipeline,
@@ -614,10 +625,10 @@ pub struct MeshRenderer {
     oit_pipeline: wgpu::RenderPipeline,
     composite_pipeline: wgpu::RenderPipeline,
     composite_layout: wgpu::BindGroupLayout,
-    /// What the bind group is made from: its layout, the colour table's
+    /// What the bind groups are made from: their layouts, the colour table's
     /// view and sampler, the slice preview's uniform and grid (a 1 × 1 × 1
     /// texture until a grid is uploaded) and that grid's id.
-    layout: wgpu::BindGroupLayout,
+    layouts: [wgpu::BindGroupLayout; 2],
     lut_view: wgpu::TextureView,
     sampler: wgpu::Sampler,
     slice_uniform: wgpu::Buffer,
@@ -670,6 +681,8 @@ pub struct MeshRenderer {
     rider: Option<rider::RiderGpu>,
     /// The shadows' depth maps ([`shadow`]) and the ground's shadow.
     shadows: shadow::ShadowMaps,
+    /// The sky of your own.
+    sky: sky::SkyMaps,
     /// The box of the extras' faces (the added geometries and the
     /// results), relative to the surface's origin.
     extras_box: Option<Box3>,
@@ -695,9 +708,10 @@ enum Part {
 /// render settings' shading (look.wgsl).
 pub(crate) fn shader_source() -> String {
     format!(
-        "{}\n{}\n{}",
+        "{}\n{}\n{}\n{}",
         include_str!("mesh.wgsl"),
         include_str!("look.wgsl"),
+        include_str!("sky.wgsl"),
         include_str!("refract.wgsl")
     )
 }
@@ -1133,59 +1147,87 @@ fn grid_texture(
     })
 }
 
-fn bind_group(
+/// What the passes of clear bodies leave out of the first bind group: the
+/// grids of the slice and iso previews. A stage may hold sixteen textures
+/// on every graphics card, and those passes bring nine of their own.
+const CLEAR_LEAVES_OUT: std::ops::RangeInclusive<u32> = 3..=6;
+
+/// The first bind group of a picture, and of the clear bodies' passes,
+/// which leave the previews' grids out ([`CLEAR_LEAVES_OUT`]).
+fn bind_groups(
     device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
+    layouts: &[wgpu::BindGroupLayout; 2],
     globals: &wgpu::Buffer,
     (lut_view, sampler): (&wgpu::TextureView, &wgpu::Sampler),
     (grid, slice_uniform): (&wgpu::Texture, &wgpu::Buffer),
     (iso_grid, iso_uniform): (&wgpu::Texture, &wgpu::Buffer),
-    shadows: &shadow::ShadowMaps,
-) -> wgpu::BindGroup {
+    (shadows, sky): (&shadow::ShadowMaps, &sky::SkyMaps),
+) -> [wgpu::BindGroup; 2] {
     let grid_view = grid.create_view(&Default::default());
     let iso_view = iso_grid.create_view(&Default::default());
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("murmel-globals"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: globals.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(lut_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::Sampler(sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: wgpu::BindingResource::TextureView(&grid_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 4,
-                resource: slice_uniform.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 5,
-                resource: wgpu::BindingResource::TextureView(&iso_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 6,
-                resource: iso_uniform.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 7,
-                resource: wgpu::BindingResource::TextureView(&shadows.sun_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 8,
-                resource: wgpu::BindingResource::TextureView(&shadows.ao_view),
-            },
-        ],
-    })
+    let entries = [
+        wgpu::BindGroupEntry {
+            binding: 0,
+            resource: globals.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 1,
+            resource: wgpu::BindingResource::TextureView(lut_view),
+        },
+        wgpu::BindGroupEntry {
+            binding: 2,
+            resource: wgpu::BindingResource::Sampler(sampler),
+        },
+        wgpu::BindGroupEntry {
+            binding: 3,
+            resource: wgpu::BindingResource::TextureView(&grid_view),
+        },
+        wgpu::BindGroupEntry {
+            binding: 4,
+            resource: slice_uniform.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 5,
+            resource: wgpu::BindingResource::TextureView(&iso_view),
+        },
+        wgpu::BindGroupEntry {
+            binding: 6,
+            resource: iso_uniform.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 7,
+            resource: wgpu::BindingResource::TextureView(&shadows.sun_view),
+        },
+        wgpu::BindGroupEntry {
+            binding: 8,
+            resource: wgpu::BindingResource::TextureView(&shadows.ao_view),
+        },
+        wgpu::BindGroupEntry {
+            binding: 9,
+            resource: wgpu::BindingResource::TextureView(&sky.sharp),
+        },
+        wgpu::BindGroupEntry {
+            binding: 10,
+            resource: wgpu::BindingResource::TextureView(&sky.soft),
+        },
+        wgpu::BindGroupEntry {
+            binding: 11,
+            resource: wgpu::BindingResource::Sampler(&sky.sampler),
+        },
+    ];
+    let group = |layout, entries: &[wgpu::BindGroupEntry<'_>]| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("murmel-globals"),
+            layout,
+            entries,
+        })
+    };
+    let fewer: Vec<_> = entries
+        .iter()
+        .filter(|e| !CLEAR_LEAVES_OUT.contains(&e.binding))
+        .cloned()
+        .collect();
+    [group(&layouts[0], &entries), group(&layouts[1], &fewer)]
 }
 
 /// Upload `texels` (`bytes` bytes each) into a new grid texture of `dims`
@@ -1331,14 +1373,14 @@ impl MeshRenderer {
             changed = true;
         }
         if changed {
-            self.bind_group = bind_group(
+            self.bind_groups = bind_groups(
                 device,
-                &self.layout,
+                &self.layouts,
                 &self.globals,
                 (&self.lut_view, &self.sampler),
                 (&self.grid, &self.slice_uniform),
                 (&self.iso_grid, &self.iso_uniform),
-                &self.shadows,
+                (&self.shadows, &self.sky),
             );
         }
         let has_grid = grid.is_some_and(|g| self.grid_id == Some(g.id));
@@ -1426,99 +1468,126 @@ impl MeshRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("murmel-globals"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT
-                        .union(wgpu::ShaderStages::COMPUTE),
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
+        let sky_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT.union(wgpu::ShaderStages::COMPUTE),
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let entries = [
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT.union(wgpu::ShaderStages::COMPUTE),
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT.union(wgpu::ShaderStages::COMPUTE),
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT.union(wgpu::ShaderStages::COMPUTE),
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT.union(wgpu::ShaderStages::COMPUTE),
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT.union(wgpu::ShaderStages::COMPUTE),
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D3,
+                    multisampled: false,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D3,
-                        multisampled: false,
-                    },
-                    count: None,
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 4,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 4,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D3,
+                    multisampled: false,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 5,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D3,
-                        multisampled: false,
-                    },
-                    count: None,
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 6,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 6,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
+                count: None,
+            },
+            // The shadows' depth maps (shadow.rs), read texel by texel.
+            wgpu::BindGroupLayoutEntry {
+                binding: 7,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
                 },
-                // The shadows' depth maps (shadow.rs), read texel by texel.
-                wgpu::BindGroupLayoutEntry {
-                    binding: 7,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 8,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 8,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-            ],
+                count: None,
+            },
+            // A sky of your own: its picture and its blurred copies.
+            sky_entry(9),
+            sky_entry(10),
+            wgpu::BindGroupLayoutEntry {
+                binding: 11,
+                visibility: wgpu::ShaderStages::FRAGMENT.union(wgpu::ShaderStages::COMPUTE),
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ];
+        let fewer: Vec<_> = entries
+            .iter()
+            .filter(|e| !CLEAR_LEAVES_OUT.contains(&e.binding))
+            .copied()
+            .collect();
+        let layouts = [&entries[..], &fewer].map(|entries| {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("murmel-globals"),
+                entries,
+            })
         });
+        let layout = &layouts[0];
         // The colour table: LUT_SIZE sRGB texels in one row, mixed
         // linearly between texels.
         let lut = device.create_texture(&wgpu::TextureDescriptor {
@@ -1568,18 +1637,19 @@ impl MeshRenderer {
                 attributes: &face_attrs,
             },
         );
-        let bind_group = bind_group(
+        let sky = sky::SkyMaps::new(device);
+        let bind_groups = bind_groups(
             device,
-            &layout,
+            &layouts,
             &globals,
             (&lut_view, &sampler),
             (&grid, &slice_uniform),
             (&iso_grid, &iso_uniform),
-            &shadows,
+            (&shadows, &sky),
         );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("murmel"),
-            bind_group_layouts: &[Some(&layout)],
+            bind_group_layouts: &[Some(layout)],
             immediate_size: 0,
         });
         let pipeline = |label: &str,
@@ -2190,13 +2260,13 @@ impl MeshRenderer {
             oit_pipeline,
             composite_pipeline,
             composite_layout,
-            bind_group,
+            bind_groups,
             iso_pipeline,
             iso_uniform,
             iso_grid,
             iso_id: None,
             slice_pipeline,
-            layout,
+            layouts,
             lut_view,
             sampler,
             slice_uniform,
@@ -2234,6 +2304,7 @@ impl MeshRenderer {
             rider: None,
             clear: None,
             shadows,
+            sky,
             extras_box: None,
             setting: None,
             tracer: None,
@@ -2387,7 +2458,14 @@ impl MeshRenderer {
                 label: Some("murmel-clear"),
                 source: wgpu::ShaderSource::Wgsl(shader_source().into()),
             });
-            refract::ClearGpu::new(device, queue, &self.layout, &shader, &FACE_ATTRS, FACE_BIAS)
+            refract::ClearGpu::new(
+                device,
+                queue,
+                &self.layouts[1],
+                &shader,
+                &FACE_ATTRS,
+                FACE_BIAS,
+            )
         });
         clear.prepare(device, size, &t.depth);
     }
@@ -2518,23 +2596,31 @@ impl MeshRenderer {
         let look = view.look;
         let sh = look.shadows;
         let physical = look.physical() && faces;
-        let sun_on = physical && sh.sun;
+        let sky = view
+            .sky
+            .filter(|_| look.environment == murmel_engine::look::Environment::Sky);
+        // (a sky without a small bright spot casts no sharp shadow)
+        let sun_on = physical && sh.sun && sky.is_none_or(|k| k.sun.is_some());
         let ao_on = physical && sh.occlusion > 0.0;
         // the floor takes the shadows itself
         let ground_on = physical && sh.ground && (sun_on || ao_on) && !look.floor.shown;
-        if (sun_on || ao_on) && self.shadows.ensure(device) {
-            self.bind_group = bind_group(
+        let new_sky = sky.is_some_and(|k| self.sky.ensure(device, queue, k));
+        if ((sun_on || ao_on) && self.shadows.ensure(device)) || new_sky {
+            self.bind_groups = bind_groups(
                 device,
-                &self.layout,
+                &self.layouts,
                 &self.globals,
                 (&self.lut_view, &self.sampler),
                 (&self.grid, &self.slice_uniform),
                 (&self.iso_grid, &self.iso_uniform),
-                &self.shadows,
+                (&self.shadows, &self.sky),
             );
         }
         let up = glam::Vec3::from(look.up.up());
-        let sun_env = glam::Vec3::from(sh.sun_dir());
+        let sun_env = glam::Vec3::from(match sky {
+            Some(k) => k.sun_dir(sh.azimuth),
+            None => sh.sun_dir(),
+        });
         let sun_world = if look.follow_view {
             glam::Vec3::from(frame.right) * sun_env.x
                 + glam::Vec3::from(frame.up) * sun_env.y
@@ -2707,7 +2793,13 @@ impl MeshRenderer {
             cutout_count: [view.cutouts.len().min(MAX_CUTOUTS) as f32, 0.0, 0.0, 0.0],
             tile: view.tile.map_or([1.0, 1.0, 0.0, 0.0], |t| t.ndc(size)),
             look: [
-                view.look.environment.code(),
+                match (view.look.environment, sky) {
+                    (murmel_engine::look::Environment::Sky, None) => {
+                        murmel_engine::look::Environment::Outdoor
+                    }
+                    (e, _) => e,
+                }
+                .code(),
                 view.look.exposure,
                 if view.look.follow_view { 1.0 } else { 0.0 },
                 if view.look.smooth { 1.0 } else { 0.0 },
@@ -2777,6 +2869,12 @@ impl MeshRenderer {
                 .particles
                 .map_or([[0.0; 4]; 3], |d| d.material.uniform(extent)),
             view_inverse: view_proj.as_dmat4().inverse().as_mat4().to_cols_array_2d(),
+            sky: sky.map_or([1.0, 0.0, 0.0, 0.0], |k| {
+                let [c, s] = k.turned(sh.azimuth);
+                [c, s, if look.sky_behind { 1.0 } else { 0.0 }, 0.0]
+            }),
+            sky_sun: f32x3(sky.and_then(|k| k.sun).unwrap_or_default()),
+            sky_matte: sky.map_or([[0.0; 4]; 9], |k| k.matte.map(f32x3)),
             view_kind: [
                 if view.transparent { 1.0 } else { 0.0 },
                 view.particles.map_or(0.0, |p| 2.0 * p.radius),
@@ -2855,12 +2953,12 @@ impl MeshRenderer {
         self.porous.prepare(
             device,
             queue,
-            &self.layout,
+            &self.layouts[0],
             view.porous.filter(|_| sight.is_none()),
         );
         let shown = view.particles.filter(|_| sight.is_none());
         if shown.is_some() && self.particles.is_none() {
-            self.particles = Some(particles::ParticlesGpu::new(device, &self.layout));
+            self.particles = Some(particles::ParticlesGpu::new(device, &self.layouts[0]));
         }
         if let Some(gpu) = &mut self.particles {
             let eye = (!frame.orthographic).then_some(frame.eye);
@@ -2869,7 +2967,7 @@ impl MeshRenderer {
             });
             gpu.prepare(device, queue, shown, px);
             if let Some(c) = self.clear.as_ref().filter(|_| clear_liquid) {
-                gpu.prepare_clear(device, &self.layout, &c.layouts);
+                gpu.prepare_clear(device, &self.layouts[1], &c.layouts);
             }
         }
         // What the slice preview leaves out of the extras, as ranges of
@@ -2940,14 +3038,14 @@ impl MeshRenderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_bind_group(0, &self.bind_groups[0], &[]);
             if !view.transparent {
                 pass.set_pipeline(&self.bg_pipeline);
                 pass.draw(0..3, 0..1);
             }
             if sight.is_some() {
                 self.sight.draw(&mut pass);
-                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_bind_group(0, &self.bind_groups[0], &[]);
             }
             // One-pixel lines keep the line list, so the window and the
             // render tests draw exactly as before.
@@ -3023,16 +3121,16 @@ impl MeshRenderer {
             // So is the porous structure.
             self.porous.draw(&mut pass);
             if let Some(gpu) = &self.particles {
-                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_bind_group(0, &self.bind_groups[0], &[]);
                 gpu.draw(&mut pass);
             }
             if floor_on {
-                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_bind_group(0, &self.bind_groups[0], &[]);
                 pass.set_pipeline(&self.floor_pipeline);
                 pass.draw(0..6, 0..1);
             }
             if ground_on {
-                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_bind_group(0, &self.bind_groups[0], &[]);
                 pass.set_pipeline(&self.ground_pipeline);
                 pass.draw(0..6, 0..1);
             }
@@ -3149,7 +3247,7 @@ impl MeshRenderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_bind_group(0, &self.bind_groups[0], &[]);
             let ranges = |k: usize, len: u32, faces: bool| match (k, view.slice, at) {
                 (1, _, Some(at)) if faces => shown(&hide_faces, at.indices, len),
                 _ => std::iter::once(0..len).collect(),
@@ -3215,7 +3313,7 @@ impl MeshRenderer {
             };
             c.draw(
                 &mut encoder,
-                &self.bind_group,
+                &self.bind_groups[1],
                 (&t.resolve, &t.resolve_view),
                 (&t.msaa, &t.depth),
                 view.clear_layers,
@@ -3403,10 +3501,10 @@ impl MeshRenderer {
             .setting
             .as_ref()
             .ok_or_else(|| RenderError::new("RENDER002", "nothing rendered yet"))?;
-        let layout = &self.layout;
+        let layout = &self.layouts[0];
         self.tracer
             .get_or_insert_with(|| trace::Tracer::new(device, layout))
-            .trace(device, queue, &self.bind_group, view, set, trace, watch)
+            .trace(device, queue, &self.bind_groups[0], view, set, trace, watch)
     }
 
     /// Read the rendered image back as tightly packed RGBA8 rows.
@@ -3643,6 +3741,7 @@ impl Offscreen<'_> {
             sight,
             tile: shoot.tile,
             look: session.look,
+            sky: session.sky.as_deref(),
             materials: &materials,
             // (only the lights and colours are wanted of it)
             clear_layers: if shoot.trace.is_some() {

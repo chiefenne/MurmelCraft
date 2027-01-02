@@ -903,9 +903,10 @@ impl MurmelApp {
         let rider = self.session.rider_drawn();
         let rider_key = rider.as_ref().map(murmel_engine::rider::RiderDraw::key);
         let key = format!(
-            "{cam:?}|{rider_key:?}|{blocks_key:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{porous_key:?}|{particles_key:?}|{sight_key:?}|{px:?}|{dark}|{clear}|{:?}|{edges}|{clear_layers}|{field:?}|{}|{look:?}|{materials:?}",
+            "{cam:?}|{rider_key:?}|{blocks_key:?}|{revision}|{planes:?}|{kinds:?}|{cutouts:?}|{layer_key:?}|{slice_key:?}|{iso_key:?}|{porous_key:?}|{particles_key:?}|{sight_key:?}|{px:?}|{dark}|{clear}|{:?}|{edges}|{clear_layers}|{field:?}|{}|{look:?}|{:?}|{materials:?}",
             display.render_mode,
-            display.geometry_alpha()
+            display.geometry_alpha(),
+            self.session.sky.as_ref().map(|k| k.id)
         );
         if g.last.as_deref() != Some(key.as_str()) {
             g.renderer.render(
@@ -940,6 +941,7 @@ impl MurmelApp {
                     rider: rider.as_ref(),
                     tile: None,
                     look,
+                    sky: self.session.sky.as_deref(),
                     materials: &materials,
                     clear_layers,
                 },

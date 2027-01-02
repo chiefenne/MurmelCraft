@@ -11,7 +11,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use egui::{Key, Modifiers, RichText};
 use murmel_engine::animation;
@@ -20,7 +20,7 @@ use murmel_tools::{Diagnostic, Envelope};
 use serde_json::{Map, Value, json};
 
 use crate::app::MurmelApp;
-use crate::export_dialog::SizeChoice;
+use crate::export_dialog::{SizeChoice, time_left};
 use crate::export_look_ui::{LookEdit, PresetAction, size_of};
 use crate::style::color;
 use murmel_engine::defaults::Kind;
@@ -131,10 +131,6 @@ impl MovieDialog {
             }
         }
         self.look.put(&mut v, self.format != Format::Mp4);
-        // A movie is not ray traced, whatever your pictures are.
-        if let Some(o) = v.as_object_mut() {
-            o.retain(|k, _| k != "ray_traced" && k != "rays");
-        }
         self.size.put(&mut v, self.custom);
         v
     }
@@ -177,6 +173,7 @@ impl MovieDialog {
 /// A movie being made on its own thread.
 pub struct MovieJob {
     pub progress: Arc<Progress>,
+    started: Instant,
     handle: JoinHandle<Envelope>,
     /// The agent's call waiting for the movie, when an agent asked.
     reply: Option<murmel_tools::live::Job>,
@@ -245,6 +242,7 @@ impl MurmelApp {
         self.movie.open = true;
         self.movie_job = Some(MovieJob {
             progress,
+            started: Instant::now(),
             handle,
             reply,
             file,
@@ -330,10 +328,14 @@ impl MurmelApp {
             .as_ref()
             .is_some_and(|m| m.fields.fields().iter().any(|f| f.is_vector()));
         let frames = md.frames(views, steps, ride.as_ref().map_or(0.0, |t| t.total));
-        let running = self
-            .movie_job
-            .as_ref()
-            .map(|j| (j.progress.done(), j.progress.total()));
+        let running = self.movie_job.as_ref().map(|j| {
+            let p = &j.progress;
+            let (total, kept) = (p.total(), p.kept() as f64);
+            // Frames taken over took no time.
+            let part = (p.reached() - kept) / (total as f64 - kept).max(1.0);
+            let left = time_left(j.started.elapsed().as_secs_f64(), part);
+            (p.done(), p.reached(), total, left)
+        });
         egui::Window::new(self.i18n.tr("movie-title"))
             .id(egui::Id::unique("export-movie"))
             .open(&mut open)
@@ -600,14 +602,18 @@ impl MurmelApp {
                 }
                 ui.add_space(8.0);
                 match running {
-                    Some((done, total)) => {
-                        let text = self.i18n.tr_args(
-                            "movie-progress",
-                            &[("k", (done as i64).into()), ("n", (total as i64).into())],
-                        );
-                        ui.add(
-                            egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(text),
-                        );
+                    Some((done, reached, total, left)) => {
+                        let mut words =
+                            vec![("k", (done as i64).into()), ("n", (total as i64).into())];
+                        let text = match left {
+                            Some(left) => {
+                                words.push(("left", left.clone().into()));
+                                self.i18n.tr_args("movie-progress-left", &words)
+                            }
+                            None => self.i18n.tr_args("movie-progress", &words),
+                        };
+                        let part = reached / total.max(1) as f64;
+                        ui.add(egui::ProgressBar::new(part as f32).text(text));
                         if ui.button(self.i18n.tr("movie-cancel")).clicked() {
                             cancel = true;
                         }

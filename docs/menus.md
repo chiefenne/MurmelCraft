@@ -84,6 +84,7 @@ in the command palette (Ctrl + K) and keeps its keys ([keys.md](keys.md)). On ma
 - **Render settings** ▸
   - Render settings… → `render.set`
   - Render settings in a window of its own
+  - Open a sky (.hdr)… → `render.set`
   - Light: Head light → `render.set`
   - Light: Studio → `render.set`
   - Light: Soft box → `render.set`

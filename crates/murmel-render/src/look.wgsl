@@ -199,6 +199,9 @@ fn surround(e: Lights, d: vec3<f32>) -> vec3<f32> {
 // GGX lobe of width `alpha`: its pre-filtered radiance, the sun's part
 // times `sun` and the rest times `amb` (shadow and occlusion).
 fn env_radiance(e: Lights, d: vec3<f32>, alpha: f32, sun: f32, amb: f32) -> vec3<f32> {
+    if (own_sky()) {
+        return sky_radiance(d, alpha, sun, amb);
+    }
     let mean = 0.25 * e.top + 0.5 * e.horizon + 0.25 * e.floor;
     var l = mix(surround(e, d), mean, clamp(alpha, 0.0, 1.0) * 0.8) * amb;
     let soft = 0.015 + 1.4 * alpha;
@@ -215,6 +218,9 @@ fn env_radiance(e: Lights, d: vec3<f32>, alpha: f32, sun: f32, amb: f32) -> vec3
 // the radiance of a white one: the cosine-weighted mean of the
 // surround, and each box's light times its solid angle and cosine.
 fn env_irradiance(e: Lights, n: vec3<f32>, sun: f32, amb: f32) -> vec3<f32> {
+    if (own_sky()) {
+        return sky_irradiance(n, sun, amb);
+    }
     let up = 0.5 + 0.5 * n.y;
     let sky = mix(e.horizon, e.top, 0.6);
     let low = mix(e.floor, e.horizon, 0.5);

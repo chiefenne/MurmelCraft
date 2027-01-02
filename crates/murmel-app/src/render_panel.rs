@@ -228,11 +228,13 @@ impl MurmelApp {
             self.render.target = "all".into();
         }
         let mut target = self.render.target.clone();
+        let mut open_sky = false;
         egui::ScrollArea::vertical()
             .id_salt("render-rows")
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 let look = self.session.look;
+                let has_sky = self.session.sky.is_some();
                 ui.label(RichText::new(self.i18n.tr("render-light")).strong());
                 ui.horizontal_wrapped(|ui| {
                     for e in Environment::ALL {
@@ -240,11 +242,40 @@ impl MurmelApp {
                             look.environment == e,
                             self.i18n.tr(&format!("render-env-{}", e.key())),
                         );
-                        if r.clicked() && look.environment != e {
+                        if r.clicked() && e == Environment::Sky && !has_sky {
+                            open_sky = true;
+                        } else if r.clicked() && look.environment != e {
                             calls.push(("render.set", json!({"environment": e.key()})));
                         }
                     }
                 });
+                let sky = self
+                    .session
+                    .sky
+                    .as_ref()
+                    .filter(|_| look.environment == Environment::Sky)
+                    .cloned();
+                if let Some(k) = &sky {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .button(self.i18n.tr("render-sky-open"))
+                            .on_hover_text(self.i18n.tr("render-sky-open-tip"))
+                            .clicked()
+                        {
+                            open_sky = true;
+                        }
+                        let name = k.path.file_name().unwrap_or_default().to_string_lossy();
+                        ui.label(RichText::new(name).color(secondary))
+                            .on_hover_text(k.path.display().to_string());
+                    });
+                    let mut behind = look.sky_behind;
+                    if ui
+                        .checkbox(&mut behind, self.i18n.tr("render-sky-behind"))
+                        .changed()
+                    {
+                        calls.push(("render.set", json!({"sky_behind": behind})));
+                    }
+                }
                 if !look.physical() {
                     ui.label(
                         RichText::new(self.i18n.tr("render-head-light-note"))
@@ -303,15 +334,18 @@ impl MurmelApp {
                     ) {
                         calls.push(("render.set", json!({"azimuth": az})));
                     }
+                    // (a sky's sun keeps the height it has in the file)
                     let mut el = f64::from(sh.elevation);
                     let low = f64::from(murmel_engine::look::MIN_ELEVATION);
-                    if slider(
-                        ui,
-                        self.i18n.tr("render-elevation"),
-                        &mut el,
-                        low..=90.0,
-                        false,
-                    ) {
+                    if sky.is_none()
+                        && slider(
+                            ui,
+                            self.i18n.tr("render-elevation"),
+                            &mut el,
+                            low..=90.0,
+                            false,
+                        )
+                    {
                         calls.push(("render.set", json!({"elevation": el})));
                     }
                     let mut sun = sh.sun;
@@ -546,20 +580,22 @@ impl MurmelApp {
                     }
                     if ui.button(self.i18n.tr("render-save-default")).clicked() {
                         let l = &self.session.look;
+                        let mut values = json!({
+                            "environment": l.environment.key(),
+                            "exposure": l.exposure,
+                            "follow_view": l.follow_view,
+                            "material": l.material,
+                            "shadows": l.shadows,
+                            "smooth": l.smooth,
+                            "crease_deg": l.crease_deg,
+                            "sky_behind": l.sky_behind,
+                        });
+                        if let Some(k) = &self.session.sky {
+                            values["sky"] = json!(k.path);
+                        }
                         calls.push((
                             "settings.set_default",
-                            json!({
-                                "kind": "view",
-                                "values": {
-                                    "environment": l.environment.key(),
-                                    "exposure": l.exposure,
-                                    "follow_view": l.follow_view,
-                                    "material": l.material,
-                                    "shadows": l.shadows,
-                                    "smooth": l.smooth,
-                                    "crease_deg": l.crease_deg,
-                                }
-                            }),
+                            json!({"kind": "view", "values": values}),
                         ));
                     }
                 });
@@ -572,11 +608,34 @@ impl MurmelApp {
                         .color(secondary),
                 );
             });
+        if open_sky {
+            self.sky_open_dialog();
+        }
         self.render.target = target;
         self.render.open = open;
         self.render.own = own;
         for (tool, input) in calls {
             let e = self.call_envelope(tool, input);
+            self.render.error = e
+                .diagnostics
+                .first()
+                .filter(|_| !e.ok())
+                .map(|d| d.message.clone());
+        }
+    }
+
+    /// Ask for the file of a sky of your own and light the model with it.
+    pub(crate) fn sky_open_dialog(&mut self) {
+        let mut d = self
+            .file_dialog(self.i18n.tr("cmd-sky-open"))
+            .add_filter(self.i18n.tr("open-filter-hdr"), &["hdr", "pic"]);
+        let last = self.session.sky.as_ref().and_then(|k| k.path.parent());
+        if let Some(dir) = last {
+            d = d.set_directory(dir);
+        }
+        if let Some(p) = d.pick_file() {
+            let e = self.call_envelope("render.set", json!({ "sky": p }));
+            self.render.open = true;
             self.render.error = e
                 .diagnostics
                 .first()

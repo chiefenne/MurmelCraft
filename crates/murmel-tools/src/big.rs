@@ -140,8 +140,9 @@ pub fn frame(
     s: &Session,
     look: &Look,
     i18n: &I18n,
+    watch: murmel_render::Watch<'_>,
 ) -> Result<Shot, Diagnostic> {
-    let mut shot = sampled(o, s, look, [look.width, look.height], None, &mut |_| true)?;
+    let mut shot = sampled(o, s, look, [look.width, look.height], None, watch)?;
     crate::export::draw_overlays(s, look, i18n, &mut shot.rgba)?;
     Ok(shot)
 }

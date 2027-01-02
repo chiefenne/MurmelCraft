@@ -638,6 +638,16 @@ The same picture with the light followed ray by ray
 `render.set` `environment` `outdoor` and `floor` true the liquid stands on a
 floor under a sky. In the window it is *Ray traced* in Export image.
 
+A real sky round it, and the steps of a series as a movie that goes on where
+it stopped if you start it again:
+
+```json
+[
+  {"tool": "render.set", "input": {"sky": "harbour.hdr", "sky_behind": true, "azimuth": 40}},
+  {"tool": "export.movie", "input": {"path": "jet.mp4", "motion": "series", "width": 1280, "height": 720, "ray_traced": true, "rays": 32}}
+]
+```
+
 <a id="check-blocking"></a>
 ## Check a block topology for KoflCraft and see it
 
