@@ -162,6 +162,17 @@ fn two_sizes_of_particles() {
             assert!((q[2] - 8.0).abs() < 0.45, "{q:?}");
         }
     }
+    // The large particles' bumps are smoothed further than the small
+    // ones' (0.061; 0.093 with the same rounds for both).
+    let top = l
+        .points
+        .iter()
+        .filter(|q| (4.0..15.0).contains(&q[0]) && q[1].abs() < 4.0 && q[2] > 0.0);
+    let (n, sum) = top.fold((0.0f32, 0.0), |(n, s), q| {
+        (n + 1.0, s + (q[2] - 8.0).powi(2))
+    });
+    let rms = (sum / n).sqrt();
+    assert!(rms < 0.075, "{rms}");
 }
 
 /// Invariant: the surface of a ball of loose particles is a sphere to a

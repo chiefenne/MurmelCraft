@@ -74,6 +74,7 @@ assistant use (inputs in [tools.md](tools.md)).
 | play a time series | File ▸ Open time series…; Space | `series.open`, `series.play` |
 | show spray droplets and injectors | File ▸ Open spray parcels… / injector devices… | `parcels.open`, `devices.open` |
 | show the particles of an SPH run (no mesh needed) | File ▸ Open SPH particles… | `particles.open`, `particles.set` |
+| see the liquid of an SPH run, threads and drops included | the SPH particles panel, Fluid as Liquid surface | `particles.set` `form` `surface` |
 | chart a spray run | File ▸ Open the charts of a run… | `charts.open`, `charts.show`, `stats.at` |
 | follow and compare solver runs | File ▸ Open run…; Shift + L | `runs.open`, `runs.plot`, `runs.export` |
 | name the patches of an STL for KoflCraft | Prepare for meshing panel, Patches step (Shift + B) | `patch.*`, `prepare.*` |
@@ -224,7 +225,7 @@ file keeps how it was made.
 | a time series (FoehnCraft `series.json` or an output folder) | File ▸ Open time series…; Space plays, comma and full stop step | `series.open`, `series.play`, `series.go` |
 | colour range over every step | the colour bar's Range: steps | `series.range`, `field.style` `range: steps` |
 | spray parcels (`spray/parcels_<step>.vtkhdf`) | File ▸ Open spray parcels… | `parcels.open`, `parcels.set` |
-| SPH particles (`sph/particles_<step>.vtkhdf`), with or without a mesh | File ▸ Open SPH particles…; Results ▸ SPH particles | `particles.open`, `particles.set`, `particles.clear` |
+| SPH particles (`sph/particles_<step>.vtkhdf`), with or without a mesh: spheres, or one surface that keeps their volume; one fluid of several | File ▸ Open SPH particles…; Results ▸ SPH particles; its panel gives the volumes, pieces and thin share, and saves the look as your default | `particles.open`, `particles.set`, `particles.clear`, `settings.set_default` kind `particles` ([how](liquid.md#the-liquid-of-sph-particles)) |
 | injector devices (`spray/devices.vtu`) | File ▸ Open injector devices… | `devices.open`, `devices.set` |
 | spray charts and statistics (`datums.csv`, `spray.csv`, histograms) | File ▸ Open the charts of a run… | `charts.open`, `charts.show`, `stats.at`, `charts.export` |
 | run monitor: residuals, forces, monitors of up to six runs, live | File ▸ Open run…; Shift + L | `runs.open`, `runs.plot`, `runs.set`, `runs.refresh`, `runs.export` |

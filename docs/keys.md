@@ -405,6 +405,7 @@ same keys elsewhere (Ctrl + Z steps the blocking back, not the view).
 | palette | SPH particles: fluid alone, or with the walls | `particles.set` (input from the session) |
 | palette | SPH particles: slab through the middle on or off | `particles.set` (input from the session) |
 | palette | SPH particles: the liquid's surface, or spheres | `particles.set` (input from the session) |
+| palette | SPH particles: tell thin liquid apart | `particles.set` (input from the session) |
 | palette | SPH particles: section through the liquid on or off | `particles.set` (input from the session) |
 | palette | Remove the SPH particles | `particles.clear` (input from the session) |
 | palette | Porous structure… | window |

@@ -11,6 +11,11 @@ use crate::par;
 /// The rounds of smoothing where a particle is one cell wide; four times
 /// as many when the cells are half as wide, which smooths as far.
 const ROUNDS: usize = 6;
+/// Larger particles of a run with several sizes have larger bumps, and
+/// more rounds: the square of their size, up to this many times as many.
+const MOST: usize = 4;
+/// More than any particle's size in steps of the lattice.
+const NEVER: f32 = 1e9;
 /// Corrections of the volume at most, and the error that ends them.
 const VOLUME_ROUNDS: usize = 5;
 const VOLUME_ERROR: f64 = 1e-3;
@@ -63,7 +68,7 @@ fn loops() -> Vec<Loops> {
             let cut = |e: usize| wet(EDGES[e].0) != wet(EDGES[e].0 | 1 << EDGES[e].1);
             let mut up: [usize; 12] = std::array::from_fn(|i| i);
             for face in 0..6 {
-                let (a, near) = (face / 2, face % 2 << (face / 2));
+                let (a, near) = (face / 2, (face % 2) << (face / 2));
                 let (u, w) = ((a + 1) % 3, (a + 2) % 3);
                 let (cu, cw) = (near | 1 << u, near | 1 << w);
                 // the corners round the face, each with the edge to the next
@@ -143,7 +148,7 @@ impl Pieces {
             up: (0..(points + l.inside.len()) as u32).collect(),
         };
         let steps = [1, EDGE, EDGE * EDGE];
-        for k in 0..l.blocks.len() {
+        for (k, around) in l.around.iter().enumerate() {
             for j in 0..POINTS {
                 let i = k * POINTS + j;
                 if above[i] <= 0.0 {
@@ -167,7 +172,7 @@ impl Pieces {
                     } else {
                         13 - [1, 3, 9][a]
                     };
-                    match l.around[k][side] {
+                    match around[side] {
                         At::Block(b) if next => {
                             let o = b as usize * POINTS + j - (EDGE - 1) * steps[a];
                             if above[o] > 0.0 {
@@ -304,15 +309,30 @@ pub(super) fn surface(l: &Lattice, above: &[f32]) -> Liquid {
         .flat_map(|c| c.points.iter().copied())
         .collect();
     drop(cells);
-    let blocks = first
+    let blocks: Vec<(u32, u32)> = first
         .windows(2)
         .enumerate()
         .filter(|(_, w)| w[0] < w[1])
         .map(|(k, w)| (k as u32, w[0]))
         .collect();
     let mut m = Mesh::of(raw.clone(), quads, piece, want);
-    m.smooth(ROUNDS * l.cells * l.cells);
-    m.to_volume();
+    let least = ROUNDS * l.cells * l.cells;
+    let large = l.size[..l.alone].iter().fold(0.0f32, |a, &b| a.max(b));
+    let rounds = (large > 1.25 * l.cells as f32).then(|| {
+        super::mean(l, &raw, &blocks, NEVER, |i| l.size[i])
+            .iter()
+            .map(|&s| {
+                if s < NEVER {
+                    (ROUNDS as f32 * s * s) as usize
+                } else {
+                    least
+                }
+            })
+            .map(|n| n.clamp(least, MOST * least) as u16)
+            .collect::<Vec<u16>>()
+    });
+    m.smooth(least, rounds.as_deref());
+    m.match_volume();
     let step = l.step;
     let cubed = step * step * step;
     let shells = m.shells();
@@ -490,7 +510,9 @@ impl Mesh {
     /// moved is smoothed too, which leaves the drawing in and not the
     /// bumps, and is given back, twice (after Vollmer, Mencl and Müller
     /// 1999, "Improved Laplacian smoothing of noisy surface meshes").
-    fn smooth(&mut self, rounds: usize) {
+    ///
+    /// `own` gives the vertices rounds of their own, `rounds` at least.
+    fn smooth(&mut self, rounds: usize, own: Option<&[u16]>) {
         let n = self.points.len();
         // (the neighbour after it in each quad: every one comes up once)
         let next: Vec<u32> = par::collect(self.at.len(), GRAIN, |r| {
@@ -499,10 +521,16 @@ impl Mesh {
                 .map(|&c| self.quads[c as usize / 4][(c as usize + 1) % 4])
                 .collect()
         });
+        let most = own.map_or(rounds, |o| {
+            o.iter().fold(rounds, |a, &b| a.max(usize::from(b)))
+        });
         let run = |mut x: Vec<[f32; 3]>| {
-            for _ in 0..rounds {
+            for round in 0..most {
                 x = par::collect(n, GRAIN, |r| {
                     r.map(|i| {
+                        if own.is_some_and(|o| round >= usize::from(o[i])) {
+                            return x[i];
+                        }
                         let about = &next[self.start[i] as usize..self.start[i + 1] as usize];
                         let mut s = [0.0f32; 3];
                         for &j in about {
@@ -627,7 +655,7 @@ impl Mesh {
 
     /// Move each piece's surface along its normal until the piece has the
     /// volume of its particles.
-    fn to_volume(&mut self) {
+    fn match_volume(&mut self) {
         for _ in 0..VOLUME_ROUNDS {
             let now = self.volumes();
             if now

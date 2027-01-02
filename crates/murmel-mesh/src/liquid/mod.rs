@@ -35,9 +35,9 @@ use lattice::{EDGE, Lattice, rows};
 
 use crate::par;
 
-/// The most blocks of the lattice, 2 KB a point value each and three
-/// values while the level is looked for: about 3 GB. With more the
-/// lattice is made coarser.
+/// The most blocks of the lattice. One has 512 points, 2 KB for each of
+/// the three values kept while the level is looked for: about 3 GB in
+/// all. Where more would be needed the lattice is made coarser.
 const MOST_BLOCKS: usize = 1 << 19;
 
 /// The surface.
@@ -166,56 +166,8 @@ impl Grid {
     }
 
     fn mean(&self, surface: &Liquid, none: f32, value: impl Fn(usize) -> f32 + Sync) -> Vec<f32> {
-        // The points of a block and the next ones, so that every vertex
-        // in its cells lies between eight.
-        const SIDE: usize = EDGE + 1;
         let l = &self.lattice;
-        let parts = par::map(surface.blocks.len(), 8, |r| {
-            let mut v = vec![[0.0f32; 2]; SIDE * SIDE * SIDE];
-            let mut out = Vec::new();
-            for b in r {
-                let (k, first) = surface.blocks[b];
-                let end = surface
-                    .blocks
-                    .get(b + 1)
-                    .map_or(surface.raw.len(), |n| n.1 as usize);
-                let corner = l.corner(k as usize);
-                v.fill([0.0; 2]);
-                for i in l.reaching(k as usize, SIDE) {
-                    let x = value(i);
-                    if x >= none {
-                        continue;
-                    }
-                    let q = l.volume[i];
-                    l.weights(i, |a| {
-                        rows(a, corner, SIDE, |at, w, f| {
-                            let f = f * q;
-                            for (o, w) in v[at..at + w.len()].iter_mut().zip(w) {
-                                o[0] += f * w;
-                                o[1] += f * w * x;
-                            }
-                        });
-                    });
-                }
-                out.extend(surface.raw[first as usize..end].iter().map(|p| {
-                    let u: [f32; 3] = std::array::from_fn(|d| p[d] - corner[d] as f32);
-                    let at = u.map(|x| (x.max(0.0) as usize).min(EDGE - 1));
-                    let (mut w, mut x) = (0.0, 0.0);
-                    for c in 0..8usize {
-                        let q: [usize; 3] = std::array::from_fn(|d| at[d] + (c >> d & 1));
-                        let t: f32 = (0..3)
-                            .map(|d| 1.0 - (u[d] - q[d] as f32).abs().min(1.0))
-                            .product();
-                        let o = v[(q[2] * SIDE + q[1]) * SIDE + q[0]];
-                        w += t * o[0];
-                        x += t * o[1];
-                    }
-                    if w > 1e-5 { x / w } else { none }
-                }));
-            }
-            out
-        });
-        let mut out = parts.concat();
+        let mut out = mean(l, &surface.raw, &surface.blocks, none, &value);
         // the drops of the particles alone
         for i in l.alone..l.at.len() {
             let x = value(i).min(none);
@@ -223,4 +175,61 @@ impl Grid {
         }
         out
     }
+}
+
+/// The mean of what `value` gives the particles at the points `raw` in
+/// the cells of `blocks`, each by the liquid it lays there.
+fn mean(
+    l: &Lattice,
+    raw: &[[f32; 3]],
+    blocks: &[(u32, u32)],
+    none: f32,
+    value: impl Fn(usize) -> f32 + Sync,
+) -> Vec<f32> {
+    // The points of a block and the next ones, so that every vertex
+    // in its cells lies between eight.
+    const SIDE: usize = EDGE + 1;
+    let parts = par::map(blocks.len(), 8, |r| {
+        let mut v = vec![[0.0f32; 2]; SIDE * SIDE * SIDE];
+        let mut out = Vec::new();
+        for b in r {
+            let (k, first) = blocks[b];
+            let end = blocks.get(b + 1).map_or(raw.len(), |n| n.1 as usize);
+            let corner = l.corner(k as usize);
+            v.fill([0.0; 2]);
+            for i in l.reaching(k as usize, SIDE) {
+                let x = value(i);
+                if x >= none {
+                    continue;
+                }
+                let q = l.volume[i];
+                l.weights(i, |a| {
+                    rows(a, corner, SIDE, |at, w, f| {
+                        let f = f * q;
+                        for (o, w) in v[at..at + w.len()].iter_mut().zip(w) {
+                            o[0] += f * w;
+                            o[1] += f * w * x;
+                        }
+                    });
+                });
+            }
+            out.extend(raw[first as usize..end].iter().map(|p| {
+                let u: [f32; 3] = std::array::from_fn(|d| p[d] - corner[d] as f32);
+                let at = u.map(|x| (x.max(0.0) as usize).min(EDGE - 1));
+                let (mut w, mut x) = (0.0, 0.0);
+                for c in 0..8usize {
+                    let q: [usize; 3] = std::array::from_fn(|d| at[d] + (c >> d & 1));
+                    let t: f32 = (0..3)
+                        .map(|d| 1.0 - (u[d] - q[d] as f32).abs().min(1.0))
+                        .product();
+                    let o = v[(q[2] * SIDE + q[1]) * SIDE + q[0]];
+                    w += t * o[0];
+                    x += t * o[1];
+                }
+                if w > 1e-5 { x / w } else { none }
+            }));
+        }
+        out
+    });
+    parts.concat()
 }
